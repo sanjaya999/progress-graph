@@ -1,0 +1,39 @@
+{
+  "name": "@progress-graph/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1",
+    "@progress-graph/core": "workspace:*",
+    "drizzle-orm": "^0.45",
+    "jose": "^6",
+    "lucide-react": "^1",
+    "next": "^16",
+    "react": "^19",
+    "react-dom": "^19",
+    "recharts": "^3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "dotenv": "^17",
+    "drizzle-kit": "^0.31",
+    "postcss": "^8",
+    "tailwindcss": "^4",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

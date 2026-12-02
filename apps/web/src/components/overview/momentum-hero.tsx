@@ -1,0 +1,192 @@
+'use client';
+
+import type { AnalyticsRange, MomentumPoint } from '@progress-graph/core';
+import { Flame } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import { AXIS_TICK, DeltaPill, toneColor, TooltipCard } from '@/components/analytics/chart-parts';
+import { CADENCE_OPTIONS, RANGE_OPTIONS, useAnalytics } from '@/components/analytics/use-analytics';
+import type { CadenceFilter } from '@/components/analytics/use-analytics';
+import { ErrorNotice, PillGroup, Segmented, Skeleton } from '@/components/ui/controls';
+import { errorMessage } from '@/lib/api-client';
+import { deltaStatus, formatNumber, formatPercent, formatSigned, formatWeekdayDate, scoreTone } from '@/lib/format';
+
+type Mode = 'momentum' | 'score';
+
+function pointTooltip(point: MomentumPoint) {
+  return (
+    <TooltipCard
+      title={point.label}
+      rows={[
+        { label: 'Index', value: formatNumber(point.index, 1) },
+        {
+          label: 'Delta',
+          value: formatSigned(point.delta),
+          valueClass: point.delta > 0 ? 'text-done' : point.delta < 0 ? 'text-miss' : undefined,
+        },
+        { label: 'Completion', value: formatPercent(point.completionRate) },
+      ]}
+      footer={
+        <span className="num flex gap-3 text-xs">
+          <span><span className="text-done">✓</span> {point.doneCount}</span>
+          <span><span className="text-semi">◐</span> {point.semiDoneCount}</span>
+          <span><span className="text-miss">✕</span> {point.notDoneCount}</span>
+          {point.pendingCount ? <span>· {point.pendingCount} pending</span> : null}
+        </span>
+      }
+    />
+  );
+}
+
+export function MomentumHero({ today }: { today: string }) {
+  const [mode, setMode] = useState<Mode>('momentum');
+  const [range, setRange] = useState<AnalyticsRange>('30d');
+  const [cadence, setCadence] = useState<CadenceFilter>('all');
+  const { data, error, isLoading, isRefreshing, reload } = useAnalytics(range, cadence, today);
+
+  const summary = data?.summary;
+  const points = data?.points ?? [];
+  const indexes = points.map((point) => point.index);
+  const low = Math.min(100, ...indexes);
+  const high = Math.max(100, ...indexes);
+  const pad = Math.max(4, (high - low) * 0.15);
+  const domain: [number, number] = [Math.floor(low - pad), Math.ceil(high + pad)];
+  const scoredPoints = points.filter((point) => point.completionRate !== null).length;
+
+  return (
+    <section aria-labelledby="momentum-heading" className="pt-2">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-[13px] font-medium text-ink-2">{formatWeekdayDate(today)}</p>
+          <h1 id="momentum-heading" className="mt-0.5 text-[28px] font-bold leading-tight tracking-[-0.025em] md:text-[32px]">
+            {mode === 'momentum' ? 'Momentum' : 'Period score'}
+          </h1>
+        </div>
+        <Segmented<Mode>
+          label="Chart metric"
+          value={mode}
+          onChange={setMode}
+          options={[{ value: 'momentum', label: 'Momentum' }, { value: 'score', label: 'Period score' }]}
+        />
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-end gap-x-4 gap-y-2">
+        {summary ? (
+          <>
+            <p className="num text-[52px] font-bold leading-none tracking-[-0.04em] md:text-[60px]" aria-live="polite">
+              {mode === 'momentum' ? formatNumber(summary.currentIndex, 1) : (
+                <>
+                  {formatNumber(summary.avgCompletionRate, 0)}
+                  <span className="ml-0.5 text-[28px] font-semibold text-ink-2">%</span>
+                </>
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pb-1.5">
+              <DeltaPill delta={summary.netDelta} status={deltaStatus(summary.netDelta)} />
+              {summary.streakDays > 0 ? (
+                <span className="num inline-flex h-7 items-center gap-1 rounded-full bg-subtle px-2.5 text-[13px] font-semibold">
+                  <Flame className="size-3.5" aria-hidden /> {summary.streakDays}-day streak
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <Skeleton className="h-[60px] w-56" />
+        )}
+      </div>
+      <p className="mt-2 text-[13px] text-ink-2">
+        {mode === 'momentum'
+          ? '100 = start of range. Done adds the goal weight, Miss subtracts it.'
+          : 'Weighted completion per period. 80%+ is on track.'}
+      </p>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <PillGroup<AnalyticsRange> label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+        <PillGroup<CadenceFilter> label="Cadence" size="sm" value={cadence} onChange={setCadence} options={CADENCE_OPTIONS} />
+      </div>
+
+      <div className="relative mt-4 h-[260px] md:h-[300px]" aria-busy={isLoading || isRefreshing}>
+        {error && !data ? (
+          <div className="flex h-full items-center"><ErrorNotice message={errorMessage(error)} onRetry={() => void reload()} /></div>
+        ) : isLoading ? (
+          <Skeleton className="h-full w-full rounded-2xl" />
+        ) : points.length === 0 ? (
+          <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-line text-sm text-ink-2">
+            Add a goal and check in to start your graph.
+          </div>
+        ) : (
+          <>
+            <ResponsiveContainer width="100%" height="100%">
+              {mode === 'momentum' ? (
+                <AreaChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: -12 }}>
+                  <CartesianGrid vertical={false} stroke="var(--pg-grid)" />
+                  <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={28} tickMargin={10} />
+                  <YAxis domain={domain} tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} allowDecimals={false} />
+                  <ReferenceLine
+                    y={100}
+                    stroke="var(--pg-ink-3)"
+                    strokeDasharray="4 4"
+                    label={{ value: '100', position: 'insideTopRight', fill: 'var(--pg-ink-2)', fontSize: 11 }}
+                  />
+                  <Tooltip
+                    cursor={{ stroke: 'var(--pg-line-strong)', strokeWidth: 1 }}
+                    content={({ active, payload }) => (active && payload?.[0] ? pointTooltip(payload[0].payload as MomentumPoint) : null)}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="index"
+                    stroke="var(--pg-ink)"
+                    strokeWidth={2}
+                    fill="var(--pg-chart-area)"
+                    fillOpacity={1}
+                    dot={false}
+                    activeDot={{ r: 5, fill: 'var(--pg-ink)', stroke: 'var(--pg-canvas)', strokeWidth: 2 }}
+                    animationDuration={500}
+                  />
+                </AreaChart>
+              ) : (
+                <BarChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: -12 }} barCategoryGap="18%">
+                  <CartesianGrid vertical={false} stroke="var(--pg-grid)" />
+                  <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={28} tickMargin={10} />
+                  <YAxis
+                    domain={[0, 100]}
+                    ticks={[0, 50, 80, 100]}
+                    tick={AXIS_TICK}
+                    tickLine={false}
+                    axisLine={false}
+                    width={44}
+                    tickFormatter={(value: number) => `${value}%`}
+                  />
+                  <ReferenceLine y={80} stroke="var(--pg-ink-3)" strokeDasharray="4 4" />
+                  <Tooltip
+                    cursor={{ fill: 'var(--pg-subtle)' }}
+                    content={({ active, payload }) => (active && payload?.[0] ? pointTooltip(payload[0].payload as MomentumPoint) : null)}
+                  />
+                  <Bar dataKey="completionRate" radius={[4, 4, 0, 0]} maxBarSize={28} animationDuration={500}>
+                    {points.map((point) => (
+                      <Cell key={point.periodKey} fill={toneColor(scoreTone(point.completionRate))} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              )}
+            </ResponsiveContainer>
+            {mode === 'score' && scoredPoints === 0 ? (
+              <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-ink-2">
+                No scored periods in this range yet.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      {mode === 'score' ? (
+        <ul className="mt-3 flex flex-wrap gap-4 text-xs text-ink-2" aria-label="Legend">
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-done" aria-hidden />≥ 80% on track</li>
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-semi" aria-hidden />50–79% partial</li>
+          <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-miss" aria-hidden />&lt; 50% off track</li>
+        </ul>
+      ) : null}
+    </section>
+  );
+}

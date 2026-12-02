@@ -1,0 +1,492 @@
+/** Shared primitives: flat hairline layout, Uber primary buttons, tactile pills. */
+import type { LucideIcon } from 'lucide-react-native';
+import { ChevronRight, X } from 'lucide-react-native';
+import type { ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import type { StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { haptics } from '../lib/haptics';
+import { useTheme } from '../lib/theme';
+
+export const GUTTER = 20;
+
+type Variant = 'hero' | 'title' | 'heading' | 'body' | 'strong' | 'label' | 'caption';
+
+const TYPE: Record<Variant, TextStyle> = {
+  hero: { fontSize: 48, lineHeight: 56, fontWeight: '700', letterSpacing: -1.4 },
+  title: { fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6 },
+  heading: { fontSize: 21, lineHeight: 27, fontWeight: '700', letterSpacing: -0.3 },
+  body: { fontSize: 15, lineHeight: 21 },
+  strong: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  caption: { fontSize: 12, lineHeight: 16 },
+};
+
+export function T({
+  variant = 'body',
+  muted,
+  color,
+  style,
+  ...rest
+}: TextProps & { variant?: Variant; muted?: boolean; color?: string }) {
+  const { colors } = useTheme();
+  const secondary = muted ?? (variant === 'label' || variant === 'caption');
+  return (
+    <Text
+      {...rest}
+      style={[
+        TYPE[variant],
+        { color: color ?? (secondary ? colors.ink2 : colors.ink), fontVariant: ['tabular-nums'] },
+        style,
+      ]}
+    />
+  );
+}
+
+export function Divider({ inset = 0 }: { inset?: number }) {
+  const { colors } = useTheme();
+  return <View style={{ height: 1, backgroundColor: colors.hairline, marginLeft: inset }} />;
+}
+
+export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.row, style]}>{children}</View>;
+}
+
+export function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <View style={{ paddingTop: 28 }}>
+      <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, marginBottom: 12 }}>
+        <T variant="heading" accessibilityRole="header" style={{ flexShrink: 1 }}>
+          {title}
+        </T>
+        {action}
+      </Row>
+      {children}
+    </View>
+  );
+}
+
+interface ButtonProps {
+  label: string;
+  onPress: () => void;
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  icon?: LucideIcon;
+  loading?: boolean;
+  disabled?: boolean;
+  small?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  icon: Icon,
+  loading,
+  disabled,
+  small,
+  style,
+}: ButtonProps) {
+  const { colors } = useTheme();
+  const ink = variant === 'primary' ? colors.onPrimary : variant === 'danger' ? colors.miss : colors.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      disabled={disabled || loading}
+      onPress={onPress}
+      hitSlop={small ? 6 : 0}
+      style={({ pressed }) => [
+        styles.button,
+        { height: small ? 36 : 50, paddingHorizontal: small ? 14 : 20 },
+        variant === 'primary' && { backgroundColor: colors.primary },
+        variant === 'secondary' && { borderWidth: 1, borderColor: colors.strong, backgroundColor: colors.raised },
+        { opacity: disabled ? 0.4 : pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={ink} />
+      ) : (
+        <>
+          {Icon ? <Icon size={small ? 15 : 18} color={ink} strokeWidth={2.2} /> : null}
+          <Text style={{ color: ink, fontSize: small ? 13 : 15, fontWeight: '600' }}>{label}</Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+export function IconButton({
+  icon: Icon,
+  label,
+  onPress,
+  size = 44,
+  color,
+  fill,
+  plain,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onPress: () => void;
+  size?: number;
+  color?: string;
+  fill?: string;
+  /** No circular background. */
+  plain?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.center,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: plain ? 'transparent' : colors.sunken,
+          opacity: pressed ? 0.6 : 1,
+        },
+      ]}
+    >
+      <Icon size={Math.round(size * 0.45)} color={color ?? colors.ink} fill={fill ?? 'none'} strokeWidth={2} />
+    </Pressable>
+  );
+}
+
+/** Airbnb-style raised filter pill; the selected one reads as pressed in. */
+export function Pill({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const { colors, shadow } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={() => {
+        haptics.select();
+        onPress();
+      }}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.pill,
+        selected
+          ? { backgroundColor: colors.sunken, borderColor: colors.ink, borderWidth: 1.5 }
+          : [shadow, { elevation: 3, backgroundColor: colors.raised, borderColor: colors.hairline }],
+        { transform: [{ scale: pressed ? 0.96 : 1 }] },
+      ]}
+    >
+      <Text style={{ color: colors.ink, fontSize: 13, fontWeight: selected ? '700' : '500' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function PillRow<Value extends string>({
+  options,
+  value,
+  onChange,
+  inset = GUTTER,
+}: {
+  options: ReadonlyArray<{ value: Value; label: string }>;
+  value: Value;
+  onChange: (value: Value) => void;
+  inset?: number;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      // Vertical padding leaves room for the pill shadows.
+      contentContainerStyle={{ gap: 10, paddingHorizontal: inset, paddingVertical: 8 }}
+    >
+      {options.map((option) => (
+        <Pill
+          key={option.value}
+          label={option.label}
+          selected={option.value === value}
+          onPress={() => onChange(option.value)}
+        />
+      ))}
+    </ScrollView>
+  );
+}
+
+export function Segmented<Value extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: ReadonlyArray<{ value: Value; label: string }>;
+  value: Value;
+  onChange: (value: Value) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.segmented, { backgroundColor: colors.sunken }]}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => {
+              haptics.select();
+              onChange(option.value);
+            }}
+            style={[styles.segment, selected && { backgroundColor: colors.primary }]}
+          >
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 13, fontWeight: '600', color: selected ? colors.onPrimary : colors.ink2 }}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Field({ label, style, ...props }: TextInputProps & { label?: string }) {
+  const { colors, mode } = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      {label ? <T variant="label">{label}</T> : null}
+      <TextInput
+        accessibilityLabel={label ?? props.placeholder}
+        placeholderTextColor={colors.ink3}
+        selectionColor={colors.ink}
+        cursorColor={colors.ink}
+        keyboardAppearance={mode}
+        {...props}
+        style={[
+          styles.input,
+          { borderColor: colors.strong, color: colors.ink },
+          props.multiline && { height: undefined, minHeight: 96, paddingTop: 12, textAlignVertical: 'top' },
+          style,
+        ]}
+      />
+    </View>
+  );
+}
+
+export function ProgressBar({
+  percent,
+  color,
+  height = 8,
+}: {
+  percent: number;
+  color?: string;
+  height?: number;
+}) {
+  const { colors } = useTheme();
+  const width = Math.max(0, Math.min(100, percent));
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(width) }}
+      style={{ height, borderRadius: height / 2, backgroundColor: colors.sunken, overflow: 'hidden' }}
+    >
+      <View style={{ width: `${width}%`, height, borderRadius: height / 2, backgroundColor: color ?? colors.ink }} />
+    </View>
+  );
+}
+
+export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
+  const { colors } = useTheme();
+  const shape = { width: size, height: size, borderRadius: size / 2 };
+  if (uri) return <Image source={{ uri }} style={shape} accessibilityIgnoresInvertColors />;
+  return (
+    <View style={[styles.center, shape, { backgroundColor: colors.sunken }]}>
+      <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colors.ink }}>
+        {(name?.trim()[0] ?? '·').toUpperCase()}
+      </Text>
+    </View>
+  );
+}
+
+/** A settings-style row with a leading icon, as on the Airbnb profile screen. */
+export function ListRow({
+  icon: Icon,
+  title,
+  detail,
+  onPress,
+  right,
+  color,
+}: {
+  icon?: LucideIcon;
+  title: string;
+  detail?: string;
+  onPress?: () => void;
+  right?: ReactNode;
+  color?: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      android_ripple={{ color: colors.hairline }}
+      style={styles.listRow}
+    >
+      {Icon ? <Icon size={23} color={color ?? colors.ink} strokeWidth={1.8} /> : null}
+      <View style={{ flex: 1 }}>
+        <T style={{ fontSize: 16 }} color={color}>
+          {title}
+        </T>
+        {detail ? <T variant="caption">{detail}</T> : null}
+      </View>
+      {right ?? (onPress ? <ChevronRight size={20} color={colors.ink2} /> : null)}
+    </Pressable>
+  );
+}
+
+export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
+  return (
+    <View style={{ alignItems: 'center', gap: 12, paddingVertical: 28, paddingHorizontal: GUTTER }}>
+      <T muted style={{ textAlign: 'center' }}>
+        {text}
+      </T>
+      {action}
+    </View>
+  );
+}
+
+export function ErrorBanner({ message, onRetry }: { message: string | null; onRetry?: () => void }) {
+  const { colors } = useTheme();
+  if (!message) return null;
+  return (
+    <Row
+      style={{
+        gap: 12,
+        marginHorizontal: GUTTER,
+        marginVertical: 8,
+        padding: 12,
+        borderRadius: 12,
+        backgroundColor: colors.missSoft,
+      }}
+    >
+      <T variant="label" color={colors.miss} style={{ flex: 1 }} accessibilityRole="alert">
+        {message}
+      </T>
+      {onRetry ? <Button small variant="secondary" label="Retry" onPress={onRetry} /> : null}
+    </Row>
+  );
+}
+
+export function Loading() {
+  const { colors } = useTheme();
+  return <ActivityIndicator style={{ paddingVertical: 40 }} color={colors.ink} />;
+}
+
+/** Bottom sheet used by every editor. `full` takes the whole screen for lists. */
+export function Sheet({
+  visible,
+  title,
+  onClose,
+  children,
+  footer,
+  full,
+  scroll = true,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  full?: boolean;
+  /** Turn off when the content brings its own list. */
+  scroll?: boolean;
+}) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <View style={[styles.backdrop, { paddingTop: insets.top + 8 }]}>
+          <Pressable style={{ flex: full ? 0 : 1 }} accessibilityLabel="Close" onPress={onClose} />
+          <View
+            style={[
+              styles.sheet,
+              { backgroundColor: colors.sheet, borderColor: colors.hairline },
+              full ? { flex: 1 } : { maxHeight: '92%' },
+            ]}
+          >
+            <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+              <T variant="heading" style={{ flex: 1 }} numberOfLines={1}>
+                {title}
+              </T>
+              <IconButton icon={X} label="Close" size={36} onPress={onClose} />
+            </Row>
+            <Divider />
+            {scroll ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                style={{ flexGrow: full ? 1 : 0 }}
+                contentContainerStyle={{ padding: GUTTER, gap: 16 }}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              <View style={{ flex: 1 }}>{children}</View>
+            )}
+            <View style={{ paddingBottom: insets.bottom }}>
+              {footer ? (
+                <>
+                  <Divider />
+                  <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>{footer}</View>
+                </>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10 },
+  pill: {
+    height: 38,
+    minWidth: 52,
+    paddingHorizontal: 16,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmented: { flexDirection: 'row', borderRadius: 999, padding: 3 },
+  segment: { flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: GUTTER, paddingVertical: 16 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderBottomWidth: 0 },
+});

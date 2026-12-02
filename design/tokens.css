@@ -1,0 +1,211 @@
+/* ==========================================================================
+   Progress Graph — Design Tokens  v1.0
+   Airbnb warmth (light) × Uber precision (dark).
+   Import once at the app root:   @import "../../design/tokens.css";
+   Dark mode: add class="dark" to <html>. Everything below is a CSS custom
+   property; components must never hard-code a hex value.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- Surfaces ---------------------------------------------------------- */
+  --pg-canvas:          #FAF9F7;  /* warm alabaster page */
+  --pg-surface:         #FFFFFF;  /* cards, sheets, nav */
+  --pg-surface-sunken:  #F3F1EE;  /* segmented-control tracks, inputs */
+  --pg-surface-hover:   #F7F5F2;  /* row hover */
+  --pg-surface-inverse: #111111;  /* tooltips, toasts */
+
+  /* ---- Lines ------------------------------------------------------------- */
+  --pg-border:          #EAE6E1;  /* 1px hairline — the default divider */
+  --pg-border-strong:   #D9D3CB;  /* inputs, focused outlines, chart baseline */
+  --pg-grid:            #F0EDE9;  /* chart gridlines (one step off surface) */
+
+  /* ---- Ink (text) — all ≥ 4.5:1 on surface, canvas AND sunken ---------- */
+  --pg-ink:             #111111;  /* primary text, numbers            18.9:1 */
+  --pg-ink-2:           #57524C;  /* secondary text                    7.7:1 */
+  --pg-ink-3:           #716A62;  /* meta, axis labels, captions  5.3:1 (4.7 on sunken) */
+  --pg-ink-inverse:     #FFFFFF;  /* text on --pg-surface-inverse */
+
+  /* ---- Action ------------------------------------------------------------ */
+  --pg-primary:         #111111;  /* monochrome primary button */
+  --pg-primary-hover:   #2A2A2A;
+  --pg-primary-ink:     #FFFFFF;
+  --pg-focus:           #111111;  /* focus ring color (2px, 2px offset) */
+
+  /* ---- Semantic: Done / Climbing ---------------------------------------- */
+  --pg-done:            #10B981;  /* marks, dots, icon fills */
+  --pg-done-ink:        #047857;  /* text on surface / soft            5.5:1 */
+  --pg-done-soft:       #E8F6EF;  /* selected-state wash */
+  --pg-done-line:       #A7E3C8;  /* selected-state hairline */
+
+  /* ---- Semantic: Semi-done / Steady ------------------------------------- */
+  --pg-semi:            #F59E0B;
+  --pg-semi-ink:        #A24B05;  /*                                    5.9:1 */
+  --pg-semi-soft:       #FDF3E2;
+  --pg-semi-line:       #F6D59B;
+
+  /* ---- Semantic: Not done / Declining / Over-budget --------------------- */
+  --pg-miss:            #E11D48;
+  --pg-miss-ink:        #BE123C;  /*                                    6.3:1 */
+  --pg-miss-soft:       #FCEBEE;
+  --pg-miss-line:       #F5B5C3;
+
+  /* ---- Data viz ---------------------------------------------------------- */
+  --pg-chart-line:      #111111;  /* the hero curve is ink, not color */
+  --pg-chart-area:      rgba(17, 17, 17, 0.05);  /* flat wash, never a gradient */
+  --pg-chart-ref:       #CFC8BF;  /* 100-base reference line */
+  --pg-chart-track:     #EFECE8;  /* unfilled meter track */
+  --pg-chart-muted:     #C9C2BA;  /* de-emphasised sparkline / prior period */
+
+  /* ---- Typography -------------------------------------------------------- */
+  --pg-font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pg-font-text:    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pg-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /*            size / line-height / tracking / weight                       */
+  --pg-text-hero:      56px;  --pg-lh-hero: 60px;  --pg-tr-hero: -0.035em;  /* 700, display */
+  --pg-text-display:   40px;  --pg-lh-display: 44px; --pg-tr-display: -0.03em; /* 700, display */
+  --pg-text-title:     28px;  --pg-lh-title: 34px; --pg-tr-title: -0.02em;  /* 700, display */
+  --pg-text-heading:   20px;  --pg-lh-heading: 28px; --pg-tr-heading: -0.012em; /* 650, display */
+  --pg-text-subhead:   16px;  --pg-lh-subhead: 24px; --pg-tr-subhead: -0.006em; /* 600, text */
+  --pg-text-body:      15px;  --pg-lh-body: 22px;  /* 400, text */
+  --pg-text-small:     13px;  --pg-lh-small: 18px; /* 500, text */
+  --pg-text-caption:   12px;  --pg-lh-caption: 16px; /* 500, text */
+  --pg-text-overline:  11px;  --pg-lh-overline: 14px; --pg-tr-overline: 0.08em; /* 600, upper */
+
+  /* ---- Spacing (4px grid) ----------------------------------------------- */
+  --pg-space-0_5: 2px;
+  --pg-space-1:   4px;
+  --pg-space-2:   8px;
+  --pg-space-3:  12px;
+  --pg-space-4:  16px;
+  --pg-space-5:  20px;
+  --pg-space-6:  24px;
+  --pg-space-8:  32px;
+  --pg-space-10: 40px;
+  --pg-space-12: 48px;
+  --pg-space-16: 64px;
+  --pg-space-20: 80px;
+
+  /* ---- Radii ------------------------------------------------------------- */
+  --pg-radius-xs:    6px;   /* chips inside cards, tooltip */
+  --pg-radius-sm:   10px;   /* inputs, small buttons */
+  --pg-radius-md:   14px;   /* list rows, inner tiles */
+  --pg-radius-lg:   16px;   /* cards (compact / mobile) */
+  --pg-radius-xl:   20px;   /* cards (desktop), hero chart */
+  --pg-radius-2xl:  28px;   /* sheets, Android widgets */
+  --pg-radius-pill: 999px;  /* tabs, toggles, pills */
+
+  /* ---- Hairline ---------------------------------------------------------- */
+  --pg-hairline: 1px solid var(--pg-border);
+
+  /* ---- Elevation (warm-tinted, never grey) ------------------------------ */
+  --pg-shadow-xs: 0 1px 2px rgba(41, 28, 14, 0.05);
+  --pg-shadow-sm: 0 1px 2px rgba(41, 28, 14, 0.04), 0 2px 8px rgba(41, 28, 14, 0.04);
+  --pg-shadow-md: 0 1px 2px rgba(41, 28, 14, 0.04), 0 8px 24px rgba(41, 28, 14, 0.06);
+  --pg-shadow-lg: 0 2px 4px rgba(41, 28, 14, 0.04), 0 16px 48px rgba(41, 28, 14, 0.10);
+  --pg-shadow-thumb: 0 1px 2px rgba(41, 28, 14, 0.08), 0 2px 6px rgba(41, 28, 14, 0.06);
+
+  /* ---- Motion ------------------------------------------------------------ */
+  --pg-ease-standard:   cubic-bezier(0.2, 0, 0, 1);      /* most UI */
+  --pg-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);    /* entrances, chart draw */
+  --pg-ease-in:         cubic-bezier(0.4, 0, 1, 1);       /* exits */
+  --pg-ease-tap:        cubic-bezier(0.34, 1.4, 0.64, 1); /* selector thumb settle */
+  --pg-dur-instant: 90ms;   /* press feedback */
+  --pg-dur-fast:   150ms;   /* hover, color */
+  --pg-dur-base:   220ms;   /* toggles, selector thumb */
+  --pg-dur-slow:   360ms;   /* sheets, panels */
+  --pg-dur-chart:  600ms;   /* chart re-draw / morph */
+
+  /* ---- Layout ------------------------------------------------------------ */
+  --pg-content-max: 1120px;
+  --pg-topbar-h:      64px;
+  --pg-bottomnav-h:   64px;  /* + env(safe-area-inset-bottom) */
+  --pg-tap-min:       44px;
+
+  /* ---- Framework aliases (shadcn / Tailwind v4 compatible) --------------- */
+  --background:          var(--pg-canvas);
+  --foreground:          var(--pg-ink);
+  --card:                var(--pg-surface);
+  --card-foreground:     var(--pg-ink);
+  --popover:             var(--pg-surface);
+  --popover-foreground:  var(--pg-ink);
+  --primary:             var(--pg-primary);
+  --primary-foreground:  var(--pg-primary-ink);
+  --secondary:           var(--pg-surface-sunken);
+  --secondary-foreground:var(--pg-ink);
+  --muted:               var(--pg-surface-sunken);
+  --muted-foreground:    var(--pg-ink-3);
+  --accent:              var(--pg-surface-hover);
+  --accent-foreground:   var(--pg-ink);
+  --destructive:         var(--pg-miss);
+  --border:              var(--pg-border);
+  --input:               var(--pg-border-strong);
+  --ring:                var(--pg-focus);
+  --radius:              var(--pg-radius-lg);
+  --success:             var(--pg-done);
+  --warning:             var(--pg-semi);
+}
+
+/* ==========================================================================
+   Dark — Uber obsidian. Selected values, not an automatic inversion.
+   ========================================================================== */
+.dark {
+  color-scheme: dark;
+
+  --pg-canvas:          #0A0A0B;
+  --pg-surface:         #141416;
+  --pg-surface-sunken:  #1C1C1F;
+  --pg-surface-hover:   #19191C;
+  --pg-surface-inverse: #F7F7F5;
+
+  --pg-border:          #232327;
+  --pg-border-strong:   #34343A;
+  --pg-grid:            #1D1D21;
+
+  --pg-ink:             #F7F7F5;  /* 17.2:1 on surface */
+  --pg-ink-2:           #AFAFAA;  /*  8.4:1 */
+  --pg-ink-3:           #8E8E87;  /*  5.6:1 (5.2 on sunken) */
+  --pg-ink-inverse:     #0A0A0B;
+
+  --pg-primary:         #FFFFFF;
+  --pg-primary-hover:   #E8E8E4;
+  --pg-primary-ink:     #0A0A0B;
+  --pg-focus:           #F7F7F5;
+
+  --pg-done:            #10B981;
+  --pg-done-ink:        #34D399;
+  --pg-done-soft:       #0E2A20;
+  --pg-done-line:       #165C42;
+
+  --pg-semi:            #F59E0B;
+  --pg-semi-ink:        #FBBF24;
+  --pg-semi-soft:       #2C2210;
+  --pg-semi-line:       #6A4A0F;
+
+  --pg-miss:            #F43F5E;  /* one step lighter for luminance on obsidian */
+  --pg-miss-ink:        #FB7185;
+  --pg-miss-soft:       #2E1319;
+  --pg-miss-line:       #6E2232;
+
+  --pg-chart-line:      #F7F7F5;
+  --pg-chart-area:      rgba(247, 247, 245, 0.06);
+  --pg-chart-ref:       #3A3A40;
+  --pg-chart-track:     #232327;
+  --pg-chart-muted:     #45454C;
+
+  --pg-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --pg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  --pg-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --pg-shadow-lg: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --pg-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Respect reduced motion globally */
+@media (prefers-reduced-motion: reduce) {
+  :root, .dark {
+    --pg-dur-instant: 0ms; --pg-dur-fast: 0ms; --pg-dur-base: 0ms;
+    --pg-dur-slow: 0ms;   --pg-dur-chart: 0ms;
+  }
+}
