@@ -8,8 +8,6 @@ on:
       - 'apps/mobile/**'
       - 'packages/core/**'
       - '.github/workflows/android-apk-release.yml'
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       api_url:

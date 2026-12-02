@@ -19,3 +19,5 @@ coverage/
 **/ios/DerivedData/
 **/ios/**/xcuserdata/
 **/ios/.xcode.env.local
+
+design/references/
