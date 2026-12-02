@@ -53,9 +53,7 @@ jobs:
           ls -la "${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 
       - name: Install workspace dependencies
-        run: |
-          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
-          pnpm install --no-frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Typecheck core and mobile
         run: |
