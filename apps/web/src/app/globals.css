@@ -38,7 +38,7 @@
 .dark {
   color-scheme: dark;
   --pg-canvas: #000000;
-  --pg-surface: #121212;
+  --pg-surface: #000000;
   --pg-subtle: #1a1a1a;
   --pg-hover: #0f0f0f;
   --pg-track: #262626;

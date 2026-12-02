@@ -106,13 +106,13 @@ export default function ProfilePage() {
         </IconButton>
       </header>
 
-      <section aria-label="Account" className="flex flex-col items-center rounded-2xl border border-line px-6 py-10 text-center shadow-pop">
+      <section aria-label="Account" className="flex flex-col items-center rounded-2xl border border-line px-6 py-10 text-center shadow-pill">
         <div className="flex size-24 items-center justify-center rounded-full bg-primary text-[40px] font-bold text-primary-ink" aria-hidden>
           {user ? initials(user.name, user.email) : ''}
         </div>
         <p className="mt-5 text-[28px] font-bold leading-tight tracking-[-0.025em]">{user?.name}</p>
         <p className="mt-1 text-[15px] text-ink-2">{user?.email}</p>
-        {memberSince ? <p className="mt-0.5 text-[13px] text-ink-3">Member since {memberSince}</p> : null}
+        {memberSince ? <p className="mt-0.5 text-[13px] text-ink-2">Member since {memberSince}</p> : null}
       </section>
 
       <div className="grid grid-cols-2 gap-4">

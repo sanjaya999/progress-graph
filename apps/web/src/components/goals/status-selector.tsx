@@ -43,7 +43,7 @@ export function StatusSelector({
             title={active ? `${option.label} · tap to reset` : option.label}
             onClick={() => onChange(option.status)}
             className={cn(
-              'inline-flex items-center justify-center gap-1 rounded-full border font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.92]',
+              'inline-flex items-center justify-center gap-1 rounded-full border font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98]',
               size === 'sm' ? 'h-8 min-w-8 text-xs' : 'h-9 min-w-9 text-[13px]',
               showLabels ? 'px-3' : 'px-0',
               active ? option.active : 'border-line-strong bg-surface text-ink-2 hover:border-ink hover:text-ink',

@@ -77,7 +77,7 @@ export function Segmented<T extends string>({
             aria-checked={selected}
             onClick={() => onChange(option.value)}
             className={cn(
-              'h-8 rounded-full px-3.5 text-[13px] font-semibold transition-[background-color,color,box-shadow] duration-150',
+              'h-8 rounded-full px-3.5 text-[13px] font-semibold transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.97]',
               selected ? 'bg-surface text-ink shadow-pill' : 'text-ink-2 hover:text-ink',
             )}
           >
@@ -92,7 +92,7 @@ export function Segmented<T extends string>({
 /* ---------------------------- Fields ---------------------------- */
 
 const fieldBase =
-  'w-full rounded-xl border bg-surface px-3.5 text-[15px] text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink disabled:opacity-50';
+  'w-full rounded-xl border bg-surface px-3.5 text-base text-ink md:text-[15px] placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink disabled:opacity-50';
 
 export function Field({
   label, error, hint, children, htmlFor, className,
@@ -213,7 +213,8 @@ export function Switch({
     >
       <span
         className={cn(
-          'inline-block size-6 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-transform duration-200',
+          'inline-block size-6 rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-transform duration-200',
+          checked ? 'bg-primary-ink' : 'bg-white',
           checked ? 'translate-x-[22px]' : 'translate-x-0.5',
         )}
       />

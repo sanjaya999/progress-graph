@@ -129,7 +129,7 @@ export function SavedMealsDrawer({
                       <p className="num truncate text-[13px] text-ink-2">
                         {saved.items.length} item{saved.items.length === 1 ? '' : 's'} · {formatAmount(totals.calories, 0)} kcal · P {formatAmount(totals.protein, 0)} · C {formatAmount(totals.carbs, 0)} · F {formatAmount(totals.fat, 0)}
                       </p>
-                      <p className="mt-0.5 truncate text-xs text-ink-3">{saved.items.map((item) => item.name).join(', ')}</p>
+                      <p className="mt-0.5 truncate text-xs text-ink-2">{saved.items.map((item) => item.name).join(', ')}</p>
                     </div>
                     <Button size="sm" loading={logging === saved.id} onClick={() => void logMeal(saved)}>Log</Button>
                     <IconButton label={`Delete ${saved.name}`} size="sm" onClick={() => setDeleting(saved)} className="hover:text-miss">

@@ -78,7 +78,7 @@ export default function NutritionPage() {
 
       <MacroHero day={data} isLoading={isLoading} />
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <div className="flex flex-wrap gap-2">
         <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setLogMeal(dateKey === today ? mealForTime() : 'breakfast')}>
           Log food
         </Button>

@@ -207,7 +207,7 @@ function SearchTab({ dateKey, meal }: { dateKey: string; meal: MealType }) {
               value={custom}
               onChange={(event) => setCustom(event.target.value)}
               className={cn(
-                'num h-9 w-24 rounded-full border bg-surface px-3 text-[13px] font-semibold focus:border-ink focus:outline-none',
+                'num h-9 w-24 rounded-full border bg-surface px-3 text-base font-semibold focus:border-ink focus:outline-none sm:text-[13px]',
                 custom ? 'border-ink' : 'border-line-strong',
               )}
             />
@@ -244,7 +244,7 @@ function SearchTab({ dateKey, meal }: { dateKey: string; meal: MealType }) {
                   setCustom('');
                 }}
                 className={cn(
-                  '-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors hover:bg-hover',
+                  '-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors hover:bg-hover active:bg-subtle',
                   selected?.id === food.id && 'bg-subtle',
                 )}
               >

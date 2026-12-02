@@ -106,11 +106,11 @@ export function WaterWeight({
               value={kg}
               invalid={Boolean(error)}
               onChange={(event) => setKg(event.target.value)}
-              className="num h-11 pr-10"
+              className="num pr-10"
             />
             <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-[13px] text-ink-2">kg</span>
           </div>
-          <Button type="submit" loading={saving}>{day?.weightLog ? 'Update' : 'Log weight'}</Button>
+          <Button type="submit" size="lg" loading={saving}>{day?.weightLog ? 'Update' : 'Log weight'}</Button>
         </form>
         {error ? <p role="alert" className="mt-2 text-[13px] font-medium text-miss">{error}</p> : null}
         {day?.weightLog ? (

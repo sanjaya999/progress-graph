@@ -57,7 +57,7 @@ export function MealSections({
               </button>
             </div>
             {logs.length === 0 ? (
-              <p className="py-3.5 text-sm text-ink-3">Nothing logged</p>
+              <p className="py-3.5 text-sm text-ink-2">Nothing logged</p>
             ) : (
               <ul className="divide-y divide-line">
                 {logs.map((log) => (
