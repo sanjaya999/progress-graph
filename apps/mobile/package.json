@@ -16,6 +16,7 @@
     "@progress-graph/core": "workspace:*",
     "@react-native-async-storage/async-storage": "1.23.1",
     "expo": "~52.0.49",
+    "expo-asset": "~11.0.5",
     "expo-constants": "~17.0.8",
     "expo-file-system": "~18.0.12",
     "expo-haptics": "~14.0.1",
