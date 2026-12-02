@@ -1,4 +1,4 @@
-const { withMainActivity } = require('@expo/config-plugins');
+const { withMainActivity } = require('expo/config-plugins');
 
 const REFRESH_RATE_SNIPPET = `
     // Request the display's highest supported refresh rate (90Hz / 120Hz / 144Hz)

@@ -124,6 +124,7 @@ jobs:
       - name: Build Release APK with Gradle
         working-directory: apps/mobile/android
         env:
+          NODE_ENV: production
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
           EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
