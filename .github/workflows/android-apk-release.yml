@@ -62,6 +62,7 @@ jobs:
 
       - name: Hoist node_modules for Expo SDK 52 Gradle Autolinking
         run: |
+          rm -rf node_modules apps/*/node_modules packages/*/node_modules
           printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
           pnpm install --no-frozen-lockfile
 
