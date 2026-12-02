@@ -60,6 +60,11 @@ jobs:
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/mobile typecheck
 
+      - name: Hoist node_modules for Expo SDK 52 Gradle Autolinking
+        run: |
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+
       - name: Resolve Version Metadata
         id: ver
         run: |
