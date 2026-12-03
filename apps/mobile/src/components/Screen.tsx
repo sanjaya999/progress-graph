@@ -10,14 +10,19 @@ import { useTheme } from '../lib/theme';
 import { GUTTER } from '../lib/tokens';
 import { Avatar, IconButton, Row, T } from './ui';
 
-/** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
+/**
+ * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
+ * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
+ */
 export function Screen({
   title,
+  compactTitle = false,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
+  compactTitle?: boolean;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
@@ -52,7 +57,14 @@ export function Screen({
         >
           <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <T variant="title" accessibilityRole="header" numberOfLines={1}>
+              {/* Both line heights stay under the 44dp Avatar, so the row height matches on every tab. */}
+              <T
+                variant={compactTitle ? 'heading' : 'title'}
+                accessibilityRole="header"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 {title}
               </T>
             </View>
