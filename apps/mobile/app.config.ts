@@ -59,60 +59,71 @@ function prebuiltIosVersion(projectRoot: string): string | undefined {
   return /<key>CFBundleShortVersionString<\/key>\s*<string>(\d[^<]*)<\/string>/.exec(readFileSync(plist, 'utf8'))?.[1];
 }
 
-export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
-  ...config,
-  name: 'Progress Graph',
-  slug: 'progress-graph',
-  version:
-    process.env.APP_VERSION ||
-    prebuilt(projectRoot, /versionName "([^"]+)"/) ||
-    prebuiltIosVersion(projectRoot) ||
-    '1.0.0',
-  scheme: 'progressgraph',
-  orientation: 'portrait',
-  icon: './assets/icon.png',
-  // The in-app theme toggle drives the native appearance; light is the default.
-  userInterfaceStyle: 'automatic',
-  jsEngine: 'hermes',
-  newArchEnabled: false,
-  platforms: ['android', 'ios'],
-  ios: {
-    bundleIdentifier: 'com.sanjaya.progressgraph',
-    supportsTablet: true,
-    infoPlist: {
-      ITSAppUsesNonExemptEncryption: false,
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
+  const isStaging =
+    process.env.APP_VARIANT === 'staging' ||
+    prebuilt(projectRoot, /applicationId "([^"]+)"/)?.endsWith('.staging') === true;
+
+  return {
+    ...config,
+    name: isStaging ? 'Progress Graph Staging' : 'Progress Graph',
+    slug: 'progress-graph',
+    version:
+      process.env.APP_VERSION ||
+      prebuilt(projectRoot, /versionName "([^"]+)"/) ||
+      prebuiltIosVersion(projectRoot) ||
+      '1.0.0',
+    scheme: isStaging ? 'progressgraph-staging' : 'progressgraph',
+    orientation: 'portrait',
+    icon: './assets/icon.png',
+    // The in-app theme toggle drives the native appearance; light is the default.
+    userInterfaceStyle: 'automatic',
+    jsEngine: 'hermes',
+    newArchEnabled: false,
+    platforms: ['android', 'ios'],
+    extra: {
+      ...config.extra,
+      appVariant: isStaging ? 'staging' : 'production',
     },
-  },
-  android: {
-    package: 'com.sanjaya.progressgraph',
-    versionCode: Number(
-      process.env.ANDROID_VERSION_CODE || prebuilt(projectRoot, /versionCode (\d+)/) || 1,
-    ),
-    // Lets the in-app updater hand a downloaded APK to Android's installer.
-    permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
-    adaptiveIcon: {
-      foregroundImage: './assets/adaptive-icon.png',
-      monochromeImage: './assets/adaptive-icon.png',
-      backgroundColor: '#000000',
-    },
-  },
-  plugins: [
-    'expo-router',
-    'expo-secure-store',
-    [
-      'expo-splash-screen',
-      {
-        image: './assets/splash-icon.png',
-        imageWidth: 140,
-        backgroundColor: '#FFFFFF',
-        dark: { image: './assets/splash-icon-dark.png', backgroundColor: '#000000' },
+    ios: {
+      bundleIdentifier: isStaging ? 'com.sanjaya.progressgraph.staging' : 'com.sanjaya.progressgraph',
+      supportsTablet: true,
+      infoPlist: {
+        ITSAppUsesNonExemptEncryption: false,
+        CADisableMinimumFrameDurationOnPhone: true,
       },
+    },
+    android: {
+      package: isStaging ? 'com.sanjaya.progressgraph.staging' : 'com.sanjaya.progressgraph',
+      versionCode: Number(
+        process.env.ANDROID_VERSION_CODE || prebuilt(projectRoot, /versionCode (\d+)/) || 1,
+      ),
+      // Lets the in-app updater hand a downloaded APK to Android's installer.
+      permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      adaptiveIcon: {
+        foregroundImage: './assets/adaptive-icon.png',
+        monochromeImage: './assets/adaptive-icon.png',
+        backgroundColor: '#000000',
+      },
+    },
+    plugins: [
+      'expo-router',
+      'expo-secure-store',
+      [
+        'expo-splash-screen',
+        {
+          image: './assets/splash-icon.png',
+          imageWidth: 140,
+          backgroundColor: '#FFFFFF',
+          dark: { image: './assets/splash-icon-dark.png', backgroundColor: '#000000' },
+        },
+      ],
+      [
+        'expo-notifications',
+        { icon: './assets/notification-icon.png', color: '#222222', defaultChannel: 'reminders' },
+      ],
+      ['react-native-android-widget', widgets],
+      './plugins/withHighRefreshRate',
     ],
-    [
-      'expo-notifications',
-      { icon: './assets/notification-icon.png', color: '#222222', defaultChannel: 'reminders' },
-    ],
-    ['react-native-android-widget', widgets],
-    './plugins/withHighRefreshRate',
-  ],
-});
+  };
+};

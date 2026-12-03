@@ -1,9 +1,31 @@
 /** Bottom drawer motion shared by `Sheet`, `ModalScreen` and the changelog. */
 
-/** A little slower than the OS modal slide, decelerating into place. */
-export const DRAWER_OPEN_MS = 380;
-/** Quicker on the way out, accelerating away. */
-export const DRAWER_CLOSE_MS = 260;
+export interface DrawerSpring {
+  stiffness: number;
+  damping: number;
+  mass: number;
+  overshootClamping: true;
+}
+
+/**
+ * Critically damped springs so React Native's native `SpringAnimation` steps on
+ * every 120Hz/144Hz Choreographer vsync (unlike `Animated.timing`, whose
+ * `FrameBasedAnimationDriver` quantizes frames at 60fps).
+ */
+export const DRAWER_OPEN_SPRING: DrawerSpring = {
+  stiffness: 170,
+  damping: 26,
+  mass: 1,
+  overshootClamping: true,
+};
+
+/** Quicker critically damped spring on dismiss, zero bounce. */
+export const DRAWER_CLOSE_SPRING: DrawerSpring = {
+  stiffness: 260,
+  damping: 32,
+  mass: 1,
+  overshootClamping: true,
+};
 
 export type DrawerPhase = 'open' | 'closing' | 'closed';
 export type DrawerEvent = 'show' | 'dismiss' | 'settled';

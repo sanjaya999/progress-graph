@@ -69,6 +69,7 @@ progress-graph/
    - **Dark Mode**: True `#000000` obsidian canvas, `#FFFFFF` primary ink, `#A1A1AA` secondary ink, `#262626` hairlines.
    - **Color Discipline**: Monochrome structure; reserve semantic colors strictly for real progress/decline data (`#008A05`/`#22C55E` done/climbing, `#D97706`/`#F59E0B` semi/steady, `#C13515`/`#EF4444` miss/declining).
    - **Precision & Feel**: Strict `tabular-nums` on every metric, consistent radii (`12px` / `16px` / `9999px`), crisp tactile press states (`active:scale-[0.98]` / native haptics), edge-to-edge 4-tab bottom nav on mobile/Android.
+   - **120Hz Mobile Animation Rule**: Always use critically damped `Animated.spring` (`useNativeDriver: true`) — never `Animated.timing` — for mobile UI animations, because React Native 0.76's `FrameBasedAnimationDriver` quantizes `Animated.timing` to 60fps whereas `SpringAnimation` steps on every native 120Hz/144Hz vsync.
 
 ---
 
