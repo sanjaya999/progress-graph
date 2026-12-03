@@ -3,6 +3,7 @@
 import type { AnalyticsRange, MomentumPoint } from '@progress-graph/core';
 import Link from 'next/link';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -155,9 +156,11 @@ export function ScoreLegend() {
 }
 
 export function MomentumHero({
-  today, collections, collectionId, onCollectionChange, onNewCollection,
+  today, collections, collectionId, onCollectionChange, onNewCollection, dateControl,
 }: {
   today: string;
+  /** Replaces the static date eyebrow (e.g. with a calendar date picker). */
+  dateControl?: ReactNode;
   collections: CollectionWithSummary[];
   collectionId: string;
   onCollectionChange: (id: string) => void;
@@ -176,7 +179,7 @@ export function MomentumHero({
     <section aria-labelledby="momentum-heading" className="pt-2">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[13px] font-medium text-ink-2">{formatWeekdayDate(today)}</p>
+          {dateControl ?? <p className="text-[13px] font-medium text-ink-2">{formatWeekdayDate(today)}</p>}
           <h1 id="momentum-heading" className="mt-0.5 flex items-center gap-2.5 text-[28px] font-bold leading-tight tracking-[-0.025em] md:text-[32px]">
             {selected ? <ColorDot color={selected.color} className="size-3" /> : null}
             <span className="truncate">{selected ? selected.name : mode === 'momentum' ? 'Momentum' : 'Period score'}</span>

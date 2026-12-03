@@ -5,6 +5,8 @@ import { BookOpen, Flame, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { CalorieChart, WeightChart } from '@/components/analytics/analytics-charts';
+import { AsOfPicker, LIVE_AS_OF, asOfAnchor, asOfWindow } from '@/components/analytics/as-of-picker';
+import type { AsOfState } from '@/components/analytics/as-of-picker';
 import { DeltaPill } from '@/components/analytics/chart-parts';
 import {
   CollectionComparison, ConsistencyHeatmap, OutcomeBreakdown, WeekdayPatternChart,
@@ -19,6 +21,7 @@ import { usePreferences } from '@/components/providers/preferences-provider';
 import {
   EmptyState, ErrorNotice, PillGroup, ProgressBar, SectionHeader, Segmented, Skeleton,
 } from '@/components/ui/controls';
+import { formatPillDate, formatRangeLabel } from '@/components/ui/calendar-math';
 import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import {
@@ -44,9 +47,12 @@ export default function AnalyticsPage() {
   const [range, setRange] = useState<AnalyticsRange>('30d');
   const [mode, setMode] = useState<ChartMode>('momentum');
   const [collectionId, setCollectionId] = useState<string>(ALL_COLLECTIONS);
+  const [asOf, setAsOf] = useState<AsOfState>(LIVE_AS_OF);
+  const anchor = asOfAnchor(asOf, today);
+  const dataWindow = asOfWindow(anchor, range);
   const { collections } = useCollections(today);
   const selected = collections.find((collection) => collection.id === collectionId) ?? null;
-  const { data, error, isLoading, reload } = useAnalytics(range, 'all', today, selected?.id);
+  const { data, error, isLoading, reload } = useAnalytics(range, 'all', anchor, selected?.id);
 
   const summary = data?.summary;
   const trend = data?.nutritionTrend ?? [];
@@ -72,8 +78,17 @@ export default function AnalyticsPage() {
               {selected ? 'One collection, every angle.' : preferences.nutritionEnabled ? 'Goals, fuel and body in one honest view.' : 'Every goal combined, from every angle.'}
             </p>
           </div>
-          <PillGroup<AnalyticsRange> label="Range" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <AsOfPicker value={asOf} onChange={setAsOf} range={range} onRangeChange={setRange} today={today} />
+            <span className="hidden h-5 w-px bg-line sm:block" aria-hidden />
+            <PillGroup<AnalyticsRange> label="Range" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          </div>
         </div>
+        {asOf.day !== null ? (
+          <p className="num -mt-1 text-[13px] text-ink-2" aria-live="polite">
+            {dataWindow ? <>Showing <span className="font-semibold text-ink">{formatRangeLabel(dataWindow)}</span></> : <>All history through <span className="font-semibold text-ink">{formatPillDate(anchor, today)}</span></>}
+          </p>
+        ) : null}
         {collections.length ? (
           <CollectionPills
             collections={collections}

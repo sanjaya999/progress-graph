@@ -1,13 +1,18 @@
 import type { AnalyticsRange, CadenceBreakdown, WeekdayPatternPoint } from '@progress-graph/core';
+import { Calendar } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { CalendarModal } from '../../src/components/CalendarModal';
 import { BarChart, LineChart } from '../../src/components/charts';
 import { Screen } from '../../src/components/Screen';
-import { Divider, EmptyState, ErrorBanner, GUTTER, Loading, PillRow, Row, Section, T } from '../../src/components/ui';
+import { Divider, EmptyState, ErrorBanner, GUTTER, Loading, Pill, PillRow, Row, Section, T } from '../../src/components/ui';
 import { CollectionBars } from '../../src/features/analytics/CollectionBars';
 import { Heatmap } from '../../src/features/analytics/Heatmap';
 import { OutcomeBar } from '../../src/features/analytics/OutcomeBar';
+import { PeriodSummary, periodBounds, periodLabel } from '../../src/features/analytics/PeriodSummary';
+import type { Period } from '../../src/features/analytics/PeriodSummary';
+import { Stat } from '../../src/features/analytics/Stat';
 import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { RANGES, TrendBadge } from '../../src/features/ProgressChart';
@@ -47,17 +52,6 @@ function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) 
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ width: '50%', gap: 2, paddingVertical: 10 }}>
-      <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </T>
-      <T variant="caption">{label}</T>
-    </View>
-  );
-}
-
 function weekdayHeadline(days: WeekdayPatternPoint[], selected: number | null): string {
   const picked = selected === null ? undefined : days[selected];
   if (picked) {
@@ -82,8 +76,15 @@ export default function Analytics() {
   const [calorieIndex, setCalorieIndex] = useState<number | null>(null);
   const [weightIndex, setWeightIndex] = useState<number | null>(null);
   const [weekdayIndex, setWeekdayIndex] = useState<number | null>(null);
-  const analytics = useResource(`analytics:${today}:${range}:${selected ?? 'all'}`, () =>
-    api.analytics({ range, collectionId: selected, dateKey: today }),
+  // A date or week picked from the calendar replaces the range view.
+  const [period, setPeriod] = useState<Period | null>(null);
+  const [picking, setPicking] = useState(false);
+  const bounds = period ? periodBounds(period, today) : null;
+  const analytics = useResource(
+    `analytics:${today}:${period ? `${period.mode}:${bounds?.start}` : range}:${selected ?? 'all'}`,
+    () =>
+      // 30 days ending just after the period always covers a whole week.
+      api.analytics({ range: bounds ? '30d' : range, collectionId: selected, dateKey: bounds?.asOf ?? today }),
   );
   const data = analytics.data;
   const collections = useCollections(today);
@@ -103,190 +104,220 @@ export default function Analytics() {
   const weightPoint = weightIndex === null ? weights.at(-1) : weights[weightIndex];
 
   return (
-    <Screen
-      title="Analytics"
-      refreshing={analytics.refreshing}
-      onRefresh={() => {
-        analytics.refresh();
-        collections.reload();
-        reloadStreak();
-      }}
-    >
-      <CollectionFilter collections={collections.data?.collections} value={selected} onChange={setSelected} />
-      <PillRow
-        options={RANGES}
-        value={range}
-        onChange={(next) => {
-          setRange(next);
-          setCalorieIndex(null);
-          setWeightIndex(null);
+    <>
+      <Screen
+        title="Analytics"
+        refreshing={analytics.refreshing}
+        onRefresh={() => {
+          analytics.refresh();
+          collections.reload();
+          reloadStreak();
         }}
-      />
-      <ErrorBanner message={analytics.error} onRetry={analytics.reload} />
-      {!data ? (
-        analytics.error ? null : (
-          <Loading />
-        )
-      ) : (
-        <>
-          <View style={{ paddingHorizontal: GUTTER, paddingTop: 8, paddingBottom: 16, gap: 8 }}>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <TrendBadge delta={data.summary.netDelta} />
-              <T variant="caption">Net change in this range</T>
-            </Row>
-            <Row style={{ flexWrap: 'wrap' }}>
-              <Stat label="Momentum Index" value={data.summary.currentIndex.toFixed(1)} />
-              <Stat label="Average score" value={scored ? `${Math.round(data.summary.avgCompletionRate)}%` : '—'} />
-              <Stat label="Current streak" value={streak ? `🔥 ${streak.current}d` : '—'} />
-              <Stat label="Best streak" value={streak ? `${streak.best}d` : '—'} />
-            </Row>
-          </View>
+      >
+        <CollectionFilter collections={collections.data?.collections} value={selected} onChange={setSelected} />
+        <PillRow
+          options={RANGES}
+          value={period ? null : range}
+          onChange={(next) => {
+            setPeriod(null);
+            setRange(next);
+            setCalorieIndex(null);
+            setWeightIndex(null);
+          }}
+          trailing={
+            <Pill
+              label={period ? periodLabel(period, today) : 'Calendar'}
+              selected={period !== null}
+              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              onPress={() => setPicking(true)}
+            />
+          }
+        />
+        <ErrorBanner message={analytics.error} onRetry={analytics.reload} />
+        {!data ? (
+          analytics.error ? null : (
+            <Loading />
+          )
+        ) : period ? (
+          <PeriodSummary
+            key={`${period.mode}:${bounds?.start}`}
+            data={data}
+            period={period}
+            today={today}
+            showNutrition={showNutrition}
+            onClear={() => setPeriod(null)}
+          />
+        ) : (
+          <>
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 8, paddingBottom: 16, gap: 8 }}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <TrendBadge delta={data.summary.netDelta} />
+                <T variant="caption">Net change in this range</T>
+              </Row>
+              <Row style={{ flexWrap: 'wrap' }}>
+                <Stat label="Momentum Index" value={data.summary.currentIndex.toFixed(1)} />
+                <Stat label="Average score" value={scored ? `${Math.round(data.summary.avgCompletionRate)}%` : '—'} />
+                <Stat label="Current streak" value={streak ? `🔥 ${streak.current}d` : '—'} />
+                <Stat label="Best streak" value={streak ? `${streak.best}d` : '—'} />
+              </Row>
+            </View>
 
-          {data.heatmap?.length ? (
-            <>
-              <Divider />
-              <Section title="90-day consistency">
-                <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                  <Heatmap cells={data.heatmap} />
-                </View>
-              </Section>
-            </>
-          ) : null}
-
-          {comparison.length > 0 ? (
-            <>
-              <Divider />
-              <Section title="Collections compared">
-                <CollectionBars collections={comparison} selected={selected} />
-              </Section>
-            </>
-          ) : null}
-
-          {weekdays.length > 0 ? (
-            <>
-              <Divider />
-              <Section title="Day of week">
-                <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                  {weekdays.every((day) => day.avgCompletionRate === null) ? (
-                    <EmptyState text="Nothing scored in this range yet." />
-                  ) : (
-                    <>
-                      <T variant="label">{weekdayHeadline(weekdays, weekdayIndex)}</T>
-                      <BarChart
-                        height={170}
-                        values={weekdays.map((day) => day.avgCompletionRate)}
-                        labels={weekdays.map((day) => day.label)}
-                        max={100}
-                        barColor={(value) => scoreColor(colors, value)}
-                        selected={weekdayIndex}
-                        onSelect={setWeekdayIndex}
-                        accessibilityLabel="Average score for each day of the week, Monday to Sunday"
-                      />
-                    </>
-                  )}
-                </View>
-              </Section>
-            </>
-          ) : null}
-
-          {outcomes ? (
-            <>
-              <Divider />
-              <Section title="Weighted outcomes">
-                <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                  {outcomes.doneCount + outcomes.semiDoneCount + outcomes.notDoneCount === 0 ? (
-                    <EmptyState text="Nothing scored in this range yet." />
-                  ) : (
-                    <OutcomeBar outcomes={outcomes} />
-                  )}
-                </View>
-              </Section>
-            </>
-          ) : null}
-
-          <Divider />
-          <Section title="By cadence">
-            <CadenceRow label="Daily" data={data.summary.cadenceBreakdown.daily} />
-            <Divider inset={GUTTER} />
-            <CadenceRow label="Weekly" data={data.summary.cadenceBreakdown.weekly} />
-            <Divider inset={GUTTER} />
-            <CadenceRow label="Monthly" data={data.summary.cadenceBreakdown.monthly} />
-          </Section>
-
-          {showNutrition ? (
-            <>
-              <Divider />
-              <Section title="Calories vs target">
-                <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                  {logged.length === 0 ? (
-                    <EmptyState text="No food logged in this range." />
-                  ) : (
-                    <>
-                      <T variant="label">
-                        {caloriePoint
-                          ? `${shortDate(caloriePoint.dateKey)} · ${formatNumber(caloriePoint.calories)} kcal`
-                          : `Average ${formatNumber(averageCalories ?? 0)} kcal on logged days · target ${formatNumber(target ?? 0)}`}
-                      </T>
-                      <BarChart
-                        values={nutrition.map((p) => (p.calories > 0 ? p.calories : null))}
-                        labels={nutrition.map((p) => shortDate(p.dateKey))}
-                        target={target}
-                        barColor={(value) => (target !== undefined && value > target ? colors.miss : colors.ink)}
-                        formatTick={(value) => (value >= 1000 ? `${value / 1000}k` : String(value))}
-                        selected={calorieIndex}
-                        onSelect={setCalorieIndex}
-                        accessibilityLabel={`Daily calories against a target of ${target} kilocalories`}
-                      />
-                      <T variant="caption">Dashed line: current target. Red bars are over it.</T>
-                    </>
-                  )}
-                </View>
-              </Section>
-
-              <Divider />
-              <Section title="Body weight">
-                <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                  {!weightPoint ? (
-                    <EmptyState text="No weigh-ins in this range." />
-                  ) : (
-                    <>
-                      <T variant="label">{`${shortDate(weightPoint.dateKey)} · ${formatAmount(weightPoint.weightKg)} kg · 7-day avg ${weightPoint.movingAvg7d.toFixed(1)} kg`}</T>
-                      <LineChart
-                        values={weights.map((p) => p.movingAvg7d)}
-                        dots={weights.map((p) => p.weightKg)}
-                        labels={weights.map((p) => shortDate(p.dateKey))}
-                        selected={weightIndex}
-                        onSelect={setWeightIndex}
-                        accessibilityLabel="Body weight with seven day moving average"
-                      />
-                      <T variant="caption">Line: 7-day moving average. Dots: weigh-ins.</T>
-                    </>
-                  )}
-                </View>
-              </Section>
-            </>
-          ) : null}
-
-          <Divider />
-          <Section title="Recent reflections">
-            {data.dailyNotes.filter((note) => note.content.trim()).length === 0 ? (
-              <EmptyState text="Your daily reflections will collect here." />
-            ) : (
-              data.dailyNotes
-                .filter((note) => note.content.trim())
-                .map((note) => (
-                  <View key={note.dateKey}>
-                    <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
-                      <T variant="label">{longDate(note.dateKey)}</T>
-                      <T>{note.content}</T>
-                    </View>
-                    <Divider inset={GUTTER} />
+            {data.heatmap?.length ? (
+              <>
+                <Divider />
+                <Section title="90-day consistency">
+                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
+                    <Heatmap cells={data.heatmap} />
                   </View>
-                ))
-            )}
-          </Section>
-        </>
-      )}
-    </Screen>
+                </Section>
+              </>
+            ) : null}
+
+            {comparison.length > 0 ? (
+              <>
+                <Divider />
+                <Section title="Collections compared">
+                  <CollectionBars collections={comparison} selected={selected} />
+                </Section>
+              </>
+            ) : null}
+
+            {weekdays.length > 0 ? (
+              <>
+                <Divider />
+                <Section title="Day of week">
+                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
+                    {weekdays.every((day) => day.avgCompletionRate === null) ? (
+                      <EmptyState text="Nothing scored in this range yet." />
+                    ) : (
+                      <>
+                        <T variant="label">{weekdayHeadline(weekdays, weekdayIndex)}</T>
+                        <BarChart
+                          height={170}
+                          values={weekdays.map((day) => day.avgCompletionRate)}
+                          labels={weekdays.map((day) => day.label)}
+                          max={100}
+                          barColor={(value) => scoreColor(colors, value)}
+                          selected={weekdayIndex}
+                          onSelect={setWeekdayIndex}
+                          accessibilityLabel="Average score for each day of the week, Monday to Sunday"
+                        />
+                      </>
+                    )}
+                  </View>
+                </Section>
+              </>
+            ) : null}
+
+            {outcomes ? (
+              <>
+                <Divider />
+                <Section title="Weighted outcomes">
+                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
+                    {outcomes.doneCount + outcomes.semiDoneCount + outcomes.notDoneCount === 0 ? (
+                      <EmptyState text="Nothing scored in this range yet." />
+                    ) : (
+                      <OutcomeBar outcomes={outcomes} />
+                    )}
+                  </View>
+                </Section>
+              </>
+            ) : null}
+
+            <Divider />
+            <Section title="By cadence">
+              <CadenceRow label="Daily" data={data.summary.cadenceBreakdown.daily} />
+              <Divider inset={GUTTER} />
+              <CadenceRow label="Weekly" data={data.summary.cadenceBreakdown.weekly} />
+              <Divider inset={GUTTER} />
+              <CadenceRow label="Monthly" data={data.summary.cadenceBreakdown.monthly} />
+            </Section>
+
+            {showNutrition ? (
+              <>
+                <Divider />
+                <Section title="Calories vs target">
+                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
+                    {logged.length === 0 ? (
+                      <EmptyState text="No food logged in this range." />
+                    ) : (
+                      <>
+                        <T variant="label">
+                          {caloriePoint
+                            ? `${shortDate(caloriePoint.dateKey)} · ${formatNumber(caloriePoint.calories)} kcal`
+                            : `Average ${formatNumber(averageCalories ?? 0)} kcal on logged days · target ${formatNumber(target ?? 0)}`}
+                        </T>
+                        <BarChart
+                          values={nutrition.map((p) => (p.calories > 0 ? p.calories : null))}
+                          labels={nutrition.map((p) => shortDate(p.dateKey))}
+                          target={target}
+                          barColor={(value) => (target !== undefined && value > target ? colors.miss : colors.ink)}
+                          formatTick={(value) => (value >= 1000 ? `${value / 1000}k` : String(value))}
+                          selected={calorieIndex}
+                          onSelect={setCalorieIndex}
+                          accessibilityLabel={`Daily calories against a target of ${target} kilocalories`}
+                        />
+                        <T variant="caption">Dashed line: current target. Red bars are over it.</T>
+                      </>
+                    )}
+                  </View>
+                </Section>
+
+                <Divider />
+                <Section title="Body weight">
+                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
+                    {!weightPoint ? (
+                      <EmptyState text="No weigh-ins in this range." />
+                    ) : (
+                      <>
+                        <T variant="label">{`${shortDate(weightPoint.dateKey)} · ${formatAmount(weightPoint.weightKg)} kg · 7-day avg ${weightPoint.movingAvg7d.toFixed(1)} kg`}</T>
+                        <LineChart
+                          values={weights.map((p) => p.movingAvg7d)}
+                          dots={weights.map((p) => p.weightKg)}
+                          labels={weights.map((p) => shortDate(p.dateKey))}
+                          selected={weightIndex}
+                          onSelect={setWeightIndex}
+                          accessibilityLabel="Body weight with seven day moving average"
+                        />
+                        <T variant="caption">Line: 7-day moving average. Dots: weigh-ins.</T>
+                      </>
+                    )}
+                  </View>
+                </Section>
+              </>
+            ) : null}
+
+            <Divider />
+            <Section title="Recent reflections">
+              {data.dailyNotes.filter((note) => note.content.trim()).length === 0 ? (
+                <EmptyState text="Your daily reflections will collect here." />
+              ) : (
+                data.dailyNotes
+                  .filter((note) => note.content.trim())
+                  .map((note) => (
+                    <View key={note.dateKey}>
+                      <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
+                        <T variant="label">{longDate(note.dateKey)}</T>
+                        <T>{note.content}</T>
+                      </View>
+                      <Divider inset={GUTTER} />
+                    </View>
+                  ))
+              )}
+            </Section>
+          </>
+        )}
+      </Screen>
+      {picking ? (
+        <CalendarModal
+          allowWeek
+          selected={period?.dateKey ?? today}
+          initialMode={period?.mode ?? 'day'}
+          today={today}
+          onSelect={(dateKey, mode) => setPeriod({ dateKey, mode })}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+    </>
   );
 }

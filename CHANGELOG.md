@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+### Added
+- **Interactive Calendar Picker (Web + Android + iOS)**: Airbnb-style Monday-first calendar popover/modal wired into **Overview** (jump to any past day), **Nutrition** (jump directly to any day), and **Analytics** (inspect any specific day or Mon–Sun week window).
+- **Scroll-Wheel Reminder Time Picker (Web + Android + iOS)**: Samsung-Clock-inspired snapping 3-column scroll-wheel (`01–12` : `00–59` + `AM/PM`) with quick preset pills (`7:00 AM`, `9:00 AM`, `1:00 PM`, `9:00 PM`) replacing manual hour/minute typing.
+### Fixed
+- **Gym Logger Direct Inputs & Selection Highlight**: Restored clean direct numeric inputs for Weight & Reps on Web and Mobile (removed slider tray) and fixed the solid-black Android text selection highlight across all mobile inputs (`selectionColor` soft translucent tint).
+
 ## [1.1.1] - 2026-12-03
 ### Added
 - **Gym Weight & Reps Sliders (Web + Android + iOS)**: Smooth one-handed sliders in the Gym workout logger (`2.5 kg` / `5 lb` weight steps with auto-expanding max, `1–30` reps, fine `-`/`+` nudge buttons, and tap-to-type override).

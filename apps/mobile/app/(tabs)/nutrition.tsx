@@ -1,10 +1,11 @@
 import { addDays } from '@progress-graph/core';
 import type { MealType } from '@progress-graph/core';
-import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
+import { BookmarkPlus, Calendar, ChevronLeft, ChevronRight, Copy, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
 import { Redirect } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 
+import { CalendarModal } from '../../src/components/CalendarModal';
 import { Screen } from '../../src/components/Screen';
 import {
   Button,
@@ -26,7 +27,7 @@ import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
 import { api, errorMessage } from '../../src/lib/api';
 import type { ServerCalorieLog } from '../../src/lib/api';
-import { formatNumber, longDate } from '../../src/lib/format';
+import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
@@ -47,6 +48,8 @@ function Nutrition() {
   // Null follows today, so the screen rolls over at midnight.
   const [chosen, setChosen] = useState<string | null>(null);
   const dateKey = chosen ?? today;
+  const [picking, setPicking] = useState(false);
+  const chooseDate = (next: string) => setChosen(next >= today ? null : next);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [copying, setCopying] = useState(false);
   const waterWrites = useRef(0);
@@ -56,8 +59,7 @@ function Nutrition() {
 
   const shiftDate = (days: number) => {
     haptics.select();
-    const next = addDays(dateKey, days);
-    setChosen(next >= today ? null : next);
+    chooseDate(addDays(dateKey, days));
   };
 
   const changed = () => {
@@ -134,11 +136,15 @@ function Nutrition() {
       <Screen title="Nutrition" refreshing={day.refreshing} onRefresh={day.refresh}>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 8 }}>
           <IconButton icon={ChevronLeft} label="Previous day" size={38} onPress={() => shiftDate(-1)} />
-          <Pill
-            label={dateKey === today ? `Today · ${longDate(dateKey)}` : longDate(dateKey)}
-            selected={dateKey === today}
-            onPress={() => setChosen(null)}
-          />
+          <Row style={{ gap: 8 }}>
+            <Pill
+              label={dateKey === today ? `Today · ${longDate(dateKey)}` : longDateLabel(dateKey, today)}
+              selected={dateKey === today}
+              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              onPress={() => setPicking(true)}
+            />
+            {dateKey === today ? null : <Pill label="Today" selected={false} onPress={() => setChosen(null)} />}
+          </Row>
           <IconButton
             icon={ChevronRight}
             label="Next day"
@@ -282,6 +288,9 @@ function Nutrition() {
         </Section>
       </Screen>
 
+      {picking ? (
+        <CalendarModal selected={dateKey} today={today} onSelect={chooseDate} onClose={() => setPicking(false)} />
+      ) : null}
       {sheet?.kind === 'food' ? (
         <FoodPicker dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
       ) : null}

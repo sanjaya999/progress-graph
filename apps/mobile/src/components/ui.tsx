@@ -225,11 +225,14 @@ export function PillRow<Value extends string>({
   value,
   onChange,
   inset = GUTTER,
+  trailing,
 }: {
   options: ReadonlyArray<{ value: Value; label: string; dot?: string; leading?: ReactNode }>;
-  value: Value;
+  /** Null when something outside the options is selected. */
+  value: Value | null;
   onChange: (value: Value) => void;
   inset?: number;
+  trailing?: ReactNode;
 }) {
   return (
     <ScrollView
@@ -249,6 +252,7 @@ export function PillRow<Value extends string>({
           onPress={() => onChange(option.value)}
         />
       ))}
+      {trailing}
     </ScrollView>
   );
 }
@@ -299,7 +303,7 @@ export function Field({ label, style, ...props }: TextInputProps & { label?: str
       <TextInput
         accessibilityLabel={label ?? props.placeholder}
         placeholderTextColor={colors.ink3}
-        selectionColor={colors.ink}
+        selectionColor={mode === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(17,17,17,0.18)'}
         cursorColor={colors.ink}
         keyboardAppearance={mode}
         {...props}

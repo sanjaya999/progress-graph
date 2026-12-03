@@ -18,7 +18,7 @@ function Stat({ label, children, footer, className }: { label: string; children:
   );
 }
 
-export function NutritionStrip({ today }: { today: string }) {
+export function NutritionStrip({ today, title = 'Today’s fuel & body' }: { today: string; title?: string }) {
   const { data, isLoading, addWater } = useNutritionDay(today);
   const weight = useWeightHistory();
   const latest = weight.data?.series.at(-1);
@@ -30,7 +30,7 @@ export function NutritionStrip({ today }: { today: string }) {
   return (
     <section aria-labelledby="fuel-heading">
       <SectionHeader
-        title={<span id="fuel-heading">Today’s fuel & body</span>}
+        title={<span id="fuel-heading">{title}</span>}
         action={<ArrowLink href="/nutrition" label="Open nutrition" />}
       />
       <div className="mt-3 grid grid-cols-2 gap-x-5 border-y border-line md:grid-cols-4 md:gap-x-0 md:divide-x md:divide-line">

@@ -1,4 +1,4 @@
-import { formatDateKey, parseDateKey } from '@progress-graph/core';
+import { addDays, formatDateKey, getIsoWeekKey, getPeriodStartDateKey, parseDateKey } from '@progress-graph/core';
 import type { TrendStatus } from '@progress-graph/core';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -17,6 +17,29 @@ export function shortDate(dateKey: string): string {
 export function longDate(dateKey: string): string {
   const date = parseDateKey(dateKey);
   return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** "Dec 3", with the year when it isn't this one. */
+export function dateLabel(dateKey: string, today: string): string {
+  const year = dateKey.slice(0, 4);
+  return year === today.slice(0, 4) ? shortDate(dateKey) : `${shortDate(dateKey)}, ${year}`;
+}
+
+/** "Thu, Dec 3", with the year when it isn't this one. */
+export function longDateLabel(dateKey: string, today: string): string {
+  const year = dateKey.slice(0, 4);
+  return year === today.slice(0, 4) ? longDate(dateKey) : `${longDate(dateKey)}, ${year}`;
+}
+
+/** The Monday of the ISO week containing the date. */
+export function weekStart(dateKey: string): string {
+  return getPeriodStartDateKey(getIsoWeekKey(dateKey), 'weekly');
+}
+
+/** "Nov 30 – Dec 6" for the Mon–Sun week containing the date. */
+export function weekLabel(dateKey: string, today: string): string {
+  const monday = weekStart(dateKey);
+  return `${shortDate(monday)} – ${dateLabel(addDays(monday, 6), today)}`;
 }
 
 export function weekdayInitial(dateKey: string): string {
