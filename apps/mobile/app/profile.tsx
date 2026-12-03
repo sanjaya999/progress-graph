@@ -57,9 +57,9 @@ export default function Profile() {
   return (
     <ModalScreen
       title="Profile"
-      action={<IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />}
+      action={<IconButton icon={Bell} label="Reminders" size={36} onPress={() => router.push('/reminders')} />}
     >
-      <View style={{ paddingHorizontal: GUTTER, gap: 16, paddingBottom: 16 }}>
+      <View style={{ paddingHorizontal: GUTTER, gap: 16, paddingTop: GUTTER, paddingBottom: 16 }}>
         <View style={[card, { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 20, gap: 6 }]}>
           <Avatar name={user?.name} uri={user?.avatarUrl} size={112} />
           <T variant="title" style={{ marginTop: 12, textAlign: 'center' }}>

@@ -15,6 +15,13 @@ import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 
+/** `ModalScreen` routes draw their own backdrop and slide over the screen beneath. */
+const DRAWER_ROUTE = {
+  presentation: 'transparentModal',
+  animation: 'none',
+  contentStyle: { backgroundColor: 'transparent' },
+} as const;
+
 /** Opens the screen a tapped reminder refers to, including from a cold start. */
 function useReminderLinks(ready: boolean) {
   const response = Notifications.useLastNotificationResponse();
@@ -48,14 +55,14 @@ function useForegroundSync(signedIn: boolean) {
 
 function Navigator() {
   const { status } = useAuth();
-  const { colors, surfaces, mode } = useTheme();
+  const { surfaces, mode } = useTheme();
   const signedIn = status === 'signedIn';
   useReminderLinks(signedIn);
   useForegroundSync(signedIn);
 
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>
-      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} backgroundColor={colors.canvas} translucent />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} backgroundColor="transparent" translucent />
       {status === 'loading' ? (
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Loading />
@@ -64,8 +71,8 @@ function Navigator() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: surfaces.canvas } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
-          <Stack.Screen name="reminders" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="profile" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
+          <Stack.Screen name="profile" options={DRAWER_ROUTE} />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>

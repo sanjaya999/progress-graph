@@ -239,8 +239,8 @@ export function WorkoutLogger({
       full
       scroll={false}
       title={picking ? 'Add machine' : 'Log workout'}
+      onBack={picking ? () => setPicking(false) : undefined}
       onClose={() => {
-        if (picking) return setPicking(false);
         if (draft?.blocks.length) toast('Draft kept. Log Workout resumes it.');
         onClose();
       }}
