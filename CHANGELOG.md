@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-03
+### Added
+- **Compact Today's Goals Check-In Rows (Android & iOS)**: Each goal on Overview now fits on one ~64dp row instead of a tall card. Lists of 8 or more goals fold to the first 5 behind **Show all**, with unanswered goals first. Row order stays fixed while you tap, so a check-in never moves the row under your finger.
+- **Channel-Isolated Staging Auto-Updater (Android)**: Staging builds can now self-update. `GET /api/app/latest?channel=production|staging` returns only that channel's GitHub Release and APK: Production reads non-pre-release builds, and Staging reads `android-staging-*` pre-releases. A strict client guard in `updateChannel.ts` also checks the response's channel, package name, tag prefix, and APK file name. Production and Staging auto-update independently and can never install each other's APK.
+- **ESLint 9 Flat Config (`core`, `web`, `mobile`)**: Added `pnpm lint` (`eslint.config.mjs`, `--max-warnings 0`), run in `Web CI`, `Android CI`, and `iOS CI`. It includes React Hooks and Next.js Core Web Vitals rules, plus a mobile rule that bans `Animated.timing` to protect 120Hz animations.
+
 ## [1.1.7] - 2026-12-03
 ### Added
 - **Global 120Hz High-Refresh-Rate Enforcement (Android & iOS)**: Updated `withHighRefreshRate` to enforce both `preferredDisplayModeId` and `preferredRefreshRate` on app launch and every window focus return, enabled iOS 120Hz ProMotion (`CADisableMinimumFrameDurationOnPhone`), and documented the 120fps `Animated.spring` rule in `AGENTS.md`.
