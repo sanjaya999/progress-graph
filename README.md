@@ -5,7 +5,15 @@
 <h1 align="center">Progress Graph</h1>
 
 <p align="center">
-  <strong>A calm, high-craft fullstack weighted Progress, Collections, Gym &amp; Nutrition tracker for Web and Android.</strong>
+  <strong>Open-source fitness, gym, calorie &amp; weighted habit progress tracker for Web, Android, and iOS.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-web.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-web.yml/badge.svg" alt="Web CI" /></a>
+  <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-android.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-android.yml/badge.svg" alt="Android CI" /></a>
+  <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-ios.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-ios.yml/badge.svg" alt="iOS CI" /></a>
+  <a href="https://github.com/sanjaya999/progress-graph/releases/latest"><img src="https://img.shields.io/github/v/release/sanjaya999/progress-graph?label=Android%20APK&color=111111" alt="Latest Android APK" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-111111.svg" alt="MIT License" /></a>
 </p>
 
 <p align="center">
