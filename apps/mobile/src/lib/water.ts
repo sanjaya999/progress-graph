@@ -1,0 +1,30 @@
+/** Water amounts the Nutrition tab offers: one-tap adds, named presets, and typed amounts. */
+
+/** One tap each on the Water section. */
+export const QUICK_WATER_ML = [100, 250, 500] as const;
+
+/** Named containers in the Custom sheet; tapping one adds it at once. */
+export const WATER_PRESETS = [
+  { name: 'Sip', amountMl: 50 },
+  { name: 'Glass', amountMl: 200 },
+  { name: 'Cup', amountMl: 250 },
+  { name: 'Can', amountMl: 330 },
+  { name: 'Bottle', amountMl: 500 },
+  { name: 'Jug', amountMl: 1_000 },
+] as const;
+
+/** Larger single entries are almost always a typo, such as 2500 for 250. */
+export const MAX_WATER_ML = 3_000;
+
+/** Whole millilitres from 1 to `MAX_WATER_ML`, or null for anything else. */
+export function parseWaterMl(text: string): number | null {
+  const trimmed = text.trim().replace(/\s*ml$/i, '');
+  if (!/^\d+$/.test(trimmed)) return null;
+  const amountMl = Number(trimmed);
+  return amountMl >= 1 && amountMl <= MAX_WATER_ML ? amountMl : null;
+}
+
+/** `250 ml`, or `1 L` / `1.5 L` for whole tenths of a litre, so the label never rounds. */
+export function waterLabel(amountMl: number): string {
+  return amountMl >= 1_000 && amountMl % 100 === 0 ? `${amountMl / 1_000} L` : `${amountMl} ml`;
+}

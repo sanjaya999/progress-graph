@@ -1,6 +1,16 @@
 import { addDays } from '@progress-graph/core';
 import type { MealType } from '@progress-graph/core';
-import { BookmarkPlus, Calendar, ChevronLeft, ChevronRight, Copy, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
+import {
+  BookmarkPlus,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+} from 'lucide-react-native';
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
@@ -24,9 +34,10 @@ import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
+import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
 import { api, errorMessage } from '../../src/lib/api';
-import type { ServerCalorieLog, ServerWaterLog } from '../../src/lib/api';
+import type { NutritionDay, ServerCalorieLog, ServerWaterLog } from '../../src/lib/api';
 import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
@@ -34,9 +45,10 @@ import { usePreferences } from '../../src/lib/preferences';
 import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
 import { generateUuid } from '../../src/lib/uuid';
+import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
 
-type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | null;
+type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | { kind: 'water' } | null;
 
 export default function NutritionTab() {
   const { preferences } = usePreferences();
@@ -68,15 +80,22 @@ function Nutrition() {
     scheduleWidgetRefresh();
   };
 
+  const withoutWater = (id: string) => (current: NutritionDay) =>
+    withEntries(current, { waterLogs: current.waterLogs.filter((w) => w.id !== id) });
+  const withWater = (log: ServerWaterLog) => (current: NutritionDay) =>
+    withEntries(current, { waterLogs: [...current.waterLogs.filter((w) => w.id !== log.id), log] });
+
+  // Both directions update the screen first and leave the server to the outbox, which
+  // sends them in order and cancels an add that an undo catches before it was sent.
   const addWater = async (amountMl: number) => {
     haptics.tap();
     const log: ServerWaterLog = { id: generateUuid(), dateKey, amountMl };
-    day.mutate((current) => withEntries(current, { waterLogs: [...current.waterLogs, log] }));
+    day.mutate(withWater(log));
     try {
       await outbox.enqueue({ kind: 'water.add', ...log });
     } catch (error) {
       // Not stored, so it must not look saved.
-      day.mutate((current) => withEntries(current, { waterLogs: current.waterLogs.filter((w) => w.id !== log.id) }));
+      day.mutate(withoutWater(log.id));
       haptics.error();
       toast(errorMessage(error), { alert: true });
     }
@@ -86,13 +105,14 @@ function Nutrition() {
     const last = data?.waterLogs.at(-1);
     if (!last) return;
     haptics.tap();
+    day.mutate(withoutWater(last.id));
     try {
-      await api.nutrition.removeWater(last.id);
-      toast(`Removed ${last.amountMl} ml`);
+      await outbox.enqueue({ kind: 'water.remove', id: last.id, dateKey: last.dateKey, amountMl: last.amountMl });
     } catch (error) {
+      day.mutate(withWater(last));
+      haptics.error();
       toast(errorMessage(error), { alert: true });
     }
-    changed();
   };
 
   const copyYesterday = async () => {
@@ -124,6 +144,7 @@ function Nutrition() {
     ]);
 
   const over = (data?.summary.surplusCalories ?? 0) > 0;
+  const lastWater = data?.waterLogs.at(-1);
 
   return (
     <>
@@ -267,11 +288,32 @@ function Nutrition() {
             >
               <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
                 <ProgressBar height={10} percent={data.summary.waterPercent} />
-                <Row style={{ gap: 10 }}>
-                  <Button style={{ flex: 1 }} variant="secondary" label="+250 ml" onPress={() => addWater(250)} />
-                  <Button style={{ flex: 1 }} variant="secondary" label="+500 ml" onPress={() => addWater(500)} />
+                <Row style={{ gap: 8 }}>
+                  {QUICK_WATER_ML.map((amountMl) => (
+                    <Button
+                      key={amountMl}
+                      style={{ flex: 1, paddingHorizontal: 0 }}
+                      variant="secondary"
+                      label={`+${amountMl} ml`}
+                      onPress={() => addWater(amountMl)}
+                    />
+                  ))}
+                  <Button
+                    style={{ flex: 1, paddingHorizontal: 0 }}
+                    variant="secondary"
+                    label="Custom"
+                    onPress={() => setSheet({ kind: 'water' })}
+                  />
                 </Row>
-                {data.waterLogs.length > 0 ? <Button small variant="ghost" label="Undo last water" onPress={undoWater} /> : null}
+                {/* Always mounted at a fixed height, so logging water never moves the screen. */}
+                <Button
+                  small
+                  variant="ghost"
+                  icon={Undo2}
+                  label={lastWater ? `Undo ${waterLabel(lastWater.amountMl)}` : 'Nothing to undo'}
+                  disabled={!lastWater}
+                  onPress={undoWater}
+                />
               </View>
             </Section>
           </>
@@ -301,6 +343,14 @@ function Nutrition() {
       {sheet?.kind === 'meals' ? (
         <SavedMeals dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
       ) : null}
+      <WaterSheet
+        visible={sheet?.kind === 'water'}
+        onAdd={(amountMl) => {
+          setSheet(null);
+          void addWater(amountMl);
+        }}
+        onClose={() => setSheet(null)}
+      />
       {sheet?.kind === 'targets' && data ? (
         <TargetsEditor target={data.target} onClose={() => setSheet(null)} onSaved={changed} />
       ) : null}
