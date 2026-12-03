@@ -60,6 +60,8 @@ function ReminderEditor({
   const [time, setTime] = useState(reminder?.timeOfDay ?? '21:00');
   const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
   const [busy, setBusy] = useState(false);
+  // Save and delete hide the sheet so it slides out; `Sheet` calls `onClose` once it is gone.
+  const [open, setOpen] = useState(true);
   const suggested = CHANNELS.find((c) => c.value === channel)!.title;
 
   const run = async (action: () => Promise<unknown>, prompt: boolean, done: string) => {
@@ -70,7 +72,7 @@ function ReminderEditor({
       haptics.success();
       toast(prompt && !permitted ? 'Saved. Notifications are off.' : done);
       onSaved();
-      onClose();
+      setOpen(false);
     } catch (error) {
       Alert.alert('Couldn’t save', errorMessage(error));
     } finally {
@@ -97,7 +99,7 @@ function ReminderEditor({
 
   return (
     <Sheet
-      visible
+      visible={open}
       title={reminder ? 'Edit reminder' : 'New reminder'}
       onClose={onClose}
       footer={<Button label="Save reminder" onPress={save} loading={busy} />}
@@ -188,7 +190,17 @@ export default function Reminders() {
     <>
       <ModalScreen
         title="Reminders"
-        action={<Button small icon={Plus} label="New" onPress={() => setEditing({})} />}
+        action={
+          <Button
+            small
+            icon={Plus}
+            label="New"
+            onPress={() => {
+              haptics.tap();
+              setEditing({});
+            }}
+          />
+        }
       >
         {permitted === false ? (
           <View style={{ marginHorizontal: GUTTER, marginTop: 16, marginBottom: 12, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.lg, borderWidth: HAIRLINE, borderColor: colors.hairline }}>
@@ -207,13 +219,19 @@ export default function Reminders() {
         ) : (
           list.map((reminder) => (
             <View key={reminder.id}>
-              <Row style={{ gap: 12, paddingRight: GUTTER }}>
+              <Row style={{ paddingRight: GUTTER }}>
+                {/* Padding instead of a row gap, so the strip beside the switch still opens the editor. */}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Edit ${reminder.title}`}
-                  onPress={() => setEditing({ reminder })}
-                  android_ripple={{ color: colors.hairline }}
-                  style={{ flex: 1, paddingLeft: GUTTER, paddingVertical: 16, gap: 2 }}
+                  onPress={() => {
+                    haptics.tap();
+                    setEditing({ reminder });
+                  }}
+                  style={({ pressed }) => [
+                    { flex: 1, paddingLeft: GUTTER, paddingRight: 12, paddingVertical: 16, gap: 2 },
+                    pressed && { backgroundColor: surfaces.sunken },
+                  ]}
                 >
                   <T variant="title" muted={!reminder.enabled}>
                     {reminder.timeOfDay}
@@ -239,7 +257,12 @@ export default function Reminders() {
         )}
       </ModalScreen>
       {editing ? (
-        <ReminderEditor reminder={editing.reminder} onClose={() => setEditing(null)} onSaved={reminders.reload} />
+        <ReminderEditor
+          key={editing.reminder?.id ?? 'new'}
+          reminder={editing.reminder}
+          onClose={() => setEditing(null)}
+          onSaved={reminders.reload}
+        />
       ) : null}
     </>
   );

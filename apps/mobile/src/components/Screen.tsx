@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Bell } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
@@ -10,25 +10,37 @@ import { useTheme } from '../lib/theme';
 import { GUTTER } from '../lib/tokens';
 import { Avatar, IconButton, Row, T } from './ui';
 
-/** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
+/**
+ * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
+ * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
+ */
 export function Screen({
   title,
-  accessory,
+  compactTitle = false,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  /** Sits above the title, such as the date picker pill. */
-  accessory?: ReactNode;
+  compactTitle?: boolean;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   const { colors, surfaces } = useTheme();
   const { user } = useAuth();
+  // Plain padding from the provider's metrics lays out with the right insets on the first frame.
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: surfaces.canvas }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: surfaces.canvas,
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -45,8 +57,14 @@ export function Screen({
         >
           <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
             <View style={{ flex: 1 }}>
-              {accessory}
-              <T variant="title" accessibilityRole="header" numberOfLines={1}>
+              {/* Both line heights stay under the 44dp Avatar, so the row height matches on every tab. */}
+              <T
+                variant={compactTitle ? 'heading' : 'title'}
+                accessibilityRole="header"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 {title}
               </T>
             </View>
@@ -64,6 +82,6 @@ export function Screen({
         </ScrollView>
       </KeyboardAvoidingView>
       <SyncStatusStrip />
-    </SafeAreaView>
+    </View>
   );
 }

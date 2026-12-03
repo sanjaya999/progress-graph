@@ -63,7 +63,7 @@ export function Progression({
   const progress = resource.data;
   const points = progress?.points ?? [];
   const records = progress?.personalRecords;
-  const point = index === null ? points.at(-1) : points[index];
+  const point = index === null ? points.at(-1) : (points[index] ?? points.at(-1));
 
   return (
     <View style={{ gap: 8 }}>

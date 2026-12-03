@@ -3,9 +3,29 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [1.2.0] - 2026-12-03
+### Added
+- **Ghost in the Graph (Android, iOS & Web)**: The Momentum and Period Score charts race this period against the one just before it. On 7D, 30D and 90D a dashed ghost line (Momentum) or a thin tick over each bar (Period Score) shows where you were at the same point last time. The readout under the headline says `Ghost 99.5 · +4.5 ahead` or `Ghost 65% · +7 pts ahead`, with only the lead in green or red. Weekly and monthly views compare whole weeks and calendar months.
+- **Ghost Toggle (Android, iOS & Web)**: A **Ghost** pill beside the range pills turns the ghost on or off and remembers the choice (on by default). On **All**, or before you have a full range of history, the pill stays in place, faded, with a hint such as `Ghost needs 7D, 30D or 90D`.
+- **Scrub Against the Ghost (Android & iOS)**: Dragging across the chart shows both dates and values, such as `Nov 14 vs Oct 15 · 104.2 vs 99.5 · +4.7 ahead`. A 2px green or red segment joins the ghost point to yours, and a light haptic marks the start of a scrub and every switch between ahead and behind. Web tooltips show the same pair with **Index**, **Ghost** and **Lead** rows.
+- **`ghost` on `GET /api/analytics` and `GET /api/collections/{id}`** and **`summary.weightedCompletionRate`**: Additive fields. Older apps ignore them, and new apps handle cached responses that lack them.
+
+### Changed
+- **Steadier Charts (Android & iOS)**: Each chart draws its axes and data once, fades the ghost on the native driver, and redraws only a small cursor layer while you scrub. Turning the ghost on or off never moves the Y axis. Scrubbing no longer sends duplicate updates on 120Hz screens.
+- **Scroll Past Charts Freely (Android & iOS)**: A chart claims a drag only once it is clearly sideways, so vertical scrolls that start on a chart keep scrolling the page. Tap a point to inspect it and tap it again to clear.
+- **Scrubbing Leaves the Controls Alone (Android & iOS)**: Only the headline and the chart redraw while you scrub, not the metric switch, range pills or streak.
+- **Snappier Web Charts**: Charts no longer replay their draw-in animation on every update, the Momentum line is drawn straight between points as on mobile, the Y axis uses round ticks, and touch scrolling on phones passes through the chart.
+- **One Period Score Everywhere**: The Period Score headline on Web and in collections now uses the same weighted completion as the mobile app.
+
 ## [1.1.9] - 2026-12-03
 ### Added
 - **Android updates without an APK rebuild**. Staging and Production APKs with Expo Updates can download JavaScript and asset updates from their own GitHub Release. Select **Instant update ready · Restart** in Overview or Profile to apply the download. The first update-capable APK and later native changes still ship through the APK updater.
+
+### Fixed
+- **No Flicker on First Tab Visit (Android & iOS)**: Opening a tab for the first time no longer jumps by the status bar height for one frame, flashes a blank profile photo, or shows a spinner before the cached data. Overview, Plans, Analytics and the enabled Gym and Nutrition tabs now load in the background at launch and draw from the device cache. They still fetch from the server only when you open them, and switched-off tabs never load.
+
+### Changed
+- **Overview Header Matches Every Tab (Android & iOS)**: The date picker above the Overview greeting is gone, so the title, bell and profile photo sit at the same height on all five tabs. Overview always shows today. Pick earlier dates in Nutrition and Analytics.
 
 ## [1.1.8] - 2026-12-03
 ### Added

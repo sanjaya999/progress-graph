@@ -3,7 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { closeModal } from '../../src/components/ModalScreen';
 import {
@@ -49,6 +49,7 @@ export default function CollectionScreen() {
   const { status } = useAuth();
   const { colors, surfaces } = useTheme();
   const today = useToday();
+  const insets = useSafeAreaInsets();
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [goalEditor, setGoalEditor] = useState<{ goal?: ServerGoal } | null>(null);
@@ -84,7 +85,16 @@ export default function CollectionScreen() {
   const scored = data?.points.some((point) => point.completionRate !== null);
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: surfaces.canvas }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: surfaces.canvas,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 10 }}>
         <IconButton icon={ChevronLeft} label="Back" onPress={closeModal} />
         {collection ? (
@@ -202,6 +212,6 @@ export default function CollectionScreen() {
           }}
         />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 }

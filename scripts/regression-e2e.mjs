@@ -179,6 +179,19 @@ async function main() {
       assert(Array.isArray(allRes.weekdayPattern) && allRes.weekdayPattern.length === 7, 'weekdayPattern 7 days');
       assert(allRes.outcomeDistribution && typeof allRes.outcomeDistribution.doneCount === 'number', 'outcomeDistribution present');
       assert(Array.isArray(allRes.collectionSummaries) && allRes.collectionSummaries.length === 2, 'collectionSummaries present');
+      const wcr = allRes.summary.weightedCompletionRate;
+      assert(wcr === null || typeof wcr === 'number', `weightedCompletionRate present: ${wcr}`);
+      for (const [name, res] of [['analytics', allRes], ['collection', gymRes]]) {
+        const ghost = res.ghost;
+        assert(ghost && typeof ghost.available === 'boolean', `${name} 30d ghost present`);
+        if (ghost.available) {
+          assert(ghost.points.length === res.points.length && ghost.shift.unit === 'day' && ghost.shift.amount === 30, `${name} 30d ghost aligned`);
+        } else {
+          assert(ghost.reason === 'no_history', `${name} 30d ghost reason: ${ghost.reason}`);
+        }
+      }
+      const allRange = await fetch(`${base}/api/analytics?range=all&cadence=all&dateKey=${today}`, { headers: authHeaders }).then((r) => r.json());
+      assert(allRange.ghost?.available === false && allRange.ghost.reason === 'all_range', `range=all ghost: ${JSON.stringify(allRange.ghost)}`);
     });
 
     // 5. Daily Notes

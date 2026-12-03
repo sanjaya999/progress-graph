@@ -1,10 +1,8 @@
 import { STATUS_SCORE_FACTOR } from '@progress-graph/core';
 import { router } from 'expo-router';
-import { Calendar } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { CalendarModal } from '../../src/components/CalendarModal';
 import { Screen } from '../../src/components/Screen';
 import {
   Button,
@@ -13,7 +11,6 @@ import {
   ErrorBanner,
   Field,
   Loading,
-  Pill,
   ProgressBar,
   Row,
   Section,
@@ -30,7 +27,7 @@ import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/featur
 import { useStreak } from '../../src/features/useStreaks';
 import { api, errorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
-import { dateLabel, formatAmount, formatNumber } from '../../src/lib/format';
+import { formatAmount, formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
@@ -53,17 +50,10 @@ export default function Overview() {
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
-  // Null follows today, so the screen rolls over at midnight.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const dateKey = chosen ?? today;
-  const past = dateKey !== today;
-  const dayLabel = dateLabel(dateKey, today);
-  const chooseDate = (next: string) => setChosen(next >= today ? null : next);
+  // Follows today, so the screen rolls over at midnight.
+  const dateKey = today;
 
-  // Goals, check-ins, reflection and food follow the chosen date; the graph,
-  // streak and collections always describe today.
-  // Another date keeps the checklist up, dimmed and inert, until its check-ins arrive.
+  // After midnight the checklist stays up, dimmed and inert, until the new day's check-ins arrive.
   const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }), { keepPrevious: true });
   const collections = useCollections(today);
   const groups = collections.data?.collections;
@@ -89,7 +79,7 @@ export default function Overview() {
   });
 
   // A note draft follows the server until the user starts typing. Drafts are kept
-  // per date, so looking at another day doesn't discard unsaved writing.
+  // per date, so rolling over at midnight doesn't discard unsaved writing.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[dateKey] ?? null;
   const shownDate = useRef(dateKey);
@@ -143,25 +133,13 @@ export default function Overview() {
 
   const day = nutrition.data;
   const latestWeight = weight.data?.series.at(-1);
-  // A past date shows that day's weigh-in rather than the latest one.
-  const shownWeight = past ? day?.weightLog?.weightKg : latestWeight?.weightKg;
   const firstName = user?.name.trim().split(/\s+/)[0];
 
   return (
     <>
       <Screen
-        accessory={
-          <Row style={{ gap: 8, paddingBottom: 8 }}>
-            <Pill
-              label={dayLabel}
-              selected={past}
-              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
-              onPress={() => setPicking(true)}
-            />
-            {past ? <Pill label="Today" selected={false} onPress={() => setChosen(null)} /> : null}
-          </Row>
-        }
         title={firstName ? `${greeting()}, ${firstName}` : greeting()}
+        compactTitle
         refreshing={goals.refreshing}
         onRefresh={refresh}
       >
@@ -195,7 +173,7 @@ export default function Overview() {
 
         <Divider />
         <Section
-          title={past ? `Goals · ${dayLabel}` : 'Today’s goals'}
+          title="Today’s goals"
           action={
             list.length > 0 ? (
               <T variant="label">{`${done}/${list.length} done${scored ? ` · ${Math.round((earned * 100) / scored)}%` : ''}`}</T>
@@ -218,7 +196,6 @@ export default function Overview() {
                 goals={list}
                 statuses={statuses}
                 onSelect={setStatus}
-                past={past}
                 // Laid out again when the date's own check-ins replace the placeholder.
                 layoutKey={`${dateKey}:${goals.placeholder}:${selected ?? 'all'}:${version}:${list.map((goal) => goal.id).join(',')}`}
               />
@@ -227,12 +204,12 @@ export default function Overview() {
         </Section>
 
         <Divider />
-        <Section title={past ? `Reflection · ${dayLabel}` : 'Daily reflection'}>
+        <Section title="Daily reflection">
           <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 24 }}>
             <ErrorBanner message={note.error} onRetry={note.reload} />
             <Field
               multiline
-              placeholder={`What moved you forward ${past ? 'that day' : 'today'}? What got in the way?`}
+              placeholder="What moved you forward today? What got in the way?"
               maxLength={10_000}
               editable={Boolean(note.data)}
               value={draft ?? saved}
@@ -266,15 +243,9 @@ export default function Overview() {
                 <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: colors.hairline }} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <T variant="label">Body weight</T>
-                  <T variant="title">{shownWeight ? `${formatAmount(shownWeight)} kg` : '—'}</T>
+                  <T variant="title">{latestWeight ? `${formatAmount(latestWeight.weightKg)} kg` : '—'}</T>
                   <T variant="caption">
-                    {past
-                      ? shownWeight
-                        ? `Weigh-in on ${dayLabel}`
-                        : 'No weigh-in that day'
-                      : latestWeight
-                        ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg`
-                        : 'No weigh-ins yet'}
+                    {latestWeight ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg` : 'No weigh-ins yet'}
                   </T>
                 </View>
               </Row>
@@ -290,9 +261,6 @@ export default function Overview() {
           </>
         ) : null}
       </Screen>
-      {picking ? (
-        <CalendarModal selected={dateKey} today={today} onSelect={chooseDate} onClose={() => setPicking(false)} />
-      ) : null}
       {creating ? (
         <CollectionEditor
           today={today}

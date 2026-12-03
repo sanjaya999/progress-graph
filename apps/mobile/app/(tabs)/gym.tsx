@@ -131,6 +131,8 @@ function Gym() {
   const [logging, setLogging] = useState<{ title?: string } | null>(null);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
+  // Stable, so a scrub never redraws the memoized bars.
+  const volumeBar = useCallback(() => colors.ink, [colors]);
   const [version, setVersion] = useState(0);
 
   // Changing range keeps the last figures up until the new ones load, so nothing blinks.
@@ -214,7 +216,7 @@ function Gym() {
                       height={170}
                       values={weeks.map((w) => displayWeight(w.totalVolumeKg, unit))}
                       labels={weeks.map((w) => shortDate(w.weekStartDateKey))}
-                      barColor={() => colors.ink}
+                      barColor={volumeBar}
                       formatTick={compactTick}
                       selected={weekIndex}
                       onSelect={setWeekIndex}

@@ -2,7 +2,7 @@ import { Link } from 'expo-router';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { Button, Divider, ErrorBanner, Field, Row, T } from '../components/ui';
@@ -33,6 +33,7 @@ function BrandMark() {
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const { login, register, loginWithGoogle } = useAuth();
   const { colors, surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,7 +63,16 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: surfaces.canvas }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: surfaces.canvas,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -141,6 +151,6 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           {showServer ? <ServerUrlForm /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }

@@ -9,6 +9,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -196,6 +197,7 @@ export function Pill({
   onPress,
   dot,
   leading,
+  disabled = false,
 }: {
   label: string;
   selected: boolean;
@@ -204,13 +206,16 @@ export function Pill({
   dot?: string;
   /** An icon drawn in the pill's ink color, which flips when selected. */
   leading?: (color: string) => ReactNode;
+  /** Keeps its place and fades, so enabling it never shifts the row. */
+  disabled?: boolean;
 }) {
   const { colors, surfaces } = useTheme();
   const ink = selected ? colors.onPrimary : colors.ink;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={() => {
         haptics.select();
         onPress();
@@ -219,7 +224,7 @@ export function Pill({
       style={({ pressed }) => [
         styles.pill,
         { backgroundColor: selected ? surfaces.primary : surfaces.sunken },
-        { transform: [{ scale: pressed ? 0.96 : 1 }] },
+        { transform: [{ scale: pressed ? 0.96 : 1 }], opacity: disabled ? 0.4 : 1 },
       ]}
     >
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
@@ -353,7 +358,17 @@ export function ProgressBar({
 export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
   const { colors, surfaces } = useTheme();
   const shape = { width: size, height: size, borderRadius: RADIUS.pill };
-  if (uri) return <Image source={{ uri }} style={shape} accessibilityIgnoresInvertColors />;
+  // No Android fade, and a filled disc while the photo decodes.
+  if (uri) {
+    return (
+      <Image
+        source={{ uri }}
+        fadeDuration={0}
+        style={[shape, { backgroundColor: surfaces.sunken }]}
+        accessibilityIgnoresInvertColors
+      />
+    );
+  }
   return (
     <View style={[styles.center, shape, { backgroundColor: surfaces.sunken }]}>
       <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colors.ink }}>
@@ -441,25 +456,34 @@ export function Loading() {
 export interface DrawerMotion {
   /** False only once a hidden drawer has finished sliding out; drives `Modal.visible`. */
   rendered: boolean;
+  /** True while sliding out; the drawer stops taking touches. */
+  closing: boolean;
   opacity: Animated.Value;
   translateY: Animated.Value;
   onSheetLayout: (event: LayoutChangeEvent) => void;
-  /** Slides out, then runs `then`. Ignored while a close is already under way. */
+  /** Slides out, unmounts, then runs `then`. Ignored while a close is already under way. */
   dismiss: (then?: () => void) => void;
   isClosed: () => boolean;
 }
 
+/** Past the bottom edge, so the close can settle early while the sheet is already off screen. */
+const CLOSE_OVERSHOOT = 48;
+
 /**
  * Backdrop fade and sheet slide on the native driver. Works whether the parent toggles `visible`
- * or unmounts the drawer from `onClose`: either way the slide-out finishes first.
+ * or unmounts the drawer from `onClose`: either way the slide-out finishes first. When `visible`
+ * turns false while open, `onHidden` runs once the slide-out ends.
  */
-export function useDrawerMotion(visible: boolean): DrawerMotion {
+export function useDrawerMotion(visible: boolean, onHidden?: () => void): DrawerMotion {
   const { height: windowHeight } = useWindowDimensions();
   const [opacity] = useState(() => new Animated.Value(0));
   const [translateY] = useState(() => new Animated.Value(windowHeight));
   const [rendered, setRendered] = useState(visible);
+  const [closing, setClosing] = useState(false);
   const phase = useRef<DrawerPhase>(visible ? 'open' : 'closed');
-  const visibleRef = useRef(visible);
+  const animation = useRef<Animated.CompositeAnimation | null>(null);
+  const onHiddenRef = useRef(onHidden);
+  onHiddenRef.current = onHidden;
   const windowHeightRef = useRef(windowHeight);
   windowHeightRef.current = windowHeight;
   /** Null until the mounted sheet lays out; the slide-in waits for its height. */
@@ -469,22 +493,28 @@ export function useDrawerMotion(visible: boolean): DrawerMotion {
     (motion: 'in' | 'out', done?: () => void) => {
       const opening = motion === 'in';
       const spring = opening ? DRAWER_OPEN_SPRING : DRAWER_CLOSE_SPRING;
-      Animated.parallel([
+      animation.current?.stop();
+      // Closing aims past the bottom edge and rests within 24px of it, where the sheet is already
+      // out of sight, so the Modal stops swallowing taps long before the spring fully settles.
+      const current = Animated.parallel([
         Animated.spring(opacity, {
           ...spring,
           toValue: opening ? 1 : 0,
-          restDisplacementThreshold: 0.005,
-          restSpeedThreshold: 0.005,
+          restDisplacementThreshold: opening ? 0.005 : 0.05,
+          restSpeedThreshold: opening ? 0.005 : 0.5,
           useNativeDriver: true,
         }),
         Animated.spring(translateY, {
           ...spring,
-          toValue: opening ? 0 : (sheetHeight.current ?? windowHeightRef.current),
-          restDisplacementThreshold: 0.5,
-          restSpeedThreshold: 0.5,
+          toValue: opening ? 0 : (sheetHeight.current ?? windowHeightRef.current) + CLOSE_OVERSHOOT,
+          restDisplacementThreshold: opening ? 0.5 : CLOSE_OVERSHOOT / 2,
+          restSpeedThreshold: opening ? 0.5 : 300,
           useNativeDriver: true,
         }),
-      ]).start(({ finished }) => {
+      ]);
+      animation.current = current;
+      current.start(({ finished }) => {
+        if (animation.current === current) animation.current = null;
         if (finished) done?.();
       });
     },
@@ -492,44 +522,55 @@ export function useDrawerMotion(visible: boolean): DrawerMotion {
   );
 
   const unmount = useCallback(() => {
+    animation.current?.stop();
     sheetHeight.current = null;
+    opacity.setValue(0);
     translateY.setValue(windowHeightRef.current);
+    setClosing(false);
     setRendered(false);
-  }, [translateY]);
+  }, [opacity, translateY]);
 
   const dismiss = useCallback(
     (then?: () => void) => {
       const step = stepDrawer(phase.current, 'dismiss');
       phase.current = step.phase;
       if (!step.motion) return;
+      setClosing(true);
       slide('out', () => {
         phase.current = stepDrawer(phase.current, 'settled').phase;
+        unmount();
         then?.();
-        if (!visibleRef.current) unmount();
       });
     },
     [slide, unmount],
   );
 
   useEffect(() => {
-    visibleRef.current = visible;
     if (!visible) {
       if (phase.current === 'closed') unmount();
-      else dismiss();
+      else dismiss(() => onHiddenRef.current?.());
       return;
     }
     const step = stepDrawer(phase.current, 'show');
     phase.current = step.phase;
+    setClosing(false);
     setRendered(true);
     if (step.motion === 'in' && sheetHeight.current !== null) slide('in');
   }, [visible, dismiss, slide, unmount]);
 
+  // A drawer unmounted mid-slide must not run its close callback later.
+  useEffect(() => () => animation.current?.stop(), []);
+
   const onSheetLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      // Android lays a new Modal out once before the dialog has a size, collapsing the sheet to
+      // its 1px border. Taking that as the height slides 1px and ignores the real layout after it.
+      if (width <= 0 || height <= HAIRLINE) return;
       const firstLayout = sheetHeight.current === null;
-      sheetHeight.current = event.nativeEvent.layout.height;
+      sheetHeight.current = height;
       if (!firstLayout || phase.current !== 'open') return;
-      translateY.setValue(sheetHeight.current);
+      translateY.setValue(height);
       slide('in');
     },
     [slide, translateY],
@@ -537,7 +578,7 @@ export function useDrawerMotion(visible: boolean): DrawerMotion {
 
   const isClosed = useCallback(() => phase.current === 'closed', []);
 
-  return { rendered, opacity, translateY, onSheetLayout, dismiss, isClosed };
+  return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, isClosed };
 }
 
 /** The dimmed backdrop and rounded sheet with a title bar, shared by `Sheet` and routed modals. */
@@ -560,7 +601,10 @@ export function Drawer({
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.drawerLayer, { paddingTop: insets.top + SPACE.sm }]}>
+    <View
+      pointerEvents={motion.closing ? 'none' : 'auto'}
+      style={[styles.drawerLayer, { paddingTop: insets.top + SPACE.sm }]}
+    >
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close" onPress={onClose} />
       </Animated.View>
@@ -601,7 +645,7 @@ export function Sheet({
 }: {
   visible: boolean;
   title: string;
-  /** Called after the sheet has slid away. */
+  /** Called once after the sheet has slid away, whether closed from inside or by `visible` turning false. */
   onClose: () => void;
   /** Set while the sheet shows an inner page: close, back and backdrop return from it instead. */
   onBack?: () => void;
@@ -613,11 +657,11 @@ export function Sheet({
   scroll?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const motion = useDrawerMotion(visible);
+  const motion = useDrawerMotion(visible, onClose);
   const close = onBack ?? (() => motion.dismiss(onClose));
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={StyleSheet.absoluteFill}>
         <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
           {scroll ? (
             <ScrollView
