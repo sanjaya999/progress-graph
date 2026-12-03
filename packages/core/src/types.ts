@@ -303,10 +303,24 @@ export const EQUIPMENT_TYPES = [
 ] as const;
 export type EquipmentType = (typeof EQUIPMENT_TYPES)[number];
 
+/** Longest name a weekly-schedule day can carry. */
+export const MAX_WORKOUT_SPLIT_LABEL = 40;
+
+/** One day of the weekly split. A rest day keeps its label so toggling rest off brings the name back. */
+export interface WorkoutScheduleDay {
+  label: string;
+  isRest?: boolean;
+}
+
+/** Seven days indexed like `Date.getDay()`: 0 is Sunday, 6 is Saturday. */
+export type WeeklyWorkoutSchedule = readonly WorkoutScheduleDay[];
+
 export interface UserPreferences {
   gymEnabled: boolean;
   nutritionEnabled: boolean;
   weightUnit: WeightUnit;
+  /** `null` when none is set; absent from servers that predate schedule sync. */
+  workoutSchedule?: WeeklyWorkoutSchedule | null;
 }
 
 export interface ExerciseDefinition {

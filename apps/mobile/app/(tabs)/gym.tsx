@@ -22,6 +22,7 @@ import {
   T,
 } from '../../src/components/ui';
 import { Progression } from '../../src/features/gym/Progression';
+import { findLastWorkoutForSplit } from '../../src/features/gym/draft';
 import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
 import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
 import { WorkoutScheduleCard } from '../../src/features/gym/WorkoutScheduleCard';
@@ -127,8 +128,8 @@ function Gym() {
   const { preferences, updatePreferences } = usePreferences();
   const unit = preferences.weightUnit;
   const [range, setRange] = useState<GymRange>('90d');
-  /** Open while logging; `title` prefills it from today's split. */
-  const [logging, setLogging] = useState<{ title?: string } | null>(null);
+  /** Open while logging; today's split prefills the title and last session's machines. */
+  const [logging, setLogging] = useState<{ title?: string; template?: ServerWorkout | null } | null>(null);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   // Stable, so a scrub never redraws the memoized bars.
@@ -167,7 +168,11 @@ function Gym() {
           setVersion((value) => value + 1);
         }}
       >
-        <WorkoutScheduleCard today={today} trainedToday={trainedToday} onStart={(title) => setLogging({ title })} />
+        <WorkoutScheduleCard
+          today={today}
+          trainedToday={trainedToday}
+          onStart={(title) => setLogging({ title, template: findLastWorkoutForSplit(recent ?? [], title) })}
+        />
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
           <View style={{ width: 116 }}>
             <Segmented options={UNITS} value={unit} onChange={(weightUnit) => updatePreferences({ weightUnit })} />
@@ -263,6 +268,7 @@ function Gym() {
           today={today}
           unit={unit}
           initialTitle={logging.title}
+          template={logging.template}
           previousByExercise={data?.previousByExercise ?? {}}
           onClose={() => setLogging(null)}
           onSaved={(workout) => workouts.mutate((current) => ({ workouts: [workout, ...current.workouts] }))}

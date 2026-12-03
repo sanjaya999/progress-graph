@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getIsoWeekKey } from './periods';
-import { EQUIPMENT_TYPES, MUSCLE_GROUPS } from './types';
+import { EQUIPMENT_TYPES, MAX_WORKOUT_SPLIT_LABEL, MUSCLE_GROUPS } from './types';
+import type { WorkoutScheduleDay } from './types';
 
 const dateKeySchema = z.iso.date();
 const cadenceSchema = z.enum(['daily', 'weekly', 'monthly']);
@@ -188,11 +189,20 @@ export const weightUnitSchema = z.enum(['kg', 'lb']);
 export const muscleGroupSchema = z.enum(MUSCLE_GROUPS);
 export const equipmentTypeSchema = z.enum(EQUIPMENT_TYPES);
 
-/** Partial update: omitted toggles keep their stored (or default) value. */
+const workoutScheduleDaySchema = z.strictObject({
+  label: z.string().trim().max(MAX_WORKOUT_SPLIT_LABEL),
+  isRest: z.boolean().optional(),
+}).transform((day): WorkoutScheduleDay => (day.isRest ? { label: day.label, isRest: true } : { label: day.label }));
+
+/** Exactly seven days, Sunday first. */
+export const workoutScheduleSchema = z.array(workoutScheduleDaySchema).length(7);
+
+/** Partial update: omitted toggles keep their stored (or default) value. `workoutSchedule: null` clears it. */
 export const updatePreferencesSchema = z.strictObject({
   gymEnabled: z.boolean().optional(),
   nutritionEnabled: z.boolean().optional(),
   weightUnit: weightUnitSchema.optional(),
+  workoutSchedule: workoutScheduleSchema.nullable().optional(),
 }).refine((prefs) => Object.values(prefs).some((value) => value !== undefined), {
   message: 'Provide at least one preference to update',
 });

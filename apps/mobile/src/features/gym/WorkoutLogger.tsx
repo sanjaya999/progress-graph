@@ -9,7 +9,7 @@ import { Button, Field, IconButton, Loading, PillRow, Row, Sheet, T } from '../.
 import { errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { longDate } from '../../lib/format';
+import { longDate, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import type { OutboxOp } from '../../lib/outbox';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../../lib/storage';
@@ -17,8 +17,9 @@ import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
-import { convertDraft, draftSets, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
+import { draftFromWorkout, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
 import type { DraftBlock, DraftSet, StoredDraft, WorkoutDraft } from './draft';
+import { convertDraft, draftSets } from './draftWeights';
 import { ExercisePicker } from './ExercisePicker';
 import { SetHeader, SetRow } from './SetRow';
 import type { PreviousSet } from './SetRow';
@@ -52,6 +53,7 @@ export function WorkoutLogger({
   today,
   unit,
   initialTitle,
+  template,
   previousByExercise,
   onClose,
   onSaved,
@@ -60,6 +62,8 @@ export function WorkoutLogger({
   unit: WeightUnit;
   /** Names a fresh workout, or an untitled resumed draft, such as today's split. */
   initialTitle?: string;
+  /** Last session of the same split; its machines fill a fresh draft. */
+  template?: ServerWorkout | null;
   previousByExercise: Previous;
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
@@ -70,6 +74,8 @@ export function WorkoutLogger({
   const catalog = useExercises();
   const [draft, setDraft] = useState<WorkoutDraft | null>(null);
   const [picking, setPicking] = useState(false);
+  /** The session a fresh draft was filled from, until the user clears it. */
+  const [loadedFrom, setLoadedFrom] = useState<ServerWorkout | null>(null);
   const [busy, setBusy] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const scrollToNewest = useRef(false);
@@ -82,8 +88,20 @@ export function WorkoutLogger({
     let active = true;
     readJson<StoredDraft>(STORAGE_KEYS.workoutDraft).then((stored) => {
       if (!active) return;
-      const mine = stored?.userId === userId && stored.draft?.blocks ? stored.draft : null;
-      const opened = mine ? convertDraft(mine, unit) : emptyDraft(today, unit);
+      const mine = stored?.userId === userId && stored.draft?.blocks ? convertDraft(stored.draft, unit) : null;
+      // Machines already in progress always win over last session's.
+      if (template && !mine?.blocks.length) {
+        const filled = draftFromWorkout(template, today, unit);
+        setDraft({
+          ...filled,
+          title: initialTitle || filled.title,
+          duration: mine?.duration ?? '',
+          notes: mine?.notes ?? '',
+        });
+        setLoadedFrom(template);
+        return;
+      }
+      const opened = mine ?? emptyDraft(today, unit);
       setDraft(initialTitle && !opened.title ? { ...opened, title: initialTitle } : opened);
     });
     return () => {
@@ -279,6 +297,23 @@ export function WorkoutLogger({
             scroll.current?.scrollToEnd({ animated: true });
           }}
         >
+          {loadedFrom && draft.blocks.length > 0 ? (
+            <Row style={{ paddingLeft: GUTTER, paddingRight: SPACE.sm, gap: SPACE.sm }}>
+              <T variant="label" numberOfLines={1} style={{ flex: 1 }}>
+                {`From last ${loadedFrom.title.trim()} · ${shortDate(loadedFrom.dateKey)}`}
+              </T>
+              <Button
+                small
+                variant="ghost"
+                label="Clear"
+                onPress={() => {
+                  haptics.tap();
+                  setLoadedFrom(null);
+                  edit((current) => ({ ...current, blocks: [] }));
+                }}
+              />
+            </Row>
+          ) : null}
           <View>
             <PillRow
               options={SPLITS.map((s) => ({ value: s.value, label: s.value }))}
