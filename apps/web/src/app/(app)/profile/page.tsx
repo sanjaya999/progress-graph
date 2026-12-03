@@ -1,7 +1,8 @@
 'use client';
 
 import type { WeightUnit } from '@progress-graph/core';
-import { Bell, BellRing, ChevronRight, Dumbbell, LogOut, Monitor, Moon, Plus, Scale, Sun, Trash2, Utensils } from 'lucide-react';
+import { ArrowUpRight, Bell, BellRing, ChevronRight, Download, Dumbbell, LogOut, Monitor, Moon, Plus, Scale, Smartphone, Sun, Trash2, Utensils } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -261,6 +262,33 @@ export default function ProfilePage() {
               { value: 'system', label: <span className="flex items-center gap-1.5"><Monitor className="size-3.5" aria-hidden />System</span> },
             ]}
           />
+        </div>
+      </section>
+
+      <section aria-labelledby="mobile-heading">
+        <SectionHeader title={<span id="mobile-heading">Mobile apps</span>} />
+        <div className="mt-4 divide-y divide-line border-y border-line">
+          <Link href="/ios" className="flex items-center gap-4 py-4 transition-colors hover:bg-hover">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-subtle"><Smartphone className="size-[18px]" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Install on iOS</span>
+              <span className="block text-[13px] text-ink-2">Add to your iPhone Home Screen in 30 seconds.</span>
+            </span>
+            <ChevronRight className="size-5 text-ink-2" aria-hidden />
+          </Link>
+          <a
+            href="https://github.com/sanjaya999/progress-graph/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-4 py-4 transition-colors hover:bg-hover"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-subtle"><Download className="size-[18px]" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Download Android APK</span>
+              <span className="block text-[13px] text-ink-2">Latest release, with Home Screen widgets.</span>
+            </span>
+            <ArrowUpRight className="size-5 text-ink-2" aria-hidden />
+          </a>
         </div>
       </section>
 

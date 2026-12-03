@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-03
+### Added
+- **iOS Install Guide (`/ios`)**: Public page (no sign-in needed) walking through Safari *Add to Home Screen*, Expo Go QR, and standalone `.ipa` options, with theme-aware step illustrations, a `Copy link` button, and a checklist of what works on the iOS web app.
+- **iOS Home Screen Web App**: `appleWebApp` metadata, a web app manifest (`standalone`), and the real Progress Graph icon as `apple-touch-icon.png` / `icon-512.png`, so the Home Screen install launches full-screen.
+- **Entry Links**: "Using an iPhone? Install on iOS →" on Login/Register, and a **Mobile apps** section in Profile linking to `/ios` and the latest Android APK.
+
 ## [1.1.2] - 2026-12-03
 ### Added
 - **Interactive Calendar Picker (Web + Android + iOS)**: Airbnb-style Monday-first calendar popover/modal wired into **Overview** (jump to any past day), **Nutrition** (jump directly to any day), and **Analytics** (inspect any specific day or Mon–Sun week window).
