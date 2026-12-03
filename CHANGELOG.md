@@ -4,6 +4,11 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Streak and Hydration Widgets (Android)**: Two new home screen widgets. **Streak** (2×2) shows the day streak, today's check-ins and the Momentum Index with its 7-day trend. **Hydration** (4×2) shows water against today's target with a progress bar, plus calories left and protein, and opens Nutrition on tap.
+- **`waterTargetMl` on `GET /api/widget/summary`**: Additive field so the Hydration widget can show the target before any water is logged.
+### Changed
+- **Notifications (Android)**: Reminders now post to three channels you can tune separately in system settings: **Daily check-in** (high priority), **Hydration** and **Meals & weigh-ins** (quiet). Each notification carries its category as a subtitle and the launcher mark as its large icon, and reminders without a custom message get clearer copy. The status bar icon uses a heavier cut of the mark so it stays legible at 24dp, and the asset generator now fails if that icon is anything but a white silhouette on transparency.
 
 ## [1.1.8] - 2026-12-03
 ### Added

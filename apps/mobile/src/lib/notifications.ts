@@ -9,22 +9,71 @@ import * as Notifications from 'expo-notifications';
 import { api, getToken } from './api';
 import type { ServerReminder } from './api';
 
-export const ANDROID_CHANNEL_ID = 'reminders';
+/** Tints the small icon and the notification header. */
+const ACCENT = '#111111';
 
-const ROUTES: Record<ReminderChannel, string> = {
-  goal: '/',
-  checkin: '/',
-  nutrition: '/nutrition',
-  water: '/nutrition',
-  weight: '/nutrition',
-};
+/** Android channels: what the user sees, and can mute separately, under the app's notification settings. */
+const ANDROID_CHANNELS = {
+  checkin: {
+    name: 'Daily check-in',
+    description: 'Goal and check-in reminders',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 180, 100, 180],
+  },
+  hydration: {
+    name: 'Hydration',
+    description: 'Water reminders through the day',
+    // Frequent and low-stakes, so they arrive quietly in the shade instead of over what you're doing.
+    importance: Notifications.AndroidImportance.DEFAULT,
+    vibrationPattern: [0, 120],
+  },
+  nutrition: {
+    name: 'Meals & weigh-ins',
+    description: 'Meal logging and weigh-in reminders',
+    importance: Notifications.AndroidImportance.DEFAULT,
+    vibrationPattern: [0, 120],
+  },
+} satisfies Record<string, Notifications.NotificationChannelInput>;
 
-const DEFAULT_BODIES: Record<ReminderChannel, string> = {
-  goal: 'Log your progress while it’s fresh.',
-  checkin: 'Take a minute to check in on today’s goals.',
-  nutrition: 'Log what you’ve eaten.',
-  water: 'Time for a glass of water.',
-  weight: 'Time for your weigh-in.',
+type AndroidChannelId = keyof typeof ANDROID_CHANNELS;
+
+/** Older builds posted every reminder here; it is removed once the schedule moves to the channels above. */
+const LEGACY_CHANNEL_ID = 'reminders';
+
+const REMINDER_KINDS: Record<
+  ReminderChannel,
+  { channelId: AndroidChannelId; label: string; route: '/' | '/nutrition'; body: string }
+> = {
+  goal: {
+    channelId: 'checkin',
+    label: 'Goals',
+    route: '/',
+    body: 'Ten focused minutes is enough to keep the line climbing.',
+  },
+  checkin: {
+    channelId: 'checkin',
+    label: 'Check-in',
+    route: '/',
+    body: 'Mark what you got done today. It takes ten seconds and keeps your streak honest.',
+  },
+  nutrition: {
+    channelId: 'nutrition',
+    label: 'Nutrition',
+    route: '/nutrition',
+    body: 'Log your last meal while the portions are still fresh.',
+  },
+  water: {
+    channelId: 'hydration',
+    label: 'Hydration',
+    route: '/nutrition',
+    body: 'Drink a glass now, then tap to log it.',
+  },
+  weight: {
+    channelId: 'nutrition',
+    label: 'Weigh-in',
+    route: '/nutrition',
+    body: 'Same scale, same time. Log today’s weight to keep the trend clean.',
+  },
 };
 
 Notifications.setNotificationHandler({
@@ -35,13 +84,11 @@ Notifications.setNotificationHandler({
   }),
 });
 
-async function ensureChannel(): Promise<void> {
+async function ensureChannels(): Promise<void> {
   // Android 13+ only offers the permission prompt once a channel exists.
-  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-    name: 'Reminders',
-    importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 200, 120, 200],
-  });
+  await Promise.all(
+    Object.entries(ANDROID_CHANNELS).map(([id, channel]) => Notifications.setNotificationChannelAsync(id, channel)),
+  );
 }
 
 export async function hasNotificationPermission(): Promise<boolean> {
@@ -50,7 +97,7 @@ export async function hasNotificationPermission(): Promise<boolean> {
 
 /** Shows the system prompt if Android still allows it. Returns whether notifications are allowed. */
 export async function requestNotificationPermission(): Promise<boolean> {
-  await ensureChannel();
+  await ensureChannels();
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
   if (!current.canAskAgain) return false;
@@ -66,13 +113,14 @@ export function parseTime(timeOfDay: string): { hour: number; minute: number } |
 export function buildTriggers(reminder: ServerReminder): Notifications.NotificationTriggerInput[] {
   const time = parseTime(reminder.timeOfDay);
   if (!time) return [];
+  const { channelId } = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
   const days = [...new Set(reminder.daysOfWeek)].filter((day) => day >= 0 && day <= 6);
   if (days.length === 0 || days.length === 7) {
-    return [{ type: Notifications.SchedulableTriggerInputTypes.DAILY, channelId: ANDROID_CHANNEL_ID, ...time }];
+    return [{ type: Notifications.SchedulableTriggerInputTypes.DAILY, channelId, ...time }];
   }
   return days.map((day) => ({
     type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-    channelId: ANDROID_CHANNEL_ID,
+    channelId,
     // Expo counts 1 = Sunday; the API counts 0 = Sunday.
     weekday: day + 1,
     ...time,
@@ -103,24 +151,30 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
     if (startedAt !== generation) return { permitted: false, scheduled: 0 };
 
     const enabled = reminders.filter((reminder) => reminder.enabled);
-    await ensureChannel();
+    await ensureChannels();
     const permitted =
       options.prompt && enabled.length > 0
         ? await requestNotificationPermission()
         : await hasNotificationPermission();
 
     await Notifications.cancelAllScheduledNotificationsAsync();
+    // Nothing is scheduled on it any more.
+    await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID);
     if (!permitted) return { permitted, scheduled: 0 };
 
     let scheduled = 0;
     for (const reminder of enabled) {
+      // A channel added on the web after this build falls back to a check-in.
+      const kind = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
       for (const [index, trigger] of buildTriggers(reminder).entries()) {
         await Notifications.scheduleNotificationAsync({
           identifier: `pg-${reminder.id}-${index}`,
           content: {
             title: reminder.title,
-            body: reminder.message || DEFAULT_BODIES[reminder.channel],
-            data: { url: ROUTES[reminder.channel] ?? '/', reminderId: reminder.id },
+            subtitle: kind.label,
+            body: reminder.message || kind.body,
+            color: ACCENT,
+            data: { url: kind.route, reminderId: reminder.id },
           },
           trigger,
         });

@@ -74,6 +74,7 @@ export const GET = authenticated(async (request, userId) => {
     todayTotalCount: today.length,
     sparkline7d,
     calorieTarget: target.calories,
+    waterTargetMl: target.waterMl,
     nutrition,
     latestWeight,
     topGoals: today.sort((a, b) => b.weight - a.weight).slice(0, 3),

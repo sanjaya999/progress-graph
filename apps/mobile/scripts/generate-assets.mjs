@@ -107,6 +107,7 @@ function createCanvas(width, height, background) {
         return best - half;
       });
     },
+    pixels: data,
     save(name) {
       writeFileSync(join(outDir, name), encodePng(width, height, data));
       console.log(`wrote assets/${name} (${width}x${height})`);
@@ -114,20 +115,40 @@ function createCanvas(width, height, background) {
   };
 }
 
+const REGULAR = { stroke: 0.1, dot: 0.095 };
+/** At 24dp the regular stroke thins to ~2px and reads as a smudge, so the status bar gets a heavier cut. */
+const BOLD = { stroke: 0.15, dot: 0.13 };
+
 /** The mark: a climbing line ending in a dot, centred in a square of `span` px. */
-function mark(canvas, size, span, color) {
+function mark(canvas, size, span, color, weight = REGULAR) {
   const origin = (size - span) / 2;
   const at = (x, y) => [origin + x * span, origin + y * span];
   const points = [at(0.08, 0.76), at(0.34, 0.48), at(0.54, 0.62), at(0.88, 0.24)];
-  canvas.polyline(points, span * 0.1, color);
+  canvas.polyline(points, span * weight.stroke, color);
   const [cx, cy] = points[points.length - 1];
-  canvas.circle(cx, cy, span * 0.095, color);
+  canvas.circle(cx, cy, span * weight.dot, color);
 }
 
-function markAsset(name, size, spanRatio, color, background) {
+function markAsset(name, size, spanRatio, color, background, weight) {
   const canvas = createCanvas(size, size, background);
-  mark(canvas, size, size * spanRatio, color);
+  mark(canvas, size, size * spanRatio, color, weight);
   canvas.save(name);
+  return canvas;
+}
+
+/**
+ * Android draws a notification's small icon from its alpha channel alone and
+ * tints it; any opaque background pixel turns the whole square into a grey
+ * tile. Fail the run instead of shipping that.
+ */
+function assertAlphaSilhouette(name, size, { pixels }) {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [r, g, b, a] = pixels.subarray(i, i + 4);
+    if (a > 0 && (r !== 255 || g !== 255 || b !== 255)) throw new Error(`${name}: pixel ${i / 4} is not pure white`);
+  }
+  for (const [x, y] of [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]]) {
+    if (pixels[(y * size + x) * 4 + 3] !== 0) throw new Error(`${name}: corner (${x}, ${y}) is not transparent`);
+  }
 }
 
 markAsset('icon.png', 1024, 0.66, '#FFFFFF', '#000000');
@@ -135,12 +156,15 @@ markAsset('icon.png', 1024, 0.66, '#FFFFFF', '#000000');
 markAsset('adaptive-icon.png', 1024, 0.48, '#FFFFFF');
 markAsset('splash-icon.png', 512, 0.86, '#000000');
 markAsset('splash-icon-dark.png', 512, 0.86, '#FFFFFF');
-markAsset('notification-icon.png', 96, 0.9, '#FFFFFF');
+// 24dp at xxxhdpi; the glyph stays inside the 20dp live area.
+assertAlphaSilhouette('notification-icon.png', 96, markAsset('notification-icon.png', 96, 0.84, '#FFFFFF', undefined, BOLD));
+// The launcher icon at notification size. Android crops it to a circle, so the mark sits inside the inscribed circle.
+markAsset('notification-large-icon.png', 256, 0.56, '#FFFFFF', '#000000');
 
-function widgetPreview(name, draw) {
-  const canvas = createCanvas(640, 300);
-  canvas.roundRect(0, 0, 640, 300, 48, '#EBEBEB');
-  canvas.roundRect(2, 2, 636, 296, 46, '#FFFFFF');
+function widgetPreview(name, draw, width = 640, height = 300) {
+  const canvas = createCanvas(width, height);
+  canvas.roundRect(0, 0, width, height, 48, '#EBEBEB');
+  canvas.roundRect(2, 2, width - 4, height - 4, 46, '#FFFFFF');
   draw(canvas);
   canvas.save(name);
 }
@@ -165,4 +189,22 @@ widgetPreview('widget-today-preview.png', (canvas) => {
   canvas.roundRect(40, 224, 560, 2, 1, '#EBEBEB');
   canvas.roundRect(40, 250, 170, 20, 10, '#222222');
   canvas.roundRect(440, 252, 160, 16, 8, '#717171');
+});
+
+widgetPreview('widget-streak-preview.png', (canvas) => {
+  canvas.roundRect(36, 40, 120, 18, 9, '#717171');
+  canvas.roundRect(36, 86, 110, 84, 14, '#222222');
+  canvas.roundRect(158, 140, 70, 22, 11, '#717171');
+  canvas.roundRect(36, 214, 150, 16, 8, '#008A05');
+  canvas.roundRect(36, 246, 120, 14, 7, '#717171');
+}, 300, 300);
+
+widgetPreview('widget-water-preview.png', (canvas) => {
+  canvas.roundRect(40, 40, 140, 18, 9, '#717171');
+  canvas.roundRect(530, 40, 70, 18, 9, '#222222');
+  canvas.roundRect(40, 86, 300, 56, 14, '#222222');
+  canvas.roundRect(40, 172, 560, 14, 7, '#F2F2F2');
+  canvas.roundRect(40, 172, 340, 14, 7, '#222222');
+  canvas.roundRect(40, 236, 200, 18, 9, '#222222');
+  canvas.roundRect(420, 236, 180, 18, 9, '#717171');
 });

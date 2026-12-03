@@ -214,6 +214,8 @@ export interface WidgetSummaryResponse {
     completionRate: number | null;
   }>;
   calorieTarget: number;
+  /** Absent from older servers and the snapshots they left in the cache. */
+  waterTargetMl?: number;
   nutrition: DailyNutritionSummary | null;
   latestWeight: WeightPoint | null;
   topGoals: Array<{ id: string; title: string; weight: number; status: CheckInStatus }>;
