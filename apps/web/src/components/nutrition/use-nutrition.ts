@@ -6,9 +6,11 @@ import { useCallback } from 'react';
 import { useToast } from '@/components/providers/toast-provider';
 import { api, errorMessage } from '@/lib/api-client';
 import type { CalorieLogRecord, NutritionDay, WaterLogRecord } from '@/lib/api-client';
+import { nutritionKey, queries } from '@/lib/api-queries';
 import { invalidate, mutateCache, useApi } from '@/lib/use-api';
 
-export const nutritionKey = (dateKey: string) => `nutrition:${dateKey}`;
+let nextWaterId = 0;
+const pendingWater = new Map<string, Promise<WaterLogRecord | null>>();
 
 /** Recompute the summary locally so optimistic writes render correct totals. */
 export function withSummary(day: NutritionDay): NutritionDay {
@@ -16,31 +18,47 @@ export function withSummary(day: NutritionDay): NutritionDay {
 }
 
 export function useNutritionDay(dateKey: string) {
-  const query = useApi<NutritionDay>(nutritionKey(dateKey), () => api.nutrition.day(dateKey));
+  const query = useApi(...queries.nutrition(dateKey));
   const toast = useToast();
   const { mutate } = query;
 
   const addWater = useCallback(async (amountMl: number) => {
-    const temp: WaterLogRecord = { id: `optimistic-${Date.now()}`, dateKey, amountMl, createdAt: new Date().toISOString() };
-    const rollback = mutate((day) => day && withSummary({ ...day, waterLogs: [...day.waterLogs, temp] }));
-    try {
-      const { waterLog } = await api.nutrition.addWater(dateKey, amountMl);
-      mutate((day) => day && withSummary({
-        ...day,
-        waterLogs: day.waterLogs.map((log) => (log.id === temp.id ? waterLog : log)),
-      }));
-    } catch (error) {
-      rollback();
-      toast(errorMessage(error, 'Could not log water'), { tone: 'error' });
-    }
+    const temp: WaterLogRecord = { id: `optimistic-water-${++nextWaterId}`, dateKey, amountMl, createdAt: new Date().toISOString() };
+    mutate((day) => day && withSummary({ ...day, waterLogs: [...day.waterLogs, temp] }));
+    const request = api.nutrition.addWater(dateKey, amountMl).then(
+      ({ waterLog }) => {
+        mutate((day) => day && withSummary({
+          ...day,
+          waterLogs: day.waterLogs.map((log) => (log.id === temp.id ? waterLog : log)),
+        }));
+        return waterLog;
+      },
+      (error: unknown) => {
+        mutate((day) => day && withSummary({ ...day, waterLogs: day.waterLogs.filter((log) => log.id !== temp.id) }));
+        toast(errorMessage(error, 'Could not log water'), { tone: 'error' });
+        return null;
+      },
+    ).finally(() => pendingWater.delete(temp.id));
+    pendingWater.set(temp.id, request);
+    await request;
   }, [dateKey, mutate, toast]);
 
   const undoWater = useCallback(async (log: WaterLogRecord) => {
-    const rollback = mutate((day) => day && withSummary({ ...day, waterLogs: day.waterLogs.filter((item) => item.id !== log.id) }));
+    const pending = pendingWater.get(log.id);
+    mutate((day) => day && withSummary({ ...day, waterLogs: day.waterLogs.filter((item) => item.id !== log.id) }));
+    if (pending) {
+      const saved = await pending;
+      if (!saved) return;
+      log = saved;
+    }
     try {
       await api.nutrition.removeWater(log.id);
     } catch (error) {
-      rollback();
+      mutate((day) => {
+        if (!day || day.waterLogs.some((item) => item.id === log.id)) return day;
+        const waterLogs = [...day.waterLogs, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        return withSummary({ ...day, waterLogs });
+      });
       toast(errorMessage(error, 'Could not undo'), { tone: 'error' });
     }
   }, [mutate, toast]);
@@ -51,7 +69,7 @@ export function useNutritionDay(dateKey: string) {
 }
 
 export function useWeightHistory() {
-  return useApi('weight:30d', () => api.body.weight('30d'));
+  return useApi(...queries.weight);
 }
 
 /** Append server-created logs to a day's cached nutrition and refresh dependents. */

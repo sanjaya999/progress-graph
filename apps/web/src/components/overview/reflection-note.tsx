@@ -4,12 +4,13 @@ import { Check, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { TextArea } from '@/components/ui/controls';
 import { api, errorMessage } from '@/lib/api-client';
+import { queries } from '@/lib/api-queries';
 import { invalidate, useApi } from '@/lib/use-api';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
 export function ReflectionNote({ today, prompt = 'What moved you forward today? What got in the way?' }: { today: string; prompt?: string }) {
-  const { data, isLoading } = useApi(`note:${today}`, () => api.notes.get(today));
+  const { data, isLoading } = useApi(...queries.note(today));
   const [content, setContent] = useState('');
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);

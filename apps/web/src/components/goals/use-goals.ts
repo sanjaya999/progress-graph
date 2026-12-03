@@ -4,27 +4,15 @@ import type { CheckInStatus, RecordedCheckInStatus } from '@progress-graph/core'
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '@/components/providers/toast-provider';
 import { api, errorMessage } from '@/lib/api-client';
-import type { CheckInRecord, GoalRecord } from '@/lib/api-client';
+import type { GoalRecord } from '@/lib/api-client';
+import { goalsKey, queries } from '@/lib/api-queries';
 import { currentPeriodKey } from '@/lib/format';
 import { invalidate, useApi } from '@/lib/use-api';
-
-type GoalsPayload = { goals: GoalRecord[]; checkIns?: CheckInRecord[] };
-
-/**
- * Cache key: `goals:<date>:<scope>:<archive>` where scope is `all` (every goal)
- * or `c-<collectionId>` (one collection's goals).
- */
-function goalsKey(dateKey: string, scope: string, includeArchived: boolean) {
-  return `goals:${dateKey}:${scope}:${includeArchived ? 'all' : 'active'}`;
-}
 
 /** Goals with their current-period check-in status for the given local date. */
 export function useGoals(dateKey: string, includeArchived = false, collectionId?: string | null) {
   const scope = collectionId ? `c-${collectionId}` : 'all';
-  const key = goalsKey(dateKey, scope, includeArchived);
-  const query = useApi<GoalsPayload>(key, () => api.goals.list({
-    dateKey, includeArchived, ...(collectionId ? { collectionId } : {}),
-  }));
+  const query = useApi(...queries.goals(dateKey, includeArchived, collectionId));
   const toast = useToast();
   const { mutate } = query;
 

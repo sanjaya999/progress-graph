@@ -1,8 +1,7 @@
 'use client';
 
 import type { AnalyticsRange, Cadence } from '@progress-graph/core';
-import { api } from '@/lib/api-client';
-import type { AnalyticsResponse } from '@/lib/api-client';
+import { queries } from '@/lib/api-queries';
 import { useApi } from '@/lib/use-api';
 
 export type CadenceFilter = 'all' | Cadence;
@@ -23,10 +22,5 @@ export const CADENCE_OPTIONS: Array<{ value: CadenceFilter; label: string }> = [
 
 /** Overall analytics, or one collection's isolated view when `collectionId` is set. */
 export function useAnalytics(range: AnalyticsRange, cadence: CadenceFilter, dateKey: string, collectionId?: string | null) {
-  return useApi<AnalyticsResponse>(
-    `analytics:${range}:${cadence}:${dateKey}:${collectionId ?? 'all'}`,
-    () => api.analytics.get({ range, cadence, dateKey, ...(collectionId ? { collectionId } : {}) }),
-    // A new range, cadence or collection keeps the last chart up until it loads.
-    { keepPrevious: true },
-  );
+  return useApi(...queries.analytics(dateKey, range, cadence, collectionId), { keepPrevious: true });
 }
