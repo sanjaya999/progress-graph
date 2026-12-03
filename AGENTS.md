@@ -6,9 +6,9 @@ This repository is a TypeScript `pnpm` monorepo for **Progress Graph** (Fullstac
 
 ## 0. Default Agent Plugin: `pstack` (`/poteto-mode`)
 
-- **`pstack`** (`cursor/plugins/pstack`, MIT) is installed directly in `.pstack/` and linked to `.agents/skills`, `.claude/skills`, and `.cursor/skills`.
-- **Mandatory Default**: Every agent, spawned subagent, and PR contributor MUST operate with **`pstack`** enabled by default — starting from `.pstack/skills/poteto-mode/SKILL.md` for non-trivial features, bugs, refactors, and reviews, and applying `pstack` principles (boundary discipline, blast-radius checks, verification-first, zero AI slop).
-- Whenever spawning a subagent on this repo, explicitly instruct it to read and follow `.pstack/skills/poteto-mode/SKILL.md` and `AGENTS.md`.
+- **`pstack`** (`cursor/plugins/pstack`, MIT) is installed **locally** (gitignored) in `.pstack/` and symlinked to `.agents/skills`, `.claude/skills`, and `.cursor/skills`.
+- If `.pstack/` is missing on a fresh clone, install it locally with `bash scripts/install-pstack.sh` (or `pnpm setup:pstack`) before starting work. Do NOT commit `.pstack/` into Git.
+- **Mandatory Default**: Every agent, spawned subagent, and PR contributor MUST read `.pstack/skills/poteto-mode/SKILL.md` before working on non-trivial features, bugs, refactors, or reviews, and apply `pstack` principles (boundary discipline, blast-radius checks, verification-first, zero AI slop).
 
 ---
 
