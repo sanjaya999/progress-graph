@@ -1,5 +1,5 @@
 /** Samsung Clock style time picker: snapping hour, minute and AM/PM wheels. */
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Animated, PixelRatio, Pressable, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent, ScrollView, TextStyle } from 'react-native';
 
@@ -42,7 +42,7 @@ function Wheel({
   index: number;
   onSelect: (index: number) => void;
 }) {
-  const { colors } = useTheme();
+  const { ink } = useTheme().colors;
   const scroller = useRef<ScrollView>(null);
   const scrollY = useRef(new Animated.Value(index * ITEM)).current;
   const initialOffset = useRef({ x: 0, y: index * ITEM }).current;
@@ -110,6 +110,48 @@ function Wheel({
     select(next);
   };
 
+  const pick = useRef((_: number) => {});
+  pick.current = (next) => {
+    scrollToIndex(next);
+    select(next);
+  };
+
+  // RN 0.76 rebuilds and re-attaches an Animated component's native node whenever its props change,
+  // so the rows are built once: a keystroke or wheel stop elsewhere in the sheet no longer rewires 60 rows.
+  const snapOffsets = useMemo(() => items.map((_, i) => i * ITEM), [items]);
+  const rows = useMemo(
+    () =>
+      items.map((item, i) => {
+        // Fade and shrink by distance from the center row.
+        const inputRange = [-2, -1, 0, 1, 2].map((d) => (i + d) * ITEM);
+        const opacity = scrollY.interpolate({
+          inputRange,
+          outputRange: [0.16, 0.38, 1, 0.38, 0.16],
+          extrapolate: 'clamp',
+        });
+        const scale = scrollY.interpolate({
+          inputRange,
+          outputRange: [0.72, 0.84, 1, 0.84, 0.72],
+          extrapolate: 'clamp',
+        });
+        return (
+          <Pressable
+            key={item}
+            onPress={() => pick.current(i)}
+            style={{ height: ITEM, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Animated.Text
+              maxFontSizeMultiplier={1.2}
+              style={[DIGITS, { color: ink, opacity, transform: [{ scale }] }]}
+            >
+              {item}
+            </Animated.Text>
+          </Pressable>
+        );
+      }),
+    [items, scrollY, ink],
+  );
+
   return (
     <View
       accessible
@@ -128,7 +170,7 @@ function Wheel({
         overScrollMode="never"
         decelerationRate="fast"
         // Explicit offsets: Android truncates `snapToInterval` to whole pixels, which adds up over 60 rows.
-        snapToOffsets={items.map((_, i) => i * ITEM)}
+        snapToOffsets={snapOffsets}
         contentOffset={initialOffset}
         contentContainerStyle={{ paddingVertical: ITEM * SIDE }}
         onContentSizeChange={() => {
@@ -158,37 +200,7 @@ function Wheel({
           settle();
         }}
       >
-        {items.map((item, i) => {
-          // Fade and shrink by distance from the center row.
-          const inputRange = [-2, -1, 0, 1, 2].map((d) => (i + d) * ITEM);
-          const opacity = scrollY.interpolate({
-            inputRange,
-            outputRange: [0.16, 0.38, 1, 0.38, 0.16],
-            extrapolate: 'clamp',
-          });
-          const scale = scrollY.interpolate({
-            inputRange,
-            outputRange: [0.72, 0.84, 1, 0.84, 0.72],
-            extrapolate: 'clamp',
-          });
-          return (
-            <Pressable
-              key={item}
-              onPress={() => {
-                scrollToIndex(i);
-                select(i);
-              }}
-              style={{ height: ITEM, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Animated.Text
-                maxFontSizeMultiplier={1.2}
-                style={[DIGITS, { color: colors.ink, opacity, transform: [{ scale }] }]}
-              >
-                {item}
-              </Animated.Text>
-            </Pressable>
-          );
-        })}
+        {rows}
       </Animated.ScrollView>
     </View>
   );
