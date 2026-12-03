@@ -278,6 +278,7 @@ async function main() {
       const wgd = await rwg.json();
       assert(rwg.ok && Array.isArray(wgd.sparkline7d) && wgd.sparkline7d.length === 7, 'widget summary');
       assert(typeof wgd.bestStreakDays === 'number', 'widget bestStreakDays');
+      assert(typeof wgd.waterTargetMl === 'number', 'widget waterTargetMl');
     });
 
     // 8. v1.1 Feature Preferences & Pro Gym Tracker

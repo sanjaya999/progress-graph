@@ -28,3 +28,25 @@ export function parseWaterMl(text: string): number | null {
 export function waterLabel(amountMl: number): string {
   return amountMl >= 1_000 && amountMl % 100 === 0 ? `${amountMl / 1_000} L` : `${amountMl} ml`;
 }
+
+export interface Hydration {
+  ml: number;
+  /** Null when the target is unknown. */
+  targetMl: number | null;
+  /** Can exceed 100. Null when the target is unknown. */
+  percent: number | null;
+}
+
+/**
+ * Water logged against the day's target. Snapshots from older servers carry
+ * no target, so it is recovered from the percent once anything is logged.
+ */
+export function hydrationOf(waterMl: number, waterPercent: number, targetMl?: number): Hydration {
+  const target =
+    targetMl !== undefined && targetMl > 0
+      ? targetMl
+      : waterPercent > 0
+        ? Math.round((waterMl * 100) / waterPercent)
+        : null;
+  return { ml: waterMl, targetMl: target, percent: target === null ? null : (waterMl * 100) / target };
+}
