@@ -191,14 +191,13 @@ export default function Reminders() {
         action={<Button small icon={Plus} label="New" onPress={() => setEditing({})} />}
       >
         {permitted === false ? (
-          <View style={{ marginHorizontal: GUTTER, marginBottom: 12, padding: 16, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.hairline }}>
+          <View style={{ marginHorizontal: GUTTER, marginTop: 16, marginBottom: 12, padding: 16, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.hairline }}>
             <T variant="strong">Notifications are off</T>
             <T variant="label">Allow them so reminders can reach this phone.</T>
             <Button small label="Allow notifications" onPress={allow} />
           </View>
         ) : null}
         <ErrorBanner message={reminders.error} onRetry={reminders.reload} />
-        <Divider />
         {!list ? (
           reminders.error ? null : (
             <Loading />

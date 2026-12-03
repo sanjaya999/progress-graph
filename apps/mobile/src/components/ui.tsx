@@ -1,9 +1,12 @@
 /** Shared primitives: flat hairline layout, Uber primary buttons, tactile pills. */
 import type { LucideIcon } from 'lucide-react-native';
 import { ChevronRight, X } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -13,10 +16,13 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import type { StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
+import type { LayoutChangeEvent, StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DRAWER_CLOSE_MS, DRAWER_OPEN_MS, stepDrawer } from '../lib/drawer';
+import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
 
@@ -429,11 +435,154 @@ export function Loading() {
   return <ActivityIndicator style={{ paddingVertical: 40 }} color={colors.ink} />;
 }
 
+export interface DrawerMotion {
+  /** False only once a hidden drawer has finished sliding out; drives `Modal.visible`. */
+  rendered: boolean;
+  opacity: Animated.Value;
+  translateY: Animated.Value;
+  onSheetLayout: (event: LayoutChangeEvent) => void;
+  /** Slides out, then runs `then`. Ignored while a close is already under way. */
+  dismiss: (then?: () => void) => void;
+  isClosed: () => boolean;
+}
+
+/**
+ * Backdrop fade and sheet slide on the native driver. Works whether the parent toggles `visible`
+ * or unmounts the drawer from `onClose`: either way the slide-out finishes first.
+ */
+export function useDrawerMotion(visible: boolean): DrawerMotion {
+  const { height: windowHeight } = useWindowDimensions();
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(windowHeight));
+  const [rendered, setRendered] = useState(visible);
+  const phase = useRef<DrawerPhase>(visible ? 'open' : 'closed');
+  const visibleRef = useRef(visible);
+  const windowHeightRef = useRef(windowHeight);
+  windowHeightRef.current = windowHeight;
+  /** Null until the mounted sheet lays out; the slide-in waits for its height. */
+  const sheetHeight = useRef<number | null>(null);
+
+  const slide = useCallback(
+    (motion: 'in' | 'out', done?: () => void) => {
+      const opening = motion === 'in';
+      const timing = {
+        duration: opening ? DRAWER_OPEN_MS : DRAWER_CLOSE_MS,
+        easing: opening ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      };
+      Animated.parallel([
+        Animated.timing(opacity, { ...timing, toValue: opening ? 1 : 0 }),
+        Animated.timing(translateY, { ...timing, toValue: opening ? 0 : (sheetHeight.current ?? windowHeightRef.current) }),
+      ]).start(({ finished }) => {
+        if (finished) done?.();
+      });
+    },
+    [opacity, translateY],
+  );
+
+  const unmount = useCallback(() => {
+    sheetHeight.current = null;
+    translateY.setValue(windowHeightRef.current);
+    setRendered(false);
+  }, [translateY]);
+
+  const dismiss = useCallback(
+    (then?: () => void) => {
+      const step = stepDrawer(phase.current, 'dismiss');
+      phase.current = step.phase;
+      if (!step.motion) return;
+      slide('out', () => {
+        phase.current = stepDrawer(phase.current, 'settled').phase;
+        then?.();
+        if (!visibleRef.current) unmount();
+      });
+    },
+    [slide, unmount],
+  );
+
+  useEffect(() => {
+    visibleRef.current = visible;
+    if (!visible) {
+      if (phase.current === 'closed') unmount();
+      else dismiss();
+      return;
+    }
+    const step = stepDrawer(phase.current, 'show');
+    phase.current = step.phase;
+    setRendered(true);
+    if (step.motion === 'in' && sheetHeight.current !== null) slide('in');
+  }, [visible, dismiss, slide, unmount]);
+
+  const onSheetLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const firstLayout = sheetHeight.current === null;
+      sheetHeight.current = event.nativeEvent.layout.height;
+      if (!firstLayout || phase.current !== 'open') return;
+      translateY.setValue(sheetHeight.current);
+      slide('in');
+    },
+    [slide, translateY],
+  );
+
+  const isClosed = useCallback(() => phase.current === 'closed', []);
+
+  return { rendered, opacity, translateY, onSheetLayout, dismiss, isClosed };
+}
+
+/** The dimmed backdrop and rounded sheet with a title bar, shared by `Sheet` and routed modals. */
+export function Drawer({
+  motion,
+  title,
+  headerAction,
+  onClose,
+  full,
+  children,
+}: {
+  motion: DrawerMotion;
+  title: string;
+  headerAction?: ReactNode;
+  /** Close button and backdrop tap. */
+  onClose: () => void;
+  full?: boolean;
+  children: ReactNode;
+}) {
+  const { colors, surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.drawerLayer, { paddingTop: insets.top + 8 }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close" onPress={onClose} />
+      </Animated.View>
+      <Animated.View
+        onLayout={motion.onSheetLayout}
+        style={[
+          styles.sheet,
+          { backgroundColor: surfaces.sheet, borderColor: colors.hairline },
+          full ? { flex: 1 } : { maxHeight: '92%' },
+          { transform: [{ translateY: motion.translateY }] },
+        ]}
+      >
+        <Row style={{ gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+          <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
+            {title}
+          </T>
+          {headerAction}
+          <IconButton icon={X} label="Close" size={36} onPress={onClose} />
+        </Row>
+        <Divider />
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
 /** Bottom sheet used by every editor. `full` takes the whole screen for lists. */
 export function Sheet({
   visible,
   title,
   onClose,
+  onBack,
+  headerAction,
   children,
   footer,
   full,
@@ -441,55 +590,44 @@ export function Sheet({
 }: {
   visible: boolean;
   title: string;
+  /** Called after the sheet has slid away. */
   onClose: () => void;
+  /** Set while the sheet shows an inner page: close, back and backdrop return from it instead. */
+  onBack?: () => void;
+  headerAction?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   full?: boolean;
   /** Turn off when the content brings its own list. */
   scroll?: boolean;
 }) {
-  const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
+  const motion = useDrawerMotion(visible);
+  const close = onBack ?? (() => motion.dismiss(onClose));
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <View style={[styles.backdrop, { paddingTop: insets.top + 8 }]}>
-          <Pressable style={{ flex: full ? 0 : 1 }} accessibilityLabel="Close" onPress={onClose} />
-          <View
-            style={[
-              styles.sheet,
-              { backgroundColor: surfaces.sheet, borderColor: colors.hairline },
-              full ? { flex: 1 } : { maxHeight: '92%' },
-            ]}
-          >
-            <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
-              <T variant="heading" style={{ flex: 1 }} numberOfLines={1}>
-                {title}
-              </T>
-              <IconButton icon={X} label="Close" size={36} onPress={onClose} />
-            </Row>
-            <Divider />
-            {scroll ? (
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                style={{ flexGrow: full ? 1 : 0 }}
-                contentContainerStyle={{ padding: GUTTER, gap: 16 }}
-              >
-                {children}
-              </ScrollView>
-            ) : (
-              <View style={{ flex: 1 }}>{children}</View>
-            )}
-            <View style={{ paddingBottom: insets.bottom }}>
-              {footer ? (
-                <>
-                  <Divider />
-                  <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>{footer}</View>
-                </>
-              ) : null}
-            </View>
+        <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
+          {scroll ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: full ? 1 : 0 }}
+              contentContainerStyle={{ padding: GUTTER, gap: 16 }}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={{ flex: 1 }}>{children}</View>
+          )}
+          <View style={{ paddingBottom: insets.bottom }}>
+            {footer ? (
+              <>
+                <Divider />
+                <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>{footer}</View>
+              </>
+            ) : null}
           </View>
-        </View>
+        </Drawer>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -514,6 +652,7 @@ const styles = StyleSheet.create({
   segment: { flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: GUTTER, paddingVertical: 16 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  drawerLayer: { flex: 1, justifyContent: 'flex-end' },
+  scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderBottomWidth: 0 },
 });

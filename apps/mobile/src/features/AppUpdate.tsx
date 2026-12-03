@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'rea
 import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T } from '../components/ui';
+import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
 import type { Palette } from '../lib/palette';
@@ -199,16 +199,21 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const { update } = useUpdateState();
+  const motion = useDrawerMotion(visible);
   const dragY = useRef(new Animated.Value(0)).current;
+  const sheetY = useRef(Animated.add(motion.translateY, dragY)).current;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const { dismiss } = motion;
+  const close = () => dismiss(onCloseRef.current);
 
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 6 && Math.abs(dy) > Math.abs(dx),
       onPanResponderMove: (_, { dy }) => dragY.setValue(Math.max(0, dy)),
       onPanResponderRelease: (_, { dy, vy }) => {
-        if (dy > SWIPE_CLOSE_DISTANCE || vy > 1) onCloseRef.current();
+        // Slides out from where the finger let go.
+        if (dy > SWIPE_CLOSE_DISTANCE || vy > 1) close();
         else Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
       },
       onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start(),
@@ -223,13 +228,16 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   const meta = updateMeta(update);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={[styles.backdrop, { paddingTop: insets.top + 24 }]}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close changelog" onPress={onClose} />
+    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
+      <View style={[styles.layer, { paddingTop: insets.top + 24 }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close changelog" onPress={close} />
+        </Animated.View>
         <Animated.View
+          onLayout={motion.onSheetLayout}
           style={[
             styles.sheet,
-            { backgroundColor: surfaces.canvas, borderColor: colors.hairline, transform: [{ translateY: dragY }] },
+            { backgroundColor: surfaces.canvas, borderColor: colors.hairline, transform: [{ translateY: sheetY }] },
           ]}
         >
           <View {...pan.panHandlers}>
@@ -239,7 +247,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
                 <T variant="heading" accessibilityRole="header">{`What’s new in v${update.version}`}</T>
                 {meta ? <T variant="label">{meta}</T> : null}
               </View>
-              <IconButton icon={X} label="Close changelog" size={36} onPress={onClose} />
+              <IconButton icon={X} label="Close changelog" size={36} onPress={close} />
             </Row>
           </View>
           <Divider />
@@ -365,7 +373,8 @@ export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
 export const UpdateStrip = canSelfUpdate ? ApkUpdateStrip : () => null;
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  layer: { flex: 1, justifyContent: 'flex-end' },
+  scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { maxHeight: '100%', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0 },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginTop: 8 },
 });

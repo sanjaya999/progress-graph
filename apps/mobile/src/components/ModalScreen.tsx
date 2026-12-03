@@ -1,11 +1,10 @@
-import { router } from 'expo-router';
-import { X } from 'lucide-react-native';
+import { router, useNavigation } from 'expo-router';
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect } from 'react';
+import { ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useTheme } from '../lib/theme';
-import { GUTTER, IconButton, Row, T } from './ui';
+import { Drawer, useDrawerMotion } from './ui';
 
 export function closeModal(): void {
   // A deep link can open a modal with nothing underneath it.
@@ -13,6 +12,11 @@ export function closeModal(): void {
   else router.replace('/');
 }
 
+/**
+ * A routed screen drawn as a full `Sheet` over the screen beneath. Register it with
+ * `presentation: 'transparentModal'` and `animation: 'none'`; the drawer animates itself.
+ * It is a plain view, not an RN `Modal`, so routes pushed from it stack above it.
+ */
 export function ModalScreen({
   title,
   action,
@@ -22,19 +26,31 @@ export function ModalScreen({
   action?: ReactNode;
   children: ReactNode;
 }) {
-  const { surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  const motion = useDrawerMotion(true);
+  const { dismiss, isClosed } = motion;
+
+  // Every way out (close button, backdrop, Android back, redirects) removes the route; slide out first.
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (event) => {
+        if (isClosed()) return;
+        event.preventDefault();
+        dismiss(() => navigation.dispatch(event.data.action));
+      }),
+    [navigation, dismiss, isClosed],
+  );
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: surfaces.sheet }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
-        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingTop: 12 }}>
-          <IconButton icon={X} label="Close" onPress={closeModal} />
-          {action ?? <View />}
-        </Row>
-        <T variant="title" accessibilityRole="header" style={{ paddingHorizontal: GUTTER, paddingVertical: 16 }}>
-          {title}
-        </T>
+    <Drawer motion={motion} title={title} headerAction={action} onClose={closeModal} full>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+      >
         {children}
       </ScrollView>
-    </SafeAreaView>
+    </Drawer>
   );
 }

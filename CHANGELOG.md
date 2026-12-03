@@ -5,6 +5,14 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-03
+### Added
+- **Slower, Smoother Bottom Sheet Animation (Android & iOS)**: Upgraded the shared `Sheet` and `ChangelogSheet` bottom drawers to use a native-driver `380ms` ease-out open and `260ms` ease-in close with an independent backdrop fade and measured-height slide, replacing the snappy OS default slide.
+- **Unified Bottom Sheet Style for Profile & Reminders**: Profile and Reminders now open over the tabs as the exact same `28px`-rounded bottom drawer with dimmed top backdrop, backdrop tap-to-dismiss, and smooth slide-out on Close / Android Back.
+### Fixed
+- **Material You Top Status Bar Strip**: Set `StatusBar` `backgroundColor="transparent"` so the translucent status bar blends seamlessly into Material You tinted surfaces and dimmed bottom-sheet backdrops instead of showing a stark white strip at the top.
+- **Workout Logger Inner Back Navigation**: Added `Sheet onBack` so going back from "Add machine" inside Log Workout returns cleanly to the logger without triggering a dismiss slide-out.
+
 ## [1.1.5] - 2026-12-03
 ### Added
 - **In-App Update Changelog Sheet (Android)**: Added a crisp changelog icon beside the update notice on Overview and Profile that slides up a bottom drawer showing structured **Features** and **Bug Fixes** for the new release, with **Download & Install** available both directly on the banner and at the bottom of the drawer.
