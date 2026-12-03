@@ -1,6 +1,14 @@
 # AGENTS.md — Progress Graph Engineering Guide
 
-This repository is a TypeScript `pnpm` monorepo for **Progress Graph** (Fullstack Web on Vercel + Native Android App with Home Screen Widgets + Neon Postgres). Every coding agent (Antigravity, Claude, Codex, etc.) working in this repo MUST follow these conventions.
+This repository is a TypeScript `pnpm` monorepo for **Progress Graph** (Fullstack Web on Vercel + Native Android/iOS Expo App with Home Screen Widgets + Neon Postgres). Every coding agent (Antigravity, Claude, Codex, Cursor, etc.) working in this repo MUST follow these conventions.
+
+---
+
+## 0. Default Agent Plugin: `pstack` (`/poteto-mode`)
+
+- **`pstack`** (`cursor/plugins/pstack`, MIT) is installed directly in `.pstack/` and linked to `.agents/skills`, `.claude/skills`, and `.cursor/skills`.
+- **Mandatory Default**: Every agent, spawned subagent, and PR contributor MUST operate with **`pstack`** enabled by default — starting from `.pstack/skills/poteto-mode/SKILL.md` for non-trivial features, bugs, refactors, and reviews, and applying `pstack` principles (boundary discipline, blast-radius checks, verification-first, zero AI slop).
+- Whenever spawning a subagent on this repo, explicitly instruct it to read and follow `.pstack/skills/poteto-mode/SKILL.md` and `AGENTS.md`.
 
 ---
 
