@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-03
+### Added
+- **Global 120Hz High-Refresh-Rate Enforcement (Android & iOS)**: Updated `withHighRefreshRate` to enforce both `preferredDisplayModeId` and `preferredRefreshRate` on app launch and every window focus return, enabled iOS 120Hz ProMotion (`CADisableMinimumFrameDurationOnPhone`), and documented the 120fps `Animated.spring` rule in `AGENTS.md`.
+- **Side-by-Side Staging App Pipeline (`staging` branch)**: Configured `APP_VARIANT=staging` (`Progress Graph Staging`, `com.sanjaya.progressgraph.staging`) to publish pre-release APKs from the `staging` branch without touching `main` or production releases.
+### Fixed
+- **120fps Bottom Sheet Open & Close Animation**: Replaced 60fps-quantized `Animated.timing` (`FrameBasedAnimationDriver`) in `useDrawerMotion` with critically damped, zero-bounce `Animated.spring` (`SpringAnimation`) so every bottom sheet (**Log Workout**, **Profile**, **Reminders**, **What's New**) slides at true native 120fps.
+
 ## [1.1.6] - 2026-12-03
 ### Added
 - **Slower, Smoother Bottom Sheet Animation (Android & iOS)**: Upgraded the shared `Sheet` and `ChangelogSheet` bottom drawers to use a native-driver `380ms` ease-out open and `260ms` ease-in close with an independent backdrop fade and measured-height slide, replacing the snappy OS default slide.
