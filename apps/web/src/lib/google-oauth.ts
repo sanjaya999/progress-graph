@@ -21,7 +21,7 @@ const stateSchema = z.object({
 });
 
 export function mobileRedirectUri(value: string): string {
-  if (value.length > 1500 || !/^(?:progressgraph|exp):\/\//i.test(value) || /[\s\\\p{Cc}]/u.test(value)) {
+  if (value.length > 1500 || !/^(?:progressgraph(?:-staging)?|exp):\/\//i.test(value) || /[\s\\\p{Cc}]/u.test(value)) {
     throw new HttpError(400, 'Invalid mobile redirect URI');
   }
 
