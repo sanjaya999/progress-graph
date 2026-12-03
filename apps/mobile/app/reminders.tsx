@@ -60,6 +60,8 @@ function ReminderEditor({
   const [time, setTime] = useState(reminder?.timeOfDay ?? '21:00');
   const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
   const [busy, setBusy] = useState(false);
+  // Save and delete hide the sheet so it slides out; `Sheet` calls `onClose` once it is gone.
+  const [open, setOpen] = useState(true);
   const suggested = CHANNELS.find((c) => c.value === channel)!.title;
 
   const run = async (action: () => Promise<unknown>, prompt: boolean, done: string) => {
@@ -70,7 +72,7 @@ function ReminderEditor({
       haptics.success();
       toast(prompt && !permitted ? 'Saved. Notifications are off.' : done);
       onSaved();
-      onClose();
+      setOpen(false);
     } catch (error) {
       Alert.alert('Couldn’t save', errorMessage(error));
     } finally {
@@ -97,7 +99,7 @@ function ReminderEditor({
 
   return (
     <Sheet
-      visible
+      visible={open}
       title={reminder ? 'Edit reminder' : 'New reminder'}
       onClose={onClose}
       footer={<Button label="Save reminder" onPress={save} loading={busy} />}
@@ -255,7 +257,12 @@ export default function Reminders() {
         )}
       </ModalScreen>
       {editing ? (
-        <ReminderEditor reminder={editing.reminder} onClose={() => setEditing(null)} onSaved={reminders.reload} />
+        <ReminderEditor
+          key={editing.reminder?.id ?? 'new'}
+          reminder={editing.reminder}
+          onClose={() => setEditing(null)}
+          onSaved={reminders.reload}
+        />
       ) : null}
     </>
   );
