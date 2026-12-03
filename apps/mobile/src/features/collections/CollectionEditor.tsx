@@ -7,6 +7,7 @@ import { Button, Field, PillRow, Row, Sheet, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { haptics, toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
+import { RADIUS } from '../../lib/tokens';
 import { scheduleWidgetRefresh } from '../../widgets/refreshWidgets';
 import { COLLECTION_COLORS, collectionColor } from './shared';
 
@@ -116,7 +117,7 @@ export function CollectionEditor({
       onClose={onClose}
       footer={<Button label={collection ? 'Save changes' : 'Create collection'} onPress={save} loading={busy} />}
     >
-      <Field label="Name" value={name} onChangeText={setName} maxLength={80} placeholder="IELTS 20-day sprint" />
+      <Field label="Name" value={name} onChangeText={setName} maxLength={80} placeholder="30-day reading sprint" />
       <Field
         label="Description (optional)"
         value={description}
@@ -142,7 +143,7 @@ export function CollectionEditor({
                 style={{
                   width: 36,
                   height: 36,
-                  borderRadius: 18,
+                  borderRadius: RADIUS.pill,
                   borderWidth: 1.5,
                   borderColor: selected ? colors.ink : 'transparent',
                   alignItems: 'center',
@@ -150,7 +151,7 @@ export function CollectionEditor({
                 }}
               >
                 <View
-                  style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: collectionColor(swatch, colors) }}
+                  style={{ width: 22, height: 22, borderRadius: RADIUS.pill, backgroundColor: collectionColor(swatch, colors) }}
                 />
               </Pressable>
             );

@@ -2,7 +2,7 @@ import { displayWeight } from '@progress-graph/core';
 import type { MuscleDistributionPoint, WeightUnit } from '@progress-graph/core';
 import { Redirect } from 'expo-router';
 import { ChevronRight, Plus } from 'lucide-react-native';
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { BarChart } from '../../src/components/charts';
@@ -13,7 +13,6 @@ import {
   Divider,
   EmptyState,
   ErrorBanner,
-  GUTTER,
   Loading,
   PillRow,
   ProgressBar,
@@ -25,6 +24,7 @@ import {
 import { Progression } from '../../src/features/gym/Progression';
 import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
 import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
+import { WorkoutScheduleCard } from '../../src/features/gym/WorkoutScheduleCard';
 import { WorkoutSheet } from '../../src/features/gym/WorkoutSheet';
 import { api } from '../../src/lib/api';
 import type { GymRange, ServerWorkout } from '../../src/lib/api';
@@ -32,6 +32,7 @@ import { longDate, shortDate } from '../../src/lib/format';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 const UNITS = [
   { value: 'kg', label: 'kg' },
@@ -114,13 +115,6 @@ const WorkoutRow = memo(function WorkoutRow({
   );
 });
 
-/** Keeps the last value on screen while a new key loads, so nothing blinks. */
-function useLatest<T>(value: T | undefined): T | undefined {
-  const last = useRef(value);
-  if (value !== undefined) last.current = value;
-  return last.current;
-}
-
 export default function GymTab() {
   const { preferences } = usePreferences();
   // Reachable by a deep link even while switched off.
@@ -133,21 +127,28 @@ function Gym() {
   const { preferences, updatePreferences } = usePreferences();
   const unit = preferences.weightUnit;
   const [range, setRange] = useState<GymRange>('90d');
-  const [logging, setLogging] = useState(false);
+  /** Open while logging; `title` prefills it from today's split. */
+  const [logging, setLogging] = useState<{ title?: string } | null>(null);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
 
-  const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }));
+  // Changing range keeps the last figures up until the new ones load, so nothing blinks.
+  const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }), {
+    keepPrevious: true,
+  });
   const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 20 }));
-  const data = useLatest(analytics.data);
+  const data = analytics.data;
   const recent = workouts.data?.workouts;
+  const trainedToday = recent?.some((workout) => workout.dateKey === today) ?? false;
 
+  const { reload: reloadAnalytics } = analytics;
+  const { reload: reloadWorkouts } = workouts;
   const changed = useCallback(() => {
-    analytics.reload();
-    workouts.reload();
+    reloadAnalytics();
+    reloadWorkouts();
     setVersion((value) => value + 1);
-  }, [analytics.reload, workouts.reload]);
+  }, [reloadAnalytics, reloadWorkouts]);
 
   const weeks = data?.weeklyVolume ?? [];
   const week = weekIndex === null ? weeks.at(-1) : weeks[weekIndex];
@@ -164,11 +165,12 @@ function Gym() {
           setVersion((value) => value + 1);
         }}
       >
-        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 8 }}>
+        <WorkoutScheduleCard today={today} trainedToday={trainedToday} onStart={(title) => setLogging({ title })} />
+        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
           <View style={{ width: 116 }}>
             <Segmented options={UNITS} value={unit} onChange={(weightUnit) => updatePreferences({ weightUnit })} />
           </View>
-          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging(true)} />
+          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging({})} />
         </Row>
 
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
@@ -246,7 +248,7 @@ function Gym() {
           ) : recent.length === 0 ? (
             <EmptyState
               text="No workouts yet."
-              action={<Button small label="Log your first" onPress={() => setLogging(true)} />}
+              action={<Button small label="Log your first" onPress={() => setLogging({})} />}
             />
           ) : (
             recent.map((workout) => <WorkoutRow key={workout.id} workout={workout} unit={unit} onOpen={setOpen} />)
@@ -258,8 +260,9 @@ function Gym() {
         <WorkoutLogger
           today={today}
           unit={unit}
+          initialTitle={logging.title}
           previousByExercise={data?.previousByExercise ?? {}}
-          onClose={() => setLogging(false)}
+          onClose={() => setLogging(null)}
           onSaved={(workout) => workouts.mutate((current) => ({ workouts: [workout, ...current.workouts] }))}
         />
       ) : null}

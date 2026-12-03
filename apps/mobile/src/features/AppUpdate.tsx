@@ -5,19 +5,22 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'rea
 import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T, useDrawerMotion } from '../components/ui';
+import { Button, Divider, IconButton, ListRow, ProgressBar, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
+import { restartForOtaUpdate, useOtaUpdateReady } from '../lib/ota';
 import type { Palette } from '../lib/palette';
 import { formatSizeMb, hasReleaseNotes, parseReleaseNotes } from '../lib/releaseNotes';
 import type { ReleaseNote, ReleaseNotes } from '../lib/releaseNotes';
 import { useTheme } from '../lib/theme';
+import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 import {
   InstallNotCompletedError,
   canSelfUpdate,
   checkForAppUpdate,
   downloadAndInstallUpdate,
   getCurrentAppVersion,
+  isStagingBuild,
   openInstallPermissionSettings,
 } from '../lib/updater';
 
@@ -108,6 +111,11 @@ function allowInstalls() {
   );
 }
 
+/** Staging builds name their channel, so a tester never mistakes one for the production app. */
+const UPDATE_NOUN = isStagingBuild ? 'Staging update' : 'Update';
+const VERSION_CHANNEL = isStagingBuild ? ' · Staging' : '';
+const OTA_RESTART_LABEL = 'Instant update ready · Restart';
+
 function progressLabel(progress: number): string {
   return progress < 100 ? `Downloading ${progress}%…` : 'Opening installer…';
 }
@@ -115,7 +123,7 @@ function progressLabel(progress: number): string {
 function UpdateError({ message, needsPermission }: { message: string; needsPermission: boolean }) {
   const { colors } = useTheme();
   return (
-    <View style={{ gap: 8, alignItems: 'flex-start' }}>
+    <View style={{ gap: SPACE.sm, alignItems: 'flex-start' }}>
       <T variant="label" color={colors.miss} accessibilityRole="alert">
         {message}
       </T>
@@ -145,7 +153,7 @@ const FALLBACK_NOTE: ReleaseNote = { title: 'Performance improvements and bug fi
 
 function NoteRow({ note }: { note: ReleaseNote }) {
   return (
-    <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 2 }}>
+    <View style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md, gap: 2 }}>
       <T variant="strong">{note.title}</T>
       {note.detail ? <T muted>{note.detail}</T> : null}
     </View>
@@ -158,8 +166,8 @@ function NotesBody({ notes }: { notes: ReleaseNotes }) {
   return NOTE_SECTIONS.filter(({ key }) => notes[key].length > 0).map(({ key, title, dot }, index) => (
     <View key={key}>
       {index > 0 ? <Divider /> : null}
-      <Row style={{ gap: 8, paddingHorizontal: GUTTER, paddingTop: 20, paddingBottom: 2 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot(colors) }} />
+      <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingTop: SPACE.xl, paddingBottom: 2 }}>
+        <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: dot(colors) }} />
         <T variant="label" color={colors.ink} style={{ fontWeight: '700' }} accessibilityRole="header">
           {title}
         </T>
@@ -178,10 +186,10 @@ function NotesBody({ notes }: { notes: ReleaseNotes }) {
 function SheetInstall({ update }: { update: AvailableUpdate }) {
   const { phase, progress, error, needsPermission } = useUpdateState();
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: SPACE.md }}>
       {error ? <UpdateError message={error} needsPermission={needsPermission} /> : null}
       {phase === 'downloading' ? (
-        <View style={{ gap: 10, paddingVertical: 6 }}>
+        <View style={{ gap: SPACE.sm, paddingVertical: SPACE.xs }}>
           <T variant="strong">{progressLabel(progress)}</T>
           <ProgressBar percent={progress} />
         </View>
@@ -229,7 +237,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
 
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
-      <View style={[styles.layer, { paddingTop: insets.top + 24 }]}>
+      <View style={[styles.layer, { paddingTop: insets.top + SPACE.xxl }]}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close changelog" onPress={close} />
         </Animated.View>
@@ -242,20 +250,20 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
         >
           <View {...pan.panHandlers}>
             <View style={[styles.handle, { backgroundColor: colors.strong }]} />
-            <Row style={{ gap: 12, paddingLeft: GUTTER, paddingRight: GUTTER - 6, paddingTop: 8, paddingBottom: 14 }}>
+            <Row style={{ gap: SPACE.md, paddingLeft: GUTTER, paddingRight: GUTTER - SPACE.xs, paddingTop: SPACE.sm, paddingBottom: SPACE.md }}>
               <View style={{ flex: 1, gap: 2 }}>
                 <T variant="heading" accessibilityRole="header">{`What’s new in v${update.version}`}</T>
                 {meta ? <T variant="label">{meta}</T> : null}
               </View>
-              <IconButton icon={X} label="Close changelog" size={36} onPress={close} />
+              <IconButton icon={X} label="Close changelog" size={CONTROL.buttonSmall} onPress={close} />
             </Row>
           </View>
           <Divider />
-          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 16 }}>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: SPACE.lg }}>
             <NotesBody notes={update.notes} />
           </ScrollView>
           <Divider />
-          <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12) + 4 }}>
+          <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.md, paddingBottom: Math.max(insets.bottom, SPACE.md) + SPACE.xs }}>
             <SheetInstall update={update} />
           </View>
         </Animated.View>
@@ -267,12 +275,14 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
 function ApkUpdateSection() {
   const { phase, update, upToDate, progress, error, needsPermission } = useUpdateState();
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const otaReady = useOtaUpdateReady();
   return (
     <Section title="App Updates">
-      <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20, gap: 12 }}>
+      <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xl, gap: SPACE.md }}>
         <T variant="label">
-          {`Current version v${getCurrentAppVersion()}${upToDate ? ' · You’re up to date' : ''}`}
+          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate && !otaReady ? ' · You’re up to date' : ''}`}
         </T>
+        {otaReady ? <Button variant="secondary" label={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
         {phase === 'downloading' ? (
           <>
             <T variant="strong">{progressLabel(progress)}</T>
@@ -281,7 +291,7 @@ function ApkUpdateSection() {
         ) : (
           <>
             {update ? (
-              <Row style={{ gap: 8 }}>
+              <Row style={{ gap: SPACE.sm }}>
                 <Button label={`Update to v${update.version}`} onPress={install} style={{ flex: 1 }} />
                 <Button variant="secondary" icon={FileText} label="What’s new" onPress={() => setChangelogOpen(true)} />
               </Row>
@@ -330,16 +340,16 @@ function ApkUpdateStrip() {
   return (
     <View>
       <Divider />
-      <Row style={{ paddingLeft: GUTTER, paddingRight: GUTTER - 8, gap: 8 }}>
+      <Row style={{ paddingLeft: GUTTER, paddingRight: GUTTER - SPACE.sm, gap: SPACE.sm }}>
         <Pressable
           accessibilityRole="button"
           disabled={busy}
           onPress={install}
           android_ripple={{ color: colors.hairline }}
-          style={{ flex: 1, paddingVertical: 12 }}
+          style={{ flex: 1, paddingVertical: SPACE.md }}
         >
           <T variant="label" color={colors.ink} numberOfLines={1}>
-            {busy ? progressLabel(progress) : `Update v${update.version} available · `}
+            {busy ? progressLabel(progress) : `${UPDATE_NOUN} v${update.version} available · `}
             {busy ? null : (
               <T variant="label" color={colors.ink} style={{ fontWeight: '700' }}>
                 Install
@@ -351,7 +361,7 @@ function ApkUpdateStrip() {
         <IconButton plain icon={X} label="Dismiss update notice" size={32} onPress={() => setDismissed(true)} />
       </Row>
       {error ? (
-        <View style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
+        <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md }}>
           <UpdateError message={error} needsPermission={needsPermission} />
         </View>
       ) : null}
@@ -361,20 +371,38 @@ function ApkUpdateStrip() {
   );
 }
 
-/** Where there is no APK to install, Profile only states the version. */
 function VersionRow() {
-  return <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />;
+  const otaReady = useOtaUpdateReady();
+  return (
+    <>
+      <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />
+      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+    </>
+  );
 }
 
 /** Profile's "App Updates" section. */
 export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
 
-/** One-line hairline notice on Overview. Checks once when mounted. Android only. */
-export const UpdateStrip = canSelfUpdate ? ApkUpdateStrip : () => null;
+export function UpdateStrip() {
+  const otaReady = useOtaUpdateReady();
+  return (
+    <>
+      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+      {canSelfUpdate ? <ApkUpdateStrip /> : null}
+    </>
+  );
+}
 
 const styles = StyleSheet.create({
   layer: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { maxHeight: '100%', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0 },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginTop: 8 },
+  sheet: {
+    maxHeight: '100%',
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderWidth: HAIRLINE,
+    borderBottomWidth: 0,
+  },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: RADIUS.pill, marginTop: SPACE.sm },
 });

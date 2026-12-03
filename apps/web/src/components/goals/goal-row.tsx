@@ -42,11 +42,15 @@ export function GoalRow({
   muted?: boolean;
 }) {
   return (
-    <li className={cn('flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-4', muted && 'opacity-60')}>
+    <li className={cn(
+      'flex gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-4',
+      actions ? 'flex-col' : 'items-center',
+      muted && 'opacity-60',
+    )}>
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className={cn('mt-[7px] size-2.5 shrink-0 rounded-full transition-colors', STATUS_DOT[status])} aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className={cn('text-[15px] font-semibold leading-snug', status === 'done' && 'text-ink')}>{goal.title}</p>
+          <p className="text-[15px] font-semibold leading-snug wrap-break-word">{goal.title}</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-2">
             <WeightTag weight={goal.weight} />
             <span aria-hidden>·</span>
@@ -72,10 +76,12 @@ export function GoalRow({
           ) : null}
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2 pl-[22px] sm:justify-end sm:pl-0">
-        {onStatus ? <StatusSelector status={status} goalTitle={goal.title} onChange={onStatus} /> : null}
-        {actions}
-      </div>
+      {onStatus || actions ? (
+        <div className={cn('flex shrink-0 items-center gap-2 sm:justify-end sm:pl-0', Boolean(actions) && 'justify-between pl-[22px]')}>
+          {onStatus ? <StatusSelector status={status} goalTitle={goal.title} onChange={onStatus} /> : null}
+          {actions}
+        </div>
+      ) : null}
     </li>
   );
 }

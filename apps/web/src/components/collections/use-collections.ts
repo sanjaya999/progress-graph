@@ -2,7 +2,8 @@
 
 import type { AnalyticsRange } from '@progress-graph/core';
 import { api } from '@/lib/api-client';
-import type { CollectionDetailResponse, CollectionWithSummary } from '@/lib/api-client';
+import type { CollectionDetailResponse } from '@/lib/api-client';
+import { COLLECTIONS_PREFIX, queries } from '@/lib/api-queries';
 import { useApi } from '@/lib/use-api';
 import type { CadenceFilter } from '@/components/analytics/use-analytics';
 
@@ -11,13 +12,8 @@ import type { CadenceFilter } from '@/components/analytics/use-analytics';
  * goal mutation that refreshes analytics also refreshes streaks and sprints.
  */
 
-export const COLLECTIONS_PREFIX = 'analytics:collections';
-
 export function useCollections(dateKey: string, range: AnalyticsRange = '30d') {
-  const query = useApi<{ collections: CollectionWithSummary[] }>(
-    `${COLLECTIONS_PREFIX}:list:${range}:${dateKey}`,
-    () => api.collections.list({ range, dateKey }),
-  );
+  const query = useApi(...queries.collections(dateKey, range));
   return { ...query, collections: query.data?.collections ?? [] };
 }
 

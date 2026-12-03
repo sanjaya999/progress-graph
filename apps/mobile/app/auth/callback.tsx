@@ -1,5 +1,5 @@
 /**
- * Landing route for progressgraph://auth/callback. The token is read by
+ * Landing route for <scheme>://auth/callback. The token is read by
  * AuthProvider; this screen only waits for it and moves on.
  */
 import { Redirect } from 'expo-router';

@@ -5,6 +5,7 @@ import { TimeWheelPicker } from '../components/TimeWheelPicker';
 import { Row, T } from '../components/ui';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
+import { CONTROL, RADIUS } from '../lib/tokens';
 
 const DAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -52,14 +53,12 @@ export function ScheduleFields({
                   onDaysChange(selected ? days.filter((d) => d !== day) : [...days, day].sort());
                 }}
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  borderWidth: 1,
+                  width: CONTROL.iconButton,
+                  height: CONTROL.iconButton,
+                  borderRadius: RADIUS.pill,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderColor: selected ? surfaces.primary : colors.strong,
-                  backgroundColor: selected ? surfaces.primary : 'transparent',
+                  backgroundColor: selected ? surfaces.primary : surfaces.sunken,
                 }}
               >
                 <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>

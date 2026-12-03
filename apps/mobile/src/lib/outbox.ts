@@ -2,7 +2,8 @@
  * Writes made on the device wait here until the server has them. The queue is
  * persisted before a tap counts as saved and drained strictly in order, one
  * request at a time. Every operation is safe to replay: creates carry a client
- * UUID and the rest are upserts keyed by date or goal period.
+ * UUID, deletes treat "already gone" as done, and the rest are upserts keyed by
+ * date or goal period.
  */
 import type { EquipmentType, MealType, MuscleGroup, RecordedCheckInStatus } from '@progress-graph/core';
 
@@ -26,6 +27,8 @@ export type OutboxOp =
   | { kind: 'checkin.upsert'; goalId: string; periodKey: string; status: RecordedCheckInStatus; note?: string }
   | { kind: 'checkin.delete'; goalId: string; periodKey: string }
   | { kind: 'water.add'; id: string; dateKey: string; amountMl: number }
+  /** Undoes the `water.add` with the same id. */
+  | { kind: 'water.remove'; id: string; dateKey: string; amountMl: number }
   | {
       kind: 'nutrition.add';
       id: string;
@@ -39,6 +42,8 @@ export type OutboxOp =
       foodItemId?: string;
       servingLabel?: string;
     }
+  /** Deletes a food log, including one whose `nutrition.add` is still queued. */
+  | { kind: 'nutrition.remove'; id: string; dateKey: string; name: string }
   | { kind: 'weight.save'; dateKey: string; weightKg: number }
   | { kind: 'note.save'; dateKey: string; content: string }
   | {
@@ -83,7 +88,7 @@ export interface OutboxStatus {
 
 export type OutboxClient = {
   checkIns: Pick<ApiClient['checkIns'], 'upsert' | 'remove'>;
-  nutrition: Pick<ApiClient['nutrition'], 'log' | 'logWater'>;
+  nutrition: Pick<ApiClient['nutrition'], 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
   weight: Pick<ApiClient['weight'], 'save'>;
   notes: Pick<ApiClient['notes'], 'save'>;
   gym: Pick<ApiClient['gym'], 'createWorkout'>;
@@ -98,10 +103,20 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
       return client.checkIns.remove(op.goalId, op.periodKey);
     case 'water.add':
       return client.nutrition.logWater({ id: op.id, dateKey: op.dateKey, amountMl: op.amountMl });
+    case 'water.remove':
+      // A replay after a lost response finds the log already deleted.
+      return client.nutrition.removeWater(op.id).catch((error: unknown) => {
+        if (statusOf(error) !== 404) throw error;
+      });
     case 'nutrition.add': {
       const { kind, ...body } = op;
       return client.nutrition.log(body);
     }
+    case 'nutrition.remove':
+      // A replay after a lost response finds the log already deleted.
+      return client.nutrition.removeLog(op.id).catch((error: unknown) => {
+        if (statusOf(error) !== 404) throw error;
+      });
     case 'weight.save':
       return client.weight.save(op.dateKey, op.weightKg);
     case 'note.save':
@@ -126,6 +141,15 @@ export function coalesceKey(op: OutboxOp): string | null {
     default:
       return null;
   }
+}
+
+/** Whether `op` undoes `queued`, so an unsent `queued` can be dropped instead of sending both. */
+export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
+  return (
+    ((op.kind === 'water.remove' && queued.kind === 'water.add') ||
+      (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add')) &&
+    queued.id === op.id
+  );
 }
 
 export type FailureAction = 'retry' | 'pause' | 'block';
@@ -173,7 +197,13 @@ export function createOutbox(deps: OutboxDeps) {
   let owner: OutboxOwner | null = null;
   let paused = false;
   let syncing = false;
+  /** The entry being sent right now. */
+  let sendingSeq: number | null = null;
+  /** Entries queued by this app session that no request has carried yet. */
+  const unsent = new Set<number>();
   let draining: Promise<void> | null = null;
+  /** Calls to `enqueue` whose op is not on disk yet. */
+  let enqueuing = 0;
   let drainAgain = false;
   let retryDelay = 0;
   let cancelRetry: (() => void) | null = null;
@@ -262,7 +292,12 @@ export function createOutbox(deps: OutboxDeps) {
   /** One pass over the queue. Resolves 'empty' when nothing is left to send now. */
   async function pass(settled: OutboxOp[]): Promise<'empty' | 'stopped'> {
     for (;;) {
-      await writes;
+      // Pick only once no commit is pending, so an undo can't drop an entry that is being sent.
+      let settledWrites: Promise<unknown>;
+      do {
+        settledWrites = writes;
+        await settledWrites;
+      } while (settledWrites !== writes);
       if (!owner || paused) return 'stopped';
       const entry = state.entries.find((candidate) => !candidate.blocked);
       if (!entry) return 'empty';
@@ -270,9 +305,14 @@ export function createOutbox(deps: OutboxDeps) {
         syncing = true;
         emit();
       }
+      sendingSeq = entry.seq;
+      unsent.delete(entry.seq);
       try {
         await deps.send(entry.op);
+        sendingSeq = null;
       } catch (error) {
+        // Settled either way: an undo from here on is sent after this op, never dropped mid-request.
+        sendingSeq = null;
         const code = statusOf(error);
         const action = classifyFailure(code);
         if (action === 'pause') {
@@ -329,6 +369,12 @@ export function createOutbox(deps: OutboxDeps) {
   return {
     getStatus: (): OutboxStatus => status,
 
+    /**
+     * Whether a write is queued or still being stored, so the server may not have
+     * it yet. Unlike `pending`, it counts an `enqueue` from the moment it is called.
+     */
+    hasUnsentWrites: (): boolean => enqueuing > 0 || status.pending > 0,
+
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -356,17 +402,32 @@ export function createOutbox(deps: OutboxDeps) {
       emit();
     },
 
-    /** Resolves once the op is on disk. Rejects if it could not be stored. */
+    /**
+     * Resolves once the op is on disk. Rejects if it could not be stored. An op
+     * that undoes a queued one drops it: if no request has carried it yet, the
+     * pair cancels out and nothing is sent.
+     */
     async enqueue(op: OutboxOp): Promise<void> {
       const current = owner;
       if (!current) throw new Error('Sign in to save changes.');
       const key = coalesceKey(op);
-      await commit((stored) => {
-        if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
-        const kept = key ? stored.entries.filter((entry) => coalesceKey(entry.op) !== key) : stored.entries;
-        const entry: OutboxEntry = { seq: stored.nextSeq, op, queuedAt: now(), blocked: null };
-        return { ...stored, nextSeq: stored.nextSeq + 1, entries: [...kept, entry] };
-      });
+      enqueuing++;
+      try {
+        await commit((stored) => {
+          if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
+          const undone = stored.entries.find((entry) => entry.seq !== sendingSeq && undoes(op, entry.op));
+          const kept = stored.entries.filter(
+            (entry) => entry !== undone && !(key && coalesceKey(entry.op) === key),
+          );
+          if (undone && unsent.has(undone.seq)) return { ...stored, entries: kept };
+          // Marked before the entry is visible to `pass`. A failed write leaves the seq to be reused.
+          unsent.add(stored.nextSeq);
+          const entry: OutboxEntry = { seq: stored.nextSeq, op, queuedAt: now(), blocked: null };
+          return { ...stored, nextSeq: stored.nextSeq + 1, entries: [...kept, entry] };
+        });
+      } finally {
+        enqueuing--;
+      }
       void drain();
     },
 

@@ -6,11 +6,12 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Divider, EmptyState, ErrorBanner, Field, GUTTER, PillRow, T } from '../../components/ui';
+import { Button, Divider, EmptyState, ErrorBanner, Field, PillRow, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerExercise } from '../../lib/api';
 import { haptics, toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
+import { GUTTER } from '../../lib/tokens';
 import { EQUIPMENT_LABEL, MUSCLE_LABEL } from './shared';
 import type { useExercises } from './useExercises';
 
@@ -118,7 +119,7 @@ function CreateExercise({
           options={EQUIPMENT_TYPES.map((value) => ({
             value,
             label: EQUIPMENT_LABEL[value],
-            leading: <EquipmentIcon equipment={value} size={18} />,
+            leading: (ink: string) => <EquipmentIcon equipment={value} size={18} color={ink} />,
           }))}
           value={equipment}
           onChange={setEquipment}
@@ -212,7 +213,7 @@ export function ExercisePicker({
             ...EQUIPMENT_TYPES.map((value) => ({
               value,
               label: EQUIPMENT_LABEL[value],
-              leading: <EquipmentIcon equipment={value} size={18} />,
+              leading: (ink: string) => <EquipmentIcon equipment={value} size={18} color={ink} />,
             })),
           ]}
           value={equipment}

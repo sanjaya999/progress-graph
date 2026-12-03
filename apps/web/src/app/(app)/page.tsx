@@ -40,32 +40,34 @@ export default function OverviewPage() {
   const dayLabel = isToday ? 'Today' : dayName === 'Yesterday' ? 'Yesterday' : formatPillDate(viewDate, today);
 
   return (
-    <div className="flex flex-col gap-12 md:gap-14">
-      <MomentumHero
-        today={viewDate}
-        collections={collections}
-        collectionId={selected ? selected.id : ALL_COLLECTIONS}
-        onCollectionChange={setCollectionId}
-        onNewCollection={() => setCreating(true)}
-        dateControl={
-          <DateStepper
-            value={viewDate}
-            onChange={setViewDate}
-            today={today}
-            arrows="past"
-            size="sm"
-            align="start"
-            todayLabel="Back to today"
-            className="-ml-0.5 mb-1"
-          />
-        }
-      />
-      <CollectionsStrip collections={collections} isLoading={collectionsLoading} onNew={() => setCreating(true)} />
-      {preferences.nutritionEnabled ? (
-        <NutritionStrip today={viewDate} title={isToday ? 'Today’s fuel & body' : `Fuel & body · ${dayLabel}`} />
-      ) : null}
-      {preferences.gymEnabled ? <GymStrip today={today} /> : null}
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-14">
+    <div className="grid gap-12 md:gap-14 xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-16">
+      <div className="flex min-w-0 flex-col gap-12 md:gap-14">
+        <MomentumHero
+          today={viewDate}
+          collections={collections}
+          collectionId={selected ? selected.id : ALL_COLLECTIONS}
+          onCollectionChange={setCollectionId}
+          onNewCollection={() => setCreating(true)}
+          dateControl={
+            <DateStepper
+              value={viewDate}
+              onChange={setViewDate}
+              today={today}
+              arrows="past"
+              size="sm"
+              align="start"
+              todayLabel="Back to today"
+              className="-ml-0.5 mb-1"
+            />
+          }
+        />
+        <CollectionsStrip collections={collections} isLoading={collectionsLoading} onNew={() => setCreating(true)} />
+        {preferences.nutritionEnabled ? (
+          <NutritionStrip today={viewDate} title={isToday ? 'Today’s fuel & body' : `Fuel & body · ${dayLabel}`} />
+        ) : null}
+        {preferences.gymEnabled ? <GymStrip today={today} /> : null}
+      </div>
+      <div className="grid content-start gap-12 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-14 xl:grid-cols-1 xl:gap-12">
         <TodayGoals
           today={viewDate}
           collectionId={selected?.id}

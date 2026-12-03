@@ -12,6 +12,7 @@ describe('Google OAuth redirects', () => {
   it.each([
     'progressgraph://auth/callback',
     'progressgraph:///auth/callback',
+    'progressgraph-staging://auth/callback',
     'exp://192.168.1.2:8081/--/auth/callback',
   ])('allows mobile callback %s', (url) => {
     expect(mobileRedirectUri(url)).toBe(url);
@@ -25,6 +26,11 @@ describe('Google OAuth redirects', () => {
     'progressgraph://',
     'progressgraph://user@callback',
     'progressgraph://callback\n',
+    'progressgraph-staging://',
+    'progressgraph-staging://user@callback',
+    'progressgraph-evil://auth/callback',
+    'progressgraph-staging-evil://auth/callback',
+    'javascript://auth/callback',
     'exp:///auth',
   ])('rejects mobile callback %s', (url) => {
     expect(() => mobileRedirectUri(url)).toThrow('Invalid mobile redirect URI');

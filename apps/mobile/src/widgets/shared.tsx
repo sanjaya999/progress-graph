@@ -1,9 +1,11 @@
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
 import { PALETTES } from '../lib/palette';
+import { APP_SCHEME } from '../lib/scheme';
 import type { Palette, ThemeMode } from '../lib/palette';
 
-export const APP_URI = 'progressgraph://';
+/** Opens this build: staging widgets launch Progress Graph Staging, not the production app. */
+export const APP_URI = `${APP_SCHEME}://`;
 
 export function cardStyle(colors: Palette) {
   return {

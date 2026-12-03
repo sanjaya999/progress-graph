@@ -1,14 +1,18 @@
 'use client';
 
-import { Plus, Target } from 'lucide-react';
+import type { CheckInStatus, RecordedCheckInStatus } from '@progress-graph/core';
+import { ChevronDown, ChevronUp, Plus, Target } from 'lucide-react';
 import Link from 'next/link';
+import { useId, useState } from 'react';
 import { GoalRow } from '@/components/goals/goal-row';
 import { useGoals } from '@/components/goals/use-goals';
 import { ArrowLink, buttonClass } from '@/components/ui/button';
 import { EmptyState, ErrorNotice, ProgressBar, SectionHeader, Skeleton } from '@/components/ui/controls';
 import { errorMessage } from '@/lib/api-client';
+import type { GoalRecord } from '@/lib/api-client';
 import { STATUS_SCORE_FACTOR } from '@progress-graph/core';
 import { formatNumber, formatSigned, momentumImpact, scoreTone } from '@/lib/format';
+import { planOverviewGoals } from './overview-goal-order';
 
 export function TodayGoals({ today, collectionId, collectionName, title }: { today: string; collectionId?: string | null; collectionName?: string; title?: string }) {
   const { goals, statusOf, setStatus, isLoading, error, reload } = useGoals(today, false, collectionId);
@@ -27,8 +31,6 @@ export function TodayGoals({ today, collectionId, collectionName, title }: { tod
     earned += goal.weight * STATUS_SCORE_FACTOR[status];
   }
   const rate = scored ? (earned * 100) / scored : null;
-  const order = { daily: 0, weekly: 1, monthly: 2 } as const;
-  const sorted = [...goals].sort((a, b) => order[a.cadence] - order[b.cadence] || b.weight - a.weight);
 
   return (
     <section aria-labelledby="today-goals-heading">
@@ -61,13 +63,52 @@ export function TodayGoals({ today, collectionId, collectionName, title }: { tod
             action={<Link href={newHref} className={buttonClass('primary', 'md')}><Plus className="size-4" aria-hidden />New goal</Link>}
           />
         ) : (
-          <ul className="divide-y divide-line">
-            {sorted.map((goal) => (
-              <GoalRow key={goal.id} goal={goal} status={statusOf(goal.id)} onStatus={(next) => void setStatus(goal, next)} />
-            ))}
-          </ul>
+          <GoalChecklist
+            key={JSON.stringify([today, collectionId, goals.map((goal) => goal.id).sort()])}
+            goals={goals}
+            statusOf={statusOf}
+            setStatus={setStatus}
+            open={goals.length - logged}
+          />
         )}
       </div>
     </section>
+  );
+}
+
+function GoalChecklist({ goals, statusOf, setStatus, open }: {
+  goals: GoalRecord[];
+  statusOf: (id: string) => CheckInStatus;
+  setStatus: (goal: GoalRecord, status: RecordedCheckInStatus) => Promise<void>;
+  open: number;
+}) {
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [{ ids, foldable }] = useState(() => planOverviewGoals(goals, statusOf));
+  const visibleIds = foldable && !expanded ? ids.slice(0, 5) : ids;
+  const goalsById = new Map(goals.map((goal) => [goal.id, goal]));
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+
+  return (
+    <>
+      <ul id={listId} className="divide-y divide-line">
+        {visibleIds.map((id) => {
+          const goal = goalsById.get(id);
+          return goal ? <GoalRow key={id} goal={goal} status={statusOf(id)} onStatus={(next) => void setStatus(goal, next)} /> : null;
+        })}
+      </ul>
+      {foldable ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-h-11 w-full items-center justify-between gap-2 border-t border-line py-2 text-left text-sm font-semibold transition-colors hover:text-ink-2"
+        >
+          <span>{expanded ? 'Show fewer' : `Show all ${goals.length} goals`} <span className="num font-normal text-ink-2">· {open} open</span></span>
+          <Chevron className="size-4 shrink-0" aria-hidden />
+        </button>
+      ) : null}
+    </>
   );
 }

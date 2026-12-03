@@ -161,82 +161,84 @@ export default function CollectionPage() {
         ) : null}
       </header>
 
-      <section aria-labelledby="collection-momentum-heading">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <h2 id="collection-momentum-heading" className="text-[22px] font-bold leading-tight tracking-[-0.02em]">
-            {mode === 'momentum' ? 'Momentum' : 'Period score'}
-          </h2>
-          <Segmented<ChartMode> label="Chart metric" value={mode} onChange={setMode} options={CHART_MODE_OPTIONS} />
-        </div>
-        <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
-          {summary ? (
-            <>
-              <p className="num text-[48px] font-bold leading-none tracking-[-0.04em] md:text-[56px]" aria-live="polite">
-                {mode === 'momentum' ? formatNumber(summary.currentIndex, 1) : (
-                  <>
-                    {formatNumber(summary.avgCompletionRate)}
-                    <span className="ml-0.5 text-[26px] font-semibold text-ink-2">%</span>
-                  </>
-                )}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pb-1.5">
-                <DeltaPill delta={summary.netDelta} status={deltaStatus(summary.netDelta)} />
-                <StreakBadge current={summary.streakDays} best={summary.bestStreakDays} />
-              </div>
-            </>
-          ) : <Skeleton className="h-[56px] w-56" />}
-        </div>
-        <PillGroup<AnalyticsRange> className="mt-5" label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
-        <MomentumChart
-          className="relative mt-4 h-[240px] md:h-[280px]"
-          points={data?.points ?? []}
-          mode={mode}
-          isLoading={isLoading}
-          error={error}
-          onRetry={() => void reload()}
-          emptyText="Add goals to this collection and check in to start its graph."
-        />
-        {mode === 'score' ? <ScoreLegend /> : null}
-      </section>
+      <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-16">
+        <section aria-labelledby="collection-momentum-heading" className="min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <h2 id="collection-momentum-heading" className="text-[22px] font-bold leading-tight tracking-[-0.02em]">
+              {mode === 'momentum' ? 'Momentum' : 'Period score'}
+            </h2>
+            <Segmented<ChartMode> label="Chart metric" value={mode} onChange={setMode} options={CHART_MODE_OPTIONS} />
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+            {summary ? (
+              <>
+                <p className="num text-[48px] font-bold leading-none tracking-[-0.04em] md:text-[56px]" aria-live="polite">
+                  {mode === 'momentum' ? formatNumber(summary.currentIndex, 1) : (
+                    <>
+                      {formatNumber(summary.avgCompletionRate)}
+                      <span className="ml-0.5 text-[26px] font-semibold text-ink-2">%</span>
+                    </>
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pb-1.5">
+                  <DeltaPill delta={summary.netDelta} status={deltaStatus(summary.netDelta)} />
+                  <StreakBadge current={summary.streakDays} best={summary.bestStreakDays} />
+                </div>
+              </>
+            ) : <Skeleton className="h-[56px] w-56" />}
+          </div>
+          <PillGroup<AnalyticsRange> className="mt-5" label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          <MomentumChart
+            className="relative mt-4 h-[240px] md:h-[280px]"
+            points={data?.points ?? []}
+            mode={mode}
+            isLoading={isLoading}
+            error={error}
+            onRetry={() => void reload()}
+            emptyText="Add goals to this collection and check in to start its graph."
+          />
+          <ScoreLegend hidden={mode !== 'score'} />
+        </section>
 
-      <section aria-labelledby="collection-goals-heading" className="border-t border-line pt-10">
-        <SectionHeader
-          title={<span id="collection-goals-heading">Goals</span>}
-          subtitle={goalsQuery.goals.length ? `${goalsQuery.goals.length} active · check in for today, this week or this month` : undefined}
-          action={archived ? undefined : (
-            <Button size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setGoalEditorOpen(true)}>
-              Add goal
-            </Button>
-          )}
-        />
-        <div className="mt-2">
-          {goalsQuery.error && !goalsQuery.goals.length ? (
-            <div className="pt-3"><ErrorNotice message={errorMessage(goalsQuery.error)} onRetry={() => void goalsQuery.reload()} /></div>
-          ) : goalsQuery.isLoading ? (
-            <div className="flex flex-col gap-4 pt-4">{[0, 1, 2].map((index) => <Skeleton key={index} className="h-12" />)}</div>
-          ) : goalsQuery.goals.length === 0 ? (
-            <EmptyState
-              icon={<Target className="size-5" aria-hidden />}
-              title="No goals in this collection"
-              body="Add a weighted goal. Its check-ins drive this graph and the overall one."
-              action={archived ? undefined : (
-                <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setGoalEditorOpen(true)}>Add goal to collection</Button>
-              )}
-            />
-          ) : (
-            <ul className="divide-y divide-line">
-              {goalsQuery.goals.map((goal) => (
-                <GoalRow
-                  key={goal.id}
-                  goal={goal}
-                  status={goalsQuery.statusOf(goal.id)}
-                  onStatus={(next) => void goalsQuery.setStatus(goal, next)}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+        <section aria-labelledby="collection-goals-heading" className="min-w-0 border-t border-line pt-10 xl:border-t-0 xl:pt-0">
+          <SectionHeader
+            title={<span id="collection-goals-heading">Goals</span>}
+            subtitle={goalsQuery.goals.length ? `${goalsQuery.goals.length} active · check in for today, this week or this month` : undefined}
+            action={archived ? undefined : (
+              <Button size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setGoalEditorOpen(true)}>
+                Add goal
+              </Button>
+            )}
+          />
+          <div className="mt-2">
+            {goalsQuery.error && !goalsQuery.goals.length ? (
+              <div className="pt-3"><ErrorNotice message={errorMessage(goalsQuery.error)} onRetry={() => void goalsQuery.reload()} /></div>
+            ) : goalsQuery.isLoading ? (
+              <div className="flex flex-col gap-4 pt-4">{[0, 1, 2].map((index) => <Skeleton key={index} className="h-12" />)}</div>
+            ) : goalsQuery.goals.length === 0 ? (
+              <EmptyState
+                icon={<Target className="size-5" aria-hidden />}
+                title="No goals in this collection"
+                body="Add a weighted goal. Its check-ins drive this graph and the overall one."
+                action={archived ? undefined : (
+                  <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setGoalEditorOpen(true)}>Add goal to collection</Button>
+                )}
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {goalsQuery.goals.map((goal) => (
+                  <GoalRow
+                    key={goal.id}
+                    goal={goal}
+                    status={goalsQuery.statusOf(goal.id)}
+                    onStatus={(next) => void goalsQuery.setStatus(goal, next)}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
 
       <section aria-label="Collection breakdown" className="grid gap-10 border-t border-line pt-10 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
         <div>

@@ -93,9 +93,9 @@ async function main() {
     const yesterday = '2026-12-02';
 
     // 3. v1.1 Collections CRUD
-    let cIelts;
+    let cStudy;
     let cGym;
-    await check('v1.1 Collections CRUD (IELTS 20-Day Sprint + Gym Routine)', async () => {
+    await check('v1.1 Collections CRUD (Study Sprint + Gym Routine)', async () => {
       const mkCol = async (body) => {
         const r = await fetch(`${base}/api/collections`, {
           method: 'POST',
@@ -106,8 +106,8 @@ async function main() {
         assert(r.status === 201 && d.collection?.id, `create collection ${r.status} ${JSON.stringify(d)}`);
         return d.collection;
       };
-      cIelts = await mkCol({
-        name: 'IELTS 20-Day Sprint',
+      cStudy = await mkCol({
+        name: 'Study Sprint',
         description: 'Complete all 4 modules',
         color: '#008A05',
         startDate: '2026-12-01',
@@ -124,7 +124,7 @@ async function main() {
     });
 
     // 4. Goals (attached to Collections + ungrouped) & Weighted Check-ins
-    let gIelts;
+    let gStudy;
     let gGym;
     await check('v1.0/v1.1 Goals + Check-ins + Combined vs Isolated Collection Momentum', async () => {
       const mkGoal = async (body) => {
@@ -137,12 +137,12 @@ async function main() {
         assert(r.status === 201 && d.goal?.id, `create goal ${r.status}`);
         return d.goal;
       };
-      gIelts = await mkGoal({
-        title: 'IELTS Reading Practice',
+      gStudy = await mkGoal({
+        title: 'Deep Reading Practice',
         category: 'Study',
         cadence: 'daily',
         weight: 9,
-        collectionId: cIelts.id,
+        collectionId: cStudy.id,
       });
       gGym = await mkGoal({
         title: 'Push Day Workout',
@@ -161,19 +161,19 @@ async function main() {
         assert(r.ok, `checkin ${r.status}`);
       };
 
-      // Crush Gym (+6), miss IELTS (-9) -> Combined overall MUST decline (-3), Gym MUST climb (+6)
+      // Crush Gym (+6), miss Study (-9) -> Combined overall MUST decline (-3), Gym MUST climb (+6)
       await ci(gGym.id, today, 'done');
-      await ci(gIelts.id, today, 'not_done');
+      await ci(gStudy.id, today, 'not_done');
 
-      const [allRes, gymRes, ieltsRes] = await Promise.all([
+      const [allRes, gymRes, studyRes] = await Promise.all([
         fetch(`${base}/api/analytics?range=30d&cadence=all&dateKey=${today}`, { headers: authHeaders }).then((r) => r.json()),
         fetch(`${base}/api/collections/${cGym.id}?range=30d&dateKey=${today}`, { headers: authHeaders }).then((r) => r.json()),
-        fetch(`${base}/api/collections/${cIelts.id}?range=30d&dateKey=${today}`, { headers: authHeaders }).then((r) => r.json()),
+        fetch(`${base}/api/collections/${cStudy.id}?range=30d&dateKey=${today}`, { headers: authHeaders }).then((r) => r.json()),
       ]);
 
-      assert(allRes.summary.netDelta < 0, `combined should decline when IELTS missed: ${allRes.summary.netDelta}`);
+      assert(allRes.summary.netDelta < 0, `combined should decline when Study missed: ${allRes.summary.netDelta}`);
       assert(gymRes.summary.netDelta > 0, `gym isolated should climb: ${gymRes.summary.netDelta}`);
-      assert(ieltsRes.summary.netDelta < 0, `ielts isolated should decline: ${ieltsRes.summary.netDelta}`);
+      assert(studyRes.summary.netDelta < 0, `study isolated should decline: ${studyRes.summary.netDelta}`);
       assert(typeof allRes.summary.bestStreakDays === 'number', 'bestStreakDays present');
       assert(Array.isArray(allRes.heatmap) && allRes.heatmap.length > 0, 'heatmap present');
       assert(Array.isArray(allRes.weekdayPattern) && allRes.weekdayPattern.length === 7, 'weekdayPattern 7 days');
@@ -269,7 +269,7 @@ async function main() {
       const rr = await fetch(`${base}/api/reminders`, {
         method: 'POST',
         headers: authHeaders,
-        body: JSON.stringify({ title: 'IELTS Study Block', channel: 'goal', timeOfDay: '09:00', daysOfWeek: [1, 2, 3, 4, 5], enabled: true }),
+        body: JSON.stringify({ title: 'Morning Study Block', channel: 'goal', timeOfDay: '09:00', daysOfWeek: [1, 2, 3, 4, 5], enabled: true }),
       });
       const rd = await rr.json();
       assert(rr.status === 201 && rd.reminder?.id, 'reminder create');
@@ -278,6 +278,7 @@ async function main() {
       const wgd = await rwg.json();
       assert(rwg.ok && Array.isArray(wgd.sparkline7d) && wgd.sparkline7d.length === 7, 'widget summary');
       assert(typeof wgd.bestStreakDays === 'number', 'widget bestStreakDays');
+      assert(typeof wgd.waterTargetMl === 'number', 'widget waterTargetMl');
     });
 
     // 8. v1.1 Feature Preferences & Pro Gym Tracker
@@ -412,7 +413,7 @@ async function main() {
         const r = await fetch(`${base}${p}`);
         assert(r.status === 200, `${p} -> ${r.status}`);
       }
-      for (const p of ['/', '/plans', '/gym', '/nutrition', '/analytics', '/profile', `/collections/${cIelts.id}`]) {
+      for (const p of ['/', '/plans', '/gym', '/nutrition', '/analytics', '/profile', `/collections/${cStudy.id}`]) {
         const r = await fetch(`${base}${p}`, { headers: { Cookie: cookieHeader }, redirect: 'manual' });
         const html = await r.text();
         assert(r.status === 200 && !html.includes('__next_error__'), `${p} -> ${r.status}`);

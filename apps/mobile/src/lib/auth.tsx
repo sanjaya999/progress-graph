@@ -17,10 +17,11 @@ import {
 } from './api';
 import type { Session, User } from './api';
 import { cancelAllReminders, syncReminders } from './notifications';
+import { APP_SCHEME } from './scheme';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from './storage';
 import { attachSession, detachSession } from './sync';
 
-export const OAUTH_REDIRECT_URI = 'progressgraph://auth/callback';
+export const OAUTH_REDIRECT_URI = `${APP_SCHEME}://auth/callback`;
 const OAUTH_WINDOW_MS = 10 * 60 * 1000;
 
 type Status = 'loading' | 'signedOut' | 'signedIn';

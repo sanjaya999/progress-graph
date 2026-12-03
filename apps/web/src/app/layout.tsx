@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { themeInitScript, ThemeProvider } from '@/components/providers/theme-provider';
 import { ToastProvider } from '@/components/providers/toast-provider';
+import { ServiceWorkerRegistration } from '@/components/shell/service-worker-registration';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-dvh bg-canvas text-ink">
+        <ServiceWorkerRegistration />
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>{children}</AuthProvider>

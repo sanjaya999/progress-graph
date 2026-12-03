@@ -8,6 +8,7 @@ on:
       - 'apps/web/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
+      - 'eslint.config.mjs'
       - '.github/workflows/ci-web.yml'
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - 'apps/web/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
+      - 'eslint.config.mjs'
       - '.github/workflows/ci-web.yml'
 
 concurrency:
@@ -43,6 +45,11 @@ jobs:
         run: |
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/web typecheck
+
+      - name: Lint core and web
+        run: |
+          pnpm --filter @progress-graph/core lint
+          pnpm --filter @progress-graph/web lint
 
       - name: Run core and web unit tests
         run: |

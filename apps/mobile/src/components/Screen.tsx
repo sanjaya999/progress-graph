@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
-import { Avatar, GUTTER, IconButton, Row, T } from './ui';
+import { GUTTER } from '../lib/tokens';
+import { Avatar, IconButton, Row, T } from './ui';
 
 /** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
 export function Screen({
@@ -31,7 +32,8 @@ export function Screen({
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 40 }}
+          // Room for the floating sync notice, so it never covers the last row.
+          contentContainerStyle={{ paddingBottom: 96 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -58,10 +60,10 @@ export function Screen({
               <Avatar name={user?.name} uri={user?.avatarUrl} />
             </Pressable>
           </Row>
-          <SyncStatusStrip />
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
+      <SyncStatusStrip />
     </SafeAreaView>
   );
 }

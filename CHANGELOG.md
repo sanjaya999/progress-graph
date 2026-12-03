@@ -3,7 +3,36 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
-## [Unreleased]
+## [1.1.9] - 2026-12-03
+### Added
+- **Android updates without an APK rebuild**. Staging and Production APKs with Expo Updates can download JavaScript and asset updates from their own GitHub Release. Select **Instant update ready · Restart** in Overview or Profile to apply the download. The first update-capable APK and later native changes still ship through the APK updater.
+
+## [1.1.8] - 2026-12-03
+### Added
+- **Compact Today's Goals Check-In Rows (Android & iOS)**: Each goal on Overview now fits on one ~64dp row instead of a tall card. Lists of 8 or more goals fold to the first 5 behind **Show all**, with unanswered goals first. Row order stays fixed while you tap, so a check-in never moves the row under your finger.
+- **Weekly Workout Schedule (Android & iOS)**: Gym opens with today's split ("Today · Push") from a 7-day schedule you set once, with Push/Pull/Legs, Upper/Lower, Full Body 3x and 5-Day Split templates or a custom name and rest toggle per day. **Start Push** opens the logger titled with the split.
+- **Body Weight Target (Android & iOS)**: Set a target weight to see percent complete, what is left, weekly pace and weeks to target, for losing, gaining or holding. Follows the kg/lb preference.
+- **Streak and Hydration Widgets (Android)**: **Streak** (2×2) shows the day streak, today's check-ins and the Momentum Index with its 7-day trend. **Hydration** (4×2) shows water against today's target, plus calories left and protein, and opens Nutrition on tap.
+- **`waterTargetMl` on `GET /api/widget/summary`**: Additive field so the Hydration widget can show the target before any water is logged.
+- **Channel-Isolated Staging Auto-Updater (Android)**: `GET /api/app/latest?channel=production|staging` returns only that channel's GitHub Release and APK, and `updateChannel.ts` checks the channel, package name, tag prefix and APK file name. Production and Staging update independently and never install each other's APK.
+- **ESLint 9 Flat Config (`core`, `web`, `mobile`)**: `pnpm lint` (`--max-warnings 0`) runs in Web, Android and iOS CI, with React Hooks and Next.js Core Web Vitals rules, a ban on `Animated.timing`, and a ban on literal corner radii and drop shadows in the mobile app.
+- **Wide Desktop Web Layout**: Overview, collection, Nutrition and Analytics pages use more of the width on large screens, and Profile on web and mobile uses flat sections instead of cards.
+
+### Changed
+- **Instant Check-Ins (Android & iOS)**: A synced change now reloads only the screens it affects, and only on the visible screen: a Done / Semi / Miss tap no longer refetches food, weight, reflections or workouts, and hidden tabs catch up when you return to them. The server URL and session token are read from storage once per launch, and widget redraws after a burst of taps are coalesced into one.
+- **No Layout Jumps While Syncing (Android & iOS)**: The sync notice floats above the bottom of the screen instead of pushing the page down, and now also shows on collection screens.
+- **Screens Keep Their Layout While Loading (Android & iOS)**: Changing date, range, cadence, collection or exercise keeps the previous figures on screen until the new ones arrive, instead of collapsing to a spinner. A date you already opened this session appears in the same frame.
+- **Charts Redraw Only When Their Data Changes (Android & iOS)**: The Overview chart and every line and bar chart skip redraws when a tap changes nothing they show.
+- **0ms Writes (Android & iOS)**: Saving a reflection or weigh-in, removing a weigh-in, deleting a food log, and archiving, restoring or deleting a goal update the screen at once and put things back if the write fails. Food deletes go through the offline outbox, so they work offline and cancel a food log that never left the device.
+- **Fixed-Height Controls (Android, iOS & Web)**: The **Save reflection** and **Remove this weigh-in** buttons, the Period Score legend, the water **Undo** button and the logged-weight line stay laid out when unused, so typing or toggling never shifts the page. Section titles stay on one line.
+- **Web Check-Ins Land in Order**: Rapid clicks on one goal are sent one after another, and charts keep the previous range on screen while a new one loads.
+- **Notifications (Android)**: Reminders post to three channels you can tune separately: **Daily check-in** (high priority), **Hydration** and **Meals & weigh-ins** (quiet). Each carries its category as a subtitle and the launcher mark as its large icon. The status bar icon uses a heavier cut of the mark so it stays legible at 24dp.
+- **Mobile Design Tokens and Flat Check-In Track**: Spacing, corner radii, control heights and hairlines come from `src/lib/tokens.ts`. Done | Semi | Miss is a single sunken track like the kg | lb control, without outlines or shadows.
+- **0ms Water Add and Undo (Android & iOS)**: Water taps update at once, an undo cancels an add that never left the device, the **Undo** button keeps a fixed slot, and a **Custom** sheet adds any amount or a named container.
+
+### Fixed
+- **Staging Widgets Open the Staging App (Android)**: Widget taps open the build they belong to (`progressgraph-staging://` on Staging) instead of Production.
+- **Check-In Briefly Reverting (Android & iOS)**: A reload that started while a tap was still being stored could overwrite that tap with older server data.
 
 ## [1.1.7] - 2026-12-03
 ### Added
@@ -58,7 +87,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [1.1.0] - 2026-12-03
 ### Added
-- **Collections (Groups)**: Group goals into dedicated collections (e.g. *IELTS 20-Day Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.
+- **Collections (Groups)**: Group goals into dedicated collections (e.g. *30-Day Reading Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.
 - **Streak Counters**: Honest Current Streak and Best Streak tracking overall, per collection, and on Android Home Screen Widgets.
 - **Multi-Angle Analytics**: 90-day consistency heatmap, collection comparison chart, day-of-week performance pattern (`Mon–Sun`), and weighted outcome distribution (`Done` / `Semi` / `Miss`) across Web and Android.
 - **Pro Gym Progress Tracker**: 76 curated gym machines & free-weight exercises across 6 muscle groups with custom vector equipment icons, custom machine creator, `kg`/`lb` lossless unit switcher, set-by-set workout logger with previous-session auto-fill & PR detection (Epley 1RM), per-machine strength progression charts, and weekly volume analytics across Web and Android.

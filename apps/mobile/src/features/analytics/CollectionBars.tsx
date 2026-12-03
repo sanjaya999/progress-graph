@@ -3,9 +3,10 @@ import type { CollectionSummary } from '@progress-graph/core';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
-import { Divider, GUTTER, ProgressBar, Row, T } from '../../components/ui';
+import { Divider, ProgressBar, Row, T } from '../../components/ui';
 import { signedDelta, trendOf } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
+import { GUTTER, RADIUS } from '../../lib/tokens';
 import { CollectionDot } from '../collections/shared';
 
 export function CollectionBars({
@@ -55,13 +56,13 @@ export function CollectionBars({
               <Row style={{ height: 6 }}>
                 <View style={{ flex: 1, height: 6, alignItems: 'flex-end' }}>
                   {trend === 'declining' ? (
-                    <View style={{ width: share, height: 6, borderRadius: 3, backgroundColor: colors.miss }} />
+                    <View style={{ width: share, height: 6, borderRadius: RADIUS.pill, backgroundColor: colors.miss }} />
                   ) : null}
                 </View>
                 <View style={{ width: 1, height: 12, backgroundColor: colors.strong }} />
                 <View style={{ flex: 1, height: 6 }}>
                   {trend === 'climbing' ? (
-                    <View style={{ width: share, height: 6, borderRadius: 3, backgroundColor: colors.done }} />
+                    <View style={{ width: share, height: 6, borderRadius: RADIUS.pill, backgroundColor: colors.done }} />
                   ) : null}
                 </View>
               </Row>

@@ -12,6 +12,8 @@ import { formatAmount, formatNumber, formatShortDate, formatSigned, shiftDateKey
 import { invalidate } from '@/lib/use-api';
 import { useWeightHistory } from './use-nutrition';
 
+const WATER_AMOUNTS = [100, 250, 500];
+
 export function WaterWeight({
   day, dateKey, addWater, undoWater,
 }: {
@@ -22,6 +24,7 @@ export function WaterWeight({
 }) {
   const toast = useToast();
   const weight = useWeightHistory();
+  const [customMl, setCustomMl] = useState('');
   const [kg, setKg] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +36,13 @@ export function WaterWeight({
   const latest = series.at(-1);
   const weekAgo = series.find((point) => point.dateKey >= (latest ? shiftDateKey(latest.dateKey, -7) : ''));
   const trend = latest && weekAgo && weekAgo !== latest ? latest.movingAvg7d - weekAgo.movingAvg7d : null;
+
+  function onAddCustomWater(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!day || !event.currentTarget.checkValidity()) return;
+    void addWater(Number(customMl));
+    setCustomMl('');
+  }
 
   async function onWeigh(event: FormEvent) {
     event.preventDefault();
@@ -56,7 +66,7 @@ export function WaterWeight({
   }
 
   return (
-    <section aria-label="Water and body weight" className="grid gap-10 md:grid-cols-2 md:gap-14">
+    <section aria-label="Water and body weight" className="grid gap-10 md:grid-cols-2 md:gap-14 xl:grid-cols-1 xl:gap-12">
       <div>
         <SectionHeader title="Water" />
         <div className="mt-4 flex items-baseline gap-2">
@@ -66,14 +76,44 @@ export function WaterWeight({
           {targetMl && waterMl >= targetMl ? <Badge tone="done" className="ml-auto">Goal hit</Badge> : null}
         </div>
         <ProgressBar className="mt-3" height="h-2" value={targetMl ? (waterMl / targetMl) * 100 : 0} tone={waterMl >= targetMl && targetMl ? 'done' : 'neutral'} label="Water vs target" />
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => void addWater(250)}>+250 ml</Button>
-          <Button variant="secondary" size="sm" onClick={() => void addWater(500)}>+500 ml</Button>
-          {lastWater ? (
-            <Button variant="ghost" size="sm" icon={<Undo2 className="size-4" aria-hidden />} onClick={() => void undoWater(lastWater)}>
-              Undo {formatNumber(lastWater.amountMl)} ml
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {WATER_AMOUNTS.map((amount) => (
+            <Button key={amount} variant="secondary" size="sm" className="num" disabled={!day} onClick={() => void addWater(amount)}>
+              +{amount} ml
             </Button>
-          ) : null}
+          ))}
+        </div>
+        <form onSubmit={onAddCustomWater} className="mt-2 flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={3000}
+              step={1}
+              required
+              placeholder="Custom"
+              aria-label="Custom water in milliliters, from 1 to 3000"
+              value={customMl}
+              disabled={!day}
+              onChange={(event) => setCustomMl(event.target.value)}
+              className="num pr-10"
+            />
+            <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-[13px] text-ink-2">ml</span>
+          </div>
+          <Button type="submit" variant="secondary" size="lg" disabled={!day || !customMl}>Add</Button>
+        </form>
+        <div className="mt-2 h-9">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Undo2 className="size-4" aria-hidden />}
+            disabled={!lastWater}
+            aria-label={lastWater ? `Undo ${formatNumber(lastWater.amountMl)} ml of water` : 'Undo water'}
+            onClick={() => { if (lastWater) void undoWater(lastWater); }}
+          >
+            Undo
+          </Button>
         </div>
       </div>
 
@@ -112,10 +152,16 @@ export function WaterWeight({
           </div>
           <Button type="submit" size="lg" loading={saving}>{day?.weightLog ? 'Update' : 'Log weight'}</Button>
         </form>
-        {error ? <p role="alert" className="mt-2 text-[13px] font-medium text-miss">{error}</p> : null}
-        {day?.weightLog ? (
-          <p className="num mt-2 text-[13px] text-ink-2">Logged {formatAmount(day.weightLog.weightKg)} kg for this day. Saving again replaces it.</p>
-        ) : null}
+        {/* One reserved line for the error or the logged weigh-in, so neither moves the page. */}
+        <p
+          role={error ? 'alert' : undefined}
+          className={`num mt-2 min-h-5 text-[13px] ${error ? 'font-medium text-miss' : 'text-ink-2'}`}
+        >
+          {error ??
+            (day?.weightLog
+              ? `Logged ${formatAmount(day.weightLog.weightKg)} kg for this day. Saving again replaces it.`
+              : '\u00a0')}
+        </p>
       </div>
     </section>
   );

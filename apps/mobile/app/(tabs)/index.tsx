@@ -12,7 +12,6 @@ import {
   EmptyState,
   ErrorBanner,
   Field,
-  GUTTER,
   Loading,
   Pill,
   ProgressBar,
@@ -25,7 +24,7 @@ import { CollectionEditor } from '../../src/features/collections/CollectionEdito
 import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
 import { CollectionRow } from '../../src/features/collections/CollectionRow';
 import { useCollections } from '../../src/features/collections/useCollections';
-import { GoalCheckInRow } from '../../src/features/GoalCheckInRow';
+import { GoalChecklist } from '../../src/features/GoalChecklist';
 import { ProgressChart } from '../../src/features/ProgressChart';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { useStreak } from '../../src/features/useStreaks';
@@ -37,6 +36,7 @@ import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { outbox, savedLabel } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -63,16 +63,21 @@ export default function Overview() {
 
   // Goals, check-ins, reflection and food follow the chosen date; the graph,
   // streak and collections always describe today.
-  const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }));
+  // Another date keeps the checklist up, dimmed and inert, until its check-ins arrive.
+  const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }), { keepPrevious: true });
   const collections = useCollections(today);
   const groups = collections.data?.collections;
   // Streaks over all history, independent of the chart's range.
   const { streak, reload: reloadStreak } = useStreak(today, selected, groups);
-  const nutrition = useResource(`overview-nutrition:${dateKey}:${showNutrition}`, async () =>
-    showNutrition ? api.nutrition.day(dateKey) : null,
+  const nutrition = useResource(
+    `overview-nutrition:${dateKey}:${showNutrition}`,
+    async () => (showNutrition ? api.nutrition.day(dateKey) : null),
+    { keepPrevious: true },
   );
-  const weight = useResource(`overview-weight:${today}:${showNutrition}`, async () =>
-    showNutrition ? api.weight.history('30d') : null,
+  const weight = useResource(
+    `overview-weight:${today}:${showNutrition}`,
+    async () => (showNutrition ? api.weight.history('30d') : null),
+    { keepPrevious: true },
   );
   const note = useResource(`note:${dateKey}`, () => api.notes.get(dateKey));
 
@@ -92,18 +97,24 @@ export default function Overview() {
   const saved = note.data?.note?.content ?? '';
   const dirty = draft !== null && draft !== saved;
 
+  // Saved on screen at once; if it can't be queued the writing comes back as a draft.
   const saveNote = async () => {
     if (draft === null) return;
-    try {
-      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
-    } catch (error) {
-      return toast(errorMessage(error), { alert: true });
-    }
-    // The date may have changed while saving.
-    if (shownDate.current === dateKey) note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
+    const previous = saved;
+    note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
     setDrafts(({ [dateKey]: _, ...rest }) => rest);
     haptics.success();
-    toast(savedLabel('Reflection saved'));
+    try {
+      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
+      toast(savedLabel('Reflection saved'));
+    } catch (error) {
+      // The date may have changed while storing.
+      if (shownDate.current === dateKey) {
+        note.mutate((current) => ({ note: { ...current.note, dateKey, content: previous } }));
+      }
+      setDrafts((current) => ({ ...current, [dateKey]: draft }));
+      toast(errorMessage(error), { alert: true });
+    }
   };
 
   const refresh = () => {
@@ -144,7 +155,7 @@ export default function Overview() {
             <Pill
               label={dayLabel}
               selected={past}
-              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
               onPress={() => setPicking(true)}
             />
             {past ? <Pill label="Today" selected={false} onPress={() => setChosen(null)} /> : null}
@@ -202,12 +213,16 @@ export default function Overview() {
               action={<Button small label="Add a goal" onPress={() => router.navigate('/plans')} />}
             />
           ) : (
-            list.map((goal, index) => (
-              <View key={goal.id}>
-                {index > 0 ? <Divider inset={GUTTER} /> : null}
-                <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={setStatus} past={past} />
-              </View>
-            ))
+            <View pointerEvents={goals.placeholder ? 'none' : 'auto'} style={{ opacity: goals.placeholder ? 0.5 : 1 }}>
+              <GoalChecklist
+                goals={list}
+                statuses={statuses}
+                onSelect={setStatus}
+                past={past}
+                // Laid out again when the date's own check-ins replace the placeholder.
+                layoutKey={`${dateKey}:${goals.placeholder}:${selected ?? 'all'}:${version}:${list.map((goal) => goal.id).join(',')}`}
+              />
+            </View>
           )}
         </Section>
 
@@ -223,7 +238,8 @@ export default function Overview() {
               value={draft ?? saved}
               onChangeText={(text) => setDrafts((current) => ({ ...current, [dateKey]: text }))}
             />
-            {dirty ? <Button label="Save reflection" onPress={saveNote} /> : null}
+            {/* Always laid out, so the first keystroke never pushes the page down. */}
+            <Button label="Save reflection" disabled={!dirty} onPress={saveNote} />
           </View>
         </Section>
 

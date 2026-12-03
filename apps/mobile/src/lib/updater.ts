@@ -1,27 +1,25 @@
 /** Self-update for the sideloaded APK: check the server, download, hand over to Android. Android only. */
-import Constants from 'expo-constants';
+import { applicationId, nativeApplicationVersion } from 'expo-application';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 
-/** Body of `GET /api/app/latest`. */
-export interface LatestRelease {
-  available: boolean;
-  version: string | null;
-  tagName: string | null;
-  name?: string;
-  releaseNotes?: string;
-  apkUrl: string | null;
-  apkSizeBytes?: number | null;
-  publishedAt?: string | null;
-  releaseUrl?: string;
-}
+import { hasUpdateFor, isChannelApkUrl, PACKAGE_NAMES } from './updateChannel';
+import type { AppChannel, LatestRelease } from './updateChannel';
 
-/** True when built from the `staging` branch (`com.sanjaya.progressgraph.staging`). */
-export const isStagingBuild = Constants.expoConfig?.extra?.appVariant === 'staging';
+const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const installedPackage = isExpoGo ? null : applicationId;
 
-/** iOS can't install an APK, and staging builds have a separate package ID from production releases. */
-export const canSelfUpdate = Platform.OS === 'android' && !isStagingBuild;
+export const isStagingBuild = installedPackage
+  ? installedPackage === PACKAGE_NAMES.staging
+  : Constants.expoConfig?.extra?.appVariant === 'staging';
+
+/** Each build only ever installs updates from its own release channel. */
+export const appChannel: AppChannel = isStagingBuild ? 'staging' : 'production';
+
+/** iOS can't install an APK. */
+export const canSelfUpdate = Platform.OS === 'android';
 
 export interface UpdateCheck {
   hasUpdate: boolean;
@@ -40,23 +38,7 @@ export class InstallNotCompletedError extends Error {
 }
 
 export function getCurrentAppVersion(): string {
-  return Constants.expoConfig?.version ?? '1.0.0';
-}
-
-function parseVersion(version: string): number[] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  return match ? match.slice(1).map(Number) : null;
-}
-
-/** Numeric `a.b.c` comparison; anything unparsable is never "newer". */
-export function isNewerVersion(latest: string, current: string): boolean {
-  const next = parseVersion(latest);
-  const now = parseVersion(current);
-  if (!next || !now) return false;
-  for (let i = 0; i < 3; i++) {
-    if (next[i] !== now[i]) return next[i] > now[i];
-  }
-  return false;
+  return (isExpoGo ? null : nativeApplicationVersion) ?? Constants.expoConfig?.version ?? '1.0.0';
 }
 
 export async function checkForAppUpdate(apiBaseUrl: string): Promise<UpdateCheck> {
@@ -71,7 +53,7 @@ export async function checkForAppUpdate(apiBaseUrl: string): Promise<UpdateCheck
   const timer = setTimeout(() => controller.abort(), 15_000);
   let latest: LatestRelease;
   try {
-    const response = await fetch(`${apiBaseUrl}/api/app/latest`, {
+    const response = await fetch(`${apiBaseUrl}/api/app/latest?channel=${appChannel}`, {
       headers: { Accept: 'application/json' },
       credentials: 'omit',
       signal: controller.signal,
@@ -84,10 +66,7 @@ export async function checkForAppUpdate(apiBaseUrl: string): Promise<UpdateCheck
     clearTimeout(timer);
   }
   const currentVersion = getCurrentAppVersion();
-  const hasUpdate = Boolean(
-    latest.available && latest.apkUrl && latest.version && isNewerVersion(latest.version, currentVersion),
-  );
-  return { hasUpdate, currentVersion, latest };
+  return { hasUpdate: hasUpdateFor(latest, appChannel, currentVersion), currentVersion, latest };
 }
 
 /** The APK already on disk, so retrying the installer doesn't download it again. */
@@ -126,6 +105,7 @@ async function download(apkUrl: string, target: string, onProgress: (pct: number
 
 export async function downloadAndInstallUpdate(apkUrl: string, onProgress: (pct: number) => void): Promise<void> {
   if (!canSelfUpdate) return;
+  if (!isChannelApkUrl(apkUrl, appChannel)) throw new Error('This update is for a different build of Progress Graph.');
 
   const target = `${FileSystem.cacheDirectory}progress-graph-update.apk`;
   await download(apkUrl, target, onProgress);
@@ -143,7 +123,7 @@ export async function downloadAndInstallUpdate(apkUrl: string, onProgress: (pct:
 /** Android's "Install unknown apps" switch for this app. */
 export async function openInstallPermissionSettings(): Promise<void> {
   if (!canSelfUpdate) return;
-  const packageName = Constants.expoConfig?.android?.package;
+  const packageName = installedPackage ?? Constants.expoConfig?.android?.package;
   await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', {
     data: packageName ? `package:${packageName}` : undefined,
   });

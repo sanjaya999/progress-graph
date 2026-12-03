@@ -6,8 +6,11 @@ on:
       - main
       - staging
     paths:
-      - 'apps/mobile/**'
-      - 'packages/core/**'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/app.config.ts'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/assets/**'
+      - 'apps/mobile/src/widgets/**'
       - '.github/workflows/android-apk-release.yml'
   workflow_dispatch:
     inputs:

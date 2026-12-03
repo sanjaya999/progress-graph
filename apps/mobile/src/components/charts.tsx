@@ -2,7 +2,7 @@
  * Native SVG charts. Y labels sit on the right so the latest value is next to
  * its label, and dragging across a plot selects a point.
  */
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PanResponder, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
@@ -65,6 +65,22 @@ function useChartTouch(count: number, plotWidth: number, onSelect?: (index: numb
       onPanResponderTerminate: () => latest.current.onSelect?.(null),
     });
   }, []);
+}
+
+/**
+ * Chart props are equal when every value is identical, with arrays compared
+ * element by element: callers can map fresh arrays on each render and the SVG
+ * still redraws only when a number, label or callback actually changes.
+ */
+function sameChartProps<P extends object>(previous: P, next: P): boolean {
+  const keys = Object.keys(next) as Array<keyof P>;
+  if (keys.length !== Object.keys(previous).length) return false;
+  return keys.every((key) => {
+    const a = previous[key];
+    const b = next[key];
+    if (Object.is(a, b)) return true;
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+  });
 }
 
 export interface ChartProps {
@@ -171,7 +187,7 @@ function Frame({
   );
 }
 
-export function LineChart({ values, dots, compare, baseline, selected, ...frame }: LineChartProps) {
+export const LineChart = memo(function LineChart({ values, dots, compare, baseline, selected, ...frame }: LineChartProps) {
   const { colors } = useTheme();
   const scale = scaleFor([...values, ...(dots ?? []), ...(compare ?? [])], baseline === undefined ? [] : [baseline], false);
   return (
@@ -219,9 +235,9 @@ export function LineChart({ values, dots, compare, baseline, selected, ...frame 
       }}
     />
   );
-}
+}, sameChartProps);
 
-export function BarChart({ values, barColor, target, max, selected, ...frame }: BarChartProps) {
+export const BarChart = memo(function BarChart({ values, barColor, target, max, selected, ...frame }: BarChartProps) {
   const { colors } = useTheme();
   const present = values.filter((value): value is number => value !== null);
   const scale = scaleFor(present, [target, max].filter((v): v is number => v !== undefined), true);
@@ -260,4 +276,4 @@ export function BarChart({ values, barColor, target, max, selected, ...frame }: 
       }}
     />
   );
-}
+}, sameChartProps);

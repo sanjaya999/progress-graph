@@ -6,9 +6,11 @@ import { Button, Field, PillRow, Row, Segmented, Sheet, T } from '../components/
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
 import { todayKey } from '../lib/format';
+import type { GoalPatch } from '../lib/goalList';
 import { haptics, toast } from '../lib/haptics';
 import { parseTime, syncReminders } from '../lib/notifications';
 import { useTheme } from '../lib/theme';
+import { RADIUS } from '../lib/tokens';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { collectionColor } from './collections/shared';
 import { ScheduleFields } from './ScheduleFields';
@@ -42,12 +44,10 @@ function WeightPicker({ value, onChange }: { value: number; onChange: (weight: n
                 style={{
                   flex: 1,
                   height: 44,
-                  borderRadius: 10,
-                  borderWidth: 1,
+                  borderRadius: RADIUS.md,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderColor: selected ? surfaces.primary : colors.strong,
-                  backgroundColor: selected ? surfaces.primary : 'transparent',
+                  backgroundColor: selected ? surfaces.primary : surfaces.sunken,
                 }}
               >
                 <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>
@@ -73,6 +73,7 @@ export function GoalEditor({
   defaultCollectionId,
   onClose,
   onSaved,
+  applyLocally,
 }: {
   goal?: ServerGoal;
   /** Reminders linked to this goal. */
@@ -82,6 +83,8 @@ export function GoalEditor({
   defaultCollectionId?: string;
   onClose: () => void;
   onSaved: () => void;
+  /** Shows an archive, restore or delete at once. Returns how to undo it if the server refuses. */
+  applyLocally: (goalId: string, patch: GoalPatch) => () => void;
 }) {
   const { colors, surfaces } = useTheme();
   const reminder = reminders[0];
@@ -166,28 +169,45 @@ export function GoalEditor({
     });
   };
 
-  const setArchived = (next: boolean) =>
-    run(async () => {
-      await api.goals.update(goal!.id, { archivedAt: next ? new Date().toISOString() : null });
+  /** Closes with the change already on screen, then writes it; puts it back if the write fails. */
+  const applyNow = async (goalId: string, patch: GoalPatch, message: string, write: () => Promise<void>) => {
+    const undo = applyLocally(goalId, patch);
+    haptics.success();
+    toast(message);
+    onClose();
+    try {
+      await write();
+      scheduleWidgetRefresh();
+      onSaved();
+    } catch (error) {
+      undo();
+      haptics.error();
+      Alert.alert('Couldn’t save', errorMessage(error));
+    }
+  };
+
+  const setArchived = (goalId: string, next: boolean) => {
+    const archivedAt = next ? new Date().toISOString() : null;
+    void applyNow(goalId, { archivedAt }, next ? 'Goal archived' : 'Goal restored', async () => {
+      await api.goals.update(goalId, { archivedAt });
       if (next) {
         await Promise.all(reminders.filter((r) => r.enabled).map((r) => api.reminders.update(r.id, { enabled: false })));
         await syncReminders().catch(() => {});
       }
-      finish(next ? 'Goal archived' : 'Goal restored');
     });
+  };
 
-  const remove = () =>
+  const remove = (goalId: string) =>
     Alert.alert('Delete this goal?', 'Its check-in history is deleted too. Archive it to keep the history.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () =>
-          run(async () => {
-            await api.goals.remove(goal!.id);
+          void applyNow(goalId, null, 'Goal deleted', async () => {
+            await api.goals.remove(goalId);
             await Promise.all(reminders.map((r) => api.reminders.remove(r.id))).catch(() => {});
             await syncReminders().catch(() => {});
-            finish('Goal deleted');
           }),
       },
     ]);
@@ -257,9 +277,9 @@ export function GoalEditor({
             variant="secondary"
             label={archived ? 'Restore' : 'Archive'}
             disabled={busy}
-            onPress={() => setArchived(!archived)}
+            onPress={() => setArchived(goal.id, !archived)}
           />
-          <Button style={{ flex: 1 }} variant="danger" label="Delete" disabled={busy} onPress={remove} />
+          <Button style={{ flex: 1 }} variant="danger" label="Delete" disabled={busy} onPress={() => remove(goal.id)} />
         </Row>
       ) : null}
     </Sheet>

@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Loading } from '../src/components/ui';
 import { AuthProvider, useAuth } from '../src/lib/auth';
 import { syncReminders } from '../src/lib/notifications';
+import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
@@ -82,6 +83,8 @@ function Navigator() {
 }
 
 export default function RootLayout() {
+  useCheckForOtaUpdates();
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>

@@ -145,6 +145,30 @@ describe('outbox delivery order', () => {
   });
 });
 
+describe('outbox unsent writes', () => {
+  test('a tap counts as unsent from the moment it is enqueued until the server has it', async () => {
+    const { outbox } = setup();
+    await outbox.attach(ME);
+    assert.equal(outbox.hasUnsentWrites(), false);
+    const storing = outbox.enqueue(water('a'));
+    // A reload started now must not trust server data that predates this tap.
+    assert.equal(outbox.hasUnsentWrites(), true);
+    assert.equal(outbox.getStatus().pending, 0, 'the op is not on disk yet');
+    await storing;
+    await outbox.drain();
+    assert.equal(outbox.hasUnsentWrites(), false);
+  });
+
+  test('a tap that cannot be stored stops counting as unsent', async () => {
+    const storage = memoryStorage();
+    const { outbox } = setup(storage);
+    await outbox.attach(ME);
+    storage.failWrites = true;
+    await assert.rejects(outbox.enqueue(water('a')));
+    assert.equal(outbox.hasUnsentWrites(), false);
+  });
+});
+
 describe('outbox coalescing', () => {
   test('only the latest check-in state per goal period is sent', async () => {
     const { outbox, server, scheduler } = setup();
@@ -224,6 +248,194 @@ describe('outbox coalescing', () => {
     await outbox.drain();
     assert.deepEqual(server.received.at(-1), { kind: 'note.save', dateKey: 'd', content: 'two' });
     assert.equal(outbox.getStatus().pending, 0);
+  });
+});
+
+const undoWater = (id: string, dateKey = '2026-12-03', amountMl = 250): OutboxOp => ({
+  kind: 'water.remove',
+  id,
+  dateKey,
+  amountMl,
+});
+
+/** An outbox whose requests wait until the test lets each one through. */
+function gatedSetup(storage = memoryStorage()) {
+  const sent: OutboxOp[] = [];
+  const waiting: Array<{ op: OutboxOp; release: (status: number) => void }> = [];
+  let arrived: (() => void) | null = null;
+  const outbox = createOutbox({
+    storage,
+    schedule: () => () => {},
+    send: (op) =>
+      new Promise<void>((resolve, reject) => {
+        waiting.push({
+          op,
+          release: (status) => {
+            if (status === 200) {
+              sent.push(op);
+              resolve();
+            } else reject(new Failure(status));
+          },
+        });
+        arrived?.();
+      }),
+  });
+  /** Resolves with the next request once it is in flight. */
+  const nextRequest = async () => {
+    if (!waiting.length) await new Promise<void>((resolve) => (arrived = resolve));
+    arrived = null;
+    return waiting.shift()!;
+  };
+  return { outbox, sent, storage, nextRequest };
+}
+
+describe('outbox food delete', () => {
+  test('deleting a food log that was never sent cancels both: nothing reaches the server', async () => {
+    const { outbox, server, storage } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    const add: OutboxOp = {
+      kind: 'nutrition.add',
+      id: 'oats',
+      dateKey: '2026-12-03',
+      mealType: 'breakfast',
+      name: 'Oats',
+      calories: 300,
+      protein: 10,
+      carbs: 50,
+      fat: 5,
+    };
+    await outbox.enqueue(water('first'));
+    await outbox.enqueue(add);
+    await outbox.enqueue({ kind: 'nutrition.remove', id: 'oats', dateKey: '2026-12-03', name: 'Oats' });
+    server.respond = () => 200;
+    await outbox.drain();
+    assert.deepEqual(
+      server.attempts.filter((op) => op.kind !== 'water.add'),
+      [],
+      'neither the add nor the delete is sent',
+    );
+    assert.deepEqual(
+      storage.entries().map((entry) => entry.op.kind),
+      outbox.getStatus().pending ? ['water.add'] : [],
+    );
+  });
+});
+
+describe('outbox water undo', () => {
+  test('undoing an add that was never sent cancels both: nothing reaches the server', async () => {
+    const { outbox, server, storage } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(water('queued-a'));
+    await outbox.enqueue(water('queued-b'));
+    // Offline: the first add was attempted once; the second never left the device.
+    await outbox.enqueue(undoWater('queued-b'));
+
+    assert.deepEqual(
+      storage.entries().map(({ op }) => op),
+      [water('queued-a')],
+    );
+    assert.equal(outbox.getStatus().pending, 1);
+    server.respond = () => 200;
+    await outbox.drain();
+    assert.deepEqual(server.received, [water('queued-a')]);
+  });
+
+  test('undo taps faster than the network cancel locally while online', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('first'));
+    const first = await nextRequest();
+    // `first` is in flight; `second` is still on the device when it is undone.
+    await outbox.enqueue(water('second'));
+    await outbox.enqueue(undoWater('second'));
+    first.release(200);
+    await outbox.drain();
+    assert.deepEqual(sent, [water('first')]);
+    assert.equal(outbox.getStatus().pending, 0);
+  });
+
+  test('undoing an add that is in flight sends the remove after it', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('racing'));
+    const add = await nextRequest();
+    await outbox.enqueue(undoWater('racing'));
+    add.release(200);
+    const remove = await nextRequest();
+    assert.deepEqual(remove.op, undoWater('racing'));
+    remove.release(200);
+    await outbox.drain();
+    assert.deepEqual(sent, [water('racing'), undoWater('racing')]);
+  });
+
+  test('an add that may have reached the server is replaced by a remove', async () => {
+    const { outbox, server, storage } = setup();
+    // The request went out but its answer was lost, so the server may have stored it.
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(water('maybe'));
+    await outbox.drain();
+    assert.equal(server.attempts.length, 1);
+
+    await outbox.enqueue(undoWater('maybe'));
+    assert.deepEqual(
+      storage.entries().map(({ op }) => op),
+      [undoWater('maybe')],
+    );
+    server.respond = () => 200;
+    await outbox.drain();
+    assert.deepEqual(server.received, [undoWater('maybe')]);
+  });
+
+  test('after a restart an old add is undone with a remove, since it may have been sent before', async () => {
+    const storage = memoryStorage();
+    const first = setup(storage);
+    first.server.respond = () => 0;
+    await first.outbox.attach(ME);
+    await first.outbox.enqueue({ kind: 'note.save', dateKey: '2026-12-03', content: 'ahead' });
+    await first.outbox.enqueue(water('old'));
+
+    const second = setup(storage);
+    second.server.respond = () => 0;
+    await second.outbox.attach(ME);
+    await second.outbox.drain();
+    // The note stalls the queue, so this session never sent `old`, but it can't know the last one didn't.
+    assert.equal(second.server.attempts.some((op) => op.kind === 'water.add'), false);
+    await second.outbox.enqueue(undoWater('old'));
+    assert.deepEqual(
+      storage.entries().map(({ op }) => op.kind),
+      ['note.save', 'water.remove'],
+    );
+  });
+
+  test('undoing a blocked add drops it, so Retry can never bring it back', async () => {
+    const { outbox, server, storage } = setup();
+    server.respond = (op) => (op.kind === 'water.add' ? 422 : 404);
+    await outbox.attach(ME);
+    await outbox.enqueue(water('refused'));
+    await outbox.drain();
+    assert.equal(outbox.getStatus().blocked.length, 1);
+
+    await outbox.enqueue(undoWater('refused'));
+    assert.equal(outbox.getStatus().blocked.length, 0);
+    assert.equal(
+      storage.entries().some(({ op }) => op.kind === 'water.add'),
+      false,
+    );
+  });
+
+  test('a remove only cancels the add with the same id', async () => {
+    const { outbox, server, storage } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(water('keep'));
+    await outbox.enqueue(undoWater('other'));
+    assert.deepEqual(
+      storage.entries().map(({ op }) => op),
+      [water('keep'), undoWater('other')],
+    );
   });
 });
 
@@ -384,6 +596,36 @@ describe('outbox failures', () => {
 });
 
 describe('deliver', () => {
+  const removing = (status: number) =>
+    ({
+      nutrition: {
+        removeWater: async (id: string) => {
+          if (status !== 200) throw new Failure(status);
+          return { ok: true, id };
+        },
+      },
+    }) as unknown as OutboxClient;
+
+  test('a food delete whose log is already gone counts as delivered', async () => {
+    const client = {
+      nutrition: { removeLog: async () => Promise.reject(new Failure(404)) },
+    } as unknown as OutboxClient;
+    await assert.doesNotReject(deliver({ kind: 'nutrition.remove', id: 'f', dateKey: '2026-12-03', name: 'Oats' }, client));
+  });
+
+  test('a water remove deletes by the client id', async () => {
+    await assert.doesNotReject(deliver(undoWater('w'), removing(200)));
+  });
+
+  test('a water remove whose log is already gone counts as delivered', async () => {
+    await assert.doesNotReject(deliver(undoWater('w'), removing(404)));
+  });
+
+  test('other water remove failures still reach the outbox', async () => {
+    await assert.rejects(deliver(undoWater('w'), removing(500)), (error: Failure) => error.status === 500);
+    await assert.rejects(deliver(undoWater('w'), removing(0)), (error: Failure) => error.status === 0);
+  });
+
   function recordingClient() {
     const calls: Array<[string, unknown[]]> = [];
     const record =
@@ -394,7 +636,12 @@ describe('deliver', () => {
       };
     const client = {
       checkIns: { upsert: record('checkIns.upsert'), remove: record('checkIns.remove') },
-      nutrition: { log: record('nutrition.log'), logWater: record('nutrition.logWater') },
+      nutrition: {
+        log: record('nutrition.log'),
+        removeLog: record('nutrition.removeLog'),
+        logWater: record('nutrition.logWater'),
+        removeWater: record('nutrition.removeWater'),
+      },
       weight: { save: record('weight.save') },
       notes: { save: record('notes.save') },
       gym: { createWorkout: record('gym.createWorkout') },

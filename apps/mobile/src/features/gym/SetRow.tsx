@@ -6,6 +6,7 @@ import type { TextInputProps } from 'react-native';
 
 import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
+import { HAIRLINE, RADIUS } from '../../lib/tokens';
 import type { DraftSet } from './draft';
 import { weightNumber } from './shared';
 
@@ -153,11 +154,11 @@ export const SetRow = memo(function SetRow({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   centered: { textAlign: 'center' },
-  number: { width: COLUMN.number, height: 40, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  number: { width: COLUMN.number, height: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
   input: {
     height: 40,
-    borderWidth: 1,
-    borderRadius: 8,
+    borderWidth: HAIRLINE,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 4,
     paddingVertical: 0,
     fontSize: 15,
@@ -165,5 +166,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
-  check: { width: COLUMN.check, height: 40, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  check: { width: COLUMN.check, height: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
 });

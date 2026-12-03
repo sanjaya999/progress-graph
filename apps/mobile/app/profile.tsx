@@ -14,6 +14,7 @@ import { haptics, toast } from '../src/lib/haptics';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
+import { RADIUS } from '../src/lib/tokens';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const UNITS = [
@@ -23,18 +24,13 @@ const UNITS = [
 
 export default function Profile() {
   const { status, user, logout } = useAuth();
-  const { colors, surfaces, mode, setMode, materialYou, setMaterialYou, shadow } = useTheme();
+  const { colors, surfaces, mode, setMode, materialYou, setMaterialYou } = useTheme();
   const today = useToday();
   const { preferences, updatePreferences } = usePreferences();
   const [showServer, setShowServer] = useState(false);
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
   if (status !== 'signedIn') return <Redirect href="/login" />;
-
-  const card = [
-    shadow,
-    { backgroundColor: surfaces.raised, borderRadius: 26, borderWidth: 1, borderColor: colors.hairline },
-  ];
 
   const refresh = async () => {
     const count = await refreshWidgets();
@@ -59,25 +55,35 @@ export default function Profile() {
       title="Profile"
       action={<IconButton icon={Bell} label="Reminders" size={36} onPress={() => router.push('/reminders')} />}
     >
-      <View style={{ paddingHorizontal: GUTTER, gap: 16, paddingTop: GUTTER, paddingBottom: 16 }}>
-        <View style={[card, { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 20, gap: 6 }]}>
-          <Avatar name={user?.name} uri={user?.avatarUrl} size={112} />
-          <T variant="title" style={{ marginTop: 12, textAlign: 'center' }}>
-            {user?.name ?? 'Your account'}
-          </T>
-          <T variant="label">{user?.email ?? ''}</T>
-        </View>
-
+      <View style={{ paddingHorizontal: GUTTER, paddingTop: GUTTER, paddingBottom: 20, gap: 24 }}>
         <Row style={{ gap: 16 }}>
+          <Avatar name={user?.name} uri={user?.avatarUrl} size={72} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <T variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {user?.name ?? 'Your account'}
+            </T>
+            <T variant="label" numberOfLines={1}>
+              {user?.email ?? ''}
+            </T>
+          </View>
+        </Row>
+
+        <Row>
           {[
             { label: 'Day streak', value: summary.data ? String(summary.data.streakDays) : '—' },
             { label: 'All-time index', value: summary.data ? summary.data.momentumIndex.toFixed(1) : '—' },
-          ].map((tile) => (
-            <View key={tile.label} style={[card, { flex: 1, alignItems: 'center', paddingVertical: 24, gap: 6 }]}>
-              <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
-                {tile.value}
+          ].map((stat, index) => (
+            <View
+              key={stat.label}
+              style={[
+                { flex: 1, gap: 4 },
+                index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.hairline, paddingLeft: GUTTER },
+              ]}
+            >
+              <T variant="label">{stat.label}</T>
+              <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
+                {stat.value}
               </T>
-              <T variant="strong">{tile.label}</T>
             </View>
           ))}
         </Row>
@@ -141,7 +147,7 @@ export default function Profile() {
             right={
               <Row style={{ gap: 10 }}>
                 <View
-                  style={{ borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: surfaces.sunken }}
+                  style={{ borderRadius: RADIUS.pill, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: surfaces.sunken }}
                 >
                   <T variant="caption" style={{ fontWeight: '600' }}>
                     Experimental

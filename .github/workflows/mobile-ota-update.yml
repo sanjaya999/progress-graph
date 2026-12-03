@@ -1,0 +1,90 @@
+name: Publish Android OTA Update
+
+on:
+  push:
+    branches: [staging, main]
+    paths:
+      - 'apps/mobile/app/**'
+      - 'apps/mobile/src/**'
+      - 'packages/core/src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-ota-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      APP_VARIANT: ${{ github.ref_name == 'staging' && 'staging' || 'production' }}
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install mobile workspace dependencies
+        run: pnpm --filter @progress-graph/mobile... install --frozen-lockfile
+
+      - name: Export and package Android update
+        id: export
+        run: |
+          npx expo export --platform android --output-dir dist-ota
+          npx expo config --type public --json > dist-ota/expo-config.json
+          tag=$(node scripts/package-ota-update.mjs dist-ota "$GITHUB_REPOSITORY")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Publish update to the runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.export.outputs.tag }}
+        run: |
+          set -euo pipefail
+          prerelease=false
+          if [[ "$APP_VARIANT" == staging ]]; then prerelease=true; fi
+
+          if ! gh release view "$TAG" --json assets,isDraft,isPrerelease > dist-ota/release-info.json; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false --prerelease="$prerelease" \
+              --title "Progress Graph OTA ($TAG)" --notes "Android updates for the $APP_VARIANT channel."
+            printf '{"assets":[],"isDraft":false,"isPrerelease":%s}\n' "$prerelease" > dist-ota/release-info.json
+          fi
+          jq -e --argjson prerelease "$prerelease" \
+            '.isDraft == false and .isPrerelease == $prerelease' dist-ota/release-info.json > /dev/null
+
+          manifest_name=ota-manifest-android.json
+          manifest="dist-ota/release/$manifest_name"
+          if jq -e --arg name "$manifest_name" '.assets | any(.name == $name and .state == "uploaded")' \
+            dist-ota/release-info.json > /dev/null; then
+            previous_run=$(gh release download "$TAG" --pattern "$manifest_name" --output - \
+              | jq -r '.metadata.githubRunNumber // "0" | tonumber')
+            if (( previous_run > GITHUB_RUN_NUMBER )); then
+              echo "A later workflow run already published an update for $TAG."
+              exit 0
+            fi
+          fi
+
+          files=()
+          for asset in dist-ota/release/*; do
+            [[ "$asset" == "$manifest" ]] && continue
+            if ! jq -e --arg name "${asset##*/}" '.assets | any(.name == $name and .state == "uploaded")' \
+              dist-ota/release-info.json > /dev/null; then
+              files+=("$asset")
+            fi
+          done
+          if (( ${#files[@]} )); then gh release upload "$TAG" --clobber "${files[@]}"; fi
+          gh release upload "$TAG" --clobber "$manifest"

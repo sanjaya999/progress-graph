@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { Row, T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
+import { RADIUS } from '../../lib/tokens';
 
 /** Done / Semi / Miss as shares of the goal weight that was scored. */
 export function OutcomeBar({ outcomes }: { outcomes: OutcomeDistribution }) {
@@ -16,7 +17,7 @@ export function OutcomeBar({ outcomes }: { outcomes: OutcomeDistribution }) {
   return (
     <View style={{ gap: 14 }}>
       <Row
-        style={{ gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: surfaces.sunken }}
+        style={{ gap: 2, height: 14, borderRadius: RADIUS.pill, overflow: 'hidden', backgroundColor: surfaces.sunken }}
       >
         {parts
           .filter((part) => part.percent > 0)
@@ -28,7 +29,7 @@ export function OutcomeBar({ outcomes }: { outcomes: OutcomeDistribution }) {
         {parts.map((part) => (
           <View key={part.label} style={{ flex: 1, gap: 2 }}>
             <Row style={{ gap: 6 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: part.color }} />
+              <View style={{ width: 8, height: 8, borderRadius: RADIUS.mark, backgroundColor: part.color }} />
               <T variant="label">{part.label}</T>
             </Row>
             <T variant="heading">{`${Math.round(part.percent)}%`}</T>

@@ -19,6 +19,7 @@ const listeners = new Map<string, Set<() => void>>();
 const fetchers = new Map<string, () => Promise<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
 const EMPTY: Entry = { loading: true };
+let cacheGeneration = 0;
 
 function emit(key: string) {
   listeners.get(key)?.forEach((listener) => listener());
@@ -29,19 +30,19 @@ function setEntry(key: string, next: Entry) {
   emit(key);
 }
 
-async function run(key: string) {
-  const fetcher = fetchers.get(key);
-  if (!fetcher) return;
+function run(key: string, fetcher = fetchers.get(key)) {
+  if (!fetcher) return Promise.resolve();
   const existing = inflight.get(key);
   if (existing) return existing;
 
-  const previous = entries.get(key);
-  setEntry(key, { data: previous?.data, error: undefined, loading: true });
-  const promise = fetcher().then(
-    (data) => setEntry(key, { data, loading: false }),
+  const promise = Promise.resolve().then(fetcher).then(
+    (data) => {
+      if (inflight.get(key) === promise) setEntry(key, { data, loading: false });
+    },
     (error: unknown) => {
+      if (inflight.get(key) !== promise) return;
       setEntry(key, {
-        data: previous?.data,
+        data: entries.get(key)?.data,
         error: error instanceof Error ? error : new Error(String(error)),
         loading: false,
       });
@@ -49,18 +50,32 @@ async function run(key: string) {
         window.dispatchEvent(new Event('pg:unauthorized'));
       }
     },
-  ).finally(() => inflight.delete(key));
+  ).finally(() => {
+    if (inflight.get(key) === promise) inflight.delete(key);
+  });
   inflight.set(key, promise);
+  setEntry(key, { data: entries.get(key)?.data, loading: true });
   return promise;
+}
+
+/** Warm a query with the same key and fetcher used by its consumers. */
+export function prefetchApi<T>(key: string, fetcher: () => Promise<T>) {
+  const current = entries.get(key);
+  if (current?.data !== undefined && !current.error) return Promise.resolve();
+  return run(key, fetcher);
 }
 
 /** Re-fetch every mounted query whose key starts with one of the prefixes. Unmounted ones are dropped. */
 export function invalidate(...prefixes: string[]) {
-  const tasks: Array<Promise<unknown> | undefined> = [];
+  const tasks: Array<Promise<unknown>> = [];
   for (const key of [...new Set([...entries.keys(), ...fetchers.keys()])]) {
     if (!prefixes.some((prefix) => key.startsWith(prefix))) continue;
+    inflight.delete(key);
     if (listeners.get(key)?.size) tasks.push(run(key));
-    else entries.delete(key);
+    else {
+      entries.delete(key);
+      fetchers.delete(key);
+    }
   }
   return Promise.all(tasks);
 }
@@ -68,16 +83,30 @@ export function invalidate(...prefixes: string[]) {
 /** Write data into the cache (optimistic update). Returns a rollback function. */
 export function mutateCache<T>(key: string, updater: (current: T | undefined) => T | undefined) {
   const previous = entries.get(key) as Entry<T> | undefined;
+  const generation = cacheGeneration;
   setEntry(key, { ...(previous ?? { loading: false }), data: updater(previous?.data) });
-  return () => setEntry(key, previous ?? { loading: true });
+  return () => {
+    if (generation === cacheGeneration) setEntry(key, previous ?? EMPTY);
+  };
 }
 
 export function clearCache() {
+  cacheGeneration++;
   entries.clear();
   inflight.clear();
+  fetchers.clear();
+  listeners.forEach((_, key) => emit(key));
 }
 
-export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
+export interface UseApiOptions {
+  /**
+   * While a new key loads, keep showing the previous key's data instead of a
+   * skeleton, so switching a range or filter never collapses the layout.
+   */
+  keepPrevious?: boolean;
+}
+
+export function useApi<T>(key: string | null, fetcher: () => Promise<T>, { keepPrevious = false }: UseApiOptions = {}) {
   const fetcherRef = useRef(fetcher);
   useEffect(() => {
     fetcherRef.current = fetcher;
@@ -93,6 +122,10 @@ export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
     set.add(listener);
     return () => {
       set.delete(listener);
+      if (!set.size) {
+        listeners.delete(key);
+        fetchers.delete(key);
+      }
     };
   }, [key]);
 
@@ -102,24 +135,43 @@ export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
     () => EMPTY,
   ) as Entry<T>;
 
+  const generation = cacheGeneration;
+  const lastData = useRef<{ generation: number; data: T } | null>(null);
+  useEffect(() => {
+    if (key && entry.data !== undefined) lastData.current = { generation, data: entry.data };
+    else if (!key) lastData.current = null;
+  }, [key, entry.data, generation]);
+
+  const previousData = key && keepPrevious && lastData.current?.generation === generation
+    ? lastData.current.data
+    : undefined;
+  const data = entry.data === undefined ? previousData : entry.data;
+
   useEffect(() => {
     if (!key) return;
-    fetchers.set(key, () => fetcherRef.current());
-    const current = entries.get(key);
-    if (!current || current.data === undefined || current.error) void run(key);
-  }, [key]);
+    const fetch = fetcherRef.current;
+    fetchers.set(key, fetch);
+    void prefetchApi(key, fetch);
+  }, [key, generation]);
 
-  const reload = useCallback(() => (key ? run(key) : Promise.resolve()), [key]);
+  const reload = useCallback(
+    () => (key && generation === cacheGeneration ? run(key) : Promise.resolve()),
+    [key, generation],
+  );
   const mutate = useCallback(
-    (updater: (current: T | undefined) => T | undefined) => (key ? mutateCache<T>(key, updater) : () => undefined),
-    [key],
+    (updater: (current: T | undefined) => T | undefined) => (
+      key && generation === cacheGeneration ? mutateCache<T>(key, updater) : () => undefined
+    ),
+    [key, generation],
   );
 
   return {
-    data: entry.data,
+    data,
+    /** `data` is the previous key's, shown while the current key loads. */
+    isPlaceholder: entry.data === undefined && data !== undefined,
     error: entry.error,
-    isLoading: entry.loading && entry.data === undefined,
-    isRefreshing: entry.loading && entry.data !== undefined,
+    isLoading: entry.loading && data === undefined,
+    isRefreshing: entry.loading && data !== undefined,
     reload,
     mutate,
   };

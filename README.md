@@ -60,7 +60,7 @@
 - Toggle seamlessly between **Momentum Index** (cumulative progress/decline trajectory starting at `100.0`) and **Period Score (`0–100%`)** across `7D / 30D / 90D / All`.
 
 ### 2. Collections (Groups) & Streak Counters
-- Organize goals into focused **Collections** (e.g. *IELTS 20-Day Sprint*, *Gym Routine*, *Deep Work*) with optional sprint start/target dates (`Day X of Y`).
+- Organize goals into focused **Collections** (e.g. *30-Day Reading Sprint*, *Gym Routine*, *Deep Work*) with optional sprint start/target dates (`Day X of Y`).
 - Every collection has its own **isolated graph, streak, and sprint tracker**, while **Overall Combined** tracks all active plans together so skipping one area honestly reflects on total achievement.
 - Tracks both **Current Streak** and **Best Streak** overall and per collection.
 
@@ -81,10 +81,11 @@
 - Daily calorie & macro targets (**Protein / Carbs / Fat**), 61 curated whole foods + custom foods + favorites, **Saved Meals** (1-tap combo logging), **Copy Yesterday**, `+250ml / +500ml` water tracking, and **Body Weight** with a **7-day moving average** curve.
 
 ### 6. Native Android App, Home Screen Widgets & Self-Updater
-- **Expo React Native** Android app with edge-to-edge bottom tab navigation, native haptics, Hermes engine, and **120Hz/144Hz high-refresh-rate** display support.
+- **Expo React Native** Android app with edge-to-edge bottom tab navigation, native haptics, and the Hermes engine.
+- **120Hz High Refresh Rate**: Android runs at the panel's top mode (120Hz/144Hz) and iOS uses ProMotion (`CADisableMinimumFrameDurationOnPhone`). Animations use critically damped `Animated.spring` with `useNativeDriver: true`, because `Animated.timing` is capped at 60fps on React Native 0.76.
 - **2 Resizable 4×2 Android Home Screen Widgets**: `MomentumWidget` and `TodaySnapshotWidget`.
 - **Synced Reminders**: In-app notification bell + browser notifications on Web, and scheduled native Android push notifications (`expo-notifications`).
-- **In-App APK Self-Updater**: Checks GitHub Releases via `/api/app/latest`, downloads with a live progress bar, and launches Android's native installer directly.
+- **In-App APK Self-Updater**: Checks GitHub Releases via `/api/app/latest?channel=production|staging`, downloads with a live progress bar, and launches Android's native installer directly. Each build updates only from its own channel (see [Branches & releases](#branches--releases)).
 
 ---
 
@@ -100,6 +101,28 @@ progress-graph/
 ```
 
 - **Auth & Security**: Salted `scrypt` password hashing, signed HS256 JWTs (`HttpOnly` cookies for Web, `Authorization: Bearer` in Android SecureStore), PKCE Google OAuth, strict Zod validation, and user-scoped Drizzle ORM queries.
+
+---
+
+## Branches & releases
+
+Every push that touches `apps/mobile/**` or `packages/core/**` on `main` or `staging` builds an APK in `android-apk-release.yml`. The branch decides which app you get.
+
+| | `main` — Production | `staging` — Staging / testing |
+|---|---|---|
+| App name | `Progress Graph` | `Progress Graph Staging` |
+| Android package | `com.sanjaya.progressgraph` | `com.sanjaya.progressgraph.staging` |
+| Deep-link scheme | `progressgraph` | `progressgraph-staging` |
+| GitHub Release | **Latest** release (`android-v*`) | **Pre-release** (`android-staging-v*`, `make_latest: false`) |
+| Update check | `/api/app/latest?channel=production` | `/api/app/latest?channel=staging` |
+
+Staging builds use `APP_VARIANT=staging` and install side by side with Production on the same phone. Test changes on `staging` first, then merge them to `main` to ship.
+
+Three layers keep the channels apart, so neither app can install the other's APK:
+
+1. **Android OS**: The package IDs differ. Android treats the two apps as separate installs and refuses to install one over the other.
+2. **Backend** (`apps/web/src/lib/app-release.ts`): `/api/app/latest?channel=…` returns Production only from non-pre-releases without the `android-staging-` tag. It returns Staging only from pre-releases with that tag. It also picks only APK assets of the requested channel. A missing `channel` means `production`, so older installs keep working.
+3. **Client** (`apps/mobile/src/lib/updateChannel.ts`): The app offers an update only when the response's `channel`, `packageName`, tag prefix, and APK file name all match its own build. Staging also requires an explicit `channel: "staging"`, so a server that ignores `?channel=` can never push a Production APK to Staging.
 
 ---
 
@@ -120,6 +143,7 @@ pnpm dev:web
 
 ### Verification & Regression Suite
 ```bash
+pnpm lint
 pnpm --filter @progress-graph/core test
 pnpm --filter @progress-graph/web test
 pnpm --filter @progress-graph/core typecheck
@@ -128,6 +152,8 @@ pnpm --filter @progress-graph/mobile typecheck
 pnpm --filter @progress-graph/web build
 node scripts/regression-e2e.mjs
 ```
+
+`pnpm lint` runs ESLint 9 (flat config in `eslint.config.mjs`) across `packages/core`, `apps/web`, and `apps/mobile` with `--max-warnings 0`, so any warning fails. `Web CI`, `Android CI`, and `iOS CI` run the same lint. The mobile config bans `Animated.timing` so a 60fps animation can't slip back in.
 
 ---
 

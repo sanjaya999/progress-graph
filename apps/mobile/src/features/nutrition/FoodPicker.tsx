@@ -9,7 +9,6 @@ import {
   EmptyState,
   ErrorBanner,
   Field,
-  GUTTER,
   IconButton,
   Loading,
   PillRow,
@@ -24,6 +23,7 @@ import { parseNonNegative, parsePositive } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import { useResource } from '../../lib/hooks';
 import { outbox, savedLabel } from '../../lib/sync';
+import { GUTTER } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { useTheme } from '../../lib/theme';
 import { MEAL_TYPES, kcal, logForServings, macroLine } from './shared';

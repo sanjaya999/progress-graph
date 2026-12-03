@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { CalendarModal } from '../../src/components/CalendarModal';
 import { BarChart, LineChart } from '../../src/components/charts';
 import { Screen } from '../../src/components/Screen';
-import { Divider, EmptyState, ErrorBanner, GUTTER, Loading, Pill, PillRow, Row, Section, T } from '../../src/components/ui';
+import { Divider, EmptyState, ErrorBanner, Loading, Pill, PillRow, Row, Section, T } from '../../src/components/ui';
 import { CollectionBars } from '../../src/features/analytics/CollectionBars';
 import { Heatmap } from '../../src/features/analytics/Heatmap';
 import { OutcomeBar } from '../../src/features/analytics/OutcomeBar';
@@ -23,6 +23,7 @@ import { useResource, useToday } from '../../src/lib/hooks';
 import { scoreColor } from '../../src/lib/palette';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER, RADIUS } from '../../src/lib/tokens';
 
 function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) {
   const { colors, surfaces } = useTheme();
@@ -40,7 +41,7 @@ function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) 
         <T variant="strong">{label}</T>
         <T variant="heading">{data.completionRate === null ? '—' : `${Math.round(data.completionRate)}%`}</T>
       </Row>
-      <Row style={{ gap: 2, height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: surfaces.sunken }}>
+      <Row style={{ gap: 2, height: 10, borderRadius: RADIUS.pill, overflow: 'hidden', backgroundColor: surfaces.sunken }}>
         {segments.map((segment, i) => (
           <View key={i} style={{ flex: segment.count, height: 10, backgroundColor: segment.color }} />
         ))}
@@ -85,6 +86,8 @@ export default function Analytics() {
     () =>
       // 30 days ending just after the period always covers a whole week.
       api.analytics({ range: bounds ? '30d' : range, collectionId: selected, dateKey: bounds?.asOf ?? today }),
+    // Changing range, collection or period keeps the page up until the new figures load.
+    { keepPrevious: true },
   );
   const data = analytics.data;
   const collections = useCollections(today);
@@ -128,7 +131,7 @@ export default function Analytics() {
             <Pill
               label={period ? periodLabel(period, today) : 'Calendar'}
               selected={period !== null}
-              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
               onPress={() => setPicking(true)}
             />
           }

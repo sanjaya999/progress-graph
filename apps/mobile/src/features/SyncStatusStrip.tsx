@@ -1,15 +1,24 @@
-/** One hairline line about changes not yet on the server. Hidden while online and fully synced. */
-import { Alert, Pressable, View } from 'react-native';
+/**
+ * One line about changes not yet on the server, floating above the bottom of the
+ * screen so it never moves the content under the user's thumb. Hidden while
+ * online and fully synced.
+ */
+import { useEffect, useState } from 'react';
+import { Alert, Animated, Pressable } from 'react-native';
 
-import { Divider, GUTTER, Row, T } from '../components/ui';
+import { Row, T } from '../components/ui';
 import { errorMessage } from '../lib/api';
 import { formatAmount, shortDate } from '../lib/format';
 import { toast } from '../lib/haptics';
 import type { OutboxOp } from '../lib/outbox';
 import { outbox, useSyncStatus } from '../lib/sync';
+import { QUIET_NOTICE_DELAY_MS, changeCount, syncNotice } from '../lib/syncNotice';
+import type { SyncAction, SyncNotice } from '../lib/syncNotice';
 import { useTheme } from '../lib/theme';
+import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 
-const changes = (count: number) => `${count} ${count === 1 ? 'change' : 'changes'}`;
+/** Critically damped: settles without overshoot on every 120Hz frame. */
+const ENTER_SPRING = { stiffness: 400, damping: 40, mass: 1 };
 
 function describe(op: OutboxOp): string {
   switch (op.kind) {
@@ -19,8 +28,12 @@ function describe(op: OutboxOp): string {
       return `Cleared check-in for ${op.periodKey}`;
     case 'water.add':
       return `Water +${op.amountMl} ml on ${shortDate(op.dateKey)}`;
+    case 'water.remove':
+      return `Undo water ${op.amountMl} ml on ${shortDate(op.dateKey)}`;
     case 'nutrition.add':
       return `${op.name} on ${shortDate(op.dateKey)}`;
+    case 'nutrition.remove':
+      return `Delete ${op.name} on ${shortDate(op.dateKey)}`;
     case 'weight.save':
       return `Weigh-in ${formatAmount(op.weightKg)} kg on ${shortDate(op.dateKey)}`;
     case 'note.save':
@@ -33,13 +46,46 @@ function describe(op: OutboxOp): string {
 const report = (error: unknown) => toast(errorMessage(error), { alert: true });
 const retry = () => outbox.retry().catch(report);
 
+/**
+ * Holds back a quiet notice until it has lasted `QUIET_NOTICE_DELAY_MS`. Once the
+ * strip is showing it stays until everything has synced, so it never flickers.
+ */
+function useSteadyNotice(notice: SyncNotice | null): SyncNotice | null {
+  const [revealed, setRevealed] = useState(false);
+  // Adjusting state while rendering: the strip appears or clears in the same frame as the status.
+  if (notice === null && revealed) setRevealed(false);
+  if (notice?.urgent && !revealed) setRevealed(true);
+  const waiting = notice !== null && !revealed;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setRevealed(true), QUIET_NOTICE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  return revealed ? notice : null;
+}
+
+/** Rises into place once, when the strip first appears. */
+function useEnterMotion(): Animated.Value {
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.spring(enter, { ...ENTER_SPRING, toValue: 1, useNativeDriver: true }).start();
+  }, [enter]);
+  return enter;
+}
+
 export function SyncStatusStrip() {
-  const { colors } = useTheme();
-  const { offline, syncing, pending, blocked } = useSyncStatus();
+  const notice = useSteadyNotice(syncNotice(useSyncStatus()));
+  return notice ? <FloatingNotice notice={notice} /> : null;
+}
+
+function FloatingNotice({ notice }: { notice: SyncNotice }) {
+  const { colors, surfaces } = useTheme();
+  const enter = useEnterMotion();
+  const { blocked } = useSyncStatus();
 
   const discard = () =>
     Alert.alert(
-      `Discard ${changes(blocked.length)}?`,
+      `Discard ${changeCount(blocked.length)}?`,
       blocked.map((entry) => `${describe(entry.op)}: ${entry.blocked?.message}`).join('\n'),
       [
         { text: 'Keep', style: 'cancel' },
@@ -47,29 +93,33 @@ export function SyncStatusStrip() {
       ],
     );
 
-  let label: string;
-  let actions: Array<{ label: string; onPress: () => void }> = [];
-  if (blocked.length) {
-    label = `${changes(blocked.length)} couldn’t sync`;
-    actions = [
-      { label: 'Retry', onPress: retry },
-      { label: 'Discard', onPress: discard },
-    ];
-  } else if (offline) {
-    label = pending ? `Offline · ${pending} pending sync` : 'Offline · Showing saved data';
-  } else if (syncing) {
-    label = `Syncing ${changes(pending)}…`;
-  } else if (pending) {
-    label = `${changes(pending)} waiting to sync`;
-    actions = [{ label: 'Retry', onPress: retry }];
-  } else {
-    return null;
-  }
+  const actions: Record<SyncAction, { label: string; onPress: () => void }> = {
+    retry: { label: 'Retry', onPress: retry },
+    discard: { label: 'Discard', onPress: discard },
+  };
 
   return (
-    <View>
-      <Divider />
-      <Row style={{ paddingHorizontal: GUTTER, paddingVertical: 10, gap: 16 }}>
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: GUTTER,
+        right: GUTTER,
+        bottom: SPACE.md,
+        opacity: enter,
+        transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [SPACE.lg, 0] }) }],
+      }}
+    >
+      <Row
+        style={{
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
+          gap: SPACE.lg,
+          borderRadius: RADIUS.md,
+          borderWidth: HAIRLINE,
+          borderColor: colors.hairline,
+          backgroundColor: surfaces.sheet,
+        }}
+      >
         <T
           variant="label"
           numberOfLines={1}
@@ -77,9 +127,9 @@ export function SyncStatusStrip() {
           color={blocked.length ? colors.ink : undefined}
           accessibilityLiveRegion="polite"
         >
-          {label}
+          {notice.label}
         </T>
-        {actions.map((action) => (
+        {notice.actions.map((key) => actions[key]).map((action) => (
           <Pressable key={action.label} accessibilityRole="button" hitSlop={8} onPress={action.onPress}>
             <T variant="label" color={colors.ink} style={{ fontWeight: '700' }}>
               {action.label}
@@ -87,7 +137,6 @@ export function SyncStatusStrip() {
           </Pressable>
         ))}
       </Row>
-      <Divider />
-    </View>
+    </Animated.View>
   );
 }

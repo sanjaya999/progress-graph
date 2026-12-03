@@ -4,7 +4,7 @@ import { Bell, ChartNoAxesCombined, Dumbbell, House, ListChecks, Moon, Sun, Uten
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { usePreferences } from '@/components/providers/preferences-provider';
 import { RemindersProvider, useReminders } from '@/components/providers/reminders-provider';
@@ -12,8 +12,10 @@ import { useTheme } from '@/components/providers/theme-provider';
 import { NotificationsDrawer } from '@/components/reminders/notifications-drawer';
 import { IconButton } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/controls';
+import { queries } from '@/lib/api-queries';
 import { cn } from '@/lib/cn';
-import { initials } from '@/lib/format';
+import { initials, localTodayKey } from '@/lib/format';
+import { prefetchApi } from '@/lib/use-api';
 import { LogoMark, Wordmark } from './wordmark';
 
 const ALL_TABS = [
@@ -24,11 +26,61 @@ const ALL_TABS = [
   { href: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
 ] as const;
 
+type TabHref = typeof ALL_TABS[number]['href'];
+
+function TabLink({ href, ...props }: Omit<ComponentProps<typeof Link>, 'href'> & { href: TabHref }) {
+  const router = useRouter();
+  const { preferences } = usePreferences();
+
+  function warmTab() {
+    router.prefetch(href);
+    const today = localTodayKey();
+    switch (href) {
+      case '/':
+        void prefetchApi(...queries.goals(today));
+        void prefetchApi(...queries.note(today));
+        if (preferences.gymEnabled) {
+          void prefetchApi(...queries.gym(today));
+          void prefetchApi(...queries.workouts());
+        }
+        if (preferences.nutritionEnabled) {
+          void prefetchApi(...queries.nutrition(today));
+          void prefetchApi(...queries.weight);
+        }
+        // Overview and Analytics share their initial charts and collections.
+        void prefetchApi(...queries.analytics(today));
+        void prefetchApi(...queries.collections(today));
+        break;
+      case '/plans':
+        void prefetchApi(...queries.goals(today, true));
+        void prefetchApi(...queries.collections(today));
+        break;
+      case '/gym':
+        void prefetchApi(...queries.gym(today));
+        void prefetchApi(...queries.workouts());
+        break;
+      case '/nutrition':
+        void prefetchApi(...queries.nutrition(today));
+        void prefetchApi(...queries.weight);
+        break;
+      case '/analytics':
+        void prefetchApi(...queries.analytics(today));
+        void prefetchApi(...queries.collections(today));
+        break;
+    }
+  }
+
+  return <Link {...props} href={href} onPointerEnter={warmTab} onTouchStart={warmTab} onNavigate={warmTab} />;
+}
+
 /** Navigation tabs for the modules the user has switched on. */
 function useTabs() {
   const { preferences } = usePreferences();
   return ALL_TABS.filter((tab) => !('module' in tab) || preferences[tab.module]);
 }
+
+/** Shared by the top bar and the page canvas so their edges line up at every width. */
+const CONTAINER = 'mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12';
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
@@ -60,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <RemindersProvider>
       <div className="min-h-dvh">
         <TopBar />
-        <main className="mx-auto w-full max-w-[1120px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-20 md:pt-8 lg:px-10">
+        <main className={cn(CONTAINER, 'pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 md:pb-[calc(5rem+env(safe-area-inset-bottom))] md:pt-8')}>
           {children}
         </main>
         <BottomNav />
@@ -78,8 +130,8 @@ function TopBar() {
   const tabs = useTabs();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 backdrop-blur-md supports-[backdrop-filter]:bg-canvas/80">
-      <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
+    <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-canvas/80">
+      <div className={cn(CONTAINER, 'flex h-16 items-center justify-between gap-4')}>
         <Wordmark className="shrink-0 md:hidden lg:inline-flex" />
         {/* Five tabs need the room on tablets: logo only between md and lg. */}
         <Link href="/" aria-label="Progress Graph home" className="hidden shrink-0 rounded-lg md:inline-flex lg:hidden">
@@ -90,7 +142,7 @@ function TopBar() {
           {tabs.map(({ href, label }) => {
             const active = isActive(pathname, href);
             return (
-              <Link
+              <TabLink
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
@@ -107,7 +159,7 @@ function TopBar() {
                     active ? 'opacity-100' : 'opacity-0',
                   )}
                 />
-              </Link>
+              </TabLink>
             );
           })}
         </nav>
@@ -155,17 +207,17 @@ function BottomNav() {
           const active = isActive(pathname, href);
           return (
             <li key={href}>
-              <Link
+              <TabLink
                 href={href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex h-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors active:scale-[0.96]',
+                  'flex h-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-[color,scale] duration-150 motion-safe:active:scale-[0.97]',
                   active ? 'text-nav' : 'text-ink-2',
                 )}
               >
                 <Icon className="size-[22px]" strokeWidth={active ? 2.4 : 1.8} aria-hidden />
                 {label}
-              </Link>
+              </TabLink>
             </li>
           );
         })}
