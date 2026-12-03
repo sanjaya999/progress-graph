@@ -197,6 +197,7 @@ export function Pill({
   onPress,
   dot,
   leading,
+  disabled = false,
 }: {
   label: string;
   selected: boolean;
@@ -205,13 +206,16 @@ export function Pill({
   dot?: string;
   /** An icon drawn in the pill's ink color, which flips when selected. */
   leading?: (color: string) => ReactNode;
+  /** Keeps its place and fades, so enabling it never shifts the row. */
+  disabled?: boolean;
 }) {
   const { colors, surfaces } = useTheme();
   const ink = selected ? colors.onPrimary : colors.ink;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={() => {
         haptics.select();
         onPress();
@@ -220,7 +224,7 @@ export function Pill({
       style={({ pressed }) => [
         styles.pill,
         { backgroundColor: selected ? surfaces.primary : surfaces.sunken },
-        { transform: [{ scale: pressed ? 0.96 : 1 }] },
+        { transform: [{ scale: pressed ? 0.96 : 1 }], opacity: disabled ? 0.4 : 1 },
       ]}
     >
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
@@ -657,10 +661,7 @@ export function Sheet({
   const close = onBack ?? (() => motion.dismiss(onClose));
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={StyleSheet.absoluteFill}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={StyleSheet.absoluteFill}>
         <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
           {scroll ? (
             <ScrollView

@@ -15,6 +15,7 @@ import type {
   ExerciseDefinition,
   ExerciseProgress,
   FoodItem,
+  GhostComparison,
   Goal,
   GymSummary,
   HeatmapCell,
@@ -119,6 +120,8 @@ export interface Analytics {
   weekdayPattern?: WeekdayPatternPoint[];
   outcomeDistribution?: OutcomeDistribution;
   collectionSummaries?: CollectionSummary[];
+  // Added in 1.2. Optional for cached responses and older servers.
+  ghost?: GhostComparison;
 }
 
 /** A collection together with its scores over the requested range. */

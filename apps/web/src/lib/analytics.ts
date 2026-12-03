@@ -1,5 +1,5 @@
 import {
-  addDays, computeHeatmap, computeMomentumAndScores, computeOutcomeDistribution, computeWeekdayPattern,
+  addDays, computeGhostComparison, computeHeatmap, computeMomentumAndScores, computeOutcomeDistribution, computeWeekdayPattern,
   getPeriodEndDateKey, getPeriodKeyForCadence, getPeriodStartDateKey,
 } from '@progress-graph/core';
 import type { AnalyticsRange, Cadence, ComputeMomentumOptions } from '@progress-graph/core';
@@ -71,6 +71,7 @@ export function momentumViews(
     heatmap: computeHeatmap(heatmapPoints, 90, endDateKey),
     weekdayPattern: computeWeekdayPattern(dailyPoints),
     outcomeDistribution: computeOutcomeDistribution(points),
+    ghost: computeGhostComparison({ ...options, current: points }),
   };
 }
 

@@ -4,7 +4,7 @@ import {
   text, timestamp, unique, uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { EQUIPMENT_TYPES, MUSCLE_GROUPS } from '@progress-graph/core';
-import type { Nutrients } from '@progress-graph/core';
+import type { Nutrients, WeeklyWorkoutSchedule } from '@progress-graph/core';
 
 const id = () => text('id').primaryKey().default(sql`gen_random_uuid()::text`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -214,6 +214,7 @@ export const DEFAULT_USER_PREFERENCES = {
   gymEnabled: true,
   nutritionEnabled: true,
   weightUnit: 'kg',
+  workoutSchedule: null,
 } as const;
 
 export const userPreferences = pgTable('user_preferences', {
@@ -221,6 +222,8 @@ export const userPreferences = pgTable('user_preferences', {
   gymEnabled: boolean('gym_enabled').notNull().default(DEFAULT_USER_PREFERENCES.gymEnabled),
   nutritionEnabled: boolean('nutrition_enabled').notNull().default(DEFAULT_USER_PREFERENCES.nutritionEnabled),
   weightUnit: text('weight_unit', { enum: ['kg', 'lb'] }).notNull().default(DEFAULT_USER_PREFERENCES.weightUnit),
+  /** Seven days, Sunday first; null until the user sets one. */
+  workoutSchedule: jsonb('workout_schedule').$type<WeeklyWorkoutSchedule>(),
   updatedAt: updatedAt(),
 }, (table) => [
   check('user_preferences_valid_weight_unit', sql`${table.weightUnit} in ('kg', 'lb')`),

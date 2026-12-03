@@ -54,6 +54,9 @@ describe('gym & preferences route validation', () => {
       updatePreferences(request('preferences', 'PUT', { weightUnit: 'stone' })),
       updatePreferences(request('preferences', 'PUT', { gymEnabled: 'false' })),
       updatePreferences(request('preferences', 'PUT', { nutritionEnabled: true, theme: 'dark' })),
+      updatePreferences(request('preferences', 'PUT', { workoutSchedule: [{ label: 'Push' }] })),
+      updatePreferences(request('preferences', 'PUT', { workoutSchedule: Array.from({ length: 7 }, () => ({ label: 'x'.repeat(41) })) })),
+      updatePreferences(request('preferences', 'PUT', { workoutSchedule: Array.from({ length: 7 }, () => ({ label: 'Push', isRest: 'no' })) })),
     ];
     expect((await Promise.all(cases)).map((response) => response.status)).toEqual(cases.map(() => 400));
   });

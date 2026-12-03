@@ -4,7 +4,12 @@ import { getDb } from '@/db';
 import { DEFAULT_USER_PREFERENCES, userPreferences } from '@/db/schema';
 
 export function preferencesRecord(row: Pick<typeof userPreferences.$inferSelect, keyof UserPreferences>): UserPreferences {
-  return { gymEnabled: row.gymEnabled, nutritionEnabled: row.nutritionEnabled, weightUnit: row.weightUnit };
+  return {
+    gymEnabled: row.gymEnabled,
+    nutritionEnabled: row.nutritionEnabled,
+    weightUnit: row.weightUnit,
+    workoutSchedule: row.workoutSchedule ?? null,
+  };
 }
 
 /** Stored preferences, or the defaults when the user has never saved any. */

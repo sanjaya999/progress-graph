@@ -1,13 +1,11 @@
 /**
  * The workout being logged. Text stays as typed; kilograms are derived on save.
  * It is kept in storage so Android reclaiming the app mid-session loses nothing.
+ * Type-only imports keep this module loadable by the node test runner.
  */
-import { toKg } from '@progress-graph/core';
 import type { EquipmentType, MuscleGroup, WeightUnit } from '@progress-graph/core';
 
-import type { ServerExercise } from '../../lib/api';
-import type { OutboxWorkoutSet } from '../../lib/outbox';
-import { weightNumber } from './shared';
+import type { ServerExercise, ServerWorkout } from '../../lib/api';
 
 export interface DraftSet {
   key: string;
@@ -70,59 +68,45 @@ export function parseDecimal(input: string): number | null {
   return input.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-/** Rewrites typed weights after the unit changed between sessions. */
-export function convertDraft(draft: WorkoutDraft, unit: WeightUnit): WorkoutDraft {
-  if (draft.unit === unit) return draft;
-  const convert = (weight: string) => {
-    const value = parseDecimal(weight);
-    return value === null ? weight : weightNumber(toKg(value, draft.unit), unit);
-  };
-  return {
-    ...draft,
-    unit,
-    blocks: draft.blocks.map((block) => ({
-      ...block,
-      sets: block.sets.map((set) => ({ ...set, weight: convert(set.weight) })),
-    })),
-  };
+
+const splitKey = (title: string) => title.trim().toLowerCase();
+
+/** The latest logged workout titled like the split, ignoring case and spacing. */
+export function findLastWorkoutForSplit(workouts: ServerWorkout[], splitLabel: string): ServerWorkout | null {
+  const key = splitKey(splitLabel);
+  if (!key) return null;
+  let latest: ServerWorkout | null = null;
+  for (const workout of workouts) {
+    if (workout.sets.length === 0 || splitKey(workout.title) !== key) continue;
+    const newer =
+      !latest ||
+      workout.dateKey > latest.dateKey ||
+      (workout.dateKey === latest.dateKey && (workout.createdAt ?? '') > (latest.createdAt ?? ''));
+    if (newer) latest = workout;
+  }
+  return latest;
 }
 
 /**
- * The sets to save: every ticked or typed row, numbered through the session as
- * the server would. Untouched rows are skipped. Throws a message for the user
- * when a row is incomplete or out of range.
+ * A fresh draft for `dateKey` holding the workout's exercises in the order they
+ * were trained, each with as many empty rows as it had sets, warm-ups kept.
  */
-export function draftSets(draft: WorkoutDraft): Array<Omit<OutboxWorkoutSet, 'id'>> {
-  const rows = draft.blocks.flatMap((block) =>
-    block.sets.flatMap((set, index) => {
-      if (!set.done && !set.weight.trim() && !set.reps.trim() && !set.rpe.trim()) return [];
-      const where = `${block.name}, set ${index + 1}`;
-      const reps = parseDecimal(set.reps);
-      if (reps === null || !Number.isInteger(reps) || reps < 1 || reps > 1000) {
-        throw new Error(`${where}: enter whole reps from 1.`);
-      }
-      // Unloaded bodyweight movements may leave the weight empty.
-      const typed = !set.weight.trim() && block.equipment === 'bodyweight' ? 0 : parseDecimal(set.weight);
-      if (typed === null) throw new Error(`${where}: enter the weight.`);
-      const weightKg = toKg(typed, draft.unit);
-      if (weightKg > 2000) throw new Error(`${where}: that weight is too large.`);
-      const rpe = parseDecimal(set.rpe);
-      if (set.rpe.trim() && (rpe === null || rpe < 1 || rpe > 10 || !Number.isInteger(rpe * 2))) {
-        throw new Error(`${where}: RPE runs from 1 to 10 in half steps.`);
-      }
-      return [
-        {
-          exerciseId: block.exerciseId,
-          exerciseName: block.name,
-          muscleGroup: block.muscleGroup,
-          equipment: block.equipment,
-          weightKg,
-          reps,
-          rpe,
-          isWarmup: set.warmup,
-        },
-      ];
-    }),
-  );
-  return rows.map((row, index) => ({ ...row, setNumber: index + 1 }));
+export function draftFromWorkout(workout: ServerWorkout, dateKey: string, unit: WeightUnit): WorkoutDraft {
+  const blocks = new Map<string, DraftBlock>();
+  for (const set of [...workout.sets].sort((a, b) => a.setNumber - b.setNumber)) {
+    let block = blocks.get(set.exerciseId);
+    if (!block) {
+      block = {
+        key: newKey(),
+        exerciseId: set.exerciseId,
+        name: set.exerciseName,
+        muscleGroup: set.muscleGroup,
+        equipment: set.equipment,
+        sets: [],
+      };
+      blocks.set(set.exerciseId, block);
+    }
+    block.sets.push(newSet(set.isWarmup));
+  }
+  return { ...emptyDraft(dateKey, unit), title: workout.title.trim(), blocks: [...blocks.values()] };
 }

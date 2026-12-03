@@ -1,10 +1,12 @@
 /** "Today · Push": the weekly split, today's place in it, and its editor. */
 import { CalendarDays, Check, Play } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 
 import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T } from '../../components/ui';
+import { useAuth } from '../../lib/auth';
 import { haptics, toast } from '../../lib/haptics';
+import { usePreferences } from '../../lib/preferences';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { useTheme } from '../../lib/theme';
 import { RADIUS } from '../../lib/tokens';
@@ -34,8 +36,29 @@ export function WorkoutScheduleCard({
   /** Opens the logger titled with today's split. */
   onStart: (title: string) => void;
 }) {
-  const [schedule, setSchedule] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
+  const { user } = useAuth();
+  const { preferences, synced, updatePreferences } = usePreferences();
+  const [local, saveLocal] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
   const [editing, setEditing] = useState(false);
+  /** The account whose device-only schedule has already been sent up. */
+  const migratedFor = useRef<string | null>(null);
+
+  // `undefined` means the server predates schedule sync, so the device copy is all there is.
+  const remote = preferences.workoutSchedule;
+  const schedule = remote ?? local;
+
+  // Keep the device copy matching the server so the card still opens offline.
+  useEffect(() => {
+    if (!remote || local === undefined) return;
+    if (JSON.stringify(remote) !== JSON.stringify(local)) saveLocal([...remote]);
+  }, [remote, local, saveLocal]);
+
+  // A schedule saved before sync existed: the server answered with none, so send it up once.
+  useEffect(() => {
+    if (!user || !synced || remote !== null || !local || migratedFor.current === user.id) return;
+    migratedFor.current = user.id;
+    updatePreferences({ workoutSchedule: local });
+  }, [user, synced, remote, local, updatePreferences]);
 
   // Nothing until storage answers, so the row never flashes the setup prompt.
   if (schedule === undefined) return null;
@@ -44,7 +67,8 @@ export function WorkoutScheduleCard({
     <ScheduleEditor
       initial={schedule}
       onSave={(next) => {
-        setSchedule(next);
+        saveLocal(next);
+        if (remote !== undefined) updatePreferences({ workoutSchedule: next });
         haptics.success();
         toast(next ? 'Schedule saved' : 'Schedule cleared');
       }}
