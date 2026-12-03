@@ -1,5 +1,6 @@
 import { json, preflight } from '@/lib/http';
 
+export const dynamic = 'force-dynamic';
 export const OPTIONS = preflight;
 
 const REPO = process.env.GITHUB_RELEASE_REPO ?? 'sanjaya999/progress-graph';
@@ -31,7 +32,7 @@ export async function GET() {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'progress-graph-app',
       },
-      next: { revalidate: 300 },
+      cache: 'no-store',
     });
 
     if (res.status === 404) {
