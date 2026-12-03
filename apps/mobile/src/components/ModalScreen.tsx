@@ -22,9 +22,9 @@ export function ModalScreen({
   action?: ReactNode;
   children: ReactNode;
 }) {
-  const { colors } = useTheme();
+  const { surfaces } = useTheme();
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.sheet }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: surfaces.sheet }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingTop: 12 }}>
           <IconButton icon={X} label="Close" onPress={closeModal} />

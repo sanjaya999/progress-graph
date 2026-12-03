@@ -25,12 +25,12 @@ import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
 
 function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const segments = [
     { count: data.doneCount, color: colors.done },
     { count: data.semiDoneCount, color: colors.semi },
     { count: data.notDoneCount, color: colors.miss },
-    { count: data.pendingCount, color: colors.sunken },
+    { count: data.pendingCount, color: surfaces.sunken },
   ].filter((segment) => segment.count > 0);
   const delta = data.delta > 0 ? `+${data.delta}` : data.delta < 0 ? `−${Math.abs(data.delta)}` : '0';
 
@@ -40,7 +40,7 @@ function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) 
         <T variant="strong">{label}</T>
         <T variant="heading">{data.completionRate === null ? '—' : `${Math.round(data.completionRate)}%`}</T>
       </Row>
-      <Row style={{ gap: 2, height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.sunken }}>
+      <Row style={{ gap: 2, height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: surfaces.sunken }}>
         {segments.map((segment, i) => (
           <View key={i} style={{ flex: segment.count, height: 10, backgroundColor: segment.color }} />
         ))}

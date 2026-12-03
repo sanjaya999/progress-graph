@@ -12,14 +12,17 @@ const PAST_CADENCE_LABEL = { daily: 'Daily', weekly: 'That week', monthly: 'That
 
 /** Heavy goals (8 and up) invert to solid ink, so they stand out without color. */
 export function WeightBadge({ weight }: { weight: number }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const heavy = weight >= 8;
   return (
     <View
       accessibilityLabel={`Weight ${weight} of 10`}
       style={[
         styles.badge,
-        { borderColor: heavy ? colors.primary : colors.strong, backgroundColor: heavy ? colors.primary : 'transparent' },
+        {
+          borderColor: heavy ? surfaces.primary : colors.strong,
+          backgroundColor: heavy ? surfaces.primary : 'transparent',
+        },
       ]}
     >
       <T variant="caption" color={heavy ? colors.onPrimary : colors.ink} style={{ fontWeight: '700' }}>
@@ -45,7 +48,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const options = [
     { value: 'done', label: 'Done', icon: Check, ink: colors.done, wash: colors.doneSoft },
     { value: 'semi_done', label: 'Semi', icon: Contrast, ink: colors.semi, wash: colors.semiSoft },
@@ -71,7 +74,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={`Status for ${goal.title}`}
-        style={[styles.track, { backgroundColor: colors.sunken }]}
+        style={[styles.track, { backgroundColor: surfaces.sunken }]}
       >
         {options.map(({ value, label, icon: Icon, ink, wash }) => {
           const selected = status === value;

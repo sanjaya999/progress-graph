@@ -48,20 +48,20 @@ function useForegroundSync(signedIn: boolean) {
 
 function Navigator() {
   const { status } = useAuth();
-  const { colors, mode } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   const signedIn = status === 'signedIn';
   useReminderLinks(signedIn);
   useForegroundSync(signedIn);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} backgroundColor={colors.canvas} translucent />
       {status === 'loading' ? (
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Loading />
         </View>
       ) : (
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: surfaces.canvas } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />

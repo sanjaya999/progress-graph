@@ -32,7 +32,7 @@ function BrandMark() {
 
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const { login, register, loginWithGoogle } = useAuth();
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,7 +62,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: surfaces.canvas }}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
