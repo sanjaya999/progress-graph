@@ -59,6 +59,16 @@ export function addDays(dateKey: string, days: number): string {
   return calendarKey(date);
 }
 
+/** Shift by calendar months, clamping the day to the target month's last day. */
+export function addMonths(dateKey: string, months: number): string {
+  if (!Number.isSafeInteger(months)) throw new RangeError('Months must be an integer');
+  const date = readDateKey(dateKey);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1 + months;
+  const lastDay = calendarDate(year, month + 1, 0).getUTCDate();
+  return calendarKey(calendarDate(year, month, Math.min(date.getUTCDate(), lastDay)));
+}
+
 export function getIsoWeekKey(dateKey: string): string {
   const thursday = readDateKey(dateKey);
   const weekday = thursday.getUTCDay() || 7;

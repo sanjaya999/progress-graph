@@ -15,7 +15,9 @@ import { RANGE_OPTIONS, useAnalytics } from '@/components/analytics/use-analytic
 import { ColorDot } from '@/components/collections/collection-parts';
 import { ALL_COLLECTIONS, CollectionPills } from '@/components/collections/collection-pills';
 import { useCollections } from '@/components/collections/use-collections';
-import { CHART_MODE_OPTIONS, MomentumChart, ScoreLegend } from '@/components/overview/momentum-hero';
+import {
+  CHART_MODE_OPTIONS, GhostReadout, GhostToggle, MomentumChart, rangeLabelOf, ScoreLegend,
+} from '@/components/overview/momentum-hero';
 import type { ChartMode } from '@/components/overview/momentum-hero';
 import { usePreferences } from '@/components/providers/preferences-provider';
 import {
@@ -52,7 +54,8 @@ export default function AnalyticsPage() {
   const dataWindow = asOfWindow(anchor, range);
   const { collections } = useCollections(today);
   const selected = collections.find((collection) => collection.id === collectionId) ?? null;
-  const { data, error, isLoading, reload } = useAnalytics(range, 'all', anchor, selected?.id);
+  const { data, error, isLoading, isPlaceholder, reload } = useAnalytics(range, 'all', anchor, selected?.id);
+  const ghost = isPlaceholder ? undefined : data?.ghost;
 
   const summary = data?.summary;
   const trend = data?.nutritionTrend ?? [];
@@ -137,11 +140,18 @@ export default function AnalyticsPage() {
           subtitle={mode === 'momentum'
             ? '100 = start of range. Done adds the goal weight, Miss subtracts it.'
             : 'Weighted completion per period. 80%+ is on track.'}
-          action={<Segmented<ChartMode> label="Chart metric" value={mode} onChange={setMode} options={CHART_MODE_OPTIONS} />}
+          action={(
+            <div className="flex flex-wrap items-center gap-2">
+              <GhostToggle ghost={ghost} rangeLabel={rangeLabelOf(range)} />
+              <Segmented<ChartMode> label="Chart metric" value={mode} onChange={setMode} options={CHART_MODE_OPTIONS} />
+            </div>
+          )}
         />
+        <GhostReadout className="mt-3" ghost={ghost} mode={mode} rangeLabel={rangeLabelOf(range)} />
         <MomentumChart
-          className="relative mt-5 h-[260px] md:h-[300px] xl:h-[360px]"
+          className="relative mt-2 h-[260px] md:h-[300px] xl:h-[360px]"
           points={data?.points ?? []}
+          ghost={ghost}
           mode={mode}
           isLoading={isLoading}
           error={error}

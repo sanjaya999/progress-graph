@@ -1,6 +1,6 @@
 import type {
   AnalyticsRange, Cadence, CalorieLog, Collection, CollectionSummary, DailyNutritionSummary, EquipmentType,
-  ExerciseDefinition, ExerciseProgressPoint, ExercisePersonalRecords, FoodItem, Goal, GymSummary, HeatmapCell,
+  ExerciseDefinition, ExerciseProgressPoint, ExercisePersonalRecords, FoodItem, GhostComparison, Goal, GymSummary, HeatmapCell,
   LoggedExerciseSummary, MealType, MomentumPoint, MuscleDistributionPoint, MuscleGroup, NutritionTarget,
   OutcomeDistribution, PreviousExerciseSets, RecordedCheckInStatus, Reminder, ReminderChannel, TrendSummary,
   UserPreferences, WeekdayPatternPoint, WeeklyVolumePoint, WeightPoint, WorkoutSet,
@@ -56,6 +56,7 @@ export interface MomentumViews {
   heatmap: HeatmapCell[];
   weekdayPattern: WeekdayPatternPoint[];
   outcomeDistribution: OutcomeDistribution;
+  ghost: GhostComparison;
 }
 
 export interface AnalyticsResponse extends MomentumViews {

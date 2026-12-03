@@ -1,6 +1,6 @@
 /** One inspected day or Mon–Sun week, picked from the Analytics calendar. */
-import { addDays } from '@progress-graph/core';
-import { useState } from 'react';
+import { addDays, weightedRate } from '@progress-graph/core';
+import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 
 import type { CalendarMode } from '../../components/CalendarModal';
@@ -11,7 +11,6 @@ import { dateLabel, formatAmount, formatNumber, longDate, longDateLabel, signedD
 import { scoreColor } from '../../lib/palette';
 import { useTheme } from '../../lib/theme';
 import { GUTTER } from '../../lib/tokens';
-import { weightedScore } from '../ProgressChart';
 import { Stat } from './Stat';
 
 export interface Period {
@@ -47,7 +46,12 @@ export function PeriodSummary({
   onClear: () => void;
 }) {
   const { colors } = useTheme();
-  const [selected, setSelected] = useState<number | null>(null);
+  // Derived instead of reset in an effect, so a new period never renders a stale selection.
+  const periodKey = `${period.mode}:${period.dateKey}`;
+  const [selection, setSelection] = useState<{ key: string; index: number | null }>({ key: periodKey, index: null });
+  const selected = selection.key === periodKey ? selection.index : null;
+  const setSelected = useCallback((index: number | null) => setSelection({ key: periodKey, index }), [periodKey]);
+  const barColor = useCallback((value: number) => scoreColor(colors, value), [colors]);
   const { start, end } = periodBounds(period, today);
   const within = (item: { dateKey: string }) => item.dateKey >= start && item.dateKey <= end;
 
@@ -56,7 +60,7 @@ export function PeriodSummary({
   const byDate = new Map(data.points.map((point) => [point.periodKey, point]));
   const points = days.flatMap((day) => byDate.get(day) ?? []);
   const total = (pick: (point: (typeof points)[number]) => number) => points.reduce((sum, p) => sum + pick(p), 0);
-  const score = weightedScore(points);
+  const score = weightedRate(points);
   const picked = selected === null ? undefined : days[selected];
   const pickedRate = picked ? byDate.get(picked)?.completionRate : undefined;
 
@@ -104,7 +108,7 @@ export function PeriodSummary({
                     values={days.map((day) => byDate.get(day)?.completionRate ?? null)}
                     labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']}
                     max={100}
-                    barColor={(value) => scoreColor(colors, value)}
+                    barColor={barColor}
                     selected={selected}
                     onSelect={setSelected}
                     accessibilityLabel="Score for each day of the selected week, Monday to Sunday"

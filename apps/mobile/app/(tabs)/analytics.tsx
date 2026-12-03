@@ -1,6 +1,6 @@
 import type { AnalyticsRange, CadenceBreakdown, WeekdayPatternPoint } from '@progress-graph/core';
 import { Calendar } from 'lucide-react-native';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 
 import { CalendarModal } from '../../src/components/CalendarModal';
@@ -53,6 +53,9 @@ function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) 
   );
 }
 
+/** Hoisted, so the calorie chart's memoized bars keep the same formatter. */
+const calorieTick = (value: number) => (value >= 1000 ? `${value / 1000}k` : String(value));
+
 function weekdayHeadline(days: WeekdayPatternPoint[], selected: number | null): string {
   const picked = selected === null ? undefined : days[selected];
   if (picked) {
@@ -102,6 +105,12 @@ export default function Analytics() {
   const averageCalories = logged.length ? logged.reduce((sum, p) => sum + p.calories, 0) / logged.length : null;
   const target = nutrition.at(-1)?.calorieTarget;
   const caloriePoint = calorieIndex === null ? undefined : nutrition[calorieIndex];
+  // Stable callbacks, so scrubbing one chart never redraws the bars of another.
+  const scoreBar = useCallback((value: number) => scoreColor(colors, value), [colors]);
+  const calorieBar = useCallback(
+    (value: number) => (target !== undefined && value > target ? colors.miss : colors.ink),
+    [colors, target],
+  );
 
   const weights = data?.weightSeries ?? [];
   const weightPoint = weightIndex === null ? weights.at(-1) : weights[weightIndex];
@@ -200,7 +209,7 @@ export default function Analytics() {
                           values={weekdays.map((day) => day.avgCompletionRate)}
                           labels={weekdays.map((day) => day.label)}
                           max={100}
-                          barColor={(value) => scoreColor(colors, value)}
+                          barColor={scoreBar}
                           selected={weekdayIndex}
                           onSelect={setWeekdayIndex}
                           accessibilityLabel="Average score for each day of the week, Monday to Sunday"
@@ -254,8 +263,8 @@ export default function Analytics() {
                           values={nutrition.map((p) => (p.calories > 0 ? p.calories : null))}
                           labels={nutrition.map((p) => shortDate(p.dateKey))}
                           target={target}
-                          barColor={(value) => (target !== undefined && value > target ? colors.miss : colors.ink)}
-                          formatTick={(value) => (value >= 1000 ? `${value / 1000}k` : String(value))}
+                          barColor={calorieBar}
+                          formatTick={calorieTick}
                           selected={calorieIndex}
                           onSelect={setCalorieIndex}
                           accessibilityLabel={`Daily calories against a target of ${target} kilocalories`}

@@ -86,6 +86,8 @@ export interface TrendSummary {
   status: TrendStatus;
   /** Arithmetic mean of points that have a completion rate. */
   avgCompletionRate: number;
+  /** Earned weight as a percentage of scored weight across the range, or null when nothing is scored. */
+  weightedCompletionRate: number | null;
   streakDays: number;
   bestStreakDays: number;
   totalDone: number;
@@ -93,6 +95,48 @@ export interface TrendSummary {
   totalNotDone: number;
   cadenceBreakdown: Record<Cadence, CadenceBreakdown>;
 }
+
+export type GhostStatus = 'ahead' | 'level' | 'behind';
+export type GhostUnavailableReason = 'all_range' | 'no_history';
+
+/** One point of the previous window, aligned by offset with the current window. */
+export interface GhostPoint {
+  periodKey: string;
+  label: string;
+  /** Null before the earliest selected goal existed. */
+  index: number | null;
+  completionRate: number | null;
+}
+
+export interface GhostSummary {
+  /** Offset compared in both windows. Skips an unlogged today on the daily axis. */
+  comparedOffset: number;
+  currentIndex: number;
+  ghostIndex: number;
+  /** Index gained from the point before firstOffset through comparedOffset, current minus ghost. Equals currentIndex minus ghostIndex at full coverage. */
+  lead: number;
+  status: GhostStatus;
+  /** Weighted completion rates over offsets firstOffset through comparedOffset. */
+  currentScore: number | null;
+  ghostScore: number | null;
+  scoreLead: number | null;
+  /** First offset where the ghost has history. 0 means full coverage. */
+  firstOffset: number;
+  daysAhead: number;
+  daysLevel: number;
+  daysBehind: number;
+}
+
+export type GhostComparison =
+  | { available: false; reason: GhostUnavailableReason }
+  | {
+    available: true;
+    startDateKey: string;
+    endDateKey: string;
+    shift: { unit: 'day' | 'week' | 'month'; amount: number };
+    points: GhostPoint[];
+    summary: GhostSummary;
+  };
 
 export interface HeatmapCell {
   dateKey: string;
