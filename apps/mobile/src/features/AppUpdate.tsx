@@ -1,7 +1,7 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
 import { Smartphone, X } from 'lucide-react-native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 
 import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
@@ -131,13 +131,26 @@ function ApkUpdateSection() {
   );
 }
 
+let lastSilentCheckAt = 0;
+const SILENT_CHECK_MIN_INTERVAL_MS = 10 * 60 * 1000;
+
 function ApkUpdateStrip() {
   const { colors } = useTheme();
   const { phase, update, progress, error, needsPermission } = useUpdateState();
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    check({ silent: true });
+    const runSilentCheck = () => {
+      const now = Date.now();
+      if (now - lastSilentCheckAt < SILENT_CHECK_MIN_INTERVAL_MS) return;
+      lastSilentCheckAt = now;
+      check({ silent: true });
+    };
+    runSilentCheck();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') runSilentCheck();
+    });
+    return () => sub.remove();
   }, []);
 
   if (!update || dismissed) return null;
