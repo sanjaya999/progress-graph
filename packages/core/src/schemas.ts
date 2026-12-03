@@ -1,0 +1,271 @@
+import { z } from 'zod';
+import { getIsoWeekKey } from './periods';
+import { EQUIPMENT_TYPES, MUSCLE_GROUPS } from './types';
+
+const dateKeySchema = z.iso.date();
+const cadenceSchema = z.enum(['daily', 'weekly', 'monthly']);
+const mealTypeSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
+const idSchema = z.string().trim().min(1).max(128);
+const categorySchema = z.string().trim().min(1).max(80);
+const nameSchema = z.string().trim().min(1).max(120);
+const servingLabelSchema = z.string().trim().min(1).max(120);
+const noteSchema = z.string().trim().max(2_000);
+const weekKeyPattern = /^\d{4}-W(0[1-9]|[1-5]\d)$/;
+const includeArchivedSchema = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
+
+export const goalListQuerySchema = z.strictObject({
+  includeArchived: includeArchivedSchema,
+  dateKey: dateKeySchema.optional(),
+  collectionId: idSchema.optional(),
+});
+
+export const collectionDetailQuerySchema = z.strictObject({
+  range: z.enum(['7d', '30d', '90d', 'all']).default('30d'),
+  cadence: z.enum(['all', ...cadenceSchema.options]).default('all'),
+  dateKey: dateKeySchema.optional(),
+});
+
+export const collectionListQuerySchema = collectionDetailQuerySchema.omit({ cadence: true }).extend({
+  includeArchived: includeArchivedSchema,
+});
+
+export const analyticsQuerySchema = collectionDetailQuerySchema.extend({ collectionId: idSchema.optional() });
+
+const periodKeySchema = z.union([
+  dateKeySchema,
+  z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  z.string().refine(
+    (key) => weekKeyPattern.test(key) && key <= getIsoWeekKey(`${key.slice(0, 4)}-12-28`),
+    'Invalid ISO week for this year',
+  ),
+]);
+
+export const registerSchema = z.strictObject({
+  email: z.email(),
+  password: z.string().min(8).max(128),
+  name: nameSchema.optional(),
+});
+
+export const loginSchema = z.strictObject({
+  email: z.email(),
+  password: z.string().min(1).max(128),
+});
+
+const collectionSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).nullable().optional(),
+  color: z.string().trim().max(64).regex(/^(?:#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})|[a-z][a-z\d_-]*)$/i),
+  startDate: dateKeySchema.nullable().optional(),
+  targetDate: dateKeySchema.nullable().optional(),
+});
+
+function validCollectionDates({ startDate, targetDate }: { startDate?: string | null; targetDate?: string | null }) {
+  return !startDate || !targetDate || targetDate >= startDate;
+}
+
+const collectionDateError = { path: ['targetDate'], message: 'targetDate must be on or after startDate' };
+
+export const createCollectionSchema = collectionSchema.extend({
+  color: collectionSchema.shape.color.default('#111111'),
+}).refine(validCollectionDates, collectionDateError);
+
+export const updateCollectionSchema = collectionSchema.partial().extend({
+  archivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+}).refine(validCollectionDates, collectionDateError)
+  .refine((collection) => Object.values(collection).some((value) => value !== undefined), {
+    message: 'Provide at least one collection field to update',
+  });
+
+export const createGoalSchema = z.strictObject({
+  cadence: cadenceSchema,
+  category: categorySchema,
+  title: nameSchema,
+  description: noteSchema.optional(),
+  weight: z.number().int().min(1).max(10),
+  collectionId: idSchema.nullable().optional(),
+});
+
+export const updateGoalSchema = createGoalSchema.partial().extend({
+  description: noteSchema.nullable().optional(),
+  archivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+}).refine((goal) => Object.values(goal).some((value) => value !== undefined), {
+  message: 'Provide at least one goal field to update',
+});
+
+export const upsertCheckInSchema = z.strictObject({
+  goalId: idSchema,
+  periodKey: periodKeySchema,
+  status: z.enum(['done', 'semi_done', 'not_done']),
+  note: noteSchema.optional(),
+});
+
+export const upsertDailyNoteSchema = z.strictObject({
+  dateKey: dateKeySchema,
+  content: z.string().max(10_000),
+});
+
+const nutrients = {
+  calories: z.number().nonnegative(),
+  protein: z.number().nonnegative(),
+  carbs: z.number().nonnegative(),
+  fat: z.number().nonnegative(),
+};
+
+export const nutritionTargetSchema = z.strictObject({
+  ...nutrients,
+  calories: z.number().positive(),
+  waterMl: z.number().int().positive(),
+});
+
+export const createCalorieLogSchema = z.strictObject({
+  ...nutrients,
+  dateKey: dateKeySchema,
+  mealType: mealTypeSchema,
+  name: nameSchema,
+  foodItemId: idSchema.optional(),
+  servingLabel: servingLabelSchema.optional(),
+});
+
+export const createFoodItemSchema = z.strictObject({
+  ...nutrients,
+  name: nameSchema,
+  servingLabel: servingLabelSchema,
+  category: categorySchema,
+});
+
+export const createSavedMealSchema = z.strictObject({
+  name: nameSchema,
+  items: z.array(z.strictObject({
+    foodItemId: idSchema,
+    quantity: z.number().positive(),
+  })).nonempty(),
+});
+
+export const logWaterSchema = z.strictObject({
+  dateKey: dateKeySchema,
+  amountMl: z.number().int().positive(),
+});
+
+export const createWeightLogSchema = z.strictObject({
+  dateKey: dateKeySchema,
+  weightKg: z.number().positive(),
+});
+
+const reminderChannelSchema = z.enum(['goal', 'checkin', 'nutrition', 'water', 'weight']);
+const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be HH:MM (24h)');
+const daysOfWeekSchema = z.array(z.number().int().min(0).max(6)).max(7);
+
+export const createReminderSchema = z.strictObject({
+  goalId: idSchema.nullable().optional(),
+  title: nameSchema,
+  message: noteSchema.nullable().optional(),
+  channel: reminderChannelSchema.default('goal'),
+  timeOfDay: timeOfDaySchema,
+  daysOfWeek: daysOfWeekSchema.default([]),
+  enabled: z.boolean().default(true),
+});
+
+export const updateReminderSchema = z.strictObject({
+  goalId: idSchema.nullable().optional(),
+  title: nameSchema.optional(),
+  message: noteSchema.nullable().optional(),
+  channel: reminderChannelSchema.optional(),
+  timeOfDay: timeOfDaySchema.optional(),
+  daysOfWeek: daysOfWeekSchema.optional(),
+  enabled: z.boolean().optional(),
+  lastDismissedDate: dateKeySchema.nullable().optional(),
+}).refine((r) => Object.values(r).some((v) => v !== undefined), {
+  message: 'Provide at least one reminder field to update',
+});
+
+// ---------------------------------------------------------------------------
+// Feature preferences & gym progress
+// ---------------------------------------------------------------------------
+
+export const weightUnitSchema = z.enum(['kg', 'lb']);
+export const muscleGroupSchema = z.enum(MUSCLE_GROUPS);
+export const equipmentTypeSchema = z.enum(EQUIPMENT_TYPES);
+
+/** Partial update: omitted toggles keep their stored (or default) value. */
+export const updatePreferencesSchema = z.strictObject({
+  gymEnabled: z.boolean().optional(),
+  nutritionEnabled: z.boolean().optional(),
+  weightUnit: weightUnitSchema.optional(),
+}).refine((prefs) => Object.values(prefs).some((value) => value !== undefined), {
+  message: 'Provide at least one preference to update',
+});
+
+export const createCustomExerciseSchema = z.strictObject({
+  name: nameSchema,
+  muscleGroup: muscleGroupSchema,
+  equipment: equipmentTypeSchema,
+  notes: noteSchema.nullable().optional(),
+});
+
+export const exerciseListQuerySchema = z.strictObject({
+  q: z.string().trim().max(120).default(''),
+  muscleGroup: muscleGroupSchema.optional(),
+  equipment: equipmentTypeSchema.optional(),
+});
+
+/** Canonical kilograms. 0 kg is allowed for unloaded bodyweight movements. */
+const weightKgSchema = z.number().nonnegative().max(2_000);
+const repsSchema = z.int().min(1).max(1_000);
+const rpeSchema = z.number().min(1).max(10).multipleOf(0.5);
+const setNumberSchema = z.int().min(1).max(500);
+
+export const createWorkoutSetSchema = z.strictObject({
+  exerciseId: idSchema,
+  /** Optional snapshot overrides; the server resolves them from the exercise catalog when omitted. */
+  exerciseName: nameSchema.optional(),
+  muscleGroup: muscleGroupSchema.optional(),
+  equipment: equipmentTypeSchema.optional(),
+  /** Defaults to the next set number in the session. */
+  setNumber: setNumberSchema.optional(),
+  weightKg: weightKgSchema,
+  reps: repsSchema,
+  rpe: rpeSchema.nullable().optional(),
+  isWarmup: z.boolean().default(false),
+});
+
+export const updateWorkoutSetSchema = z.strictObject({
+  setNumber: setNumberSchema.optional(),
+  weightKg: weightKgSchema.optional(),
+  reps: repsSchema.optional(),
+  rpe: rpeSchema.nullable().optional(),
+  isWarmup: z.boolean().optional(),
+}).refine((set) => Object.values(set).some((value) => value !== undefined), {
+  message: 'Provide at least one set field to update',
+});
+
+const workoutTitleSchema = z.string().trim().min(1).max(120);
+const durationMinSchema = z.int().min(0).max(1_440);
+
+export const createWorkoutSessionSchema = z.strictObject({
+  title: workoutTitleSchema.default('Workout'),
+  dateKey: dateKeySchema,
+  durationMin: durationMinSchema.nullable().optional(),
+  notes: noteSchema.nullable().optional(),
+  sets: z.array(createWorkoutSetSchema).max(200).default([]),
+});
+
+export const updateWorkoutSessionSchema = z.strictObject({
+  title: workoutTitleSchema.optional(),
+  dateKey: dateKeySchema.optional(),
+  durationMin: durationMinSchema.nullable().optional(),
+  notes: noteSchema.nullable().optional(),
+}).refine((session) => Object.values(session).some((value) => value !== undefined), {
+  message: 'Provide at least one workout field to update',
+});
+
+export const workoutListQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  dateKey: dateKeySchema.optional(),
+});
+
+export const gymAnalyticsQuerySchema = z.strictObject({
+  exerciseId: idSchema.optional(),
+  range: z.enum(['30d', '90d', 'all']).default('90d'),
+  /** The client's civil "today"; defaults to the server's UTC date. */
+  dateKey: dateKeySchema.optional(),
+});

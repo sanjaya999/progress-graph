@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to **Progress Graph** are documented in this file.
+Versioning follows [Semantic Versioning](VERSIONING.md).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-03
+### Added
+- **Collections (Groups)**: Group goals into dedicated collections (e.g. *IELTS 20-Day Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.
+- **Streak Counters**: Honest Current Streak and Best Streak tracking overall, per collection, and on Android Home Screen Widgets.
+- **Multi-Angle Analytics**: 90-day consistency heatmap, collection comparison chart, day-of-week performance pattern (`Mon–Sun`), and weighted outcome distribution (`Done` / `Semi` / `Miss`) across Web and Android.
+- **Pro Gym Progress Tracker**: 76 curated gym machines & free-weight exercises across 6 muscle groups with custom vector equipment icons, custom machine creator, `kg`/`lb` lossless unit switcher, set-by-set workout logger with previous-session auto-fill & PR detection (Epley 1RM), per-machine strength progression charts, and weekly volume analytics across Web and Android.
+- **Modular Feature Toggles**: Enable/disable **Gym** and **Nutrition** modules cleanly in Profile (`GET/PUT /api/preferences`), hiding disabled modules completely from navigation and dashboards.
+- **Engineering Guardrails**: Added `AGENTS.md`, `CLAUDE.md`, `VERSIONING.md`, `scripts/regression-e2e.mjs`, and PR/push CI regression gate (`.github/workflows/ci-regression.yml`).
+
+## [1.0.0] - 2026-12-02
+### Added
+- Monorepo with `@progress-graph/core` weighted Momentum Index + Period Score engine.
+- Next.js 16 fullstack app deployed to Vercel (`https://progress-graph.vercel.app`) backed by Neon Postgres (Drizzle ORM) with Email/Password + Google OAuth.
+- Airbnb × Uber minimal Web UI (Overview, Daily/Weekly/Monthly Plans, Hiatus Nutrition/Macros/Water/Weight, Analytics, Profile, Reminders & Browser Notifications).
+- Native Android Expo app (`apps/mobile`) with 4-tab bottom navigation, 120Hz+ high refresh rate plugin, 2 native 4×2 Home Screen Widgets, local push reminders, in-app APK self-updater, and GitHub Actions APK release CI/CD (`android-v1.0.9`).

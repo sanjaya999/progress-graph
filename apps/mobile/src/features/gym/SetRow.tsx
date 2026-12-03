@@ -1,0 +1,166 @@
+import type { WeightUnit } from '@progress-graph/core';
+import { Check } from 'lucide-react-native';
+import { memo } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import type { TextInputProps } from 'react-native';
+
+import { T } from '../../components/ui';
+import { useTheme } from '../../lib/theme';
+import type { DraftSet } from './draft';
+import { weightNumber } from './shared';
+
+export interface PreviousSet {
+  weightKg: number;
+  reps: number;
+}
+
+const COLUMN = { number: 30, weight: 64, reps: 48, rpe: 44, check: 40 };
+
+export function SetHeader({ unit }: { unit: WeightUnit }) {
+  return (
+    <View style={styles.row}>
+      <T variant="caption" style={[styles.centered, { width: COLUMN.number }]}>
+        Set
+      </T>
+      <T variant="caption" style={{ flex: 1 }}>
+        Prev
+      </T>
+      <T variant="caption" style={[styles.centered, { width: COLUMN.weight }]}>
+        {unit}
+      </T>
+      <T variant="caption" style={[styles.centered, { width: COLUMN.reps }]}>
+        Reps
+      </T>
+      <T variant="caption" style={[styles.centered, { width: COLUMN.rpe }]}>
+        RPE
+      </T>
+      <View style={{ width: COLUMN.check }} />
+    </View>
+  );
+}
+
+function Cell({ width, done, ...props }: TextInputProps & { width: number; done: boolean }) {
+  const { colors, mode } = useTheme();
+  return (
+    <TextInput
+      placeholderTextColor={colors.ink3}
+      selectionColor={colors.ink}
+      cursorColor={colors.ink}
+      keyboardAppearance={mode}
+      selectTextOnFocus
+      maxLength={7}
+      {...props}
+      style={[
+        styles.input,
+        { width, color: colors.ink, borderColor: done ? 'transparent' : colors.strong },
+        done && { backgroundColor: colors.sunken },
+      ]}
+    />
+  );
+}
+
+export const SetRow = memo(function SetRow({
+  blockKey,
+  set,
+  label,
+  previous,
+  unit,
+  onChange,
+  onToggle,
+  onRemove,
+}: {
+  blockKey: string;
+  set: DraftSet;
+  /** Working-set number, or "W". */
+  label: string;
+  /** The matching set from the last session. */
+  previous: PreviousSet | undefined;
+  unit: WeightUnit;
+  onChange: (blockKey: string, setKey: string, patch: Partial<DraftSet>) => void;
+  onToggle: (blockKey: string, setKey: string) => void;
+  onRemove: (blockKey: string, setKey: string) => void;
+}) {
+  const { colors } = useTheme();
+  const prevWeight = previous ? weightNumber(previous.weightKg, unit) : undefined;
+  return (
+    <View style={styles.row}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={set.warmup ? 'Warm-up set' : `Working set ${label}`}
+        accessibilityHint="Tap to switch warm-up, long press to delete"
+        onPress={() => onChange(blockKey, set.key, { warmup: !set.warmup })}
+        onLongPress={() => onRemove(blockKey, set.key)}
+        hitSlop={4}
+        style={[styles.number, { backgroundColor: set.warmup ? colors.sunken : 'transparent', borderColor: colors.hairline }]}
+      >
+        <T variant="strong" muted={set.warmup}>
+          {label}
+        </T>
+      </Pressable>
+      <T variant="caption" numberOfLines={1} style={{ flex: 1 }}>
+        {previous ? `${prevWeight} × ${previous.reps}` : '—'}
+      </T>
+      <Cell
+        width={COLUMN.weight}
+        done={set.done}
+        accessibilityLabel={`Weight in ${unit}`}
+        keyboardType="decimal-pad"
+        placeholder={prevWeight}
+        value={set.weight}
+        onChangeText={(weight) => onChange(blockKey, set.key, { weight })}
+      />
+      <Cell
+        width={COLUMN.reps}
+        done={set.done}
+        accessibilityLabel="Reps"
+        keyboardType="number-pad"
+        placeholder={previous ? String(previous.reps) : undefined}
+        value={set.reps}
+        onChangeText={(reps) => onChange(blockKey, set.key, { reps })}
+      />
+      <Cell
+        width={COLUMN.rpe}
+        done={set.done}
+        accessibilityLabel="Rate of perceived exertion, optional"
+        keyboardType="decimal-pad"
+        value={set.rpe}
+        onChangeText={(rpe) => onChange(blockKey, set.key, { rpe })}
+      />
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel="Set complete"
+        accessibilityState={{ checked: set.done }}
+        onPress={() => onToggle(blockKey, set.key)}
+        hitSlop={4}
+        style={({ pressed }) => [
+          styles.check,
+          {
+            backgroundColor: set.done ? colors.done : 'transparent',
+            borderColor: set.done ? colors.done : colors.strong,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          },
+        ]}
+      >
+        <Check size={18} strokeWidth={3} color={set.done ? colors.canvas : colors.ink3} />
+      </Pressable>
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  centered: { textAlign: 'center' },
+  number: { width: COLUMN.number, height: 40, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  input: {
+    height: 40,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 0,
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  check: { width: COLUMN.check, height: 40, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+});

@@ -1,0 +1,96 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { WithAndroidWidgetsParams } from 'react-native-android-widget';
+
+const widgets: WithAndroidWidgetsParams = {
+  widgets: [
+    {
+      // Names must match src/widgets/names.ts.
+      name: 'MomentumWidget',
+      label: 'Momentum',
+      description: 'Momentum Index, 7-day change and today’s score',
+      minWidth: '250dp',
+      minHeight: '110dp',
+      targetCellWidth: 4,
+      targetCellHeight: 2,
+      maxResizeWidth: '400dp',
+      maxResizeHeight: '220dp',
+      resizeMode: 'horizontal|vertical',
+      previewImage: './assets/widget-momentum-preview.png',
+      updatePeriodMillis: 1800000,
+    },
+    {
+      name: 'TodaySnapshotWidget',
+      label: 'Today Snapshot',
+      description: 'Today’s goals, calories left and protein',
+      minWidth: '250dp',
+      minHeight: '110dp',
+      targetCellWidth: 4,
+      targetCellHeight: 2,
+      maxResizeWidth: '400dp',
+      maxResizeHeight: '220dp',
+      resizeMode: 'horizontal|vertical',
+      previewImage: './assets/widget-today-preview.png',
+      updatePeriodMillis: 1800000,
+    },
+  ],
+};
+
+/**
+ * Gradle evaluates this file again to embed `Constants.expoConfig` in the APK,
+ * and APP_VERSION may only have been set for `expo prebuild`. Falling back to
+ * what prebuild wrote keeps the in-app version equal to the installed one;
+ * otherwise the updater would offer the same release forever.
+ */
+function prebuilt(projectRoot: string, pattern: RegExp): string | undefined {
+  const gradle = join(projectRoot, 'android/app/build.gradle');
+  return existsSync(gradle) ? pattern.exec(readFileSync(gradle, 'utf8'))?.[1] : undefined;
+}
+
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: 'Progress Graph',
+  slug: 'progress-graph',
+  version: process.env.APP_VERSION || prebuilt(projectRoot, /versionName "([^"]+)"/) || '1.0.0',
+  scheme: 'progressgraph',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  // The in-app theme toggle drives the native appearance; light is the default.
+  userInterfaceStyle: 'automatic',
+  jsEngine: 'hermes',
+  newArchEnabled: false,
+  platforms: ['android'],
+  android: {
+    package: 'com.sanjaya.progressgraph',
+    versionCode: Number(
+      process.env.ANDROID_VERSION_CODE || prebuilt(projectRoot, /versionCode (\d+)/) || 1,
+    ),
+    // Lets the in-app updater hand a downloaded APK to Android's installer.
+    permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      monochromeImage: './assets/adaptive-icon.png',
+      backgroundColor: '#000000',
+    },
+  },
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/splash-icon.png',
+        imageWidth: 140,
+        backgroundColor: '#FFFFFF',
+        dark: { image: './assets/splash-icon-dark.png', backgroundColor: '#000000' },
+      },
+    ],
+    [
+      'expo-notifications',
+      { icon: './assets/notification-icon.png', color: '#222222', defaultChannel: 'reminders' },
+    ],
+    ['react-native-android-widget', widgets],
+    './plugins/withHighRefreshRate',
+  ],
+});

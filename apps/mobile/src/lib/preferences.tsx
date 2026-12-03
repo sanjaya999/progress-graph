@@ -1,0 +1,138 @@
+/**
+ * Feature toggles and the weight unit. The cached copy renders first so tabs
+ * never flicker; the server copy replaces it, and edits apply optimistically.
+ */
+import type { UserPreferences } from '@progress-graph/core';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
+import { api, errorMessage } from './api';
+import { useAuth } from './auth';
+import { haptics, toast } from './haptics';
+import { STORAGE_KEYS, readJson, writeJson } from './storage';
+
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  gymEnabled: true,
+  nutritionEnabled: true,
+  weightUnit: 'kg',
+};
+
+interface PreferencesValue {
+  preferences: UserPreferences;
+  /** False until the cached copy has been read, so nothing flashes on launch. */
+  ready: boolean;
+  updatePreferences: (patch: Partial<UserPreferences>) => void;
+}
+
+const PreferencesContext = createContext<PreferencesValue | null>(null);
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const { status } = useAuth();
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [ready, setReady] = useState(false);
+
+  /** The last value the server (or its cache) confirmed. */
+  const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
+  /** Edits not yet acknowledged, oldest first. */
+  const pending = useRef<Array<Partial<UserPreferences>>>([]);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  /** Bumped on every edit and account change so stale replies are dropped. */
+  const generation = useRef(0);
+  const session = useRef(0);
+
+  /** What the widgets were last drawn with; they only care about nutrition. */
+  const widgetNutrition = useRef<boolean | null>(null);
+
+  const publish = useCallback(() => {
+    const next = pending.current.reduce<UserPreferences>((all, patch) => ({ ...all, ...patch }), confirmed.current);
+    setPreferences(next);
+    const redraw = widgetNutrition.current !== next.nutritionEnabled;
+    widgetNutrition.current = next.nutritionEnabled;
+    writeJson(STORAGE_KEYS.preferences, next).then(() => {
+      if (redraw) scheduleWidgetRefresh();
+    });
+  }, []);
+
+  const fetchLatest = useCallback(async () => {
+    const started = generation.current;
+    try {
+      const { preferences: server } = await api.preferences.get();
+      if (started !== generation.current || pending.current.length > 0) return;
+      confirmed.current = server;
+      publish();
+    } catch {
+      // Offline, or a server without this endpoint: the cached copy stands.
+    }
+  }, [publish]);
+
+  useEffect(() => {
+    session.current++;
+    generation.current++;
+    pending.current = [];
+    confirmed.current = DEFAULT_PREFERENCES;
+    if (status !== 'signedIn') {
+      setPreferences(DEFAULT_PREFERENCES);
+      setReady(false);
+      return;
+    }
+    let active = true;
+    const started = generation.current;
+    (async () => {
+      const cached = await readJson<UserPreferences>(STORAGE_KEYS.preferences);
+      if (!active) return;
+      if (cached && started === generation.current) {
+        confirmed.current = { ...DEFAULT_PREFERENCES, ...cached };
+        setPreferences(confirmed.current);
+      }
+      setReady(true);
+      await fetchLatest();
+    })();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') fetchLatest();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [status, fetchLatest]);
+
+  const updatePreferences = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      generation.current++;
+      pending.current.push(patch);
+      publish();
+      const owner = session.current;
+      // Writes run in order so quick toggles can't land out of order.
+      queue.current = queue.current.then(async () => {
+        if (owner !== session.current) return;
+        try {
+          const { preferences: server } = await api.preferences.update(patch);
+          if (owner !== session.current) return;
+          confirmed.current = server;
+        } catch (error) {
+          if (owner !== session.current) return;
+          haptics.error();
+          toast(errorMessage(error));
+        }
+        pending.current.shift();
+        publish();
+      });
+    },
+    [publish],
+  );
+
+  const value = useMemo(
+    () => ({ preferences, ready, updatePreferences }),
+    [preferences, ready, updatePreferences],
+  );
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
+}
+
+export function usePreferences(): PreferencesValue {
+  const value = useContext(PreferencesContext);
+  if (!value) throw new Error('usePreferences must be used inside PreferencesProvider');
+  return value;
+}

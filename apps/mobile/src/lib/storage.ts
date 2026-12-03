@@ -1,0 +1,37 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export const STORAGE_KEYS = {
+  apiUrl: 'pg.apiUrl',
+  theme: 'pg.theme',
+  user: 'pg.user',
+  widgetCache: 'pg.widgetCache',
+  oauthPending: 'pg.oauthPending',
+  starterFavorites: 'pg.starterFavorites',
+  preferences: 'pg.preferences',
+  workoutDraft: 'pg.workoutDraft',
+} as const;
+
+export async function readJson<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeJson(key: string, value: unknown): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Caches are conveniences; a full disk must not break the action that filled them.
+  }
+}
+
+export async function removeKeys(...keys: string[]): Promise<void> {
+  try {
+    await AsyncStorage.multiRemove(keys);
+  } catch {
+    // See writeJson.
+  }
+}

@@ -1,0 +1,296 @@
+import { addDays } from '@progress-graph/core';
+import type { MealType } from '@progress-graph/core';
+import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
+import { Redirect } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Alert, View } from 'react-native';
+
+import { Screen } from '../../src/components/Screen';
+import {
+  Button,
+  Divider,
+  ErrorBanner,
+  GUTTER,
+  IconButton,
+  Loading,
+  Pill,
+  ProgressBar,
+  Row,
+  Section,
+  T,
+} from '../../src/components/ui';
+import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
+import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
+import { MEAL_TYPES, kcal, macroLine, mealTypeForNow } from '../../src/features/nutrition/shared';
+import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
+import { WeightCard } from '../../src/features/nutrition/WeightCard';
+import { api, errorMessage } from '../../src/lib/api';
+import type { ServerCalorieLog } from '../../src/lib/api';
+import { formatNumber, longDate } from '../../src/lib/format';
+import { haptics, toast } from '../../src/lib/haptics';
+import { useResource, useToday } from '../../src/lib/hooks';
+import { usePreferences } from '../../src/lib/preferences';
+import { useTheme } from '../../src/lib/theme';
+import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
+
+type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | null;
+
+export default function NutritionTab() {
+  const { preferences } = usePreferences();
+  // Reachable by a deep link or an old reminder even while switched off.
+  return preferences.nutritionEnabled ? <Nutrition /> : <Redirect href="/" />;
+}
+
+function Nutrition() {
+  const today = useToday();
+  const { colors } = useTheme();
+  // Null follows today, so the screen rolls over at midnight.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const dateKey = chosen ?? today;
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [copying, setCopying] = useState(false);
+  const waterWrites = useRef(0);
+
+  const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey));
+  const data = day.data;
+
+  const shiftDate = (days: number) => {
+    haptics.select();
+    const next = addDays(dateKey, days);
+    setChosen(next >= today ? null : next);
+  };
+
+  const changed = () => {
+    day.reload();
+    scheduleWidgetRefresh();
+  };
+
+  const addWater = async (amountMl: number) => {
+    haptics.tap();
+    day.mutate((current) => {
+      const waterMl = current.summary.waterMl + amountMl;
+      return {
+        ...current,
+        summary: { ...current.summary, waterMl, waterPercent: (waterMl * 100) / current.target.waterMl },
+      };
+    });
+    waterWrites.current++;
+    try {
+      await api.nutrition.logWater(dateKey, amountMl);
+    } catch (error) {
+      haptics.error();
+      toast(errorMessage(error));
+    } finally {
+      // Reload once after a burst of taps rather than between them.
+      if (--waterWrites.current === 0) changed();
+    }
+  };
+
+  const undoWater = async () => {
+    const last = data?.waterLogs.at(-1);
+    if (!last) return;
+    haptics.tap();
+    try {
+      await api.nutrition.removeWater(last.id);
+      toast(`Removed ${last.amountMl} ml`);
+    } catch (error) {
+      toast(errorMessage(error));
+    }
+    changed();
+  };
+
+  const copyYesterday = async () => {
+    setCopying(true);
+    try {
+      const { copiedCount } = await api.nutrition.copyYesterday(dateKey);
+      haptics.success();
+      toast(copiedCount ? `Copied ${copiedCount} ${copiedCount === 1 ? 'entry' : 'entries'}` : 'Nothing new to copy');
+      changed();
+    } catch (error) {
+      toast(errorMessage(error));
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const removeLog = (log: ServerCalorieLog) =>
+    Alert.alert(`Delete ${log.name}?`, kcal(log.calories), [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          api.nutrition
+            .removeLog(log.id)
+            .then(changed)
+            .catch((error) => toast(errorMessage(error))),
+      },
+    ]);
+
+  const over = (data?.summary.surplusCalories ?? 0) > 0;
+
+  return (
+    <>
+      <Screen title="Nutrition" refreshing={day.refreshing} onRefresh={day.refresh}>
+        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 8 }}>
+          <IconButton icon={ChevronLeft} label="Previous day" size={38} onPress={() => shiftDate(-1)} />
+          <Pill
+            label={dateKey === today ? `Today · ${longDate(dateKey)}` : longDate(dateKey)}
+            selected={dateKey === today}
+            onPress={() => setChosen(null)}
+          />
+          <IconButton
+            icon={ChevronRight}
+            label="Next day"
+            size={38}
+            color={dateKey === today ? colors.strong : colors.ink}
+            onPress={() => {
+              if (dateKey < today) shiftDate(1);
+            }}
+          />
+        </Row>
+        <ErrorBanner message={day.error} onRetry={day.reload} />
+
+        {!data ? (
+          day.error ? null : (
+            <Loading />
+          )
+        ) : (
+          <>
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
+              <T variant="label">{over ? 'Over your target' : 'Remaining'}</T>
+              <Row style={{ alignItems: 'baseline', gap: 6 }}>
+                <T variant="hero" color={over ? colors.miss : undefined}>
+                  {formatNumber(over ? data.summary.surplusCalories : data.summary.remainingCalories)}
+                </T>
+                <T variant="heading" muted>
+                  {over ? 'kcal over' : 'kcal'}
+                </T>
+              </Row>
+              <ProgressBar
+                height={10}
+                percent={(data.summary.calories * 100) / data.target.calories}
+                color={over ? colors.miss : undefined}
+              />
+              <T variant="label">{`Eaten ${formatNumber(data.summary.calories)} of ${formatNumber(data.target.calories)} kcal`}</T>
+
+              <View style={{ gap: 14, paddingTop: 10 }}>
+                {(
+                  [
+                    ['Protein', data.summary.protein, data.target.protein],
+                    ['Carbs', data.summary.carbs, data.target.carbs],
+                    ['Fat', data.summary.fat, data.target.fat],
+                  ] as const
+                ).map(([label, eaten, goal]) => {
+                  const exceeded = eaten > goal;
+                  return (
+                    <View key={label} style={{ gap: 6 }}>
+                      <Row style={{ justifyContent: 'space-between' }}>
+                        <T variant="strong">{label}</T>
+                        <T variant="label" color={exceeded ? colors.miss : undefined}>
+                          {`${formatNumber(eaten)} / ${formatNumber(goal)} g · ${formatNumber(Math.abs(goal - eaten))} g ${
+                            exceeded ? 'over' : 'left'
+                          }`}
+                        </T>
+                      </Row>
+                      <ProgressBar
+                        percent={goal > 0 ? (eaten * 100) / goal : eaten > 0 ? 100 : 0}
+                        color={exceeded ? colors.miss : undefined}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+
+            <Row style={{ flexWrap: 'wrap', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+              <Button small variant="secondary" icon={SlidersHorizontal} label="Edit targets" onPress={() => setSheet({ kind: 'targets' })} />
+              <Button small variant="secondary" icon={Copy} label="Copy Yesterday" onPress={copyYesterday} loading={copying} />
+              <Button
+                small
+                variant="secondary"
+                icon={BookmarkPlus}
+                label="Saved Meals"
+                onPress={() => setSheet({ kind: 'meals', meal: mealTypeForNow() })}
+              />
+            </Row>
+            <View style={{ paddingHorizontal: GUTTER }}>
+              <Button icon={Plus} label="Log food" onPress={() => setSheet({ kind: 'food', meal: mealTypeForNow() })} />
+            </View>
+
+            {MEAL_TYPES.map((group) => {
+              const logs = data.logs.filter((log) => log.mealType === group.value);
+              const total = logs.reduce((sum, log) => sum + log.calories, 0);
+              return (
+                <Section
+                  key={group.value}
+                  title={group.title}
+                  action={
+                    <Row style={{ gap: 10 }}>
+                      <T variant="label">{logs.length ? kcal(total) : ''}</T>
+                      <IconButton
+                        icon={Plus}
+                        size={36}
+                        label={`Add to ${group.title}`}
+                        onPress={() => setSheet({ kind: 'food', meal: group.value })}
+                      />
+                    </Row>
+                  }
+                >
+                  <Divider />
+                  {logs.length === 0 ? (
+                    <T variant="label" style={{ paddingHorizontal: GUTTER, paddingTop: 12 }}>
+                      Nothing logged
+                    </T>
+                  ) : (
+                    logs.map((log) => (
+                      <View key={log.id}>
+                        <Row style={{ gap: 10, paddingLeft: GUTTER, paddingRight: 12, paddingVertical: 12 }}>
+                          <View style={{ flex: 1 }}>
+                            <T variant="strong">{log.name}</T>
+                            <T variant="caption">{[log.servingLabel, macroLine(log)].filter(Boolean).join(' · ')}</T>
+                          </View>
+                          <T variant="strong">{formatNumber(log.calories)}</T>
+                          <IconButton plain icon={Trash2} size={32} color={colors.ink2} label={`Delete ${log.name}`} onPress={() => removeLog(log)} />
+                        </Row>
+                        <Divider inset={GUTTER} />
+                      </View>
+                    ))
+                  )}
+                </Section>
+              );
+            })}
+
+            <Section
+              title="Water"
+              action={<T variant="label">{`${formatNumber(data.summary.waterMl)} / ${formatNumber(data.target.waterMl)} ml`}</T>}
+            >
+              <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
+                <ProgressBar height={10} percent={data.summary.waterPercent} />
+                <Row style={{ gap: 10 }}>
+                  <Button style={{ flex: 1 }} variant="secondary" label="+250 ml" onPress={() => addWater(250)} />
+                  <Button style={{ flex: 1 }} variant="secondary" label="+500 ml" onPress={() => addWater(500)} />
+                </Row>
+                {data.waterLogs.length > 0 ? <Button small variant="ghost" label="Undo last water" onPress={undoWater} /> : null}
+              </View>
+            </Section>
+          </>
+        )}
+
+        <Section title="Body weight">
+          <WeightCard dateKey={dateKey} entry={data?.weightLog} onChanged={changed} />
+        </Section>
+      </Screen>
+
+      {sheet?.kind === 'food' ? (
+        <FoodPicker dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
+      ) : null}
+      {sheet?.kind === 'meals' ? (
+        <SavedMeals dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
+      ) : null}
+      {sheet?.kind === 'targets' && data ? (
+        <TargetsEditor target={data.target} onClose={() => setSheet(null)} onSaved={changed} />
+      ) : null}
+    </>
+  );
+}

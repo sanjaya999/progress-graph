@@ -1,0 +1,14 @@
+{
+  "name": "progress-graph",
+  "private": true,
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "dev:web": "pnpm --filter ./apps/web --fail-if-no-match dev",
+    "build:web": "pnpm --filter ./apps/web --fail-if-no-match build",
+    "dev:mobile": "pnpm --filter ./apps/mobile --fail-if-no-match dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "lint": "pnpm -r --if-present lint",
+    "db:push": "pnpm --filter ./apps/web --fail-if-no-match db:push"
+  }
+}

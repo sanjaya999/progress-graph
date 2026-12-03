@@ -1,0 +1,352 @@
+export type Cadence = 'daily' | 'weekly' | 'monthly';
+export type CheckInStatus = 'done' | 'semi_done' | 'not_done' | 'pending';
+export type RecordedCheckInStatus = Exclude<CheckInStatus, 'pending'>;
+export type AnalyticsRange = '7d' | '30d' | '90d' | 'all';
+
+export interface Collection {
+  id: string;
+  name: string;
+  description?: string | null;
+  color: string;
+  startDate?: string | null;
+  targetDate?: string | null;
+  createdAt: string;
+  archivedAt?: string | null;
+}
+
+export interface Goal {
+  id: string;
+  title: string;
+  category: string;
+  description?: string | null;
+  cadence: Cadence;
+  weight: number;
+  collectionId?: string | null;
+  createdAt: string;
+  archivedAt?: string | null;
+}
+
+export interface CheckIn {
+  id?: string;
+  goalId: string;
+  periodKey: string;
+  status: RecordedCheckInStatus;
+  note?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DailyNote {
+  id?: string;
+  dateKey: string;
+  content: string;
+}
+
+export interface MomentumPoint {
+  periodKey: string;
+  label: string;
+  index: number;
+  delta: number;
+  completionRate: number | null;
+  doneCount: number;
+  semiDoneCount: number;
+  notDoneCount: number;
+  pendingCount: number;
+  /** Sum of weights for scored goals. */
+  totalWeight: number;
+  earnedWeight: number;
+}
+
+export interface ScoredMomentumPoint extends MomentumPoint {
+  doneWeight: number;
+  semiDoneWeight: number;
+  notDoneWeight: number;
+}
+
+export type TrendStatus = 'climbing' | 'steady' | 'declining';
+
+export type CadenceBreakdown = Pick<
+  MomentumPoint,
+  | 'delta'
+  | 'completionRate'
+  | 'doneCount'
+  | 'semiDoneCount'
+  | 'notDoneCount'
+  | 'pendingCount'
+  | 'totalWeight'
+  | 'earnedWeight'
+>;
+
+export interface TrendSummary {
+  currentIndex: number;
+  startIndex: number;
+  netDelta: number;
+  percentChange: number;
+  /** Direction of the range's net change. */
+  status: TrendStatus;
+  /** Arithmetic mean of points that have a completion rate. */
+  avgCompletionRate: number;
+  streakDays: number;
+  bestStreakDays: number;
+  totalDone: number;
+  totalSemiDone: number;
+  totalNotDone: number;
+  cadenceBreakdown: Record<Cadence, CadenceBreakdown>;
+}
+
+export interface HeatmapCell {
+  dateKey: string;
+  completionRate: number | null;
+  delta: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  doneCount: number;
+  semiDoneCount: number;
+  notDoneCount: number;
+}
+
+export interface WeekdayPatternPoint {
+  /** Sunday is 0 and Saturday is 6. */
+  weekday: number;
+  label: string;
+  avgCompletionRate: number | null;
+  netDelta: number;
+  sampleDays: number;
+}
+
+export interface OutcomeDistribution {
+  doneWeight: number;
+  semiDoneWeight: number;
+  notDoneWeight: number;
+  doneCount: number;
+  semiDoneCount: number;
+  notDoneCount: number;
+  donePercent: number;
+  semiDonePercent: number;
+  notDonePercent: number;
+}
+
+export interface CollectionSummary {
+  id: string;
+  name: string;
+  color: string;
+  startDate?: string | null;
+  targetDate?: string | null;
+  goalCount: number;
+  currentIndex: number;
+  netDelta: number;
+  status: TrendStatus;
+  avgCompletionRate: number;
+  streakDays: number;
+  bestStreakDays: number;
+  daysTotal: number | null;
+  daysElapsed: number | null;
+  daysRemaining: number | null;
+}
+
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+/** Energy in kcal and macronutrients in grams. */
+export interface Nutrients {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface NutritionTarget extends Nutrients {
+  waterMl: number;
+}
+
+export interface FoodItem extends Nutrients {
+  id: string;
+  name: string;
+  servingLabel: string;
+  category: string;
+}
+
+export interface SavedMealItem {
+  foodItemId: string;
+  /** Number of standard servings. */
+  quantity: number;
+}
+
+export interface SavedMeal {
+  id: string;
+  name: string;
+  items: SavedMealItem[];
+}
+
+/** Nutrient amounts represent the entire logged portion. */
+export interface CalorieLog extends Nutrients {
+  id?: string;
+  dateKey: string;
+  mealType: MealType;
+  name: string;
+  foodItemId?: string;
+  servingLabel?: string;
+}
+
+export interface WaterLog {
+  id?: string;
+  dateKey: string;
+  amountMl: number;
+}
+
+export interface WeightLog {
+  id?: string;
+  dateKey: string;
+  weightKg: number;
+  createdAt?: string;
+}
+
+export interface DailyNutritionSummary extends Nutrients {
+  waterMl: number;
+  remainingCalories: number;
+  surplusCalories: number;
+  proteinPercent: number;
+  carbsPercent: number;
+  fatPercent: number;
+  waterPercent: number;
+}
+
+export interface WeightPoint {
+  dateKey: string;
+  weightKg: number;
+  movingAvg7d: number;
+}
+
+export interface WidgetSummary {
+  dateKey: string;
+  momentumIndex: number;
+  trendStatus: TrendStatus;
+  streakDays: number;
+  bestStreakDays: number;
+  topCollections: Array<Pick<CollectionSummary, 'id' | 'name' | 'color' | 'streakDays' | 'netDelta' | 'avgCompletionRate'>>;
+  nutrition: DailyNutritionSummary | null;
+  latestWeight: WeightPoint | null;
+}
+
+export type ReminderChannel = 'goal' | 'checkin' | 'nutrition' | 'water' | 'weight';
+
+export interface Reminder {
+  id: string;
+  goalId?: string | null;
+  title: string;
+  message?: string | null;
+  channel: ReminderChannel;
+  /** 24-hour HH:MM local time string (e.g. "08:30", "21:00"). */
+  timeOfDay: string;
+  /** Weekday numbers 0 (Sun) through 6 (Sat). Empty array means every day. */
+  daysOfWeek: number[];
+  enabled: boolean;
+  lastDismissedDate?: string | null;
+  createdAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Gym progress & feature preferences
+// ---------------------------------------------------------------------------
+
+/** All weights are stored canonically in kilograms; `WeightUnit` is display-only. */
+export type WeightUnit = 'kg' | 'lb';
+
+export const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'legs', 'arms', 'core'] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
+export const EQUIPMENT_TYPES = [
+  'machine_press', 'machine_pull', 'machine_leg', 'cable', 'barbell',
+  'dumbbell', 'smith', 'kettlebell', 'bodyweight',
+] as const;
+export type EquipmentType = (typeof EQUIPMENT_TYPES)[number];
+
+export interface UserPreferences {
+  gymEnabled: boolean;
+  nutritionEnabled: boolean;
+  weightUnit: WeightUnit;
+}
+
+export interface ExerciseDefinition {
+  id: string;
+  name: string;
+  muscleGroup: MuscleGroup;
+  equipment: EquipmentType;
+  notes?: string | null;
+  isCustom?: boolean;
+}
+
+export interface WorkoutSet {
+  id?: string;
+  sessionId?: string;
+  exerciseId: string;
+  exerciseName: string;
+  muscleGroup: MuscleGroup;
+  equipment: EquipmentType;
+  setNumber: number;
+  weightKg: number;
+  reps: number;
+  rpe?: number | null;
+  isWarmup: boolean;
+  createdAt?: string;
+}
+
+export interface WorkoutSession {
+  id: string;
+  title: string;
+  dateKey: string;
+  durationMin?: number | null;
+  notes?: string | null;
+  createdAt?: string;
+}
+
+export interface WorkoutSessionWithSets extends WorkoutSession {
+  sets: WorkoutSet[];
+}
+
+/** A set tagged with the date of the session that contains it. */
+export interface DatedWorkoutSet extends WorkoutSet {
+  dateKey: string;
+}
+
+export interface ExerciseProgressPoint {
+  dateKey: string;
+  topWeightKg: number;
+  estimated1RMKg: number;
+  totalVolumeKg: number;
+  bestReps: number;
+  setCount: number;
+}
+
+export interface ExercisePersonalRecords {
+  maxWeightKg: number;
+  maxEstimated1RMKg: number;
+  maxSessionVolumeKg: number;
+  totalSets: number;
+}
+
+export interface ExerciseProgress {
+  points: ExerciseProgressPoint[];
+  personalRecords: ExercisePersonalRecords;
+}
+
+export interface WeeklyVolumePoint {
+  /** ISO week key, e.g. `2026-W49`. */
+  weekKey: string;
+  /** Monday of the ISO week (`YYYY-MM-DD`). */
+  weekStartDateKey: string;
+  totalVolumeKg: number;
+  sessionCount: number;
+  totalSets: number;
+}
+
+export interface MuscleDistributionPoint {
+  muscleGroup: MuscleGroup;
+  sets: number;
+  volumeKg: number;
+  percent: number;
+}
+
+export interface PreviousExerciseSets {
+  dateKey: string;
+  sessionId?: string;
+  sets: Array<{ weightKg: number; reps: number }>;
+}

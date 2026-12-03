@@ -1,0 +1,87 @@
+import * as Notifications from 'expo-notifications';
+import { router, Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useRef } from 'react';
+import { AppState, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { Loading } from '../src/components/ui';
+import { AuthProvider, useAuth } from '../src/lib/auth';
+import { syncReminders } from '../src/lib/notifications';
+import { PreferencesProvider } from '../src/lib/preferences';
+import { ThemeProvider, useTheme } from '../src/lib/theme';
+import { refreshWidgets } from '../src/widgets/refreshWidgets';
+
+const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+/** Opens the screen a tapped reminder refers to, including from a cold start. */
+function useReminderLinks(ready: boolean) {
+  const response = Notifications.useLastNotificationResponse();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !response) return;
+    const key = `${response.notification.request.identifier}:${response.notification.date}`;
+    const url = response.notification.request.content.data?.url;
+    if (handled.current === key) return;
+    handled.current = key;
+    if (url === '/' || url === '/nutrition') router.navigate(url);
+  }, [ready, response]);
+}
+
+/** Picks up reminder and data changes made elsewhere when the app comes back. */
+function useForegroundSync(signedIn: boolean) {
+  const lastSync = useRef(0);
+  useEffect(() => {
+    if (!signedIn) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      refreshWidgets();
+      if (Date.now() - lastSync.current < RESYNC_INTERVAL_MS) return;
+      lastSync.current = Date.now();
+      syncReminders().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [signedIn]);
+}
+
+function Navigator() {
+  const { status } = useAuth();
+  const { colors, mode } = useTheme();
+  const signedIn = status === 'signedIn';
+  useReminderLinks(signedIn);
+  useForegroundSync(signedIn);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} backgroundColor={colors.canvas} translucent />
+      {status === 'loading' ? (
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Loading />
+        </View>
+      ) : (
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
+          <Stack.Screen name="reminders" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="profile" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
+        </Stack>
+      )}
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <PreferencesProvider>
+            <Navigator />
+          </PreferencesProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}

@@ -1,0 +1,247 @@
+import type { ReminderChannel } from '@progress-graph/core';
+import { Redirect } from 'expo-router';
+import { Plus } from 'lucide-react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, AppState, Linking, Pressable, Switch, View } from 'react-native';
+
+import { ModalScreen } from '../src/components/ModalScreen';
+import {
+  Button,
+  Divider,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  GUTTER,
+  Loading,
+  PillRow,
+  Row,
+  Sheet,
+  T,
+} from '../src/components/ui';
+import { ScheduleFields, describeDays } from '../src/features/ScheduleFields';
+import { api, errorMessage } from '../src/lib/api';
+import type { ServerReminder } from '../src/lib/api';
+import { useAuth } from '../src/lib/auth';
+import { haptics, toast } from '../src/lib/haptics';
+import { useResource } from '../src/lib/hooks';
+import { hasNotificationPermission, parseTime, requestNotificationPermission, syncReminders } from '../src/lib/notifications';
+import { useTheme } from '../src/lib/theme';
+
+const CHANNELS: ReadonlyArray<{ value: ReminderChannel; label: string; title: string }> = [
+  { value: 'goal', label: 'Goal', title: 'Work on your goals' },
+  { value: 'checkin', label: 'Check-in', title: 'Daily check-in' },
+  { value: 'nutrition', label: 'Nutrition', title: 'Log your meals' },
+  { value: 'water', label: 'Water', title: 'Drink water' },
+  { value: 'weight', label: 'Weight', title: 'Weigh in' },
+];
+
+/** Reschedules native notifications after a change; a failure here keeps the saved reminder. */
+async function reschedule(prompt: boolean): Promise<boolean> {
+  try {
+    return (await syncReminders({ prompt })).permitted;
+  } catch (error) {
+    toast(`Saved, but not scheduled: ${errorMessage(error)}`);
+    return true;
+  }
+}
+
+function ReminderEditor({
+  reminder,
+  onClose,
+  onSaved,
+}: {
+  reminder?: ServerReminder;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [channel, setChannel] = useState<ReminderChannel>(reminder?.channel ?? 'checkin');
+  const [title, setTitle] = useState(reminder?.title ?? '');
+  const [message, setMessage] = useState(reminder?.message ?? '');
+  const [time, setTime] = useState(reminder?.timeOfDay ?? '21:00');
+  const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
+  const [busy, setBusy] = useState(false);
+  const suggested = CHANNELS.find((c) => c.value === channel)!.title;
+
+  const run = async (action: () => Promise<unknown>, prompt: boolean, done: string) => {
+    setBusy(true);
+    try {
+      await action();
+      const permitted = await reschedule(prompt);
+      haptics.success();
+      toast(prompt && !permitted ? 'Saved. Notifications are off.' : done);
+      onSaved();
+      onClose();
+    } catch (error) {
+      Alert.alert('Couldn’t save', errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () => {
+    if (!parseTime(time)) return Alert.alert('Check the time', 'Use 24-hour HH:MM, for example 21:00.');
+    const body = {
+      channel,
+      title: title.trim() || suggested,
+      message: message.trim() || null,
+      timeOfDay: time,
+      daysOfWeek: days,
+      enabled: true,
+    };
+    run(
+      () => (reminder ? api.reminders.update(reminder.id, body) : api.reminders.create(body)),
+      true,
+      'Reminder saved',
+    );
+  };
+
+  return (
+    <Sheet
+      visible
+      title={reminder ? 'Edit reminder' : 'New reminder'}
+      onClose={onClose}
+      footer={<Button label="Save reminder" onPress={save} loading={busy} />}
+    >
+      <View>
+        <T variant="label">About</T>
+        <PillRow options={CHANNELS} value={channel} onChange={setChannel} inset={0} />
+      </View>
+      <Field label="Title" value={title} onChangeText={setTitle} placeholder={suggested} maxLength={120} />
+      <Field label="Message (optional)" value={message} onChangeText={setMessage} maxLength={2000} />
+      <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} />
+      {reminder ? (
+        <Button
+          variant="danger"
+          label="Delete reminder"
+          disabled={busy}
+          onPress={() =>
+            Alert.alert('Delete this reminder?', reminder.title, [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: () => run(() => api.reminders.remove(reminder.id), false, 'Reminder deleted'),
+              },
+            ])
+          }
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
+export default function Reminders() {
+  const { status } = useAuth();
+  const { colors } = useTheme();
+  const [editing, setEditing] = useState<{ reminder?: ServerReminder } | null>(null);
+  const [permitted, setPermitted] = useState<boolean | null>(null);
+  const reminders = useResource('reminders', () => api.reminders.list());
+  const list = reminders.data?.reminders;
+
+  const checkPermission = useCallback(() => {
+    hasNotificationPermission().then(setPermitted).catch(() => setPermitted(null));
+  }, []);
+
+  useEffect(() => {
+    checkPermission();
+    // Coming back from Android settings may have changed the permission.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        checkPermission();
+        syncReminders().catch(() => {});
+      }
+    });
+    syncReminders().catch(() => {});
+    return () => subscription.remove();
+  }, [checkPermission]);
+
+  if (status !== 'signedIn') return <Redirect href="/login" />;
+
+  const allow = async () => {
+    if (await requestNotificationPermission()) {
+      await reschedule(false);
+      toast('Notifications on');
+    } else {
+      await Linking.openSettings();
+    }
+    checkPermission();
+  };
+
+  const toggle = async (reminder: ServerReminder, enabled: boolean) => {
+    haptics.tap();
+    const apply = (value: boolean) =>
+      reminders.mutate((data) => ({
+        reminders: data.reminders.map((r) => (r.id === reminder.id ? { ...r, enabled: value } : r)),
+      }));
+    apply(enabled);
+    try {
+      await api.reminders.update(reminder.id, { enabled });
+      await reschedule(enabled);
+      checkPermission();
+    } catch (error) {
+      apply(!enabled);
+      toast(errorMessage(error));
+    }
+  };
+
+  return (
+    <>
+      <ModalScreen
+        title="Reminders"
+        action={<Button small icon={Plus} label="New" onPress={() => setEditing({})} />}
+      >
+        {permitted === false ? (
+          <View style={{ marginHorizontal: GUTTER, marginBottom: 12, padding: 16, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.hairline }}>
+            <T variant="strong">Notifications are off</T>
+            <T variant="label">Allow them so reminders can reach this phone.</T>
+            <Button small label="Allow notifications" onPress={allow} />
+          </View>
+        ) : null}
+        <ErrorBanner message={reminders.error} onRetry={reminders.reload} />
+        <Divider />
+        {!list ? (
+          reminders.error ? null : (
+            <Loading />
+          )
+        ) : list.length === 0 ? (
+          <EmptyState text="No reminders yet. Add a nudge for check-ins, water or your weigh-in." />
+        ) : (
+          list.map((reminder) => (
+            <View key={reminder.id}>
+              <Row style={{ gap: 12, paddingRight: GUTTER }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${reminder.title}`}
+                  onPress={() => setEditing({ reminder })}
+                  android_ripple={{ color: colors.hairline }}
+                  style={{ flex: 1, paddingLeft: GUTTER, paddingVertical: 16, gap: 2 }}
+                >
+                  <T variant="title" muted={!reminder.enabled}>
+                    {reminder.timeOfDay}
+                  </T>
+                  <T variant="strong" muted={!reminder.enabled}>
+                    {reminder.title}
+                  </T>
+                  <T variant="caption">
+                    {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeDays(reminder.daysOfWeek)}`}
+                  </T>
+                </Pressable>
+                <Switch
+                  accessibilityLabel={`${reminder.title} enabled`}
+                  value={reminder.enabled}
+                  onValueChange={(value) => toggle(reminder, value)}
+                  trackColor={{ true: colors.primary, false: colors.strong }}
+                  thumbColor={reminder.enabled ? colors.onPrimary : '#FFFFFF'}
+                />
+              </Row>
+              <Divider inset={GUTTER} />
+            </View>
+          ))
+        )}
+      </ModalScreen>
+      {editing ? (
+        <ReminderEditor reminder={editing.reminder} onClose={() => setEditing(null)} onSaved={reminders.reload} />
+      ) : null}
+    </>
+  );
+}

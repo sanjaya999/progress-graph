@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Progress Graph tokens: Airbnb cleanliness x Uber precision.
+ * Monochrome structure. Color is reserved for status (done / semi / miss).
+ */
+:root {
+  color-scheme: light;
+  --pg-canvas: #ffffff;
+  --pg-surface: #ffffff;
+  --pg-subtle: #f7f7f7;
+  --pg-hover: #f7f7f7;
+  --pg-track: #ebebeb;
+  --pg-line: #ebebeb;
+  --pg-line-strong: #dddddd;
+  --pg-ink: #222222;
+  --pg-ink-2: #717171;
+  --pg-ink-3: #929292;
+  --pg-primary: #000000;
+  --pg-primary-ink: #ffffff;
+  --pg-nav: #111111;
+  --pg-accent: #ff385c;
+  --pg-done: #008a05;
+  --pg-semi: #d97706;
+  --pg-miss: #c13515;
+  --pg-done-soft: rgba(0, 138, 5, 0.08);
+  --pg-semi-soft: rgba(217, 119, 6, 0.1);
+  --pg-miss-soft: rgba(193, 53, 21, 0.08);
+  --pg-chart-area: rgba(34, 34, 34, 0.06);
+  --pg-grid: #f2f2f2;
+  --pg-overlay: rgba(0, 0, 0, 0.32);
+  --pg-shadow-pill: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --pg-shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+
+.dark {
+  color-scheme: dark;
+  --pg-canvas: #000000;
+  --pg-surface: #000000;
+  --pg-subtle: #1a1a1a;
+  --pg-hover: #0f0f0f;
+  --pg-track: #262626;
+  --pg-line: #262626;
+  --pg-line-strong: #333333;
+  --pg-ink: #ffffff;
+  --pg-ink-2: #a1a1aa;
+  --pg-ink-3: #71717a;
+  --pg-primary: #ffffff;
+  --pg-primary-ink: #000000;
+  --pg-nav: #ffffff;
+  --pg-accent: #ff385c;
+  --pg-done: #22c55e;
+  --pg-semi: #f59e0b;
+  --pg-miss: #ef4444;
+  --pg-done-soft: rgba(34, 197, 94, 0.12);
+  --pg-semi-soft: rgba(245, 158, 11, 0.12);
+  --pg-miss-soft: rgba(239, 68, 68, 0.12);
+  --pg-chart-area: rgba(255, 255, 255, 0.07);
+  --pg-grid: #161616;
+  --pg-overlay: rgba(0, 0, 0, 0.6);
+  --pg-shadow-pill: 0 0 0 1px #262626;
+  --pg-shadow-pop: 0 0 0 1px #262626, 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+@theme inline {
+  --color-canvas: var(--pg-canvas);
+  --color-surface: var(--pg-surface);
+  --color-subtle: var(--pg-subtle);
+  --color-hover: var(--pg-hover);
+  --color-track: var(--pg-track);
+  --color-line: var(--pg-line);
+  --color-line-strong: var(--pg-line-strong);
+  --color-ink: var(--pg-ink);
+  --color-ink-2: var(--pg-ink-2);
+  --color-ink-3: var(--pg-ink-3);
+  --color-primary: var(--pg-primary);
+  --color-primary-ink: var(--pg-primary-ink);
+  --color-nav: var(--pg-nav);
+  --color-accent: var(--pg-accent);
+  --color-done: var(--pg-done);
+  --color-semi: var(--pg-semi);
+  --color-miss: var(--pg-miss);
+  --color-done-soft: var(--pg-done-soft);
+  --color-semi-soft: var(--pg-semi-soft);
+  --color-miss-soft: var(--pg-miss-soft);
+  --shadow-pill: var(--pg-shadow-pill);
+  --shadow-pop: var(--pg-shadow-pop);
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html {
+  background: var(--pg-canvas);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--pg-canvas);
+  color: var(--pg-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pg-ink);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--pg-ink);
+  color: var(--pg-canvas);
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes pg-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pg-slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes pg-slide-in-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes pg-pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@utility pg-fade-in { animation: pg-fade-in 160ms ease-out; }
+@utility pg-slide-right { animation: pg-slide-in-right 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@utility pg-slide-up { animation: pg-slide-in-up 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@utility pg-pop-in { animation: pg-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition-duration: 0ms !important;
+  }
+}
+
+/* Recharts: no focus outline box around the whole SVG surface. */
+.recharts-wrapper:focus,
+.recharts-surface:focus,
+.recharts-wrapper *:focus {
+  outline: none;
+}

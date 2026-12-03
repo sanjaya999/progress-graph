@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="en" class="dark preload">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progress Graph — Overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ==========================================================================
+   Progress Graph — Design Tokens  v1.0
+   Airbnb warmth (light) × Uber precision (dark).
+   Import once at the app root:   @import "../../design/tokens.css";
+   Dark mode: add class="dark" to <html>. Everything below is a CSS custom
+   property; components must never hard-code a hex value.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- Surfaces ---------------------------------------------------------- */
+  --pg-canvas:          #FAF9F7;  /* warm alabaster page */
+  --pg-surface:         #FFFFFF;  /* cards, sheets, nav */
+  --pg-surface-sunken:  #F3F1EE;  /* segmented-control tracks, inputs */
+  --pg-surface-hover:   #F7F5F2;  /* row hover */
+  --pg-surface-inverse: #111111;  /* tooltips, toasts */
+
+  /* ---- Lines ------------------------------------------------------------- */
+  --pg-border:          #EAE6E1;  /* 1px hairline — the default divider */
+  --pg-border-strong:   #D9D3CB;  /* inputs, focused outlines, chart baseline */
+  --pg-grid:            #F0EDE9;  /* chart gridlines (one step off surface) */
+
+  /* ---- Ink (text) — all ≥ 4.5:1 on surface, canvas AND sunken ---------- */
+  --pg-ink:             #111111;  /* primary text, numbers            18.9:1 */
+  --pg-ink-2:           #57524C;  /* secondary text                    7.7:1 */
+  --pg-ink-3:           #716A62;  /* meta, axis labels, captions  5.3:1 (4.7 on sunken) */
+  --pg-ink-inverse:     #FFFFFF;  /* text on --pg-surface-inverse */
+
+  /* ---- Action ------------------------------------------------------------ */
+  --pg-primary:         #111111;  /* monochrome primary button */
+  --pg-primary-hover:   #2A2A2A;
+  --pg-primary-ink:     #FFFFFF;
+  --pg-focus:           #111111;  /* focus ring color (2px, 2px offset) */
+
+  /* ---- Semantic: Done / Climbing ---------------------------------------- */
+  --pg-done:            #10B981;  /* marks, dots, icon fills */
+  --pg-done-ink:        #047857;  /* text on surface / soft            5.5:1 */
+  --pg-done-soft:       #E8F6EF;  /* selected-state wash */
+  --pg-done-line:       #A7E3C8;  /* selected-state hairline */
+
+  /* ---- Semantic: Semi-done / Steady ------------------------------------- */
+  --pg-semi:            #F59E0B;
+  --pg-semi-ink:        #A24B05;  /*                                    5.9:1 */
+  --pg-semi-soft:       #FDF3E2;
+  --pg-semi-line:       #F6D59B;
+
+  /* ---- Semantic: Not done / Declining / Over-budget --------------------- */
+  --pg-miss:            #E11D48;
+  --pg-miss-ink:        #BE123C;  /*                                    6.3:1 */
+  --pg-miss-soft:       #FCEBEE;
+  --pg-miss-line:       #F5B5C3;
+
+  /* ---- Data viz ---------------------------------------------------------- */
+  --pg-chart-line:      #111111;  /* the hero curve is ink, not color */
+  --pg-chart-area:      rgba(17, 17, 17, 0.05);  /* flat wash, never a gradient */
+  --pg-chart-ref:       #CFC8BF;  /* 100-base reference line */
+  --pg-chart-track:     #EFECE8;  /* unfilled meter track */
+  --pg-chart-muted:     #C9C2BA;  /* de-emphasised sparkline / prior period */
+
+  /* ---- Typography -------------------------------------------------------- */
+  --pg-font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pg-font-text:    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pg-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /*            size / line-height / tracking / weight                       */
+  --pg-text-hero:      56px;  --pg-lh-hero: 60px;  --pg-tr-hero: -0.035em;  /* 700, display */
+  --pg-text-display:   40px;  --pg-lh-display: 44px; --pg-tr-display: -0.03em; /* 700, display */
+  --pg-text-title:     28px;  --pg-lh-title: 34px; --pg-tr-title: -0.02em;  /* 700, display */
+  --pg-text-heading:   20px;  --pg-lh-heading: 28px; --pg-tr-heading: -0.012em; /* 650, display */
+  --pg-text-subhead:   16px;  --pg-lh-subhead: 24px; --pg-tr-subhead: -0.006em; /* 600, text */
+  --pg-text-body:      15px;  --pg-lh-body: 22px;  /* 400, text */
+  --pg-text-small:     13px;  --pg-lh-small: 18px; /* 500, text */
+  --pg-text-caption:   12px;  --pg-lh-caption: 16px; /* 500, text */
+  --pg-text-overline:  11px;  --pg-lh-overline: 14px; --pg-tr-overline: 0.08em; /* 600, upper */
+
+  /* ---- Spacing (4px grid) ----------------------------------------------- */
+  --pg-space-0_5: 2px;
+  --pg-space-1:   4px;
+  --pg-space-2:   8px;
+  --pg-space-3:  12px;
+  --pg-space-4:  16px;
+  --pg-space-5:  20px;
+  --pg-space-6:  24px;
+  --pg-space-8:  32px;
+  --pg-space-10: 40px;
+  --pg-space-12: 48px;
+  --pg-space-16: 64px;
+  --pg-space-20: 80px;
+
+  /* ---- Radii ------------------------------------------------------------- */
+  --pg-radius-xs:    6px;   /* chips inside cards, tooltip */
+  --pg-radius-sm:   10px;   /* inputs, small buttons */
+  --pg-radius-md:   14px;   /* list rows, inner tiles */
+  --pg-radius-lg:   16px;   /* cards (compact / mobile) */
+  --pg-radius-xl:   20px;   /* cards (desktop), hero chart */
+  --pg-radius-2xl:  28px;   /* sheets, Android widgets */
+  --pg-radius-pill: 999px;  /* tabs, toggles, pills */
+
+  /* ---- Hairline ---------------------------------------------------------- */
+  --pg-hairline: 1px solid var(--pg-border);
+
+  /* ---- Elevation (warm-tinted, never grey) ------------------------------ */
+  --pg-shadow-xs: 0 1px 2px rgba(41, 28, 14, 0.05);
+  --pg-shadow-sm: 0 1px 2px rgba(41, 28, 14, 0.04), 0 2px 8px rgba(41, 28, 14, 0.04);
+  --pg-shadow-md: 0 1px 2px rgba(41, 28, 14, 0.04), 0 8px 24px rgba(41, 28, 14, 0.06);
+  --pg-shadow-lg: 0 2px 4px rgba(41, 28, 14, 0.04), 0 16px 48px rgba(41, 28, 14, 0.10);
+  --pg-shadow-thumb: 0 1px 2px rgba(41, 28, 14, 0.08), 0 2px 6px rgba(41, 28, 14, 0.06);
+
+  /* ---- Motion ------------------------------------------------------------ */
+  --pg-ease-standard:   cubic-bezier(0.2, 0, 0, 1);      /* most UI */
+  --pg-ease-out:        cubic-bezier(0.16, 1, 0.3, 1);    /* entrances, chart draw */
+  --pg-ease-in:         cubic-bezier(0.4, 0, 1, 1);       /* exits */
+  --pg-ease-tap:        cubic-bezier(0.34, 1.4, 0.64, 1); /* selector thumb settle */
+  --pg-dur-instant: 90ms;   /* press feedback */
+  --pg-dur-fast:   150ms;   /* hover, color */
+  --pg-dur-base:   220ms;   /* toggles, selector thumb */
+  --pg-dur-slow:   360ms;   /* sheets, panels */
+  --pg-dur-chart:  600ms;   /* chart re-draw / morph */
+
+  /* ---- Layout ------------------------------------------------------------ */
+  --pg-content-max: 1120px;
+  --pg-topbar-h:      64px;
+  --pg-bottomnav-h:   64px;  /* + env(safe-area-inset-bottom) */
+  --pg-tap-min:       44px;
+
+  /* ---- Framework aliases (shadcn / Tailwind v4 compatible) --------------- */
+  --background:          var(--pg-canvas);
+  --foreground:          var(--pg-ink);
+  --card:                var(--pg-surface);
+  --card-foreground:     var(--pg-ink);
+  --popover:             var(--pg-surface);
+  --popover-foreground:  var(--pg-ink);
+  --primary:             var(--pg-primary);
+  --primary-foreground:  var(--pg-primary-ink);
+  --secondary:           var(--pg-surface-sunken);
+  --secondary-foreground:var(--pg-ink);
+  --muted:               var(--pg-surface-sunken);
+  --muted-foreground:    var(--pg-ink-3);
+  --accent:              var(--pg-surface-hover);
+  --accent-foreground:   var(--pg-ink);
+  --destructive:         var(--pg-miss);
+  --border:              var(--pg-border);
+  --input:               var(--pg-border-strong);
+  --ring:                var(--pg-focus);
+  --radius:              var(--pg-radius-lg);
+  --success:             var(--pg-done);
+  --warning:             var(--pg-semi);
+}
+
+/* ==========================================================================
+   Dark — Uber obsidian. Selected values, not an automatic inversion.
+   ========================================================================== */
+.dark {
+  color-scheme: dark;
+
+  --pg-canvas:          #0A0A0B;
+  --pg-surface:         #141416;
+  --pg-surface-sunken:  #1C1C1F;
+  --pg-surface-hover:   #19191C;
+  --pg-surface-inverse: #F7F7F5;
+
+  --pg-border:          #232327;
+  --pg-border-strong:   #34343A;
+  --pg-grid:            #1D1D21;
+
+  --pg-ink:             #F7F7F5;  /* 17.2:1 on surface */
+  --pg-ink-2:           #AFAFAA;  /*  8.4:1 */
+  --pg-ink-3:           #8E8E87;  /*  5.6:1 (5.2 on sunken) */
+  --pg-ink-inverse:     #0A0A0B;
+
+  --pg-primary:         #FFFFFF;
+  --pg-primary-hover:   #E8E8E4;
+  --pg-primary-ink:     #0A0A0B;
+  --pg-focus:           #F7F7F5;
+
+  --pg-done:            #10B981;
+  --pg-done-ink:        #34D399;
+  --pg-done-soft:       #0E2A20;
+  --pg-done-line:       #165C42;
+
+  --pg-semi:            #F59E0B;
+  --pg-semi-ink:        #FBBF24;
+  --pg-semi-soft:       #2C2210;
+  --pg-semi-line:       #6A4A0F;
+
+  --pg-miss:            #F43F5E;  /* one step lighter for luminance on obsidian */
+  --pg-miss-ink:        #FB7185;
+  --pg-miss-soft:       #2E1319;
+  --pg-miss-line:       #6E2232;
+
+  --pg-chart-line:      #F7F7F5;
+  --pg-chart-area:      rgba(247, 247, 245, 0.06);
+  --pg-chart-ref:       #3A3A40;
+  --pg-chart-track:     #232327;
+  --pg-chart-muted:     #45454C;
+
+  --pg-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --pg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  --pg-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --pg-shadow-lg: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --pg-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Respect reduced motion globally */
+@media (prefers-reduced-motion: reduce) {
+  :root, .dark {
+    --pg-dur-instant: 0ms; --pg-dur-fast: 0ms; --pg-dur-base: 0ms;
+    --pg-dur-slow: 0ms;   --pg-dur-chart: 0ms;
+  }
+}
+
+
+/* ===================== Base ===================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--pg-canvas);
+  color: var(--pg-ink);
+  font: 400 var(--pg-text-body)/var(--pg-lh-body) var(--pg-font-text);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--pg-focus); outline-offset: 2px; }
+svg { display: block; }
+.preload *, .preload *::before, .preload *::after { transition: none !important; }
+
+/* ===================== Top bar ===================== */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  height: var(--pg-topbar-h);
+  background: color-mix(in srgb, var(--pg-canvas) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(16px);
+  border-bottom: var(--pg-hairline);
+}
+.topbar-inner {
+  max-width: calc(var(--pg-content-max) + 64px); margin: 0 auto; height: 100%;
+  padding: 0 32px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 700 16px/1 var(--pg-font-display); letter-spacing: -0.02em; }
+.brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--pg-primary); color: var(--pg-primary-ink); display: grid; place-items: center; }
+.tabs { display: flex; gap: 2px; padding: 4px; background: var(--pg-surface-sunken); border-radius: var(--pg-radius-pill); }
+.tab {
+  height: 36px; padding: 0 18px; border-radius: var(--pg-radius-pill);
+  font: 600 14px/1 var(--pg-font-text); color: var(--pg-ink-2);
+  transition: color var(--pg-dur-fast) var(--pg-ease-standard), background var(--pg-dur-fast) var(--pg-ease-standard);
+}
+.tab:hover { color: var(--pg-ink); }
+.tab[aria-current="page"] { background: var(--pg-surface); color: var(--pg-ink); box-shadow: var(--pg-shadow-thumb); }
+.topbar-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.icon-btn {
+  width: 40px; height: 40px; border-radius: var(--pg-radius-pill); display: grid; place-items: center; color: var(--pg-ink-2);
+  transition: background var(--pg-dur-fast) var(--pg-ease-standard);
+}
+.icon-btn:hover { background: var(--pg-surface-sunken); color: var(--pg-ink); }
+.avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--pg-surface-sunken); border: var(--pg-hairline); display: grid; place-items: center; font: 600 13px/1 var(--pg-font-display); color: var(--pg-ink-2); }
+
+/* ===================== Layout ===================== */
+main { max-width: calc(var(--pg-content-max) + 64px); margin: 0 auto; padding: 40px 32px 80px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+.overline { font: 600 var(--pg-text-overline)/var(--pg-lh-overline) var(--pg-font-text); letter-spacing: var(--pg-tr-overline); text-transform: uppercase; color: var(--pg-ink-3); }
+h1 { margin: 6px 0 0; font: 700 var(--pg-text-title)/var(--pg-lh-title) var(--pg-font-display); letter-spacing: var(--pg-tr-title); }
+h2 { margin: 0; font: 700 var(--pg-text-heading)/var(--pg-lh-heading) var(--pg-font-display); letter-spacing: var(--pg-tr-heading); }
+.btn {
+  height: 44px; padding: 0 20px; border-radius: var(--pg-radius-pill); display: inline-flex; align-items: center; gap: 8px;
+  font: 600 14px/1 var(--pg-font-text); white-space: nowrap;
+  transition: background var(--pg-dur-fast) var(--pg-ease-standard), transform var(--pg-dur-instant) var(--pg-ease-standard);
+}
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--pg-primary); color: var(--pg-primary-ink); }
+.btn-primary:hover { background: var(--pg-primary-hover); }
+.btn-ghost { background: var(--pg-surface); color: var(--pg-ink); border: var(--pg-hairline); }
+.btn-ghost:hover { background: var(--pg-surface-hover); }
+.btn-sm { height: 32px; padding: 0 12px; font-size: 13px; gap: 6px; }
+
+.card { background: var(--pg-surface); border: var(--pg-hairline); border-radius: var(--pg-radius-xl); box-shadow: var(--pg-shadow-sm); }
+.grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; margin-top: 24px; }
+.span-8 { grid-column: span 8; } .span-4 { grid-column: span 4; } .span-12 { grid-column: span 12; }
+
+/* ===================== Segmented controls ===================== */
+.seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--pg-surface-sunken); border-radius: var(--pg-radius-pill); }
+.seg button {
+  height: 30px; padding: 0 14px; border-radius: var(--pg-radius-pill);
+  font: 600 13px/1 var(--pg-font-text); color: var(--pg-ink-3);
+  transition: color var(--pg-dur-fast) var(--pg-ease-standard), background var(--pg-dur-base) var(--pg-ease-standard);
+}
+.seg button:hover { color: var(--pg-ink); }
+.seg button[aria-pressed="true"] { background: var(--pg-surface); color: var(--pg-ink); box-shadow: var(--pg-shadow-thumb); }
+.seg.ink button[aria-pressed="true"] { background: var(--pg-primary); color: var(--pg-primary-ink); box-shadow: none; }
+
+.chips { display: inline-flex; gap: 4px; }
+.chip {
+  height: 30px; padding: 0 12px; border-radius: var(--pg-radius-pill); border: 1px solid transparent;
+  font: 500 13px/1 var(--pg-font-text); color: var(--pg-ink-3);
+}
+.chip:hover { color: var(--pg-ink); }
+.chip[aria-pressed="true"] { border-color: var(--pg-border-strong); color: var(--pg-ink); font-weight: 600; }
+
+/* ===================== Hero chart ===================== */
+.hero { padding: 24px 28px 20px; }
+.hero-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hero-figure { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 22px 0 8px; flex-wrap: wrap; }
+.hero-value { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.hero-num { font: 700 var(--pg-text-hero)/var(--pg-lh-hero) var(--pg-font-display); letter-spacing: var(--pg-tr-hero); }
+.hero-num small { font-size: 28px; letter-spacing: -0.02em; color: var(--pg-ink-3); margin-left: 2px; }
+.hero-sub { margin-top: 6px; color: var(--pg-ink-3); font-size: var(--pg-text-small); line-height: var(--pg-lh-small); font-weight: 500; }
+.delta {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 8px; border-radius: var(--pg-radius-pill);
+  font: 600 13px/1 var(--pg-font-text); border: 1px solid;
+}
+.delta .ic { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.delta.up   { background: var(--pg-done-soft); color: var(--pg-done-ink); border-color: var(--pg-done-line); }
+.delta.up .ic { background: var(--pg-done); }
+.delta.flat { background: var(--pg-semi-soft); color: var(--pg-semi-ink); border-color: var(--pg-semi-line); }
+.delta.flat .ic { background: var(--pg-semi); }
+.delta.down { background: var(--pg-miss-soft); color: var(--pg-miss-ink); border-color: var(--pg-miss-line); }
+.delta.down .ic { background: var(--pg-miss); }
+.delta b { font-weight: 700; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-3); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.legend .ln { width: 14px; height: 0; border-top: 1px dashed var(--pg-ink-3); border-radius: 0; }
+.legend .sl { width: 14px; height: 2px; border-radius: 1px; background: var(--pg-chart-line); }
+.chart-wrap { position: relative; height: 280px; margin: 0 -4px; }
+.chart-wrap svg { width: 100%; height: 100%; overflow: visible; }
+.axis-label { font: 500 11px/1 var(--pg-font-text); fill: var(--pg-ink-3); font-variant-numeric: tabular-nums; }
+.tooltip {
+  position: absolute; top: 0; pointer-events: none; z-index: 2;
+  background: var(--pg-surface-inverse); color: var(--pg-ink-inverse);
+  border-radius: 10px; padding: 10px 12px; min-width: 148px; box-shadow: var(--pg-shadow-lg);
+  font: 500 12px/16px var(--pg-font-text); transform: translateX(-50%);
+  opacity: 0; visibility: hidden;
+  transition: left 80ms linear, opacity var(--pg-dur-fast) var(--pg-ease-standard);
+}
+.tooltip .t-date { opacity: 0.6; margin-bottom: 6px; }
+.tooltip .t-row { display: flex; justify-content: space-between; gap: 16px; }
+.tooltip .t-row b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.tooltip .t-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+
+/* ===================== Goals ===================== */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 24px 14px; }
+.section-head .meta { font: 500 13px/18px var(--pg-font-text); color: var(--pg-ink-3); }
+.goal-list { list-style: none; margin: 0; padding: 0 12px 12px; }
+.goal {
+  display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 14px;
+  padding: 12px; border-radius: var(--pg-radius-md);
+  transition: background var(--pg-dur-fast) var(--pg-ease-standard);
+}
+.goal { position: relative; }
+.goal + .goal::before { content: ""; position: absolute; top: 0; left: 70px; right: 12px; height: 1px; background: var(--pg-border); }
+.goal:hover { background: var(--pg-surface-hover); }
+.goal:hover::before, .goal:hover + .goal::before { opacity: 0; }
+.wpill {
+  width: 44px; height: 30px; border-radius: var(--pg-radius-pill); border: 1px solid var(--pg-border-strong);
+  display: grid; place-items: center; font: 700 12px/1 var(--pg-font-display); letter-spacing: 0.01em; color: var(--pg-ink);
+  font-variant-numeric: tabular-nums;
+}
+.wpill.hi { background: var(--pg-primary); color: var(--pg-primary-ink); border-color: var(--pg-primary); }
+.goal-title { font: 600 15px/20px var(--pg-font-text); letter-spacing: -0.006em; }
+.goal-meta { margin-top: 2px; font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-3); display: flex; gap: 6px; align-items: center; }
+.goal-meta .sep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+
+/* Tri-state selector */
+.tri { display: inline-grid; grid-template-columns: repeat(3, 1fr); padding: 3px; gap: 3px; background: var(--pg-surface-sunken); border-radius: var(--pg-radius-pill); }
+.tri button {
+  height: 34px; min-width: 76px; padding: 0 12px 0 8px; border-radius: var(--pg-radius-pill); border: 1px solid transparent;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: 600 13px/1 var(--pg-font-text); color: var(--pg-ink-3);
+  transition: background var(--pg-dur-base) var(--pg-ease-tap), color var(--pg-dur-fast), border-color var(--pg-dur-fast), transform var(--pg-dur-instant) var(--pg-ease-standard);
+}
+.tri button:hover { color: var(--pg-ink); }
+.tri button:active { transform: scale(0.95); }
+.tri .ic { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--pg-border-strong); color: transparent; transition: inherit; }
+.tri button[aria-pressed="true"] { box-shadow: var(--pg-shadow-thumb); }
+.tri button[data-v="done"][aria-pressed="true"] { background: var(--pg-done-soft); color: var(--pg-done-ink); border-color: var(--pg-done-line); }
+.tri button[data-v="semi"][aria-pressed="true"] { background: var(--pg-semi-soft); color: var(--pg-semi-ink); border-color: var(--pg-semi-line); }
+.tri button[data-v="miss"][aria-pressed="true"] { background: var(--pg-miss-soft); color: var(--pg-miss-ink); border-color: var(--pg-miss-line); }
+.tri button[data-v="done"][aria-pressed="true"] .ic { background: var(--pg-done); border-color: var(--pg-done); color: #fff; }
+.tri button[data-v="semi"][aria-pressed="true"] .ic { background: var(--pg-semi); border-color: var(--pg-semi); color: #fff; }
+.tri button[data-v="miss"][aria-pressed="true"] .ic { background: var(--pg-miss); border-color: var(--pg-miss); color: #fff; }
+
+/* ===================== Today summary ===================== */
+.today { padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 20px; height: 100%; }
+.today-num { font: 700 var(--pg-text-display)/var(--pg-lh-display) var(--pg-font-display); letter-spacing: var(--pg-tr-display); }
+.today-num small { font-size: 22px; color: var(--pg-ink-3); margin-left: 1px; }
+.stack { display: flex; height: 10px; gap: 2px; border-radius: var(--pg-radius-pill); overflow: hidden; background: var(--pg-chart-track); }
+.stack > i { display: block; height: 100%; }
+.kv { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.kv li { display: flex; align-items: center; justify-content: space-between; font: 500 13px/18px var(--pg-font-text); color: var(--pg-ink-2); }
+.kv li span { display: inline-flex; align-items: center; gap: 8px; }
+.kv li b { color: var(--pg-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.hr { height: 1px; background: var(--pg-border); border: 0; margin: 0; }
+.week-block { margin-top: auto; }
+.streak { display: flex; gap: 8px; align-items: flex-end; height: 72px; border-bottom: 1px solid var(--pg-border-strong); }
+.streak i { flex: 1; max-width: 24px; margin: 0 auto; border-radius: 4px 4px 0 0; }
+.streak-l span { flex: 1; text-align: center; }
+.streak-l .today-l { color: var(--pg-ink); font-weight: 700; }
+.streak-l { display: flex; gap: 8px; margin-top: 6px; font: 500 11px/14px var(--pg-font-text); color: var(--pg-ink-3); }
+
+/* ===================== Nutrition strip ===================== */
+.nutri { display: grid; grid-template-columns: 1.15fr 1.25fr 1fr 1fr; }
+.nutri > section { padding: 22px 24px 24px; min-width: 0; }
+.nutri > section + section { border-left: var(--pg-hairline); }
+.tile-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 600 13px/18px var(--pg-font-text); color: var(--pg-ink-2); margin-bottom: 14px; }
+.tile-num { font: 700 32px/36px var(--pg-font-display); letter-spacing: -0.03em; }
+.tile-num small { font: 600 14px/1 var(--pg-font-text); letter-spacing: 0; color: var(--pg-ink-3); margin-left: 4px; }
+.tile-sub { margin-top: 4px; font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-3); }
+.meter { height: 6px; border-radius: var(--pg-radius-pill); background: var(--pg-chart-track); overflow: hidden; }
+.meter > i { display: block; height: 100%; border-radius: inherit; background: var(--pg-chart-line); }
+.meter.over > i { background: var(--pg-miss); }
+.macro + .macro { margin-top: 14px; }
+.macro-h { display: flex; justify-content: space-between; font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-2); margin-bottom: 6px; }
+.macro-h b { color: var(--pg-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.macro-h em { font-style: normal; color: var(--pg-ink-3); }
+.cal-eq { display: flex; gap: 14px; margin-top: 16px; font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-3); }
+.cal-eq b { display: block; font: 600 14px/20px var(--pg-font-text); color: var(--pg-ink); font-variant-numeric: tabular-nums; }
+.water { display: flex; gap: 4px; margin: 16px 0 20px; }
+.water i { flex: 1; height: 10px; border-radius: var(--pg-radius-pill); background: var(--pg-chart-track); }
+.water i.on { background: var(--pg-chart-line); }
+.spark { height: 44px; margin: 12px 0 0; }
+.trend { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/16px var(--pg-font-text); }
+.trend.good { color: var(--pg-done-ink); }
+.trend.bad { color: var(--pg-miss-ink); }
+.trend.flat { color: var(--pg-semi-ink); }
+
+/* ===================== Meals row ===================== */
+.meals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 0 24px 24px; }
+.meal { border: var(--pg-hairline); border-radius: var(--pg-radius-md); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meal-name { font: 600 13px/18px var(--pg-font-text); }
+.meal-kcal { font: 500 12px/16px var(--pg-font-text); color: var(--pg-ink-3); font-variant-numeric: tabular-nums; }
+.meal.empty { border-style: dashed; border-color: var(--pg-border-strong); background: transparent; }
+.add { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: var(--pg-hairline); color: var(--pg-ink-2); flex: none; }
+.add:hover { background: var(--pg-surface-sunken); color: var(--pg-ink); }
+.strip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 24px 0; }
+.strip-head .actions { display: flex; gap: 8px; }
+
+/* ===================== Bottom nav (mobile) ===================== */
+.bottomnav { display: none; }
+
+/* ===================== Responsive ===================== */
+@media (max-width: 1040px) {
+  .nutri { grid-template-columns: 1fr 1fr; }
+  .nutri > section:nth-child(3) { border-left: 0; }
+  .nutri > section:nth-child(n+3) { border-top: var(--pg-hairline); }
+}
+@media (max-width: 900px) {
+  .span-8, .span-4 { grid-column: span 12; }
+}
+@media (max-width: 640px) {
+  .topbar-inner { padding: 0 16px; grid-template-columns: 1fr auto; }
+  .tabs, .topbar-end .icon-btn.theme { display: none; }
+  main { padding: 20px 16px calc(var(--pg-bottomnav-h) + 40px); }
+  h1 { font-size: 26px; line-height: 32px; }
+  .page-head { margin-bottom: 20px; }
+  .page-head .btn { height: 40px; padding: 0 16px; }
+  .grid { gap: 16px; margin-top: 16px; }
+  .card { border-radius: var(--pg-radius-lg); }
+  .hero { padding: 18px 16px 12px; }
+  .hero-controls { flex-direction: column; align-items: stretch; }
+  .hero-controls .seg { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .hero-controls .seg.tf { grid-template-columns: repeat(4, 1fr); }
+  .hero-figure { margin-top: 18px; }
+  .hero-num { font-size: 48px; line-height: 52px; }
+  .hero-num small { font-size: 24px; }
+  .chart-wrap { height: 210px; }
+  .chips { width: 100%; justify-content: space-between; }
+  .section-head { padding: 18px 16px 10px; }
+  .goal-list { padding: 0 4px 8px; }
+  .goal { grid-template-columns: 44px 1fr; row-gap: 12px; }
+  .goal .tri { grid-column: 1 / -1; width: 100%; }
+  .tri button { min-width: 0; }
+  .today { padding: 18px 16px 20px; }
+  .nutri { grid-template-columns: 1fr; }
+  .nutri > section { padding: 18px 16px 20px; }
+  .nutri > section + section { border-left: 0; border-top: var(--pg-hairline); }
+  .strip-head { padding: 18px 16px 0; flex-wrap: wrap; }
+  .meals { grid-template-columns: 1fr 1fr; padding: 0 16px 18px; gap: 8px; }
+  .meal { padding: 12px 12px 12px 14px; }
+  .meal-desc { display: none; }
+  .bottomnav {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    height: calc(var(--pg-bottomnav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--pg-surface) 92%, transparent); backdrop-filter: saturate(1.4) blur(16px);
+    border-top: var(--pg-hairline);
+  }
+  .bottomnav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: var(--pg-ink-3); font: 600 11px/1 var(--pg-font-text); }
+  .bottomnav a[aria-current="page"] { color: var(--pg-ink); }
+  .bottomnav a[aria-current="page"] .pip { opacity: 1; }
+  .bottomnav .pip { width: 4px; height: 4px; border-radius: 50%; background: var(--pg-ink); opacity: 0; margin-top: 1px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M2.5 13.5 L7 8.5 L10 11 L15.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      Progress Graph
+    </div>
+    <nav class="tabs" aria-label="Primary">
+      <button class="tab" aria-current="page">Overview</button>
+      <button class="tab">Plans</button>
+      <button class="tab">Nutrition</button>
+      <button class="tab">Analytics</button>
+    </nav>
+    <div class="topbar-end">
+      <button class="icon-btn theme" aria-label="Toggle theme" onclick="document.documentElement.classList.toggle('dark'); render();">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <span class="avatar" aria-label="Account">A</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="page-head">
+    <div>
+      <div class="overline">Wednesday, December 2</div>
+      <h1>Overview</h1>
+    </div>
+    <button class="btn btn-primary">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+      Log
+    </button>
+  </div>
+
+  <!-- ============ HERO: Momentum / Period Score ============ -->
+  <section class="card hero" aria-labelledby="hero-title">
+    <div class="hero-controls">
+      <div class="seg ink" role="group" aria-label="Metric" id="metric">
+        <button aria-pressed="true" data-m="momentum">Momentum Index</button>
+        <button aria-pressed="false" data-m="score">Period Score</button>
+      </div>
+      <div class="seg tf" role="group" aria-label="Timeframe" id="tf">
+        <button aria-pressed="false" data-d="7">7D</button>
+        <button aria-pressed="true" data-d="30">30D</button>
+        <button aria-pressed="false" data-d="90">90D</button>
+        <button aria-pressed="false" data-d="180">All</button>
+      </div>
+    </div>
+
+    <div class="hero-figure">
+      <div>
+        <div class="hero-value">
+          <span class="hero-num num" id="hero-num">114.0</span>
+          <span class="delta up" id="delta"><span class="ic"></span><b class="num">+14.0</b><span>Climbing</span></span>
+        </div>
+        <div class="hero-sub" id="hero-sub">Indexed to 100 on Nov 3 · weighted across 6 goals</div>
+      </div>
+      <div class="chips" role="group" aria-label="Cadence" id="cad">
+        <button class="chip" aria-pressed="true" data-c="all">All</button>
+        <button class="chip" aria-pressed="false" data-c="daily">Daily</button>
+        <button class="chip" aria-pressed="false" data-c="weekly">Weekly</button>
+        <button class="chip" aria-pressed="false" data-c="monthly">Monthly</button>
+      </div>
+    </div>
+
+    <div class="chart-wrap" id="chart">
+      <svg id="svg" role="img" aria-labelledby="hero-title"></svg>
+      <div class="tooltip" id="tip"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <span id="hero-title" hidden>Momentum Index over the last 30 days</span>
+  </section>
+
+  <div class="grid">
+    <!-- ============ TODAY'S WEIGHTED GOALS ============ -->
+    <section class="card span-8" aria-labelledby="goals-h">
+      <div class="section-head">
+        <h2 id="goals-h">Today’s goals</h2>
+        <span class="meta num" id="goals-meta">5 of 6 logged</span>
+      </div>
+      <ul class="goal-list" id="goals"></ul>
+    </section>
+
+    <!-- ============ TODAY SUMMARY ============ -->
+    <section class="card span-4" aria-labelledby="today-h">
+      <div class="today">
+        <div>
+          <div class="tile-label" style="margin-bottom:6px"><span id="today-h">Today’s score</span><span class="trend num" id="today-trend"></span></div>
+          <div class="today-num num" id="today-num">72<small>%</small></div>
+        </div>
+        <div>
+          <div class="stack" id="stack" aria-hidden="true"></div>
+          <ul class="kv" style="margin-top:14px" id="kv"></ul>
+        </div>
+        <div class="week-block">
+          <div class="tile-label" style="margin-bottom:10px"><span>Last 7 days</span><span class="num" id="wk-avg" style="color:var(--pg-ink-3);font-weight:500"></span></div>
+          <div class="streak" id="week"></div>
+          <div class="streak-l"><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span class="today-l">Today</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ NUTRITION STRIP ============ -->
+    <section class="card span-12" aria-labelledby="nutri-h">
+      <div class="strip-head">
+        <h2 id="nutri-h">Nutrition</h2>
+        <div class="actions">
+          <button class="btn btn-ghost btn-sm">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8.5" height="8.5" rx="2"/><path d="M10.5 2.5h-6a2 2 0 0 0-2 2v6"/></svg>
+            Copy yesterday
+          </button>
+          <button class="btn btn-ghost btn-sm">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h8v11L8 10.5l-4 3z"/></svg>
+            Saved meals
+          </button>
+        </div>
+      </div>
+      <div class="nutri">
+        <section>
+          <div class="tile-label"><span>Remaining</span></div>
+          <div class="tile-num num">1,240<small>kcal</small></div>
+          <div class="meter" style="margin-top:14px"><i style="width:43.6%"></i></div>
+          <div class="cal-eq num">
+            <span>Goal<b>2,200</b></span>
+            <span>Food<b>960</b></span>
+            <span>Exercise<b>0</b></span>
+          </div>
+        </section>
+        <section>
+          <div class="tile-label"><span>Macros</span></div>
+          <div class="macro"><div class="macro-h"><span>Protein</span><span><b>92</b><em> / 160 g</em></span></div><div class="meter"><i style="width:57.5%"></i></div></div>
+          <div class="macro"><div class="macro-h"><span>Carbs</span><span><b>108</b><em> / 220 g</em></span></div><div class="meter"><i style="width:49%"></i></div></div>
+          <div class="macro"><div class="macro-h"><span>Fat</span><span><b>74</b><em> / 70 g</em></span></div><div class="meter over"><i style="width:100%"></i></div></div>
+        </section>
+        <section>
+          <div class="tile-label"><span>Water</span><span class="num" style="color:var(--pg-ink-3);font-weight:500">8 × 250 ml</span></div>
+          <div class="tile-num num">1.5<small>/ 2.0 L</small></div>
+          <div class="water" id="water"></div>
+          <button class="btn btn-ghost btn-sm" style="width:100%;justify-content:center" onclick="addWater()">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
+            250 ml
+          </button>
+        </section>
+        <section>
+          <div class="tile-label"><span>Body weight</span><span class="trend good num">▼ 0.6 kg / wk</span></div>
+          <div class="tile-num num">78.4<small>kg</small></div>
+          <div class="tile-sub num">7-day avg 78.9 kg</div>
+          <svg class="spark" id="wspark" width="100%" height="44" aria-label="Body weight, 14 days, with 7-day moving average"></svg>
+        </section>
+      </div>
+      <div class="meals" id="meals"></div>
+    </section>
+  </div>
+</main>
+
+<nav class="bottomnav" aria-label="Primary">
+  <a href="#" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Overview<span class="pip"></span></a>
+  <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Plans<span class="pip"></span></a>
+  <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4.4 0-8-3.6-8-8 0-3.3 2-6 5-7.2.9 1.4 2 2.2 3 2.2s2.1-.8 3-2.2c3 1.2 5 3.9 5 7.2 0 4.4-3.6 8-8 8z"/><path d="M12 8V3"/></svg>Nutrition<span class="pip"></span></a>
+  <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Analytics<span class="pip"></span></a>
+</nav>
+
+<script>
+/* ---------- deterministic demo data ---------- */
+function rng(seed){ return function(){ seed = (seed*1664525 + 1013904223) % 4294967296; return seed/4294967296; }; }
+const TODAY = new Date(2026, 11, 2);
+const fmt = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+function series(seed, n, drift){
+  const r = rng(seed), out = [];
+  for (let i = 0; i < n; i++){
+    const t = i / n;
+    const base = 60 + drift * t + 11*Math.sin(i/4.3) + 5*Math.sin(i/1.7);
+    out.push(Math.max(18, Math.min(100, Math.round(base + (r()-0.5)*26))));
+  }
+  return out;
+}
+const DATA = {
+  all:     series(7, 180, 14),
+  daily:   series(11, 180, 12),
+  weekly:  series(23, 180, 4),
+  monthly: series(41, 180, 6),
+};
+const state = { metric: 'momentum', days: 30, cad: 'all', hover: null };
+
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function statusOf(s){ return s >= 80 ? 'done' : s >= 50 ? 'semi' : 'miss'; }
+
+function view(){
+  const raw = DATA[state.cad];
+  const n = Math.min(state.days, raw.length);
+  let scores = raw.slice(raw.length - n);
+  let dates = scores.map((_, i) => new Date(TODAY.getTime() - (n - 1 - i) * 864e5));
+  // Momentum: indexed to 100 at window start; each period nudges by its distance from 60% par.
+  let m = [100];
+  for (let i = 1; i < n; i++) m.push(m[i-1] + (scores[i] - 66) / 15);
+  // shrink to a clean round delta for the demo headline
+  let step = 1, label = 'day';
+  if (n > 90){ step = 7; label = 'week'; }
+  if (step > 1){
+    const s2 = [], d2 = [], m2 = [];
+    for (let i = n % step; i < n; i += step){
+      const chunk = scores.slice(i, i + step);
+      s2.push(Math.round(chunk.reduce((a,b)=>a+b,0)/chunk.length));
+      d2.push(dates[Math.min(i + step - 1, n - 1)]);
+      m2.push(m[Math.min(i + step - 1, n - 1)]);
+    }
+    scores = s2; dates = d2; m = m2;
+    const base = m[0]; m = m.map(v => v - base + 100);
+  }
+  return { scores, dates, m, label };
+}
+
+function render(){
+  const v = view();
+  const svg = document.getElementById('svg');
+  const wrap = document.getElementById('chart');
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const pad = { l: 4, r: 44, t: 14, b: 28 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const N = v.dates.length;
+  const isM = state.metric === 'momentum';
+  const vals = isM ? v.m : v.scores;
+
+  let lo, hi, ticks;
+  if (isM){
+    const mn = Math.min(...vals, 100), mx = Math.max(...vals, 100);
+    const span = Math.max(8, mx - mn);
+    const stepT = span > 40 ? 20 : span > 20 ? 10 : span > 10 ? 5 : 2;
+    lo = 100 + Math.floor((mn - span*0.15 - 100) / stepT) * stepT;
+    hi = 100 + Math.ceil((mx + span*0.15 - 100) / stepT) * stepT;
+    ticks = []; for (let t = lo; t <= hi + 1e-9; t += stepT) ticks.push(t);
+  } else { lo = 0; hi = 100; ticks = [0, 25, 50, 75, 100]; }
+
+  const x = i => pad.l + (N === 1 ? iw/2 : (isM ? (i/(N-1))*iw : ((i + 0.5)/N)*iw));
+  const y = val => pad.t + ih - ((val - lo)/(hi - lo)) * ih;
+
+  const ink = css('--pg-chart-line'), grid = css('--pg-grid'), ref = css('--pg-chart-ref'), surf = css('--pg-surface');
+  let h = '';
+  ticks.forEach(t => {
+    const yy = Math.round(y(t)) + 0.5;
+    const isBase = isM && t === 100;
+    if (!isBase) h += `<line x1="${pad.l}" x2="${W - pad.r + 8}" y1="${yy}" y2="${yy}" stroke="${grid}" stroke-width="1"/>`;
+    h += `<text class="axis-label" x="${W - pad.r + 14}" y="${yy + 4}">${isM ? t : t + '%'}</text>`;
+  });
+  if (isM){
+    const yy = Math.round(y(100)) + 0.5;
+    h += `<line x1="${pad.l}" x2="${W - pad.r + 8}" y1="${yy}" y2="${yy}" stroke="${ref}" stroke-width="1" stroke-dasharray="3 4"/>`;
+    if (!ticks.includes(100)) h += `<text class="axis-label" x="${W - pad.r + 14}" y="${yy + 4}">100</text>`;
+  }
+  // x labels: ~5 evenly spaced
+  const xl = N <= 8 && W >= 500 ? N : Math.min(N, W < 500 ? 3 : 5);
+  for (let k = 0; k < xl; k++){
+    const i = Math.round(k * (N - 1) / (xl - 1 || 1));
+    const anchor = k === 0 ? 'start' : k === xl - 1 ? 'end' : 'middle';
+    const xx = isM ? x(i) : (k === 0 ? pad.l : k === xl-1 ? pad.l + iw : x(i));
+    h += `<text class="axis-label" x="${xx}" y="${H - 6}" text-anchor="${anchor}">${fmt(v.dates[i])}</text>`;
+  }
+
+  if (isM){
+    const pts = vals.map((val, i) => [x(i), y(val)]);
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    const area = line + ` L ${pts[N-1][0].toFixed(1)} ${pad.t + ih} L ${pts[0][0].toFixed(1)} ${pad.t + ih} Z`;
+    h += `<path d="${area}" fill="${css('--pg-chart-area')}"/>`;
+    h += `<path d="${line}" fill="none" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const e = pts[N-1];
+    h += `<circle cx="${e[0]}" cy="${e[1]}" r="6" fill="${surf}"/><circle cx="${e[0]}" cy="${e[1]}" r="4" fill="${ink}"/>`;
+  } else {
+    const band = iw / N, bw = Math.max(2, Math.min(18, band - 2));
+    vals.forEach((s, i) => {
+      const cx = x(i), top = y(s), bot = pad.t + ih, rr = Math.min(4, bw/2);
+      const col = css('--pg-' + statusOf(s));
+      if (state.hover === i) h += `<rect x="${cx - band/2}" y="${pad.t}" width="${band}" height="${ih}" rx="${Math.min(6, band/2)}" fill="${css('--pg-surface-sunken')}"/>`;
+      h += `<path d="M${cx-bw/2} ${bot} V${top+rr} Q${cx-bw/2} ${top} ${cx-bw/2+rr} ${top} H${cx+bw/2-rr} Q${cx+bw/2} ${top} ${cx+bw/2} ${top+rr} V${bot} Z" fill="${col}"/>`;
+    });
+    h += `<line x1="${pad.l}" x2="${W - pad.r + 8}" y1="${pad.t + ih + 0.5}" y2="${pad.t + ih + 0.5}" stroke="${css('--pg-border-strong')}"/>`;
+  }
+
+  // crosshair
+  const hi_ = state.hover;
+  const tip = document.getElementById('tip');
+  if (hi_ != null){
+    const cx = x(hi_);
+    if (isM){
+      h += `<line x1="${cx}" x2="${cx}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${css('--pg-border-strong')}" stroke-width="1"/>`;
+      const cy = y(vals[hi_]);
+      h += `<circle cx="${cx}" cy="${cy}" r="7" fill="${surf}"/><circle cx="${cx}" cy="${cy}" r="4.5" fill="${ink}"/>`;
+    }
+    const s = v.scores[hi_], st = statusOf(s);
+    tip.innerHTML = `<div class="t-date">${v.label === 'week' ? 'Week of ' : ''}${fmt(v.dates[hi_])}</div>
+      <div class="t-row"><span>Momentum</span><b>${v.m[hi_].toFixed(1)}</b></div>
+      <div class="t-row"><span><span class="t-dot" style="background:${css('--pg-' + st)}"></span>Score</span><b>${s}%</b></div>`;
+    const tw = tip.offsetWidth || 150, th = tip.offsetHeight || 70;
+    const py = isM ? y(vals[hi_]) : y(v.scores[hi_]);
+    tip.style.left = Math.max(tw/2, Math.min(W - pad.r - tw/2 + 8, cx)) + 'px';
+    tip.style.top = (py - th - 16 >= -4 ? py - th - 16 : py + 18) + 'px';
+    tip.style.opacity = 1; tip.style.visibility = 'visible';
+  } else { tip.style.opacity = 0; tip.style.visibility = 'hidden'; }
+
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = h;
+
+  // headline
+  const num = document.getElementById('hero-num'), dl = document.getElementById('delta'), sub = document.getElementById('hero-sub');
+  let d, unit = '';
+  if (isM){
+    const last = vals[N-1]; d = last - 100;
+    num.innerHTML = last.toFixed(1);
+    sub.textContent = `Indexed to 100 on ${fmt(v.dates[0])} · weighted across 6 goals`;
+  } else {
+    const half = Math.floor(N/2);
+    const avg = a => a.reduce((p,c)=>p+c,0)/a.length;
+    const cur = avg(vals.slice(half)), prev = avg(vals.slice(0, half));
+    d = cur - prev; unit = ' pts';
+    num.innerHTML = Math.round(cur) + '<small>%</small>';
+    sub.textContent = `Average weighted completion · vs. prior ${N - half} ${v.label}s`;
+  }
+  const r = Math.round(d*10)/10;
+  const cls = r >= 0.5 ? 'up' : r <= -0.5 ? 'down' : 'flat';
+  const word = cls === 'up' ? 'Climbing' : cls === 'down' ? 'Slipping' : 'Steady';
+  const arrow = cls === 'up' ? '<path d="M5 2.5v6M2.5 5 5 2.5 7.5 5"/>' : cls === 'down' ? '<path d="M5 7.5v-6M2.5 5 5 7.5 7.5 5"/>' : '<path d="M2 5h6"/>';
+  dl.className = 'delta ' + cls;
+  dl.innerHTML = `<span class="ic"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${arrow}</svg></span><b class="num">${(r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1)}${unit}</b><span>${word}</span>`;
+  document.getElementById('hero-title').textContent = (isM ? 'Momentum Index' : 'Period Score') + ` over the last ${state.days === 180 ? 'all time' : state.days + ' days'}`;
+
+  document.getElementById('legend').innerHTML = isM
+    ? `<span><i class="sl"></i>Momentum Index</span><span><i class="ln"></i>100 = start of period</span>`
+    : `<span><i style="background:var(--pg-done)"></i>80–100% Done-level</span><span><i style="background:var(--pg-semi)"></i>50–79% Steady</span><span><i style="background:var(--pg-miss)"></i>Below 50% Slipping</span>`;
+  renderSide();
+}
+
+/* ---------- interaction ---------- */
+function bindSeg(id, key, attr, cast){
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...e.currentTarget.children].forEach(c => c.setAttribute('aria-pressed', c === b));
+    state[key] = cast(b.dataset[attr]); state.hover = null; render(); pin();
+  });
+}
+bindSeg('metric', 'metric', 'm', String);
+bindSeg('tf', 'days', 'd', Number);
+bindSeg('cad', 'cad', 'c', String);
+const chartEl = document.getElementById('chart');
+chartEl.addEventListener('pointermove', e => {
+  const rect = chartEl.getBoundingClientRect();
+  const N = view().dates.length, iw = rect.width - 48;
+  const t = (e.clientX - rect.left - 4) / iw;
+  const i = state.metric === 'momentum' ? Math.round(t * (N - 1)) : Math.floor(t * N);
+  state.hover = Math.max(0, Math.min(N - 1, i)); render();
+});
+chartEl.addEventListener('pointerleave', () => { pin(); });
+function pin(){ const N = view().dates.length; state.hover = innerWidth > 640 ? Math.round(N * 0.7) : null; render(); }
+
+/* ---------- goals ---------- */
+const GOALS = [
+  { t: 'Deep work · 3 hours',       c: 'Daily',   w: 9, v: 'done', s: '12-day streak' },
+  { t: 'Strength training',         c: 'Daily',   w: 6, v: 'semi', s: '45 of 60 min' },
+  { t: 'Read 30 pages',             c: 'Daily',   w: 3, v: 'done', s: '6-day streak' },
+  { t: 'No added sugar',            c: 'Daily',   w: 2, v: 'miss', s: 'Missed 1 of 7' },
+  { t: 'Weekly review & plan',      c: 'Weekly',  w: 6, v: null,   s: 'Due Sun' },
+  { t: 'Ship portfolio milestone',  c: 'Monthly', w: 8, v: 'done', s: '18 days left' },
+];
+const ICON = {
+  done: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.2 4.1 7.2 8 3"/></svg>',
+  semi: '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 1.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg>',
+  miss: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M2.8 2.8l4.4 4.4M7.2 2.8 2.8 7.2"/></svg>',
+};
+function renderGoals(){
+  const ul = document.getElementById('goals');
+  ul.innerHTML = GOALS.map((g, gi) => `
+    <li class="goal">
+      <span class="wpill${g.w >= 8 ? ' hi' : ''}" title="Weight ${g.w} of 10">W${g.w}</span>
+      <div style="min-width:0">
+        <div class="goal-title">${g.t}</div>
+        <div class="goal-meta"><span>${g.c}</span><span class="sep"></span><span>${g.s}</span></div>
+      </div>
+      <div class="tri" role="radiogroup" aria-label="Status for ${g.t}">
+        ${['done','semi','miss'].map(k => `<button data-g="${gi}" data-v="${k}" aria-pressed="${g.v === k}"><span class="ic">${ICON[k]}</span>${k === 'done' ? 'Done' : k === 'semi' ? 'Semi' : 'Miss'}</button>`).join('')}
+      </div>
+    </li>`).join('');
+}
+document.getElementById('goals').addEventListener('click', e => {
+  const b = e.target.closest('button[data-g]'); if (!b) return;
+  const g = GOALS[+b.dataset.g]; g.v = g.v === b.dataset.v ? null : b.dataset.v;
+  renderGoals(); renderSide();
+});
+
+function renderSide(){
+  const tot = GOALS.reduce((a, g) => a + g.w, 0);
+  const sum = k => GOALS.filter(g => g.v === k).reduce((a, g) => a + g.w, 0);
+  const d = sum('done'), s = sum('semi'), m = sum('miss'), open = tot - d - s - m;
+  const score = Math.round((d + s * 0.5) / tot * 100);
+  document.getElementById('today-num').innerHTML = score + '<small>%</small>';
+  document.getElementById('goals-meta').textContent = `${GOALS.filter(g => g.v).length} of ${GOALS.length} logged`;
+  const seg = (w, c) => w ? `<i style="flex:${w};background:${c}"></i>` : '';
+  document.getElementById('stack').innerHTML = seg(d, 'var(--pg-done)') + seg(s, 'var(--pg-semi)') + seg(m, 'var(--pg-miss)') + seg(open, 'transparent');
+  document.getElementById('kv').innerHTML = [
+    ['Done', d, 'var(--pg-done)'], ['Semi · half credit', s, 'var(--pg-semi)'], ['Missed', m, 'var(--pg-miss)'], ['Not logged', open, 'var(--pg-border-strong)']
+  ].map(([l, w, c]) => `<li><span><i class="dot" style="background:${c}"></i>${l}</span><b>${w} <span style="color:var(--pg-ink-3);font-weight:500">/ ${tot} wt</span></b></li>`).join('');
+  const prior = [64, 81, 52, 44, 77, 86], wk = [...prior, score];
+  const avg = Math.round(prior.reduce((a, b) => a + b, 0) / prior.length), dd = score - avg;
+  const tr = document.getElementById('today-trend');
+  tr.className = 'trend num ' + (dd >= 1 ? 'good' : dd <= -1 ? 'bad' : 'flat');
+  tr.textContent = (dd >= 1 ? '▲ ' : dd <= -1 ? '▼ ' : '● ') + Math.abs(dd) + (Math.abs(dd) === 1 ? ' pt' : ' pts') + ' vs 6-day avg';
+  document.getElementById('wk-avg').textContent = 'avg ' + Math.round(wk.reduce((a, b) => a + b, 0) / 7) + '%';
+  document.getElementById('week').innerHTML = wk.map((v, i) =>
+    `<i title="${v}%" style="height:${Math.max(6, v * 0.72)}px;background:var(--pg-${statusOf(v)})"></i>`).join('');
+}
+
+/* ---------- nutrition ---------- */
+let water = 6;
+function renderWater(){ document.getElementById('water').innerHTML = Array.from({length: 8}, (_, i) => `<i class="${i < water ? 'on' : ''}"></i>`).join(''); }
+function addWater(){ water = Math.min(8, water + 1); renderWater(); }
+function renderMeals(){
+  const M = [['Breakfast', 420, 'Oats, berries, whey'], ['Lunch', 540, 'Chicken rice bowl'], ['Dinner', 0], ['Snack', 0]];
+  document.getElementById('meals').innerHTML = M.map(([n, k, d]) => `
+    <div class="meal${k ? '' : ' empty'}">
+      <div style="min-width:0"><div class="meal-name">${n}</div><div class="meal-kcal">${k ? k + ' kcal<span class="meal-desc"> · ' + d + '</span>' : 'Nothing logged'}</div></div>
+      <button class="add" aria-label="Add to ${n}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>
+    </div>`).join('');
+}
+function renderSpark(){
+  const el = document.getElementById('wspark'); const W = el.clientWidth || 200, H = 44;
+  const w = [80.1, 79.8, 80.0, 79.6, 79.9, 79.4, 79.5, 79.2, 79.3, 78.9, 79.1, 78.7, 78.8, 78.4];
+  const ma = w.map((_, i) => { const a = w.slice(Math.max(0, i - 6), i + 1); return a.reduce((p, c) => p + c, 0) / a.length; });
+  const lo = 78.2, hi = 80.3, x = i => 4 + i / (w.length - 1) * (W - 8), y = v => 4 + (hi - v) / (hi - lo) * (H - 8);
+  const p = a => a.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
+  el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  el.innerHTML = w.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="1.75" fill="${css('--pg-chart-muted')}"/>`).join('') +
+    `<path d="${p(ma)}" fill="none" stroke="${css('--pg-chart-line')}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<circle cx="${x(w.length-1)}" cy="${y(ma[ma.length-1])}" r="5.5" fill="${css('--pg-surface')}"/><circle cx="${x(w.length-1)}" cy="${y(ma[ma.length-1])}" r="3.5" fill="${css('--pg-chart-line')}"/>`;
+}
+
+/* deep-link for reviews: #score, #7d / #90d / #all, #daily … */
+(function(){
+  const h = location.hash.slice(1).split(/[,&]/);
+  const press = (id, sel) => { const g = document.getElementById(id), t = g.querySelector(sel); if (!t) return; [...g.children].forEach(c => c.setAttribute('aria-pressed', c === t)); };
+  if (h.includes('score')) { state.metric = 'score'; press('metric', '[data-m="score"]'); }
+  const tf = { '7d': 7, '30d': 30, '90d': 90, 'all': 180 }; h.forEach(k => { if (tf[k]) { state.days = tf[k]; press('tf', `[data-d="${tf[k]}"]`); } });
+  ['daily', 'weekly', 'monthly'].forEach(c => { if (h.includes(c)) { state.cad = c; press('cad', `[data-c="${c}"]`); } });
+})();
+renderGoals(); renderWater(); renderMeals();
+const _render = render;
+render = function(){ _render(); renderSpark(); };
+pin();
+addEventListener('resize', () => render());
+document.fonts && document.fonts.ready.then(() => render());
+requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('preload')));
+</script>
+</body>
+</html>
