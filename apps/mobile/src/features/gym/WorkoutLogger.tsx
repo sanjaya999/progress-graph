@@ -85,6 +85,7 @@ export function WorkoutLogger({
       active = false;
     };
     // The draft is read once; later unit changes are converted below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

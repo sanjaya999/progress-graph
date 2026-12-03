@@ -135,6 +135,7 @@ export function useResource<T>(key: string, load: () => Promise<T>): Resource<T>
     useCallback(() => {
       reload();
       // `key` is the reload trigger; `reload` reads the latest loader through a ref.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, reload]),
   );
 

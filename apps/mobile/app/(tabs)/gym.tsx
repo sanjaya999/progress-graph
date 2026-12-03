@@ -143,11 +143,13 @@ function Gym() {
   const data = useLatest(analytics.data);
   const recent = workouts.data?.workouts;
 
+  const { reload: reloadAnalytics } = analytics;
+  const { reload: reloadWorkouts } = workouts;
   const changed = useCallback(() => {
-    analytics.reload();
-    workouts.reload();
+    reloadAnalytics();
+    reloadWorkouts();
     setVersion((value) => value + 1);
-  }, [analytics.reload, workouts.reload]);
+  }, [reloadAnalytics, reloadWorkouts]);
 
   const weeks = data?.weeklyVolume ?? [];
   const week = weekIndex === null ? weeks.at(-1) : weeks[weekIndex];

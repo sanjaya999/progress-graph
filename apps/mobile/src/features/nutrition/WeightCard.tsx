@@ -33,7 +33,9 @@ export function WeightCard({
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => setInput(entry ? formatAmount(entry.weightKg) : ''), [entry?.id, entry?.weightKg, dateKey]);
+  const entryId = entry?.id;
+  const weightKg = entry?.weightKg;
+  useEffect(() => setInput(weightKg === undefined ? '' : formatAmount(weightKg)), [entryId, weightKg, dateKey]);
 
   const series = history.data?.series ?? [];
   const latest = series.at(-1);

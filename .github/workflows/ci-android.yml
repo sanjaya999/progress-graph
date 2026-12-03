@@ -8,6 +8,7 @@ on:
       - 'apps/mobile/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
+      - 'eslint.config.mjs'
       - '.github/workflows/ci-android.yml'
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - 'apps/mobile/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
+      - 'eslint.config.mjs'
       - '.github/workflows/ci-android.yml'
 
 concurrency:
@@ -43,6 +45,11 @@ jobs:
         run: |
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/mobile typecheck
+
+      - name: Lint core and mobile
+        run: |
+          pnpm --filter @progress-graph/core lint
+          pnpm --filter @progress-graph/mobile lint
 
       - name: Run mobile offline & cache unit tests
         run: pnpm --filter @progress-graph/mobile test

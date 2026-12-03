@@ -28,6 +28,7 @@ export function GoalChecklist({
 }) {
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot statuses only when layoutKey changes
   const answered = useMemo(() => new Set(statuses.keys()), [layoutKey]);
   const plan = planGoalList(goals, answered, expanded);
   const open = goals.filter((goal) => !statuses.has(goal.id)).length;

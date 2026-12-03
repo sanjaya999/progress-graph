@@ -10,5 +10,14 @@
     "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint",
     "db:push": "pnpm --filter ./apps/web --fail-if-no-match db:push"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@next/eslint-plugin-next": "^16.4.6",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0"
   }
 }
