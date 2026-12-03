@@ -1,0 +1,53 @@
+name: Web CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/web/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-web.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/web/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-web.yml'
+
+concurrency:
+  group: ci-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-verify:
+    name: Core & Web Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck core and web
+        run: |
+          pnpm --filter @progress-graph/core typecheck
+          pnpm --filter @progress-graph/web typecheck
+
+      - name: Run core and web unit tests
+        run: |
+          pnpm --filter @progress-graph/core test
+          pnpm --filter @progress-graph/web test
+
+      - name: Verify Next.js production build
+        run: pnpm --filter @progress-graph/web build

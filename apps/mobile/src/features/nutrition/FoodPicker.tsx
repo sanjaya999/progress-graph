@@ -116,7 +116,7 @@ export function FoodPicker({
     apply(next);
     api.nutrition.updateFood(food.id, { isFavorite: next }).catch((error) => {
       apply(!next);
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     });
   };
 

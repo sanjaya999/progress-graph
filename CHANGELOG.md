@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-03
+### Added
+- **Gym Weight & Reps Sliders (Web + Android + iOS)**: Smooth one-handed sliders in the Gym workout logger (`2.5 kg` / `5 lb` weight steps with auto-expanding max, `1–30` reps, fine `-`/`+` nudge buttons, and tap-to-type override).
+- **Full iOS Expo Support**: Enabled `platforms: ['android', 'ios']` with `com.sanjaya.progressgraph` bundle ID, clean `Platform.OS === 'android'` guards for Android widgets and `.apk` updater, iOS `Info.plist` version fallback, and iOS error alerts.
+- **iOS Setup & Expo Go QR Guide**: Added `docs/IOS_GUIDE.md` covering Expo Go QR code scanning, Safari Home Screen install, TestFlight/EAS, and AltStore unsigned `.ipa`.
+- **Dedicated Per-Platform CI Workflows**: Split CI into separate `Web CI`, `Android CI`, and `iOS CI` PR/push checks plus `ios-ipa-release.yml`.
+
 ## [1.1.0] - 2026-12-03
 ### Added
 - **Collections (Groups)**: Group goals into dedicated collections (e.g. *IELTS 20-Day Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.

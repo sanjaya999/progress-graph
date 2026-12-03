@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://progress-graph.vercel.app"><strong>Live Web App</strong></a> ·
   <a href="https://github.com/sanjaya999/progress-graph/releases/latest"><strong>Download Android APK</strong></a> ·
+  <a href="./docs/IOS_GUIDE.md"><strong>iOS Setup (Expo QR &amp; IPA)</strong></a> ·
   <a href="./CHANGELOG.md"><strong>Changelog</strong></a> ·
   <a href="./VERSIONING.md"><strong>Versioning</strong></a>
 </p>

@@ -114,7 +114,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           if (owner !== session.current) return;
           haptics.error();
-          toast(errorMessage(error));
+          toast(errorMessage(error), { alert: true });
         }
         pending.current.shift();
         publish();
