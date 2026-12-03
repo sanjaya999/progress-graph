@@ -73,8 +73,8 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             APP_VER="${TAG_NAME#v}"
           else
-            TAG_NAME="android-v1.0.${GITHUB_RUN_NUMBER}"
-            APP_VER="1.0.${GITHUB_RUN_NUMBER}"
+            TAG_NAME="android-v1.1.${GITHUB_RUN_NUMBER}"
+            APP_VER="1.1.${GITHUB_RUN_NUMBER}"
           fi
           echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
@@ -89,7 +89,7 @@ jobs:
           EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
         run: npx expo prebuild --platform android --clean
 
-      - name: Configure Android Release Signing
+      - name: Configure & Verify Android Release Signing
         working-directory: apps/mobile/android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -97,35 +97,42 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.keystore
-            {
-              echo ""
-              echo "MYAPP_UPLOAD_STORE_FILE=release.keystore"
-              echo "MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS:-progressgraph}"
-              echo "MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
-              echo "MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-            } >> gradle.properties
-            node -e '
-              const fs = require("fs");
-              const p = "app/build.gradle";
-              let content = fs.readFileSync(p, "utf8");
-              if (!content.includes("MYAPP_UPLOAD_STORE_FILE")) {
-                content = content.replace(
-                  /signingConfigs\s*\{/,
-                  `signingConfigs {\n        release {\n            if (project.hasProperty("MYAPP_UPLOAD_STORE_FILE")) {\n                storeFile file(MYAPP_UPLOAD_STORE_FILE)\n                storePassword MYAPP_UPLOAD_STORE_PASSWORD\n                keyAlias MYAPP_UPLOAD_KEY_ALIAS\n                keyPassword MYAPP_UPLOAD_KEY_PASSWORD\n            }\n        }`
-                );
-                content = content.replace(
-                  /(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
-                  "$1signingConfig signingConfigs.release"
-                );
-                fs.writeFileSync(p, content);
-              }
-            '
-            echo "Configured dedicated release keystore signing."
-          else
-            echo "No ANDROID_KEYSTORE_BASE64 secret found; using Expo default signing."
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "ERROR: All four Android release signing secrets are required."
+            exit 1
           fi
+
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.keystore
+          keytool -list -keystore app/release.keystore -storetype PKCS12 \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "Verified PKCS12 release keystore and alias."
+
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = "app/build.gradle";
+          const source = fs.readFileSync(path, "utf8");
+          const configs = /^    signingConfigs \{$/gm;
+          const release = /^(        release \{\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*signingConfig[ \t]+)signingConfigs\.debug[ \t]*$/gm;
+
+          if ([...source.matchAll(configs)].length !== 1 ||
+              [...source.matchAll(release)].length !== 1) {
+            throw new Error("Unexpected Expo signing blocks in app/build.gradle");
+          }
+
+          const patched = source
+            .replace(release, "$1signingConfigs.release")
+            .replace(configs, `$&
+                  release {
+                      storeType "PKCS12"
+                      storeFile file(MYAPP_UPLOAD_STORE_FILE)
+                      storePassword MYAPP_UPLOAD_STORE_PASSWORD
+                      keyAlias MYAPP_UPLOAD_KEY_ALIAS
+                      keyPassword MYAPP_UPLOAD_KEY_PASSWORD
+                  }`);
+          fs.writeFileSync(path, patched);
+          NODE
+          echo "Patched app/build.gradle for release PKCS12 signing."
 
       - name: Build Release APK with Gradle
         working-directory: apps/mobile/android
@@ -134,16 +141,28 @@ jobs:
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
           EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE: release.keystore
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Locate & Name APK
+      - name: Verify APK Signature & Locate Output
         id: apk
         run: |
+          set -euo pipefail
           APK_PATH=$(find apps/mobile/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
             echo "No release APK found!"
+            exit 1
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_PATH")
+          echo "$CERT_INFO"
+          if echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
+            echo "ERROR: APK is still signed with Android Debug key!"
             exit 1
           fi
           TAG_NAME="${{ steps.ver.outputs.tag }}"
