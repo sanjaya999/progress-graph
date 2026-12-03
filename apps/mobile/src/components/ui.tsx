@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Easing,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -21,7 +20,7 @@ import {
 import type { LayoutChangeEvent, StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DRAWER_CLOSE_MS, DRAWER_OPEN_MS, stepDrawer } from '../lib/drawer';
+import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, stepDrawer } from '../lib/drawer';
 import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
@@ -465,14 +464,22 @@ export function useDrawerMotion(visible: boolean): DrawerMotion {
   const slide = useCallback(
     (motion: 'in' | 'out', done?: () => void) => {
       const opening = motion === 'in';
-      const timing = {
-        duration: opening ? DRAWER_OPEN_MS : DRAWER_CLOSE_MS,
-        easing: opening ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
-        useNativeDriver: true,
-      };
+      const spring = opening ? DRAWER_OPEN_SPRING : DRAWER_CLOSE_SPRING;
       Animated.parallel([
-        Animated.timing(opacity, { ...timing, toValue: opening ? 1 : 0 }),
-        Animated.timing(translateY, { ...timing, toValue: opening ? 0 : (sheetHeight.current ?? windowHeightRef.current) }),
+        Animated.spring(opacity, {
+          ...spring,
+          toValue: opening ? 1 : 0,
+          restDisplacementThreshold: 0.005,
+          restSpeedThreshold: 0.005,
+          useNativeDriver: true,
+        }),
+        Animated.spring(translateY, {
+          ...spring,
+          toValue: opening ? 0 : (sheetHeight.current ?? windowHeightRef.current),
+          restDisplacementThreshold: 0.5,
+          restSpeedThreshold: 0.5,
+          useNativeDriver: true,
+        }),
       ]).start(({ finished }) => {
         if (finished) done?.();
       });

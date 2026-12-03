@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - staging
     paths:
       - 'apps/mobile/**'
       - 'packages/core/**'
@@ -69,21 +70,41 @@ jobs:
       - name: Resolve Version Metadata
         id: ver
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ "${GITHUB_REF_NAME}" == "staging" ]]; then
+            VARIANT="staging"
+            TAG_NAME="android-staging-v1.1.${GITHUB_RUN_NUMBER}"
+            APP_VER="1.1.${GITHUB_RUN_NUMBER}-staging"
+            PRERELEASE="true"
+            MAKE_LATEST="false"
+            RELEASE_NAME="Progress Graph Staging (${TAG_NAME})"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VARIANT="production"
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             APP_VER="${TAG_NAME#v}"
+            PRERELEASE="false"
+            MAKE_LATEST="true"
+            RELEASE_NAME="Progress Graph Android (${TAG_NAME})"
           else
+            VARIANT="production"
             TAG_NAME="android-v1.1.${GITHUB_RUN_NUMBER}"
             APP_VER="1.1.${GITHUB_RUN_NUMBER}"
+            PRERELEASE="false"
+            MAKE_LATEST="true"
+            RELEASE_NAME="Progress Graph Android (${TAG_NAME})"
           fi
+          echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "make_latest=${MAKE_LATEST}" >> "$GITHUB_OUTPUT"
+          echo "release_name=${RELEASE_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Expo Prebuild (Android)
         working-directory: apps/mobile
         env:
           CI: '1'
+          APP_VARIANT: ${{ steps.ver.outputs.variant }}
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
           EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
@@ -138,6 +159,7 @@ jobs:
         working-directory: apps/mobile/android
         env:
           NODE_ENV: production
+          APP_VARIANT: ${{ steps.ver.outputs.variant }}
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
           EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
@@ -167,16 +189,21 @@ jobs:
           fi
           TAG_NAME="${{ steps.ver.outputs.tag }}"
           OUT_NAME="progress-graph-${TAG_NAME}.apk"
+          LATEST_NAME="progress-graph-latest.apk"
+          if [[ "${{ steps.ver.outputs.variant }}" == "staging" ]]; then
+            LATEST_NAME="progress-graph-staging-latest.apk"
+          fi
           cp "$APK_PATH" "$OUT_NAME"
-          cp "$APK_PATH" "progress-graph-latest.apk"
+          cp "$APK_PATH" "$LATEST_NAME"
           echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "file=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "latest_file=${LATEST_NAME}" >> "$GITHUB_OUTPUT"
           ls -lh "$OUT_NAME"
 
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: progress-graph-android-apk
+          name: progress-graph-${{ steps.ver.outputs.variant }}-android-apk
           path: ${{ steps.apk.outputs.file }}
           retention-days: 30
 
@@ -196,11 +223,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
-          name: "Progress Graph Android (${{ steps.apk.outputs.tag }})"
+          name: ${{ steps.ver.outputs.release_name }}
           body_path: release-notes.md
+          prerelease: ${{ steps.ver.outputs.prerelease }}
           files: |
             ${{ steps.apk.outputs.file }}
-            progress-graph-latest.apk
-          make_latest: true
+            ${{ steps.apk.outputs.latest_file }}
+          make_latest: ${{ steps.ver.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

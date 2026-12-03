@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DRAWER_CLOSE_MS, DRAWER_OPEN_MS, stepDrawer } from '../drawer.ts';
+import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, stepDrawer } from '../drawer.ts';
 import type { DrawerEvent, DrawerPhase } from '../drawer.ts';
 
 function run(start: DrawerPhase, events: DrawerEvent[]) {
@@ -38,7 +38,11 @@ test('a stale settle after reopening leaves the drawer open', () => {
   assert.deepEqual(run('open', ['dismiss', 'show', 'settled']), { phase: 'open', motions: ['out', 'in'] });
 });
 
-test('opening eases in over 360-400ms and closing takes 250-280ms', () => {
-  assert.ok(DRAWER_OPEN_MS >= 360 && DRAWER_OPEN_MS <= 400);
-  assert.ok(DRAWER_CLOSE_MS >= 250 && DRAWER_CLOSE_MS <= 280);
+test('open and close use critically damped zero-bounce springs, closing faster than opening', () => {
+  for (const spring of [DRAWER_OPEN_SPRING, DRAWER_CLOSE_SPRING]) {
+    assert.equal(spring.overshootClamping, true);
+    const zeta = spring.damping / (2 * Math.sqrt(spring.stiffness * spring.mass));
+    assert.ok(zeta >= 0.95 && zeta <= 1.15, `expected near-critical damping, got ${zeta}`);
+  }
+  assert.ok(DRAWER_CLOSE_SPRING.stiffness > DRAWER_OPEN_SPRING.stiffness);
 });

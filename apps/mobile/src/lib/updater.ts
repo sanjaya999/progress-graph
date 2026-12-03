@@ -17,8 +17,11 @@ export interface LatestRelease {
   releaseUrl?: string;
 }
 
-/** iOS can't install an APK, so there is nothing to check for or download there. */
-export const canSelfUpdate = Platform.OS === 'android';
+/** True when built from the `staging` branch (`com.sanjaya.progressgraph.staging`). */
+export const isStagingBuild = Constants.expoConfig?.extra?.appVariant === 'staging';
+
+/** iOS can't install an APK, and staging builds have a separate package ID from production releases. */
+export const canSelfUpdate = Platform.OS === 'android' && !isStagingBuild;
 
 export interface UpdateCheck {
   hasUpdate: boolean;
