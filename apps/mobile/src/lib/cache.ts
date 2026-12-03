@@ -3,6 +3,9 @@
  * and offline. Entries belong to one account on one server, and the cache is
  * bounded by entry count and size, evicting the least recently used.
  *
+ * Entries read or written this session are also kept in memory, so a screen
+ * that remounts or switches back to a key renders it in the same frame.
+ *
  * Every failure is swallowed: a cache is a convenience and must never break a
  * screen. Each entry also records its scope, so one account can never read
  * another's data even if clearing storage failed.
@@ -51,6 +54,8 @@ export function cacheScope(userId: string, apiUrl: string): string {
 export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = DEFAULT_LIMITS) {
   let loaded: Promise<void> | null = null;
   let index: Index = { scope: null, records: [] };
+  /** Values of the current scope seen this session. */
+  const memory = new Map<string, CachedValue<unknown>>();
   // Index changes are serialized so concurrent writers can't drop each other's records.
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -82,6 +87,7 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
         if (index.scope === scope) return;
         const removed = index.records.map((record) => record.key);
         index = { scope, records: [] };
+        memory.clear();
         await persist(removed);
       }).then(() => undefined);
     },
@@ -97,10 +103,17 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
         // Recency is persisted with the next write.
         const at = index.records.findIndex((record) => record.key === key);
         if (at >= 0) index.records.push(...index.records.splice(at, 1));
-        return { data: entry.data, syncedAt: entry.syncedAt };
+        const value = { data: entry.data, syncedAt: entry.syncedAt };
+        memory.set(key, value);
+        return value;
       } catch {
         return null;
       }
+    },
+
+    /** The value for `key` if this session has already read or written it. */
+    peek<T>(key: string): CachedValue<T> | null {
+      return index.scope === null ? null : ((memory.get(key) as CachedValue<T> | undefined) ?? null);
     },
 
     set<T>(key: string, value: CachedValue<T>): Promise<void> {
@@ -113,6 +126,7 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
         if (raw.length <= limits.maxBytes) {
           await store.setItem(entryKey(key), raw);
           records.push({ key, bytes: raw.length });
+          memory.set(key, value);
         } else {
           removed.push(key);
         }
@@ -123,6 +137,7 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
           removed.push(evicted.key);
         }
         index = { scope, records };
+        removed.forEach((gone) => memory.delete(gone));
         await persist(removed);
       }).then(() => undefined);
     },

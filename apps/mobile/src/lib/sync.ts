@@ -6,19 +6,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { refreshWidgets } from '../widgets/refreshWidgets';
+import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, getApiUrl, onReachability } from './api';
 import { cacheScope, createReadCache } from './cache';
 import { createOutbox, deliver } from './outbox';
-import type { OutboxStatus } from './outbox';
+import type { OutboxOp, OutboxStatus } from './outbox';
 import { STORAGE_KEYS } from './storage';
 
 export const readCache = createReadCache(AsyncStorage);
 
-const invalidationListeners = new Set<() => void>();
+const invalidationListeners = new Set<(ops: readonly OutboxOp[]) => void>();
 
-/** Called when server data may have changed under every mounted resource. */
-export function subscribeInvalidation(listener: () => void): () => void {
+/** Called with the ops the server just settled; each resource checks whether they touch it. */
+export function subscribeInvalidation(listener: (ops: readonly OutboxOp[]) => void): () => void {
   invalidationListeners.add(listener);
   return () => invalidationListeners.delete(listener);
 }
@@ -36,9 +36,10 @@ export const outbox = createOutbox({
     }, delayMs);
     return () => clearTimeout(timer);
   },
-  onSettled: () => {
-    invalidationListeners.forEach((listener) => listener());
-    refreshWidgets();
+  onSettled: (ops) => {
+    invalidationListeners.forEach((listener) => listener(ops));
+    // Coalesces a burst of taps into one widget redraw.
+    scheduleWidgetRefresh();
   },
 });
 

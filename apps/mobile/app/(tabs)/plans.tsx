@@ -24,6 +24,7 @@ import { GoalEditor } from '../../src/features/GoalEditor';
 import { WeightBadge } from '../../src/features/GoalCheckInRow';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
+import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
@@ -188,6 +189,14 @@ export default function Plans() {
           onSaved={() => {
             goals.reload();
             collections.reload();
+          }}
+          applyLocally={(goalId, patch) => {
+            let before: ServerGoal[] | undefined;
+            goals.mutate((current) => {
+              before = current.list;
+              return { ...current, list: patchGoals(current.list, goalId, patch) };
+            });
+            return () => goals.mutate((current) => (before ? { ...current, list: before } : current));
           }}
         />
       ) : null}

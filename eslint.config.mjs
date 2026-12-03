@@ -80,10 +80,9 @@ export default tseslint.config(
   },
   {
     files: ['apps/mobile/**/*.{ts,tsx}'],
-    // tokens.ts defines the scale and theme.tsx the one shared shadow. Widgets render
-    // through react-native-android-widget, outside the app's tokens. profile.tsx is
-    // being rewritten on a parallel branch; drop it from this list once it uses RADIUS.
-    ignores: ['apps/mobile/src/lib/tokens.ts', 'apps/mobile/src/lib/theme.tsx', 'apps/mobile/src/widgets/**', 'apps/mobile/app/profile.tsx'],
+    // tokens.ts defines the scale. Widgets render through react-native-android-widget,
+    // outside the app's tokens.
+    ignores: ['apps/mobile/src/lib/tokens.ts', 'apps/mobile/src/widgets/**'],
     rules: {
       'no-restricted-syntax': [
         'error',

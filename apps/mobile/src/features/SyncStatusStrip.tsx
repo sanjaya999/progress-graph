@@ -1,8 +1,12 @@
-/** One hairline line about changes not yet on the server. Hidden while online and fully synced. */
+/**
+ * One line about changes not yet on the server, floating above the bottom of the
+ * screen so it never moves the content under the user's thumb. Hidden while
+ * online and fully synced.
+ */
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Alert, Animated, Pressable } from 'react-native';
 
-import { Divider, Row, T } from '../components/ui';
+import { Row, T } from '../components/ui';
 import { errorMessage } from '../lib/api';
 import { formatAmount, shortDate } from '../lib/format';
 import { toast } from '../lib/haptics';
@@ -11,7 +15,10 @@ import { outbox, useSyncStatus } from '../lib/sync';
 import { QUIET_NOTICE_DELAY_MS, changeCount, syncNotice } from '../lib/syncNotice';
 import type { SyncAction, SyncNotice } from '../lib/syncNotice';
 import { useTheme } from '../lib/theme';
-import { GUTTER } from '../lib/tokens';
+import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
+
+/** Critically damped: settles without overshoot on every 120Hz frame. */
+const ENTER_SPRING = { stiffness: 400, damping: 40, mass: 1 };
 
 function describe(op: OutboxOp): string {
   switch (op.kind) {
@@ -25,6 +32,8 @@ function describe(op: OutboxOp): string {
       return `Undo water ${op.amountMl} ml on ${shortDate(op.dateKey)}`;
     case 'nutrition.add':
       return `${op.name} on ${shortDate(op.dateKey)}`;
+    case 'nutrition.remove':
+      return `Delete ${op.name} on ${shortDate(op.dateKey)}`;
     case 'weight.save':
       return `Weigh-in ${formatAmount(op.weightKg)} kg on ${shortDate(op.dateKey)}`;
     case 'note.save':
@@ -55,12 +64,24 @@ function useSteadyNotice(notice: SyncNotice | null): SyncNotice | null {
   return revealed ? notice : null;
 }
 
+/** Rises into place once, when the strip first appears. */
+function useEnterMotion(): Animated.Value {
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.spring(enter, { ...ENTER_SPRING, toValue: 1, useNativeDriver: true }).start();
+  }, [enter]);
+  return enter;
+}
+
 export function SyncStatusStrip() {
-  const { colors } = useTheme();
-  const status = useSyncStatus();
-  const { blocked } = status;
-  const notice = useSteadyNotice(syncNotice(status));
-  if (!notice) return null;
+  const notice = useSteadyNotice(syncNotice(useSyncStatus()));
+  return notice ? <FloatingNotice notice={notice} /> : null;
+}
+
+function FloatingNotice({ notice }: { notice: SyncNotice }) {
+  const { colors, surfaces } = useTheme();
+  const enter = useEnterMotion();
+  const { blocked } = useSyncStatus();
 
   const discard = () =>
     Alert.alert(
@@ -78,9 +99,27 @@ export function SyncStatusStrip() {
   };
 
   return (
-    <View>
-      <Divider />
-      <Row style={{ paddingHorizontal: GUTTER, paddingVertical: 10, gap: 16 }}>
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: GUTTER,
+        right: GUTTER,
+        bottom: SPACE.md,
+        opacity: enter,
+        transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [SPACE.lg, 0] }) }],
+      }}
+    >
+      <Row
+        style={{
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
+          gap: SPACE.lg,
+          borderRadius: RADIUS.md,
+          borderWidth: HAIRLINE,
+          borderColor: colors.hairline,
+          backgroundColor: surfaces.sheet,
+        }}
+      >
         <T
           variant="label"
           numberOfLines={1}
@@ -98,7 +137,6 @@ export function SyncStatusStrip() {
           </Pressable>
         ))}
       </Row>
-      <Divider />
-    </View>
+    </Animated.View>
   );
 }

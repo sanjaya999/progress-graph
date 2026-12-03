@@ -67,7 +67,8 @@ function Nutrition() {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [copying, setCopying] = useState(false);
 
-  const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey));
+  // Another date keeps this one's layout up, dimmed and inert, until its data arrives.
+  const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey), { keepPrevious: true });
   const data = day.data;
 
   const shiftDate = (days: number) => {
@@ -129,18 +130,26 @@ function Nutrition() {
     }
   };
 
+  const withoutLog = (id: string) => (current: NutritionDay) =>
+    withEntries(current, { logs: current.logs.filter((entry) => entry.id !== id) });
+
+  // Gone from the screen at once; the outbox deletes it on the server, or cancels
+  // an add that never left the device.
+  const deleteLog = async (log: ServerCalorieLog) => {
+    day.mutate(withoutLog(log.id));
+    try {
+      await outbox.enqueue({ kind: 'nutrition.remove', id: log.id, dateKey: log.dateKey, name: log.name });
+    } catch (error) {
+      day.mutate((current) => withEntries(current, { logs: [...withoutLog(log.id)(current).logs, log] }));
+      haptics.error();
+      toast(errorMessage(error), { alert: true });
+    }
+  };
+
   const removeLog = (log: ServerCalorieLog) =>
     Alert.alert(`Delete ${log.name}?`, kcal(log.calories), [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () =>
-          api.nutrition
-            .removeLog(log.id)
-            .then(changed)
-            .catch((error) => toast(errorMessage(error), { alert: true })),
-      },
+      { text: 'Delete', style: 'destructive', onPress: () => void deleteLog(log) },
     ]);
 
   const over = (data?.summary.surplusCalories ?? 0) > 0;
@@ -177,7 +186,10 @@ function Nutrition() {
             <Loading />
           )
         ) : (
-          <>
+          <View
+            pointerEvents={day.placeholder ? 'none' : 'auto'}
+            style={{ opacity: day.placeholder ? 0.5 : 1 }}
+          >
             <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
               <T variant="label">{over ? 'Over your target' : 'Remaining'}</T>
               <Row style={{ alignItems: 'baseline', gap: 6 }}>
@@ -316,12 +328,13 @@ function Nutrition() {
                 />
               </View>
             </Section>
-          </>
+          </View>
         )}
 
         <WeightCard
           dateKey={dateKey}
-          entry={data?.weightLog}
+          // Unknown until this date loads, so the previous date's weigh-in is never edited or removed.
+          entry={day.placeholder ? undefined : data?.weightLog}
           onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
           onChanged={changed}
         />

@@ -1,7 +1,7 @@
 'use client';
 
 import type { CheckInStatus, RecordedCheckInStatus } from '@progress-graph/core';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '@/components/providers/toast-provider';
 import { api, errorMessage } from '@/lib/api-client';
 import type { CheckInRecord, GoalRecord } from '@/lib/api-client';
@@ -36,10 +36,18 @@ export function useGoals(dateKey: string, includeArchived = false, collectionId?
 
   const statusOf = useCallback((goalId: string): CheckInStatus => statusById.get(goalId) ?? 'pending', [statusById]);
 
+  // Read through a ref, so `setStatus` keeps its identity across check-ins.
+  const statusRef = useRef(statusById);
+  useEffect(() => {
+    statusRef.current = statusById;
+  });
+  /** The last request per goal period; the next one waits for it, so rapid clicks land in order. */
+  const writes = useRef(new Map<string, Promise<unknown>>());
+
   /** Optimistic 3-state check-in. Passing the current status clears it back to pending. */
   const setStatus = useCallback(async (goal: GoalRecord, next: RecordedCheckInStatus) => {
     const periodKey = currentPeriodKey(dateKey, goal.cadence);
-    const current = statusById.get(goal.id);
+    const current = statusRef.current.get(goal.id);
     const clearing = current === next;
 
     const rollback = mutate((data) => {
@@ -55,9 +63,15 @@ export function useGoals(dateKey: string, includeArchived = false, collectionId?
       };
     });
 
+    const slot = `${goal.id}:${periodKey}`;
+    const write = (writes.current.get(slot) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then((): Promise<unknown> =>
+        clearing ? api.checkins.clear(goal.id, periodKey) : api.checkins.upsert({ goalId: goal.id, periodKey, status: next }),
+      );
+    writes.current.set(slot, write);
     try {
-      if (clearing) await api.checkins.clear(goal.id, periodKey);
-      else await api.checkins.upsert({ goalId: goal.id, periodKey, status: next });
+      await write;
       // Refresh graphs, streaks and every sibling goals list; keep this list's optimistic state.
       void invalidate(
         'analytics',
@@ -68,7 +82,7 @@ export function useGoals(dateKey: string, includeArchived = false, collectionId?
       rollback();
       toast(errorMessage(error, 'Could not save check-in'), { tone: 'error' });
     }
-  }, [dateKey, includeArchived, mutate, scope, statusById, toast]);
+  }, [dateKey, includeArchived, mutate, scope, toast]);
 
   return { ...query, goals: query.data?.goals ?? [], statusOf, setStatus };
 }

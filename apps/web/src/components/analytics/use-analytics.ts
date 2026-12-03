@@ -26,5 +26,7 @@ export function useAnalytics(range: AnalyticsRange, cadence: CadenceFilter, date
   return useApi<AnalyticsResponse>(
     `analytics:${range}:${cadence}:${dateKey}:${collectionId ?? 'all'}`,
     () => api.analytics.get({ range, cadence, dateKey, ...(collectionId ? { collectionId } : {}) }),
+    // A new range, cadence or collection keeps the last chart up until it loads.
+    { keepPrevious: true },
   );
 }

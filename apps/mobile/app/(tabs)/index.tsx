@@ -63,16 +63,21 @@ export default function Overview() {
 
   // Goals, check-ins, reflection and food follow the chosen date; the graph,
   // streak and collections always describe today.
-  const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }));
+  // Another date keeps the checklist up, dimmed and inert, until its check-ins arrive.
+  const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }), { keepPrevious: true });
   const collections = useCollections(today);
   const groups = collections.data?.collections;
   // Streaks over all history, independent of the chart's range.
   const { streak, reload: reloadStreak } = useStreak(today, selected, groups);
-  const nutrition = useResource(`overview-nutrition:${dateKey}:${showNutrition}`, async () =>
-    showNutrition ? api.nutrition.day(dateKey) : null,
+  const nutrition = useResource(
+    `overview-nutrition:${dateKey}:${showNutrition}`,
+    async () => (showNutrition ? api.nutrition.day(dateKey) : null),
+    { keepPrevious: true },
   );
-  const weight = useResource(`overview-weight:${today}:${showNutrition}`, async () =>
-    showNutrition ? api.weight.history('30d') : null,
+  const weight = useResource(
+    `overview-weight:${today}:${showNutrition}`,
+    async () => (showNutrition ? api.weight.history('30d') : null),
+    { keepPrevious: true },
   );
   const note = useResource(`note:${dateKey}`, () => api.notes.get(dateKey));
 
@@ -92,18 +97,24 @@ export default function Overview() {
   const saved = note.data?.note?.content ?? '';
   const dirty = draft !== null && draft !== saved;
 
+  // Saved on screen at once; if it can't be queued the writing comes back as a draft.
   const saveNote = async () => {
     if (draft === null) return;
-    try {
-      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
-    } catch (error) {
-      return toast(errorMessage(error), { alert: true });
-    }
-    // The date may have changed while saving.
-    if (shownDate.current === dateKey) note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
+    const previous = saved;
+    note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
     setDrafts(({ [dateKey]: _, ...rest }) => rest);
     haptics.success();
-    toast(savedLabel('Reflection saved'));
+    try {
+      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
+      toast(savedLabel('Reflection saved'));
+    } catch (error) {
+      // The date may have changed while storing.
+      if (shownDate.current === dateKey) {
+        note.mutate((current) => ({ note: { ...current.note, dateKey, content: previous } }));
+      }
+      setDrafts((current) => ({ ...current, [dateKey]: draft }));
+      toast(errorMessage(error), { alert: true });
+    }
   };
 
   const refresh = () => {
@@ -202,13 +213,16 @@ export default function Overview() {
               action={<Button small label="Add a goal" onPress={() => router.navigate('/plans')} />}
             />
           ) : (
-            <GoalChecklist
-              goals={list}
-              statuses={statuses}
-              onSelect={setStatus}
-              past={past}
-              layoutKey={`${dateKey}:${selected ?? 'all'}:${version}:${list.map((goal) => goal.id).join(',')}`}
-            />
+            <View pointerEvents={goals.placeholder ? 'none' : 'auto'} style={{ opacity: goals.placeholder ? 0.5 : 1 }}>
+              <GoalChecklist
+                goals={list}
+                statuses={statuses}
+                onSelect={setStatus}
+                past={past}
+                // Laid out again when the date's own check-ins replace the placeholder.
+                layoutKey={`${dateKey}:${goals.placeholder}:${selected ?? 'all'}:${version}:${list.map((goal) => goal.id).join(',')}`}
+              />
+            </View>
           )}
         </Section>
 
@@ -224,7 +238,8 @@ export default function Overview() {
               value={draft ?? saved}
               onChangeText={(text) => setDrafts((current) => ({ ...current, [dateKey]: text }))}
             />
-            {dirty ? <Button label="Save reflection" onPress={saveNote} /> : null}
+            {/* Always laid out, so the first keystroke never pushes the page down. */}
+            <Button label="Save reflection" disabled={!dirty} onPress={saveNote} />
           </View>
         </Section>
 

@@ -22,11 +22,13 @@ import { CollectionDot, SprintProgress } from '../../src/features/collections/sh
 import { GoalCheckInRow } from '../../src/features/GoalCheckInRow';
 import { GoalEditor } from '../../src/features/GoalEditor';
 import { ProgressChart } from '../../src/features/ProgressChart';
+import { SyncStatusStrip } from '../../src/features/SyncStatusStrip';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
 import { signedDelta, trendOf } from '../../src/lib/format';
+import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
@@ -99,7 +101,7 @@ export default function CollectionScreen() {
       </Row>
 
       <ScrollView
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: 96 }}
         refreshControl={
           <RefreshControl
             refreshing={detail.refreshing}
@@ -171,6 +173,7 @@ export default function CollectionScreen() {
           </>
         )}
       </ScrollView>
+      <SyncStatusStrip />
 
       {editing && collection ? (
         <CollectionEditor
@@ -189,6 +192,14 @@ export default function CollectionScreen() {
           defaultCollectionId={id}
           onClose={() => setGoalEditor(null)}
           onSaved={changed}
+          applyLocally={(goalId, patch) => {
+            let before: ServerGoal[] | undefined;
+            detail.mutate((current) => {
+              before = current.goals;
+              return { ...current, goals: patchGoals(current.goals, goalId, patch) };
+            });
+            return () => detail.mutate((current) => (before ? { ...current, goals: before } : current));
+          }}
         />
       ) : null}
     </SafeAreaView>

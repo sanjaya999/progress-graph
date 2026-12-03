@@ -46,8 +46,11 @@ export function Progression({
   const exercise = exercises.find((e) => e.exerciseId === chosen) ?? exercises[0];
   const exerciseId = exercise?.exerciseId;
 
-  const resource = useResource(`gym-progress:${today}:${range}:${exerciseId}`, async () =>
-    exerciseId ? (await api.gym.analytics({ dateKey: today, range, exerciseId })).exerciseProgress : null,
+  // Switching exercise or range keeps the last chart and records up until the new ones load.
+  const resource = useResource(
+    `gym-progress:${today}:${range}:${exerciseId}`,
+    async () => (exerciseId ? (await api.gym.analytics({ dateKey: today, range, exerciseId })).exerciseProgress : null),
+    { keepPrevious: true },
   );
   const { reload } = resource;
   useEffect(() => {

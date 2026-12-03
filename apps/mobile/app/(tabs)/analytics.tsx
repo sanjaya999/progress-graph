@@ -86,6 +86,8 @@ export default function Analytics() {
     () =>
       // 30 days ending just after the period always covers a whole week.
       api.analytics({ range: bounds ? '30d' : range, collectionId: selected, dateKey: bounds?.asOf ?? today }),
+    // Changing range, collection or period keeps the page up until the new figures load.
+    { keepPrevious: true },
   );
   const data = analytics.data;
   const collections = useCollections(today);

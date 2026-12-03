@@ -69,11 +69,16 @@ export function WaterWeight({
         <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => void addWater(250)}>+250 ml</Button>
           <Button variant="secondary" size="sm" onClick={() => void addWater(500)}>+500 ml</Button>
-          {lastWater ? (
-            <Button variant="ghost" size="sm" icon={<Undo2 className="size-4" aria-hidden />} onClick={() => void undoWater(lastWater)}>
-              Undo {formatNumber(lastWater.amountMl)} ml
-            </Button>
-          ) : null}
+          {/* Always rendered, so the first glass never reflows the row. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Undo2 className="size-4" aria-hidden />}
+            disabled={!lastWater}
+            onClick={() => lastWater && void undoWater(lastWater)}
+          >
+            {lastWater ? `Undo ${formatNumber(lastWater.amountMl)} ml` : 'Nothing to undo'}
+          </Button>
         </div>
       </div>
 
@@ -112,10 +117,16 @@ export function WaterWeight({
           </div>
           <Button type="submit" size="lg" loading={saving}>{day?.weightLog ? 'Update' : 'Log weight'}</Button>
         </form>
-        {error ? <p role="alert" className="mt-2 text-[13px] font-medium text-miss">{error}</p> : null}
-        {day?.weightLog ? (
-          <p className="num mt-2 text-[13px] text-ink-2">Logged {formatAmount(day.weightLog.weightKg)} kg for this day. Saving again replaces it.</p>
-        ) : null}
+        {/* One reserved line for the error or the logged weigh-in, so neither moves the page. */}
+        <p
+          role={error ? 'alert' : undefined}
+          className={`num mt-2 min-h-5 text-[13px] ${error ? 'font-medium text-miss' : 'text-ink-2'}`}
+        >
+          {error ??
+            (day?.weightLog
+              ? `Logged ${formatAmount(day.weightLog.weightKg)} kg for this day. Saving again replaces it.`
+              : '\u00a0')}
+        </p>
       </div>
     </section>
   );

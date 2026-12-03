@@ -77,7 +77,15 @@ export function clearCache() {
   inflight.clear();
 }
 
-export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
+export interface UseApiOptions {
+  /**
+   * While a new key loads, keep showing the previous key's data instead of a
+   * skeleton, so switching a range or filter never collapses the layout.
+   */
+  keepPrevious?: boolean;
+}
+
+export function useApi<T>(key: string | null, fetcher: () => Promise<T>, { keepPrevious = false }: UseApiOptions = {}) {
   const fetcherRef = useRef(fetcher);
   useEffect(() => {
     fetcherRef.current = fetcher;
@@ -102,6 +110,10 @@ export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
     () => EMPTY,
   ) as Entry<T>;
 
+  const previous = useRef<T | undefined>(undefined);
+  if (entry.data !== undefined) previous.current = entry.data;
+  const data = entry.data ?? (keepPrevious ? previous.current : undefined);
+
   useEffect(() => {
     if (!key) return;
     fetchers.set(key, () => fetcherRef.current());
@@ -116,10 +128,12 @@ export function useApi<T>(key: string | null, fetcher: () => Promise<T>) {
   );
 
   return {
-    data: entry.data,
+    data,
+    /** `data` is the previous key's, shown while the current key loads. */
+    isPlaceholder: entry.data === undefined && data !== undefined,
     error: entry.error,
-    isLoading: entry.loading && entry.data === undefined,
-    isRefreshing: entry.loading && entry.data !== undefined,
+    isLoading: entry.loading && data === undefined,
+    isRefreshing: entry.loading && data !== undefined,
     reload,
     mutate,
   };

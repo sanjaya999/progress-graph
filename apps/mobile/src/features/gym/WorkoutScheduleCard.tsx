@@ -7,6 +7,7 @@ import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T } from '../../co
 import { haptics, toast } from '../../lib/haptics';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { useTheme } from '../../lib/theme';
+import { RADIUS } from '../../lib/tokens';
 import { useAccountValue } from '../../lib/useAccountValue';
 import {
   MAX_SPLIT_LABEL,
@@ -131,7 +132,7 @@ function WeekStrip({
               alignItems: 'center',
               gap: 6,
               paddingVertical: 8,
-              borderRadius: 12,
+              borderRadius: RADIUS.md,
               backgroundColor: isToday ? surfaces.sunken : 'transparent',
             }}
           >
@@ -142,7 +143,7 @@ function WeekStrip({
               style={{
                 width: 6,
                 height: 6,
-                borderRadius: 3,
+                borderRadius: RADIUS.pill,
                 backgroundColor: isRest ? 'transparent' : colors.ink,
                 borderWidth: 1,
                 borderColor: isRest ? colors.strong : colors.ink,

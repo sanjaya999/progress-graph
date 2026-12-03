@@ -1,9 +1,12 @@
+import Constants from 'expo-constants';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
 import { PALETTES } from '../lib/palette';
 import type { Palette, ThemeMode } from '../lib/palette';
 
-export const APP_URI = 'progressgraph://';
+const scheme = Constants.expoConfig?.scheme;
+/** Opens this build: staging widgets launch Progress Graph Staging, not the production app. */
+export const APP_URI = `${(Array.isArray(scheme) ? scheme[0] : scheme) ?? 'progressgraph'}://`;
 
 export function cardStyle(colors: Palette) {
   return {

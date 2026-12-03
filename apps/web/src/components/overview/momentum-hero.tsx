@@ -145,9 +145,14 @@ export function MomentumChart({
   );
 }
 
-export function ScoreLegend() {
+/** Always laid out; `hidden` only hides it, so switching chart mode never moves what follows. */
+export function ScoreLegend({ hidden = false }: { hidden?: boolean }) {
   return (
-    <ul className="mt-3 flex flex-wrap gap-4 text-xs text-ink-2" aria-label="Legend">
+    <ul
+      className={`mt-3 flex flex-wrap gap-4 text-xs text-ink-2 ${hidden ? 'invisible' : ''}`}
+      aria-label="Legend"
+      aria-hidden={hidden || undefined}
+    >
       <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-done" aria-hidden />≥ 80% on track</li>
       <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-semi" aria-hidden />50–79% partial</li>
       <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-miss" aria-hidden />&lt; 50% off track</li>
@@ -252,7 +257,7 @@ export function MomentumHero({
         emptyText={selected ? 'Add goals to this collection and check in to start its graph.' : undefined}
       />
       {isRefreshing ? <span className="sr-only" aria-live="polite">Updating graph</span> : null}
-      {mode === 'score' ? <ScoreLegend /> : null}
+      <ScoreLegend hidden={mode !== 'score'} />
     </section>
   );
 }

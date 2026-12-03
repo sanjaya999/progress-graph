@@ -31,3 +31,12 @@ export function planGoalList<G extends { id: string }>(
   if (expanded) return { rows: ordered, hidden: 0, foldable: true };
   return { rows: ordered.slice(0, GOAL_PREVIEW), hidden: ordered.length - GOAL_PREVIEW, foldable: true };
 }
+
+/** A goal change shown before the server confirms it: new fields, or null once deleted. */
+export type GoalPatch = { archivedAt: string | null } | null;
+
+export function patchGoals<G extends { id: string }>(goals: readonly G[], goalId: string, patch: GoalPatch): G[] {
+  return patch === null
+    ? goals.filter((goal) => goal.id !== goalId)
+    : goals.map((goal) => (goal.id === goalId ? { ...goal, ...patch } : goal));
+}

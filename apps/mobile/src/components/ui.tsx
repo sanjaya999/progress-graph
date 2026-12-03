@@ -82,8 +82,9 @@ export function Section({
 }) {
   return (
     <View style={{ paddingTop: SPACE.xxl }}>
-      <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, marginBottom: SPACE.md }}>
-        <T variant="heading" accessibilityRole="header" style={{ flexShrink: 1 }}>
+      <Row style={{ justifyContent: 'space-between', gap: SPACE.md, paddingHorizontal: GUTTER, marginBottom: SPACE.md }}>
+        {/* One line, so a changing action beside it never wraps the title and moves the section. */}
+        <T variant="heading" accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1 }}>
           {title}
         </T>
         {action}

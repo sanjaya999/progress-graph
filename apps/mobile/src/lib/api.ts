@@ -266,12 +266,17 @@ export interface ReminderInput {
 // Configuration: server URL and token
 // ---------------------------------------------------------------------------
 
-export async function getApiUrl(): Promise<string> {
-  try {
-    return (await AsyncStorage.getItem(STORAGE_KEYS.apiUrl)) || DEFAULT_API_URL;
-  } catch {
-    return DEFAULT_API_URL;
-  }
+// Every request needs the server URL and token. Both are read from storage once,
+// then kept in memory and updated by the setters below.
+let apiUrl: Promise<string> | null = null;
+let token: Promise<string | null> | null = null;
+
+export function getApiUrl(): Promise<string> {
+  apiUrl ??= AsyncStorage.getItem(STORAGE_KEYS.apiUrl).then(
+    (stored) => stored || DEFAULT_API_URL,
+    () => DEFAULT_API_URL,
+  );
+  return apiUrl;
 }
 
 /** Throws with a message suitable for display when the input is not usable. */
@@ -288,26 +293,35 @@ export function normalizeApiUrl(input: string): string {
   return withScheme;
 }
 
-export async function setApiUrl(url: string): Promise<void> {
-  if (url === DEFAULT_API_URL) await AsyncStorage.removeItem(STORAGE_KEYS.apiUrl);
-  else await AsyncStorage.setItem(STORAGE_KEYS.apiUrl, url);
+/** Keeps the in-memory copy equal to storage: `value` once written, re-read if writing failed. */
+function remember<T>(write: Promise<void>, value: T, assign: (next: Promise<T> | null) => void): Promise<void> {
+  return write.then(
+    () => assign(Promise.resolve(value)),
+    (error: unknown) => {
+      assign(null);
+      throw error;
+    },
+  );
 }
 
-export async function getToken(): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(TOKEN_KEY);
-  } catch {
-    // A restored backup can leave a value the device key cannot decrypt.
-    return null;
-  }
+export function setApiUrl(url: string): Promise<void> {
+  const write =
+    url === DEFAULT_API_URL ? AsyncStorage.removeItem(STORAGE_KEYS.apiUrl) : AsyncStorage.setItem(STORAGE_KEYS.apiUrl, url);
+  return remember(write, url, (next) => (apiUrl = next));
 }
 
-export function setToken(token: string): Promise<void> {
-  return SecureStore.setItemAsync(TOKEN_KEY, token);
+export function getToken(): Promise<string | null> {
+  // A restored backup can leave a value the device key cannot decrypt.
+  token ??= SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+  return token;
+}
+
+export function setToken(value: string): Promise<void> {
+  return remember(SecureStore.setItemAsync(TOKEN_KEY, value), value, (next) => (token = next));
 }
 
 export function clearToken(): Promise<void> {
-  return SecureStore.deleteItemAsync(TOKEN_KEY);
+  return remember(SecureStore.deleteItemAsync(TOKEN_KEY), null, (next) => (token = next));
 }
 
 // ---------------------------------------------------------------------------
@@ -362,9 +376,9 @@ function queryString(query?: Query): string {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', query, body, anonymous = false, timeoutMs = 15_000 } = options;
-  const [baseUrl, token] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
+  const [baseUrl, bearer] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const controller = new AbortController();
@@ -390,9 +404,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   reachabilityListener?.(true);
 
   if (!response.ok) {
-    if (response.status === 401 && token) {
+    if (response.status === 401 && bearer) {
       // Ignore a stale rejection that arrives after a newer sign-in.
-      if ((await getToken()) === token) unauthorizedListener?.();
+      if ((await getToken()) === bearer) unauthorizedListener?.();
     }
     const failure = payload as { error?: string; details?: Array<{ path: string; message: string }> } | undefined;
     const detail = failure?.details?.[0];

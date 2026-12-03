@@ -197,7 +197,7 @@ export default function CollectionPage() {
             onRetry={() => void reload()}
             emptyText="Add goals to this collection and check in to start its graph."
           />
-          {mode === 'score' ? <ScoreLegend /> : null}
+          <ScoreLegend hidden={mode !== 'score'} />
         </section>
 
         <section aria-labelledby="collection-goals-heading" className="min-w-0 border-t border-line pt-10 xl:border-t-0 xl:pt-0">

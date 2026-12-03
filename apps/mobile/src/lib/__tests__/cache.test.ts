@@ -114,3 +114,28 @@ test('concurrent writes all land in the index', async () => {
   await Promise.all(keys.map((key) => cache.set(key, { data: key, syncedAt: 1 })));
   for (const key of keys) assert.equal((await cache.get(key))?.data, key);
 });
+
+test('peek returns what this session read or wrote, in the same frame', async () => {
+  const store = memoryStore();
+  const first = createReadCache(store);
+  await first.setScope(ALICE);
+  await first.set('plans', { data: 'p', syncedAt: 5 });
+  assert.deepEqual(first.peek('plans'), { data: 'p', syncedAt: 5 });
+
+  // After a restart nothing is in memory until it is read once.
+  const second = createReadCache(store);
+  await second.setScope(ALICE);
+  assert.equal(second.peek('plans'), null);
+  await second.get('plans');
+  assert.deepEqual(second.peek('plans'), { data: 'p', syncedAt: 5 });
+});
+
+test('peek never returns another account\'s data or an evicted entry', async () => {
+  const cache = createReadCache(memoryStore(), { maxEntries: 1, maxBytes: 1_000_000 });
+  await cache.setScope(ALICE);
+  await cache.set('a', { data: 1, syncedAt: 1 });
+  await cache.set('b', { data: 2, syncedAt: 2 });
+  assert.equal(cache.peek('a'), null, 'evicted');
+  await cache.setScope(BOB);
+  assert.equal(cache.peek('b'), null);
+});

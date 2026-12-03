@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { GOAL_FOLD_LIMIT, GOAL_PREVIEW, planGoalList } from '../goalList.ts';
+import { GOAL_FOLD_LIMIT, GOAL_PREVIEW, patchGoals, planGoalList } from '../goalList.ts';
 
 const goals = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `g${index + 1}` }));
 const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
@@ -51,4 +51,17 @@ test('thirty goals fold to the preview', () => {
   const plan = planGoalList(goals(30), new Set(), false);
   assert.equal(plan.rows.length, GOAL_PREVIEW);
   assert.equal(plan.hidden, 25);
+});
+
+test('patchGoals archives or deletes one goal and leaves the rest untouched', () => {
+  const goals = [
+    { id: 'a', archivedAt: null as string | null },
+    { id: 'b', archivedAt: null as string | null },
+  ];
+  assert.deepEqual(patchGoals(goals, 'a', { archivedAt: '2026-12-03T00:00:00.000Z' }), [
+    { id: 'a', archivedAt: '2026-12-03T00:00:00.000Z' },
+    { id: 'b', archivedAt: null },
+  ]);
+  assert.deepEqual(patchGoals(goals, 'a', null), [{ id: 'b', archivedAt: null }]);
+  assert.equal(goals[0].archivedAt, null, 'the input list is not changed');
 });

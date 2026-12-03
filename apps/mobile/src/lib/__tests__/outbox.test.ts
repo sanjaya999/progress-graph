@@ -145,6 +145,30 @@ describe('outbox delivery order', () => {
   });
 });
 
+describe('outbox unsent writes', () => {
+  test('a tap counts as unsent from the moment it is enqueued until the server has it', async () => {
+    const { outbox } = setup();
+    await outbox.attach(ME);
+    assert.equal(outbox.hasUnsentWrites(), false);
+    const storing = outbox.enqueue(water('a'));
+    // A reload started now must not trust server data that predates this tap.
+    assert.equal(outbox.hasUnsentWrites(), true);
+    assert.equal(outbox.getStatus().pending, 0, 'the op is not on disk yet');
+    await storing;
+    await outbox.drain();
+    assert.equal(outbox.hasUnsentWrites(), false);
+  });
+
+  test('a tap that cannot be stored stops counting as unsent', async () => {
+    const storage = memoryStorage();
+    const { outbox } = setup(storage);
+    await outbox.attach(ME);
+    storage.failWrites = true;
+    await assert.rejects(outbox.enqueue(water('a')));
+    assert.equal(outbox.hasUnsentWrites(), false);
+  });
+});
+
 describe('outbox coalescing', () => {
   test('only the latest check-in state per goal period is sent', async () => {
     const { outbox, server, scheduler } = setup();
@@ -264,6 +288,39 @@ function gatedSetup(storage = memoryStorage()) {
   };
   return { outbox, sent, storage, nextRequest };
 }
+
+describe('outbox food delete', () => {
+  test('deleting a food log that was never sent cancels both: nothing reaches the server', async () => {
+    const { outbox, server, storage } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    const add: OutboxOp = {
+      kind: 'nutrition.add',
+      id: 'oats',
+      dateKey: '2026-12-03',
+      mealType: 'breakfast',
+      name: 'Oats',
+      calories: 300,
+      protein: 10,
+      carbs: 50,
+      fat: 5,
+    };
+    await outbox.enqueue(water('first'));
+    await outbox.enqueue(add);
+    await outbox.enqueue({ kind: 'nutrition.remove', id: 'oats', dateKey: '2026-12-03', name: 'Oats' });
+    server.respond = () => 200;
+    await outbox.drain();
+    assert.deepEqual(
+      server.attempts.filter((op) => op.kind !== 'water.add'),
+      [],
+      'neither the add nor the delete is sent',
+    );
+    assert.deepEqual(
+      storage.entries().map((entry) => entry.op.kind),
+      outbox.getStatus().pending ? ['water.add'] : [],
+    );
+  });
+});
 
 describe('outbox water undo', () => {
   test('undoing an add that was never sent cancels both: nothing reaches the server', async () => {
@@ -549,6 +606,13 @@ describe('deliver', () => {
       },
     }) as unknown as OutboxClient;
 
+  test('a food delete whose log is already gone counts as delivered', async () => {
+    const client = {
+      nutrition: { removeLog: async () => Promise.reject(new Failure(404)) },
+    } as unknown as OutboxClient;
+    await assert.doesNotReject(deliver({ kind: 'nutrition.remove', id: 'f', dateKey: '2026-12-03', name: 'Oats' }, client));
+  });
+
   test('a water remove deletes by the client id', async () => {
     await assert.doesNotReject(deliver(undoWater('w'), removing(200)));
   });
@@ -574,6 +638,7 @@ describe('deliver', () => {
       checkIns: { upsert: record('checkIns.upsert'), remove: record('checkIns.remove') },
       nutrition: {
         log: record('nutrition.log'),
+        removeLog: record('nutrition.removeLog'),
         logWater: record('nutrition.logWater'),
         removeWater: record('nutrition.removeWater'),
       },

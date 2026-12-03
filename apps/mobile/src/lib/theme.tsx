@@ -3,7 +3,7 @@ import * as SystemUI from 'expo-system-ui';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Appearance, Platform, PlatformColor } from 'react-native';
-import type { ColorValue, ViewStyle } from 'react-native';
+import type { ColorValue } from 'react-native';
 
 import { refreshWidgets } from '../widgets/refreshWidgets';
 import { colorSource, themeTokens } from './palette';
@@ -20,8 +20,6 @@ interface ThemeValue {
    * to an icon or chart.
    */
   surfaces: Record<SurfaceRole, ColorValue>;
-  /** A soft shadow. Only app/profile.tsx still uses it; ESLint blocks new elevation elsewhere. */
-  shadow: ViewStyle;
   setMode: (mode: ThemeMode) => void;
   /** The stored experimental setting. */
   materialYou: boolean;
@@ -81,13 +79,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       surfaces: Object.fromEntries(
         Object.entries(surfaces).map(([role, value]) => [role, paint(value)]),
       ) as Record<SurfaceRole, ColorValue>,
-      shadow: {
-        elevation: 4,
-        shadowColor: '#000000',
-        shadowOpacity: mode === 'light' ? 0.08 : 0.4,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 4 },
-      },
     };
   }, [mode, setMode, materialYou, setMaterialYou]);
 

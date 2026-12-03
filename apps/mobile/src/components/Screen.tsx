@@ -32,7 +32,8 @@ export function Screen({
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 40 }}
+          // Room for the floating sync notice, so it never covers the last row.
+          contentContainerStyle={{ paddingBottom: 96 }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -59,10 +60,10 @@ export function Screen({
               <Avatar name={user?.name} uri={user?.avatarUrl} />
             </Pressable>
           </Row>
-          <SyncStatusStrip />
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
+      <SyncStatusStrip />
     </SafeAreaView>
   );
 }

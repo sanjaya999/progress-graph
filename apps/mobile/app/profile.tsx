@@ -14,6 +14,7 @@ import { haptics, toast } from '../src/lib/haptics';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
+import { RADIUS } from '../src/lib/tokens';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const UNITS = [
@@ -146,7 +147,7 @@ export default function Profile() {
             right={
               <Row style={{ gap: 10 }}>
                 <View
-                  style={{ borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: surfaces.sunken }}
+                  style={{ borderRadius: RADIUS.pill, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: surfaces.sunken }}
                 >
                   <T variant="caption" style={{ fontWeight: '600' }}>
                     Experimental

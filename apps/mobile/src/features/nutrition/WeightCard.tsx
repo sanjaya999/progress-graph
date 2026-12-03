@@ -12,7 +12,7 @@ import { haptics, toast } from '../../lib/haptics';
 import { useResource } from '../../lib/hooks';
 import { usePreferences } from '../../lib/preferences';
 import { STORAGE_KEYS } from '../../lib/storage';
-import { outbox, savedLabel, useSyncStatus } from '../../lib/sync';
+import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { GUTTER } from '../../lib/tokens';
 import { useAccountValue } from '../../lib/useAccountValue';
@@ -33,17 +33,14 @@ export function WeightCard({
   dateKey: string;
   /** The weigh-in already stored for this date. */
   entry: ServerWeightLog | null | undefined;
-  /** Receives the weigh-in as it will appear once synced. */
-  onSaved: (entry: ServerWeightLog) => void;
+  /** Receives the weigh-in as it will appear once synced, or null once removed. */
+  onSaved: (entry: ServerWeightLog | null) => void;
   /** After a weigh-in was removed. */
   onChanged: () => void;
 }) {
-  // A queued save for this date would bring a removed weigh-in back.
-  const { pending } = useSyncStatus();
   const history = useResource('weight:30d', () => api.weight.history('30d'));
   const [input, setInput] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
   const [goal, setGoal] = useAccountValue(STORAGE_KEYS.weightGoal, parseWeightGoal);
   const [editingGoal, setEditingGoal] = useState(false);
   const unit = usePreferences().preferences.weightUnit;
@@ -59,32 +56,36 @@ export function WeightCard({
   const point = selected === null ? latest : series[selected];
   const progress = goal && latest ? goalProgress(goal, latest.weightKg, series) : null;
 
-  const run = async (action: () => Promise<void>) => {
-    setBusy(true);
+  // Both update the screen first and put the old weigh-in back if the write fails.
+  const save = async () => {
+    const weightKg = parsePositive(input);
+    if (!weightKg || weightKg > 700) return Alert.alert('Check the weight', 'Enter your weight in kilograms.');
+    const previous = entry ?? null;
+    onSaved({ ...entry, id: entry?.id ?? `pending-weight-${dateKey}`, dateKey, weightKg });
+    haptics.success();
     try {
-      await action();
-      haptics.success();
-      await history.reload();
-      onChanged();
-      scheduleWidgetRefresh();
+      await outbox.enqueue({ kind: 'weight.save', dateKey, weightKg });
+      toast(savedLabel('Weigh-in saved'));
     } catch (error) {
+      onSaved(previous);
       Alert.alert('Couldn’t save', errorMessage(error));
-    } finally {
-      setBusy(false);
     }
   };
 
-  const save = () => {
-    const weightKg = parsePositive(input);
-    if (!weightKg || weightKg > 700) return Alert.alert('Check the weight', 'Enter your weight in kilograms.');
-    outbox.enqueue({ kind: 'weight.save', dateKey, weightKg }).then(
-      () => {
-        haptics.success();
-        toast(savedLabel('Weigh-in saved'));
-        onSaved({ ...entry, id: entry?.id ?? `pending-weight-${dateKey}`, dateKey, weightKg });
-      },
-      (error) => Alert.alert('Couldn’t save', errorMessage(error)),
-    );
+  const remove = async (removed: ServerWeightLog) => {
+    // A queued save for this date would bring the removed weigh-in back.
+    if (outbox.hasUnsentWrites()) return toast('Still syncing your changes. Try again in a moment.');
+    onSaved(null);
+    haptics.success();
+    try {
+      await api.weight.remove(removed.id);
+      onChanged();
+      history.reload();
+      scheduleWidgetRefresh();
+    } catch (error) {
+      onSaved(removed);
+      Alert.alert('Couldn’t remove', errorMessage(error));
+    }
   };
 
   return (
@@ -137,17 +138,16 @@ export function WeightCard({
               placeholder="72.5"
             />
           </View>
-          <Button label={entry ? 'Update' : 'Save'} onPress={save} loading={busy} />
+          <Button label={entry ? 'Update' : 'Save'} onPress={save} />
         </Row>
-        {entry ? (
-          <Button
-            small
-            variant="ghost"
-            label="Remove this weigh-in"
-            disabled={busy || pending > 0}
-            onPress={() => run(async () => void (await api.weight.remove(entry.id)))}
-          />
-        ) : null}
+        {/* Always laid out, so logging or removing a weigh-in never moves the page. */}
+        <Button
+          small
+          variant="ghost"
+          label="Remove this weigh-in"
+          disabled={!entry}
+          onPress={() => entry && remove(entry)}
+        />
       </View>
       {editingGoal ? (
         <GoalSheet

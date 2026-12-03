@@ -2,7 +2,7 @@ import { displayWeight } from '@progress-graph/core';
 import type { MuscleDistributionPoint, WeightUnit } from '@progress-graph/core';
 import { Redirect } from 'expo-router';
 import { ChevronRight, Plus } from 'lucide-react-native';
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { BarChart } from '../../src/components/charts';
@@ -115,13 +115,6 @@ const WorkoutRow = memo(function WorkoutRow({
   );
 });
 
-/** Keeps the last value on screen while a new key loads, so nothing blinks. */
-function useLatest<T>(value: T | undefined): T | undefined {
-  const last = useRef(value);
-  if (value !== undefined) last.current = value;
-  return last.current;
-}
-
 export default function GymTab() {
   const { preferences } = usePreferences();
   // Reachable by a deep link even while switched off.
@@ -140,9 +133,12 @@ function Gym() {
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
 
-  const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }));
+  // Changing range keeps the last figures up until the new ones load, so nothing blinks.
+  const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }), {
+    keepPrevious: true,
+  });
   const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 20 }));
-  const data = useLatest(analytics.data);
+  const data = analytics.data;
   const recent = workouts.data?.workouts;
   const trainedToday = recent?.some((workout) => workout.dateKey === today) ?? false;
 

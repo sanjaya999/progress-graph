@@ -42,6 +42,8 @@ export type OutboxOp =
       foodItemId?: string;
       servingLabel?: string;
     }
+  /** Deletes a food log, including one whose `nutrition.add` is still queued. */
+  | { kind: 'nutrition.remove'; id: string; dateKey: string; name: string }
   | { kind: 'weight.save'; dateKey: string; weightKg: number }
   | { kind: 'note.save'; dateKey: string; content: string }
   | {
@@ -86,7 +88,7 @@ export interface OutboxStatus {
 
 export type OutboxClient = {
   checkIns: Pick<ApiClient['checkIns'], 'upsert' | 'remove'>;
-  nutrition: Pick<ApiClient['nutrition'], 'log' | 'logWater' | 'removeWater'>;
+  nutrition: Pick<ApiClient['nutrition'], 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
   weight: Pick<ApiClient['weight'], 'save'>;
   notes: Pick<ApiClient['notes'], 'save'>;
   gym: Pick<ApiClient['gym'], 'createWorkout'>;
@@ -110,6 +112,11 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
       const { kind, ...body } = op;
       return client.nutrition.log(body);
     }
+    case 'nutrition.remove':
+      // A replay after a lost response finds the log already deleted.
+      return client.nutrition.removeLog(op.id).catch((error: unknown) => {
+        if (statusOf(error) !== 404) throw error;
+      });
     case 'weight.save':
       return client.weight.save(op.dateKey, op.weightKg);
     case 'note.save':
@@ -138,7 +145,11 @@ export function coalesceKey(op: OutboxOp): string | null {
 
 /** Whether `op` undoes `queued`, so an unsent `queued` can be dropped instead of sending both. */
 export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
-  return op.kind === 'water.remove' && queued.kind === 'water.add' && queued.id === op.id;
+  return (
+    ((op.kind === 'water.remove' && queued.kind === 'water.add') ||
+      (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add')) &&
+    queued.id === op.id
+  );
 }
 
 export type FailureAction = 'retry' | 'pause' | 'block';
@@ -191,6 +202,8 @@ export function createOutbox(deps: OutboxDeps) {
   /** Entries queued by this app session that no request has carried yet. */
   const unsent = new Set<number>();
   let draining: Promise<void> | null = null;
+  /** Calls to `enqueue` whose op is not on disk yet. */
+  let enqueuing = 0;
   let drainAgain = false;
   let retryDelay = 0;
   let cancelRetry: (() => void) | null = null;
@@ -356,6 +369,12 @@ export function createOutbox(deps: OutboxDeps) {
   return {
     getStatus: (): OutboxStatus => status,
 
+    /**
+     * Whether a write is queued or still being stored, so the server may not have
+     * it yet. Unlike `pending`, it counts an `enqueue` from the moment it is called.
+     */
+    hasUnsentWrites: (): boolean => enqueuing > 0 || status.pending > 0,
+
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -392,18 +411,23 @@ export function createOutbox(deps: OutboxDeps) {
       const current = owner;
       if (!current) throw new Error('Sign in to save changes.');
       const key = coalesceKey(op);
-      await commit((stored) => {
-        if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
-        const undone = stored.entries.find((entry) => entry.seq !== sendingSeq && undoes(op, entry.op));
-        const kept = stored.entries.filter(
-          (entry) => entry !== undone && !(key && coalesceKey(entry.op) === key),
-        );
-        if (undone && unsent.has(undone.seq)) return { ...stored, entries: kept };
-        // Marked before the entry is visible to `pass`. A failed write leaves the seq to be reused.
-        unsent.add(stored.nextSeq);
-        const entry: OutboxEntry = { seq: stored.nextSeq, op, queuedAt: now(), blocked: null };
-        return { ...stored, nextSeq: stored.nextSeq + 1, entries: [...kept, entry] };
-      });
+      enqueuing++;
+      try {
+        await commit((stored) => {
+          if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
+          const undone = stored.entries.find((entry) => entry.seq !== sendingSeq && undoes(op, entry.op));
+          const kept = stored.entries.filter(
+            (entry) => entry !== undone && !(key && coalesceKey(entry.op) === key),
+          );
+          if (undone && unsent.has(undone.seq)) return { ...stored, entries: kept };
+          // Marked before the entry is visible to `pass`. A failed write leaves the seq to be reused.
+          unsent.add(stored.nextSeq);
+          const entry: OutboxEntry = { seq: stored.nextSeq, op, queuedAt: now(), blocked: null };
+          return { ...stored, nextSeq: stored.nextSeq + 1, entries: [...kept, entry] };
+        });
+      } finally {
+        enqueuing--;
+      }
       void drain();
     },
 
