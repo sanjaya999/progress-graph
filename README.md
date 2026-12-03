@@ -60,7 +60,7 @@
 - Toggle seamlessly between **Momentum Index** (cumulative progress/decline trajectory starting at `100.0`) and **Period Score (`0–100%`)** across `7D / 30D / 90D / All`.
 
 ### 2. Collections (Groups) & Streak Counters
-- Organize goals into focused **Collections** (e.g. *IELTS 20-Day Sprint*, *Gym Routine*, *Deep Work*) with optional sprint start/target dates (`Day X of Y`).
+- Organize goals into focused **Collections** (e.g. *30-Day Reading Sprint*, *Gym Routine*, *Deep Work*) with optional sprint start/target dates (`Day X of Y`).
 - Every collection has its own **isolated graph, streak, and sprint tracker**, while **Overall Combined** tracks all active plans together so skipping one area honestly reflects on total achievement.
 - Tracks both **Current Streak** and **Best Streak** overall and per collection.
 

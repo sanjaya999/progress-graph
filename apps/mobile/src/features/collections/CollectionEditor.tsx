@@ -116,7 +116,7 @@ export function CollectionEditor({
       onClose={onClose}
       footer={<Button label={collection ? 'Save changes' : 'Create collection'} onPress={save} loading={busy} />}
     >
-      <Field label="Name" value={name} onChangeText={setName} maxLength={80} placeholder="IELTS 20-day sprint" />
+      <Field label="Name" value={name} onChangeText={setName} maxLength={80} placeholder="30-day reading sprint" />
       <Field
         label="Description (optional)"
         value={description}

@@ -140,7 +140,7 @@ export default function AnalyticsPage() {
           action={<Segmented<ChartMode> label="Chart metric" value={mode} onChange={setMode} options={CHART_MODE_OPTIONS} />}
         />
         <MomentumChart
-          className="relative mt-5 h-[260px] md:h-[300px]"
+          className="relative mt-5 h-[260px] md:h-[300px] xl:h-[360px]"
           points={data?.points ?? []}
           mode={mode}
           isLoading={isLoading}
@@ -280,7 +280,7 @@ export default function AnalyticsPage() {
             {(data?.dailyNotes ?? []).filter((note) => note.content.trim()).map((note) => (
               <li key={note.dateKey} className="grid gap-1 py-4 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-6">
                 <time dateTime={note.dateKey} className="num text-[13px] font-semibold text-ink-2">{formatLongDate(note.dateKey)}</time>
-                <p className="whitespace-pre-line text-[15px] leading-relaxed">{note.content}</p>
+                <p className="max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed">{note.content}</p>
               </li>
             ))}
           </ul>

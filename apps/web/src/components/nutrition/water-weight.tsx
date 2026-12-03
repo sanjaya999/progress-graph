@@ -56,7 +56,7 @@ export function WaterWeight({
   }
 
   return (
-    <section aria-label="Water and body weight" className="grid gap-10 md:grid-cols-2 md:gap-14">
+    <section aria-label="Water and body weight" className="grid gap-10 md:grid-cols-2 md:gap-14 xl:grid-cols-1 xl:gap-12">
       <div>
         <SectionHeader title="Water" />
         <div className="mt-4 flex items-baseline gap-2">

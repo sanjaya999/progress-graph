@@ -83,10 +83,11 @@ function NutritionView() {
         </Button>
       </div>
 
-      <MealSections day={data} isLoading={isLoading} onAdd={setLogMeal} mutate={mutate} />
-
-      <div className="border-t border-line pt-10">
-        <WaterWeight day={data} dateKey={dateKey} addWater={addWater} undoWater={undoWater} />
+      <div className="grid gap-10 md:gap-12 xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-16">
+        <MealSections day={data} isLoading={isLoading} onAdd={setLogMeal} mutate={mutate} />
+        <div className="min-w-0 border-t border-line pt-10 xl:border-t-0 xl:pt-0">
+          <WaterWeight day={data} dateKey={dateKey} addWater={addWater} undoWater={undoWater} />
+        </div>
       </div>
 
       <LogFoodDrawer

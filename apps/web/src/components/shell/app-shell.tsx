@@ -30,6 +30,9 @@ function useTabs() {
   return ALL_TABS.filter((tab) => !('module' in tab) || preferences[tab.module]);
 }
 
+/** Shared by the top bar and the page canvas so their edges line up at every width. */
+const CONTAINER = 'mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12';
+
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -60,7 +63,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <RemindersProvider>
       <div className="min-h-dvh">
         <TopBar />
-        <main className="mx-auto w-full max-w-[1120px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-20 md:pt-8 lg:px-10">
+        <main className={cn(CONTAINER, 'pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 md:pb-20 md:pt-8')}>
           {children}
         </main>
         <BottomNav />
@@ -79,7 +82,7 @@ function TopBar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 backdrop-blur-md supports-[backdrop-filter]:bg-canvas/80">
-      <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
+      <div className={cn(CONTAINER, 'flex h-16 items-center justify-between gap-4')}>
         <Wordmark className="shrink-0 md:hidden lg:inline-flex" />
         {/* Five tabs need the room on tablets: logo only between md and lg. */}
         <Link href="/" aria-label="Progress Graph home" className="hidden shrink-0 rounded-lg md:inline-flex lg:hidden">

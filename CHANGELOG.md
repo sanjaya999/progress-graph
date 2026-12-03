@@ -64,7 +64,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [1.1.0] - 2026-12-03
 ### Added
-- **Collections (Groups)**: Group goals into dedicated collections (e.g. *IELTS 20-Day Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.
+- **Collections (Groups)**: Group goals into dedicated collections (e.g. *30-Day Reading Sprint*, *Gym Routine*) with optional sprint start/target dates (`Day X of Y`), isolated per-collection momentum/score graphs, and combined overall achievement tracking across Web and Android.
 - **Streak Counters**: Honest Current Streak and Best Streak tracking overall, per collection, and on Android Home Screen Widgets.
 - **Multi-Angle Analytics**: 90-day consistency heatmap, collection comparison chart, day-of-week performance pattern (`Mon–Sun`), and weighted outcome distribution (`Done` / `Semi` / `Miss`) across Web and Android.
 - **Pro Gym Progress Tracker**: 76 curated gym machines & free-weight exercises across 6 muscle groups with custom vector equipment icons, custom machine creator, `kg`/`lb` lossless unit switcher, set-by-set workout logger with previous-session auto-fill & PR detection (Epley 1RM), per-machine strength progression charts, and weekly volume analytics across Web and Android.
