@@ -25,7 +25,7 @@ import { CollectionEditor } from '../../src/features/collections/CollectionEdito
 import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
 import { CollectionRow } from '../../src/features/collections/CollectionRow';
 import { useCollections } from '../../src/features/collections/useCollections';
-import { GoalCheckInRow } from '../../src/features/GoalCheckInRow';
+import { GoalChecklist } from '../../src/features/GoalChecklist';
 import { ProgressChart } from '../../src/features/ProgressChart';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { useStreak } from '../../src/features/useStreaks';
@@ -202,12 +202,13 @@ export default function Overview() {
               action={<Button small label="Add a goal" onPress={() => router.navigate('/plans')} />}
             />
           ) : (
-            list.map((goal, index) => (
-              <View key={goal.id}>
-                {index > 0 ? <Divider inset={GUTTER} /> : null}
-                <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={setStatus} past={past} />
-              </View>
-            ))
+            <GoalChecklist
+              goals={list}
+              statuses={statuses}
+              onSelect={setStatus}
+              past={past}
+              layoutKey={`${dateKey}:${selected ?? 'all'}:${version}:${list.map((goal) => goal.id).join(',')}`}
+            />
           )}
         </Section>
 
