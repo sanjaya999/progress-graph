@@ -9,7 +9,6 @@ import { useTheme } from '../lib/theme';
 import { CONTROL, GUTTER, RADIUS, SPACE } from '../lib/tokens';
 
 const CADENCE_LABEL = { daily: 'Daily', weekly: 'This week', monthly: 'This month' } as const;
-const PAST_CADENCE_LABEL = { daily: 'Daily', weekly: 'That week', monthly: 'That month' } as const;
 
 const OPTIONS = [
   { value: 'done', label: 'Done', icon: Check },
@@ -42,12 +41,9 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status,
   onSelect,
   onEdit,
-  past,
 }: {
   goal: G;
   status: RecordedCheckInStatus | undefined;
-  /** Viewing an earlier date. */
-  past?: boolean;
   /** Called with the tapped status; the same status again means "clear". */
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
@@ -69,7 +65,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
             {goal.title}
           </T>
           <T variant="caption" numberOfLines={1}>
-            {`${(past ? PAST_CADENCE_LABEL : CADENCE_LABEL)[goal.cadence]} · ${goal.category}`}
+            {`${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}
           </T>
         </View>
       </Pressable>
@@ -107,7 +103,6 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status: RecordedCheckInStatus | undefined;
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
-  past?: boolean;
 }) => ReactElement;
 
 const styles = StyleSheet.create({

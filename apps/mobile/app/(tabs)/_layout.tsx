@@ -33,6 +33,9 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        // Tabs mount up front so their cached data and avatar are drawn before the first tap.
+        // Loads stay focus-gated in `useResource`; switched-off tabs stay lazy and never mount.
+        lazy: false,
         tabBarActiveTintColor: colors.ink,
         tabBarInactiveTintColor: colors.ink2,
         tabBarHideOnKeyboard: true,
@@ -58,6 +61,7 @@ export default function TabsLayout() {
           title: 'Gym',
           tabBarIcon: tabIcon(Dumbbell, indicator),
           href: preferences.gymEnabled ? undefined : null,
+          lazy: !preferences.gymEnabled,
         }}
       />
       <Tabs.Screen
@@ -66,6 +70,7 @@ export default function TabsLayout() {
           title: 'Nutrition',
           tabBarIcon: tabIcon(Utensils, indicator),
           href: preferences.nutritionEnabled ? undefined : null,
+          lazy: !preferences.nutritionEnabled,
         }}
       />
       <Tabs.Screen
