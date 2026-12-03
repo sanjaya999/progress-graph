@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const STORAGE_KEYS = {
   apiUrl: 'pg.apiUrl',
   theme: 'pg.theme',
+  materialYou: 'pg.materialYou',
   user: 'pg.user',
   widgetCache: 'pg.widgetCache',
   oauthPending: 'pg.oauthPending',

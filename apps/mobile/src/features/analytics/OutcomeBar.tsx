@@ -6,7 +6,7 @@ import { useTheme } from '../../lib/theme';
 
 /** Done / Semi / Miss as shares of the goal weight that was scored. */
 export function OutcomeBar({ outcomes }: { outcomes: OutcomeDistribution }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const parts = [
     { label: 'Done', percent: outcomes.donePercent, count: outcomes.doneCount, color: colors.done },
     { label: 'Semi', percent: outcomes.semiDonePercent, count: outcomes.semiDoneCount, color: colors.semi },
@@ -16,7 +16,7 @@ export function OutcomeBar({ outcomes }: { outcomes: OutcomeDistribution }) {
   return (
     <View style={{ gap: 14 }}>
       <Row
-        style={{ gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: colors.sunken }}
+        style={{ gap: 2, height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: surfaces.sunken }}
       >
         {parts
           .filter((part) => part.percent > 0)

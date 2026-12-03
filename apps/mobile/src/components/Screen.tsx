@@ -24,10 +24,10 @@ export function Screen({
   refreshing: boolean;
   onRefresh: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const { user } = useAuth();
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: surfaces.canvas }}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"

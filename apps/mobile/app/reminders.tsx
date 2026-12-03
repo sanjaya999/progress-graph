@@ -132,7 +132,7 @@ function ReminderEditor({
 
 export default function Reminders() {
   const { status } = useAuth();
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const [editing, setEditing] = useState<{ reminder?: ServerReminder } | null>(null);
   const [permitted, setPermitted] = useState<boolean | null>(null);
   const reminders = useResource('reminders', () => api.reminders.list());
@@ -230,7 +230,7 @@ export default function Reminders() {
                   accessibilityLabel={`${reminder.title} enabled`}
                   value={reminder.enabled}
                   onValueChange={(value) => toggle(reminder, value)}
-                  trackColor={{ true: colors.primary, false: colors.strong }}
+                  trackColor={{ true: surfaces.primary, false: colors.strong }}
                   thumbColor={reminder.enabled ? colors.onPrimary : '#FFFFFF'}
                 />
               </Row>

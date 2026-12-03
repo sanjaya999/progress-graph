@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-03
+### Added
+- **In-App Update Changelog Sheet (Android)**: Added a crisp changelog icon beside the update notice on Overview and Profile that slides up a bottom drawer showing structured **Features** and **Bug Fixes** for the new release, with **Download & Install** available both directly on the banner and at the bottom of the drawer.
+- **Experimental Material You Theme (Android)**: Added an opt-in **Material You (Experimental)** toggle in Profile → Appearance that adapts surfaces, primary accents, and the bottom navigation active pill to your Android 12+ wallpaper dynamic color palette (with a clean Material 3 tonal fallback on older Android versions).
+- **Automated Release Notes**: GitHub Releases now automatically extract the latest `Added` and `Fixed` sections from `CHANGELOG.md` so the in-app What's New sheet always stays accurate.
+
 ## [1.1.4] - 2026-12-03
 ### Added
 - **Offline Read Cache (Android & iOS)**: Per-account bounded LRU cache (`40` entries / `2 MB`) in `AsyncStorage` so Overview, Plans, Gym, Nutrition, Food Picker, and Analytics open instantly with zero internet.

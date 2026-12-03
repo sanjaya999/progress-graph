@@ -46,7 +46,7 @@ export function FoodPicker({
   /** Receives the entry as it will appear once synced. */
   onLogged: (log: ServerCalorieLog) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const starters = useStarterFavorites();
   const [view, setView] = useState<Step>('list');
   const [meal, setMeal] = useState<MealType>(initialMeal);
@@ -296,7 +296,7 @@ export function FoodPicker({
                     paddingLeft: 8,
                     paddingRight: GUTTER,
                     paddingVertical: 10,
-                    backgroundColor: picked?.id === item.id ? colors.sunken : 'transparent',
+                    backgroundColor: picked?.id === item.id ? surfaces.sunken : 'transparent',
                   }}
                 >
                   <IconButton

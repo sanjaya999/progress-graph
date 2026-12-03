@@ -40,7 +40,7 @@ export function SetHeader({ unit }: { unit: WeightUnit }) {
 }
 
 function Cell({ width, done, ...props }: TextInputProps & { width: number; done: boolean }) {
-  const { colors, mode } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   return (
     <TextInput
       placeholderTextColor={colors.ink3}
@@ -53,7 +53,7 @@ function Cell({ width, done, ...props }: TextInputProps & { width: number; done:
       style={[
         styles.input,
         { width, color: colors.ink, borderColor: done ? 'transparent' : colors.strong },
-        done && { backgroundColor: colors.sunken },
+        done && { backgroundColor: surfaces.sunken },
       ]}
     />
   );
@@ -80,7 +80,7 @@ export const SetRow = memo(function SetRow({
   onToggle: (blockKey: string, setKey: string) => void;
   onRemove: (blockKey: string, setKey: string) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const prevWeight = previous ? weightNumber(previous.weightKg, unit) : undefined;
   return (
     <View style={styles.row}>
@@ -91,7 +91,10 @@ export const SetRow = memo(function SetRow({
         onPress={() => onChange(blockKey, set.key, { warmup: !set.warmup })}
         onLongPress={() => onRemove(blockKey, set.key)}
         hitSlop={4}
-        style={[styles.number, { backgroundColor: set.warmup ? colors.sunken : 'transparent', borderColor: colors.hairline }]}
+        style={[
+          styles.number,
+          { backgroundColor: set.warmup ? surfaces.sunken : 'transparent', borderColor: colors.hairline },
+        ]}
       >
         <T variant="strong" muted={set.warmup}>
           {label}

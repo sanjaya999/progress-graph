@@ -28,7 +28,7 @@ export function ScheduleFields({
   days: number[];
   onDaysChange: (days: number[]) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   return (
     <View style={{ gap: 12 }}>
       <View style={{ gap: 8 }}>
@@ -58,8 +58,8 @@ export function ScheduleFields({
                   borderWidth: 1,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderColor: selected ? colors.primary : colors.strong,
-                  backgroundColor: selected ? colors.primary : 'transparent',
+                  borderColor: selected ? surfaces.primary : colors.strong,
+                  backgroundColor: selected ? surfaces.primary : 'transparent',
                 }}
               >
                 <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>

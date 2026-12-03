@@ -107,7 +107,7 @@ export function Button({
   small,
   style,
 }: ButtonProps) {
-  const { colors } = useTheme();
+  const { colors, surfaces, isMaterialYou } = useTheme();
   const ink = variant === 'primary' ? colors.onPrimary : variant === 'danger' ? colors.miss : colors.ink;
   return (
     <Pressable
@@ -119,8 +119,9 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         { height: small ? 36 : 50, paddingHorizontal: small ? 14 : 20 },
-        variant === 'primary' && { backgroundColor: colors.primary },
-        variant === 'secondary' && { borderWidth: 1, borderColor: colors.strong, backgroundColor: colors.raised },
+        isMaterialYou && { borderRadius: 999 },
+        variant === 'primary' && { backgroundColor: surfaces.primary },
+        variant === 'secondary' && { borderWidth: 1, borderColor: colors.strong, backgroundColor: surfaces.raised },
         { opacity: disabled ? 0.4 : pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
         style,
       ]}
@@ -155,7 +156,7 @@ export function IconButton({
   /** No circular background. */
   plain?: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -168,7 +169,7 @@ export function IconButton({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: plain ? 'transparent' : colors.sunken,
+          backgroundColor: plain ? 'transparent' : surfaces.sunken,
           opacity: pressed ? 0.6 : 1,
         },
       ]}
@@ -193,7 +194,7 @@ export function Pill({
   dot?: string;
   leading?: ReactNode;
 }) {
-  const { colors, shadow } = useTheme();
+  const { colors, surfaces, shadow } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -206,8 +207,8 @@ export function Pill({
       style={({ pressed }) => [
         styles.pill,
         selected
-          ? { backgroundColor: colors.sunken, borderColor: colors.ink, borderWidth: 1.5 }
-          : [shadow, { elevation: 3, backgroundColor: colors.raised, borderColor: colors.hairline }],
+          ? { backgroundColor: surfaces.sunken, borderColor: colors.ink, borderWidth: 1.5 }
+          : [shadow, { elevation: 3, backgroundColor: surfaces.raised, borderColor: colors.hairline }],
         { transform: [{ scale: pressed ? 0.96 : 1 }] },
       ]}
     >
@@ -266,9 +267,9 @@ export function Segmented<Value extends string>({
   value: Value;
   onChange: (value: Value) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   return (
-    <View style={[styles.segmented, { backgroundColor: colors.sunken }]}>
+    <View style={[styles.segmented, { backgroundColor: surfaces.sunken }]}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -280,7 +281,7 @@ export function Segmented<Value extends string>({
               haptics.select();
               onChange(option.value);
             }}
-            style={[styles.segment, selected && { backgroundColor: colors.primary }]}
+            style={[styles.segment, selected && { backgroundColor: surfaces.primary }]}
           >
             <Text
               numberOfLines={1}
@@ -327,13 +328,13 @@ export function ProgressBar({
   color?: string;
   height?: number;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const width = Math.max(0, Math.min(100, percent));
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(width) }}
-      style={{ height, borderRadius: height / 2, backgroundColor: colors.sunken, overflow: 'hidden' }}
+      style={{ height, borderRadius: height / 2, backgroundColor: surfaces.sunken, overflow: 'hidden' }}
     >
       <View style={{ width: `${width}%`, height, borderRadius: height / 2, backgroundColor: color ?? colors.ink }} />
     </View>
@@ -341,11 +342,11 @@ export function ProgressBar({
 }
 
 export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const shape = { width: size, height: size, borderRadius: size / 2 };
   if (uri) return <Image source={{ uri }} style={shape} accessibilityIgnoresInvertColors />;
   return (
-    <View style={[styles.center, shape, { backgroundColor: colors.sunken }]}>
+    <View style={[styles.center, shape, { backgroundColor: surfaces.sunken }]}>
       <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colors.ink }}>
         {(name?.trim()[0] ?? '·').toUpperCase()}
       </Text>
@@ -447,7 +448,7 @@ export function Sheet({
   /** Turn off when the content brings its own list. */
   scroll?: boolean;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
@@ -457,7 +458,7 @@ export function Sheet({
           <View
             style={[
               styles.sheet,
-              { backgroundColor: colors.sheet, borderColor: colors.hairline },
+              { backgroundColor: surfaces.sheet, borderColor: colors.hairline },
               full ? { flex: 1 } : { maxHeight: '92%' },
             ]}
           >

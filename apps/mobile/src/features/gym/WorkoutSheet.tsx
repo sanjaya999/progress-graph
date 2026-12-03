@@ -46,7 +46,7 @@ export function WorkoutSheet({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const [workout, setWorkout] = useState(initial);
   const [title, setTitle] = useState(initial.title);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -174,7 +174,7 @@ export function WorkoutSheet({
             accessibilityLabel="Warm-up set"
             value={editing.warmup}
             onValueChange={(warmup) => setEditing((current) => current && { ...current, warmup })}
-            trackColor={{ true: colors.primary, false: colors.strong }}
+            trackColor={{ true: surfaces.primary, false: colors.strong }}
             thumbColor={editing.warmup ? colors.onPrimary : '#FFFFFF'}
           />
         </Row>

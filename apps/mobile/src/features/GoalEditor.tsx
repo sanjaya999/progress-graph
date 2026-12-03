@@ -20,7 +20,7 @@ const CADENCES = [
 ] as const;
 
 function WeightPicker({ value, onChange }: { value: number; onChange: (weight: number) => void }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   return (
     <View style={{ gap: 8 }}>
       <T variant="label">{`Weight ${value} of 10. Heavier goals move the index more.`}</T>
@@ -46,8 +46,8 @@ function WeightPicker({ value, onChange }: { value: number; onChange: (weight: n
                   borderWidth: 1,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderColor: selected ? colors.primary : colors.strong,
-                  backgroundColor: selected ? colors.primary : 'transparent',
+                  borderColor: selected ? surfaces.primary : colors.strong,
+                  backgroundColor: selected ? surfaces.primary : 'transparent',
                 }}
               >
                 <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>
@@ -83,7 +83,7 @@ export function GoalEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const reminder = reminders[0];
   const [title, setTitle] = useState(goal?.title ?? '');
   const [category, setCategory] = useState(goal?.category ?? 'General');
@@ -242,7 +242,7 @@ export function GoalEditor({
               accessibilityLabel="Remind me about this goal"
               value={remind}
               onValueChange={setRemind}
-              trackColor={{ true: colors.primary, false: colors.strong }}
+              trackColor={{ true: surfaces.primary, false: colors.strong }}
               thumbColor={remind ? colors.onPrimary : '#FFFFFF'}
             />
           </Row>

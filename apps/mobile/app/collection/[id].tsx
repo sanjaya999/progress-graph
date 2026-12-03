@@ -45,7 +45,7 @@ function Stat({ label, value, color }: { label: string; value: string; color?: s
 export default function CollectionScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const { status } = useAuth();
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const today = useToday();
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -82,7 +82,7 @@ export default function CollectionScreen() {
   const scored = data?.points.some((point) => point.completionRate !== null);
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: surfaces.canvas }}>
       <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 10 }}>
         <IconButton icon={ChevronLeft} label="Back" onPress={closeModal} />
         {collection ? (

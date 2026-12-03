@@ -1,10 +1,16 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
-import { Smartphone, X } from 'lucide-react-native';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AppState, Pressable, View } from 'react-native';
+import { formatDateKey } from '@progress-graph/core';
+import { FileText, Smartphone, X } from 'lucide-react-native';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
+import { dateLabel, todayKey } from '../lib/format';
+import type { Palette } from '../lib/palette';
+import { formatSizeMb, hasReleaseNotes, parseReleaseNotes } from '../lib/releaseNotes';
+import type { ReleaseNote, ReleaseNotes } from '../lib/releaseNotes';
 import { useTheme } from '../lib/theme';
 import {
   InstallNotCompletedError,
@@ -15,10 +21,19 @@ import {
   openInstallPermissionSettings,
 } from '../lib/updater';
 
+interface AvailableUpdate {
+  version: string;
+  apkUrl: string;
+  /** Parsed once at the network boundary, so the UI never sees markdown. */
+  notes: ReleaseNotes;
+  sizeBytes: number | null;
+  publishedAt: string | null;
+}
+
 interface UpdateState {
   phase: 'idle' | 'checking' | 'downloading';
   /** Set only when the server has a newer build than this one. */
-  update: { version: string; apkUrl: string } | null;
+  update: AvailableUpdate | null;
   upToDate: boolean;
   progress: number;
   error: string | null;
@@ -59,7 +74,15 @@ async function check({ silent = false } = {}) {
     if (silent && state.phase !== 'idle') return;
     set({
       phase: 'idle',
-      update: hasUpdate ? { version: latest.version!, apkUrl: latest.apkUrl! } : null,
+      update: hasUpdate
+        ? {
+            version: latest.version!,
+            apkUrl: latest.apkUrl!,
+            notes: parseReleaseNotes(latest.releaseNotes),
+            sizeBytes: latest.apkSizeBytes ?? null,
+            publishedAt: latest.publishedAt ?? null,
+          }
+        : null,
       upToDate: !hasUpdate,
     });
   } catch (error) {
@@ -101,8 +124,141 @@ function UpdateError({ message, needsPermission }: { message: string; needsPermi
   );
 }
 
+/** "65.7 MB · Released Dec 3", leaving out whatever the server didn't send. */
+function updateMeta({ sizeBytes, publishedAt }: AvailableUpdate): string {
+  const released = publishedAt ? new Date(publishedAt) : null;
+  return [
+    formatSizeMb(sizeBytes),
+    released && !Number.isNaN(released.getTime()) ? `Released ${dateLabel(formatDateKey(released), todayKey())}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const NOTE_SECTIONS: { key: keyof ReleaseNotes; title: string; dot: (colors: Palette) => string }[] = [
+  { key: 'features', title: 'Features', dot: (colors) => colors.done },
+  { key: 'fixes', title: 'Bug Fixes', dot: (colors) => colors.semi },
+  { key: 'other', title: 'Also in this release', dot: (colors) => colors.ink3 },
+];
+
+const FALLBACK_NOTE: ReleaseNote = { title: 'Performance improvements and bug fixes.' };
+
+function NoteRow({ note }: { note: ReleaseNote }) {
+  return (
+    <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 2 }}>
+      <T variant="strong">{note.title}</T>
+      {note.detail ? <T muted>{note.detail}</T> : null}
+    </View>
+  );
+}
+
+function NotesBody({ notes }: { notes: ReleaseNotes }) {
+  const { colors } = useTheme();
+  if (!hasReleaseNotes(notes)) return <NoteRow note={FALLBACK_NOTE} />;
+  return NOTE_SECTIONS.filter(({ key }) => notes[key].length > 0).map(({ key, title, dot }, index) => (
+    <View key={key}>
+      {index > 0 ? <Divider /> : null}
+      <Row style={{ gap: 8, paddingHorizontal: GUTTER, paddingTop: 20, paddingBottom: 2 }}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot(colors) }} />
+        <T variant="label" color={colors.ink} style={{ fontWeight: '700' }} accessibilityRole="header">
+          {title}
+        </T>
+      </Row>
+      {notes[key].map((note, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <Divider inset={GUTTER} /> : null}
+          <NoteRow note={note} />
+        </Fragment>
+      ))}
+    </View>
+  ));
+}
+
+/** Footer of the sheet: the same install flow as the Overview strip, driven by the same store. */
+function SheetInstall({ update }: { update: AvailableUpdate }) {
+  const { phase, progress, error, needsPermission } = useUpdateState();
+  return (
+    <View style={{ gap: 12 }}>
+      {error ? <UpdateError message={error} needsPermission={needsPermission} /> : null}
+      {phase === 'downloading' ? (
+        <View style={{ gap: 10, paddingVertical: 6 }}>
+          <T variant="strong">{progressLabel(progress)}</T>
+          <ProgressBar percent={progress} />
+        </View>
+      ) : (
+        <Button label={`Download & Install v${update.version}`} onPress={install} />
+      )}
+    </View>
+  );
+}
+
+const SWIPE_CLOSE_DISTANCE = 90;
+
+/** What's New: release notes for the pending update, with install pinned at the bottom. */
+function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { colors, surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { update } = useUpdateState();
+  const dragY = useRef(new Animated.Value(0)).current;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 6 && Math.abs(dy) > Math.abs(dx),
+      onPanResponderMove: (_, { dy }) => dragY.setValue(Math.max(0, dy)),
+      onPanResponderRelease: (_, { dy, vy }) => {
+        if (dy > SWIPE_CLOSE_DISTANCE || vy > 1) onCloseRef.current();
+        else Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+      },
+      onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start(),
+    }),
+  ).current;
+
+  useEffect(() => {
+    if (visible) dragY.setValue(0);
+  }, [visible, dragY]);
+
+  if (!update) return null;
+  const meta = updateMeta(update);
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+      <View style={[styles.backdrop, { paddingTop: insets.top + 24 }]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close changelog" onPress={onClose} />
+        <Animated.View
+          style={[
+            styles.sheet,
+            { backgroundColor: surfaces.canvas, borderColor: colors.hairline, transform: [{ translateY: dragY }] },
+          ]}
+        >
+          <View {...pan.panHandlers}>
+            <View style={[styles.handle, { backgroundColor: colors.strong }]} />
+            <Row style={{ gap: 12, paddingLeft: GUTTER, paddingRight: GUTTER - 6, paddingTop: 8, paddingBottom: 14 }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T variant="heading" accessibilityRole="header">{`What’s new in v${update.version}`}</T>
+                {meta ? <T variant="label">{meta}</T> : null}
+              </View>
+              <IconButton icon={X} label="Close changelog" size={36} onPress={onClose} />
+            </Row>
+          </View>
+          <Divider />
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 16 }}>
+            <NotesBody notes={update.notes} />
+          </ScrollView>
+          <Divider />
+          <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12) + 4 }}>
+            <SheetInstall update={update} />
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
 function ApkUpdateSection() {
   const { phase, update, upToDate, progress, error, needsPermission } = useUpdateState();
+  const [changelogOpen, setChangelogOpen] = useState(false);
   return (
     <Section title="App Updates">
       <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20, gap: 12 }}>
@@ -116,7 +272,12 @@ function ApkUpdateSection() {
           </>
         ) : (
           <>
-            {update ? <Button label={`Update to v${update.version}`} onPress={install} /> : null}
+            {update ? (
+              <Row style={{ gap: 8 }}>
+                <Button label={`Update to v${update.version}`} onPress={install} style={{ flex: 1 }} />
+                <Button variant="secondary" icon={FileText} label="What’s new" onPress={() => setChangelogOpen(true)} />
+              </Row>
+            ) : null}
             <Button
               variant="secondary"
               label="Check for updates"
@@ -127,6 +288,7 @@ function ApkUpdateSection() {
         )}
         {error ? <UpdateError message={error} needsPermission={needsPermission} /> : null}
       </View>
+      <ChangelogSheet visible={changelogOpen} onClose={() => setChangelogOpen(false)} />
     </Section>
   );
 }
@@ -138,6 +300,7 @@ function ApkUpdateStrip() {
   const { colors } = useTheme();
   const { phase, update, progress, error, needsPermission } = useUpdateState();
   const [dismissed, setDismissed] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   useEffect(() => {
     const runSilentCheck = () => {
@@ -176,6 +339,7 @@ function ApkUpdateStrip() {
             )}
           </T>
         </Pressable>
+        <IconButton plain icon={FileText} label="View changelog" size={32} onPress={() => setChangelogOpen(true)} />
         <IconButton plain icon={X} label="Dismiss update notice" size={32} onPress={() => setDismissed(true)} />
       </Row>
       {error ? (
@@ -184,6 +348,7 @@ function ApkUpdateStrip() {
         </View>
       ) : null}
       <Divider />
+      <ChangelogSheet visible={changelogOpen} onClose={() => setChangelogOpen(false)} />
     </View>
   );
 }
@@ -198,3 +363,9 @@ export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
 
 /** One-line hairline notice on Overview. Checks once when mounted. Android only. */
 export const UpdateStrip = canSelfUpdate ? ApkUpdateStrip : () => null;
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet: { maxHeight: '100%', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderBottomWidth: 0 },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginTop: 8 },
+});

@@ -195,7 +195,7 @@ function Wheel({
 
 /** Reads and reports 24-hour "HH:MM", shown as a 12-hour clock. */
 export function TimeWheelPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const { hour, minute } = parseTime(value) ?? { hour: 8, minute: 0 };
   const hourIndex = (hour + 11) % 12;
   const periodIndex = hour < 12 ? 0 : 1;
@@ -222,7 +222,7 @@ export function TimeWheelPicker({ value, onChange }: { value: string; onChange: 
             top: ITEM * SIDE,
             height: ITEM,
             borderRadius: 12,
-            backgroundColor: colors.sunken,
+            backgroundColor: surfaces.sunken,
           }}
         />
         <Wheel label="Hour" items={HOURS} index={hourIndex} onSelect={(i) => change({ hourIndex: i })} />

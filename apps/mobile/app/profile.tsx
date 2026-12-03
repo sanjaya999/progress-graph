@@ -1,6 +1,6 @@
 /** Profile and settings, laid out after design/references/airbnb-profile.jpg. */
 import { Redirect, router } from 'expo-router';
-import { Bell, Dumbbell, LayoutGrid, LogOut, Moon, Scale, Server, Utensils } from 'lucide-react-native';
+import { Bell, Dumbbell, LayoutGrid, LogOut, Moon, Palette, Scale, Server, Utensils } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Platform, Switch, View } from 'react-native';
 
@@ -23,7 +23,7 @@ const UNITS = [
 
 export default function Profile() {
   const { status, user, logout } = useAuth();
-  const { colors, mode, setMode, shadow } = useTheme();
+  const { colors, surfaces, mode, setMode, materialYou, setMaterialYou, shadow } = useTheme();
   const today = useToday();
   const { preferences, updatePreferences } = usePreferences();
   const [showServer, setShowServer] = useState(false);
@@ -33,7 +33,7 @@ export default function Profile() {
 
   const card = [
     shadow,
-    { backgroundColor: colors.raised, borderRadius: 26, borderWidth: 1, borderColor: colors.hairline },
+    { backgroundColor: surfaces.raised, borderRadius: 26, borderWidth: 1, borderColor: colors.hairline },
   ];
 
   const refresh = async () => {
@@ -49,7 +49,7 @@ export default function Profile() {
         haptics.select();
         onChange(next);
       }}
-      trackColor={{ true: colors.primary, false: colors.strong }}
+      trackColor={{ true: surfaces.primary, false: colors.strong }}
       thumbColor={value ? colors.onPrimary : '#FFFFFF'}
     />
   );
@@ -126,11 +126,33 @@ export default function Profile() {
             accessibilityLabel="Dark mode"
             value={mode === 'dark'}
             onValueChange={(dark) => setMode(dark ? 'dark' : 'light')}
-            trackColor={{ true: colors.primary, false: colors.strong }}
+            trackColor={{ true: surfaces.primary, false: colors.strong }}
             thumbColor={mode === 'dark' ? colors.onPrimary : '#FFFFFF'}
           />
         }
       />
+      {Platform.OS === 'android' ? (
+        <>
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={Palette}
+            title="Material You"
+            detail="Adapt colors & tabs to your Android wallpaper (Material 3)"
+            right={
+              <Row style={{ gap: 10 }}>
+                <View
+                  style={{ borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: surfaces.sunken }}
+                >
+                  <T variant="caption" style={{ fontWeight: '600' }}>
+                    Experimental
+                  </T>
+                </View>
+                {moduleSwitch('Material You', materialYou, setMaterialYou)}
+              </Row>
+            }
+          />
+        </>
+      ) : null}
       <Divider inset={GUTTER} />
       <ListRow icon={Bell} title="Reminders" detail="Notifications on this phone" onPress={() => router.push('/reminders')} />
       <Divider inset={GUTTER} />

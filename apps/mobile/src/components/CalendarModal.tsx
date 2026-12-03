@@ -41,7 +41,7 @@ export function CalendarModal({
   onSelect: (dateKey: string, mode: CalendarMode) => void;
   onClose: () => void;
 }) {
-  const { colors, mode: theme } = useTheme();
+  const { colors, surfaces, mode: theme } = useTheme();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<CalendarMode>(initialMode);
   const [picked, setPicked] = useState(selected);
@@ -81,7 +81,7 @@ export function CalendarModal({
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close calendar" onPress={onClose} />
         <View
           accessibilityViewIsModal
-          style={[styles.sheet, { backgroundColor: colors.canvas, borderColor: colors.hairline }]}
+          style={[styles.sheet, { backgroundColor: surfaces.canvas, borderColor: colors.hairline }]}
         >
           <Row style={{ justifyContent: 'space-between' }}>
             <IconButton icon={ChevronLeft} label="Previous month" size={38} onPress={() => showMonth(addDays(month, -1))} />
@@ -113,7 +113,7 @@ export function CalendarModal({
             {weeks.map((days) => {
               const highlighted = mode === 'week' && getIsoWeekKey(days[0]) === pickedWeek;
               return (
-                <Row key={days[0]} style={[styles.week, highlighted && { backgroundColor: colors.sunken }]}>
+                <Row key={days[0]} style={[styles.week, highlighted && { backgroundColor: surfaces.sunken }]}>
                   {days.map((dateKey) => {
                     const isSelected = dateKey === picked;
                     const future = dateKey > today;

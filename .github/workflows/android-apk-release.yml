@@ -180,16 +180,24 @@ jobs:
           path: ${{ steps.apk.outputs.file }}
           retention-days: 30
 
+      - name: Extract Latest Changelog Notes
+        id: notes
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const md = fs.readFileSync("CHANGELOG.md", "utf8");
+          const match = md.match(/^## \[(\d+\.\d+\.\d+)\][^\n]*\n([\s\S]*?)(?=\n## \[|$(?![\s\S]))/m);
+          const body = match ? match[2].trim() : "### Added\n- Latest Progress Graph Android build.";
+          fs.writeFileSync("release-notes.md", body + "\n");
+          NODE
+          cat release-notes.md
+
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
           name: "Progress Graph Android (${{ steps.apk.outputs.tag }})"
-          body: |
-            Automated Android APK build for **Progress Graph** (includes Home Screen Widgets & Push Reminders).
-
-            - **Download**: Attach `${{ steps.apk.outputs.file }}` below and install directly on Android.
-            - **Commit**: `${{ github.sha }}`
+          body_path: release-notes.md
           files: |
             ${{ steps.apk.outputs.file }}
             progress-graph-latest.apk
