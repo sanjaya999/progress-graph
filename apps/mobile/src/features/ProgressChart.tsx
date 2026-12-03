@@ -6,12 +6,13 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { BarChart, LineChart } from '../components/charts';
-import { ErrorBanner, GUTTER, Loading, PillRow, Row, Segmented, T } from '../components/ui';
+import { ErrorBanner, Loading, PillRow, Row, Segmented, T } from '../components/ui';
 import { api } from '../lib/api';
 import { TREND_LABEL, shortDate, signedDelta, trendOf } from '../lib/format';
 import { useResource } from '../lib/hooks';
 import { scoreColor } from '../lib/palette';
 import { useTheme } from '../lib/theme';
+import { GUTTER, RADIUS, SPACE } from '../lib/tokens';
 import { StreakCounter } from './StreakCounter';
 
 type Metric = 'momentum' | 'score';
@@ -57,7 +58,7 @@ export function TrendBadge({ delta, unit = '' }: { delta: number; unit?: string 
   const wash = { climbing: colors.doneSoft, steady: colors.semiSoft, declining: colors.missSoft }[trend];
   const Icon = { climbing: ArrowUp, steady: Minus, declining: ArrowDown }[trend];
   return (
-    <Row style={{ gap: 5, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: wash }}>
+    <Row style={{ gap: SPACE.xs, height: 30, paddingHorizontal: SPACE.md, borderRadius: RADIUS.pill, backgroundColor: wash }}>
       <Icon size={14} color={ink} strokeWidth={2.8} />
       <T variant="label" color={ink} style={{ fontWeight: '700' }}>
         {`${signedDelta(delta)}${unit} ${TREND_LABEL[trend]}`}
@@ -169,7 +170,7 @@ export function ProgressChart({
             { color: colors.miss, label: 'Under 50%' },
           ].map((item) => (
             <Row key={item.label} style={{ gap: 5 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: item.color }} />
+              <View style={{ width: 8, height: 8, borderRadius: RADIUS.mark, backgroundColor: item.color }} />
               <T variant="caption">{item.label}</T>
             </Row>
           ))}

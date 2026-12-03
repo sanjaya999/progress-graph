@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { longDate, weekLabel, weekStart } from '../lib/format';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
+import { HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 import { Button, IconButton, Row, Segmented, T } from './ui';
 
 export type CalendarMode = 'day' | 'week';
@@ -167,9 +168,9 @@ export function CalendarModal({
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', paddingHorizontal: 12 },
-  sheet: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 12 },
+  sheet: { borderRadius: RADIUS.sheet, borderWidth: HAIRLINE, padding: SPACE.lg, gap: SPACE.md },
   weekday: { flex: 1, textAlign: 'center', paddingBottom: 6 },
-  week: { borderRadius: 999 },
+  week: { borderRadius: RADIUS.pill },
   cell: { flex: 1, height: 42, alignItems: 'center', justifyContent: 'center' },
-  day: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  day: { width: 36, height: 36, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
 });

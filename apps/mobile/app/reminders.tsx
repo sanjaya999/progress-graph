@@ -11,7 +11,6 @@ import {
   EmptyState,
   ErrorBanner,
   Field,
-  GUTTER,
   Loading,
   PillRow,
   Row,
@@ -26,6 +25,7 @@ import { haptics, toast } from '../src/lib/haptics';
 import { useResource } from '../src/lib/hooks';
 import { hasNotificationPermission, parseTime, requestNotificationPermission, syncReminders } from '../src/lib/notifications';
 import { useTheme } from '../src/lib/theme';
+import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../src/lib/tokens';
 
 const CHANNELS: ReadonlyArray<{ value: ReminderChannel; label: string; title: string }> = [
   { value: 'goal', label: 'Goal', title: 'Work on your goals' },
@@ -191,7 +191,7 @@ export default function Reminders() {
         action={<Button small icon={Plus} label="New" onPress={() => setEditing({})} />}
       >
         {permitted === false ? (
-          <View style={{ marginHorizontal: GUTTER, marginTop: 16, marginBottom: 12, padding: 16, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.hairline }}>
+          <View style={{ marginHorizontal: GUTTER, marginTop: 16, marginBottom: 12, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.lg, borderWidth: HAIRLINE, borderColor: colors.hairline }}>
             <T variant="strong">Notifications are off</T>
             <T variant="label">Allow them so reminders can reach this phone.</T>
             <Button small label="Allow notifications" onPress={allow} />

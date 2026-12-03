@@ -6,6 +6,7 @@ import { ProgressBar, Row, T } from '../../components/ui';
 import { shortDate } from '../../lib/format';
 import type { Palette } from '../../lib/palette';
 import { useTheme } from '../../lib/theme';
+import { RADIUS } from '../../lib/tokens';
 
 export const COLLECTION_COLORS = ['#111111', '#5E6C84', '#2F6F8F', '#3F7D5C', '#9A6B2F', '#9B4D4D', '#6B5B95'];
 
@@ -20,7 +21,7 @@ export function collectionColor(color: string, palette: Palette): string {
 export function CollectionDot({ color, size = 10 }: { color: string; size?: number }) {
   const { colors } = useTheme();
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: collectionColor(color, colors) }} />
+    <View style={{ width: size, height: size, borderRadius: RADIUS.pill, backgroundColor: collectionColor(color, colors) }} />
   );
 }
 

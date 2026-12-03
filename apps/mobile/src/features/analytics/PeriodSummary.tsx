@@ -5,11 +5,12 @@ import { View } from 'react-native';
 
 import type { CalendarMode } from '../../components/CalendarModal';
 import { BarChart } from '../../components/charts';
-import { Button, Divider, EmptyState, GUTTER, Row, Section, T } from '../../components/ui';
+import { Button, Divider, EmptyState, Row, Section, T } from '../../components/ui';
 import type { Analytics } from '../../lib/api';
 import { dateLabel, formatAmount, formatNumber, longDate, longDateLabel, signedDelta, weekLabel, weekStart } from '../../lib/format';
 import { scoreColor } from '../../lib/palette';
 import { useTheme } from '../../lib/theme';
+import { GUTTER } from '../../lib/tokens';
 import { weightedScore } from '../ProgressChart';
 import { Stat } from './Stat';
 

@@ -9,6 +9,7 @@ import { todayKey } from '../lib/format';
 import { haptics, toast } from '../lib/haptics';
 import { parseTime, syncReminders } from '../lib/notifications';
 import { useTheme } from '../lib/theme';
+import { RADIUS } from '../lib/tokens';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { collectionColor } from './collections/shared';
 import { ScheduleFields } from './ScheduleFields';
@@ -42,12 +43,10 @@ function WeightPicker({ value, onChange }: { value: number; onChange: (weight: n
                 style={{
                   flex: 1,
                   height: 44,
-                  borderRadius: 10,
-                  borderWidth: 1,
+                  borderRadius: RADIUS.md,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  borderColor: selected ? surfaces.primary : colors.strong,
-                  backgroundColor: selected ? surfaces.primary : 'transparent',
+                  backgroundColor: selected ? surfaces.primary : surfaces.sunken,
                 }}
               >
                 <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>

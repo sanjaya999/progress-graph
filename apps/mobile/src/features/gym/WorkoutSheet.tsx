@@ -12,6 +12,7 @@ import type { ServerWorkout, ServerWorkoutSet } from '../../lib/api';
 import { longDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
+import { HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
 import { parseDecimal } from './draft';
 import { weightNumber, weightText } from './shared';
 
@@ -147,7 +148,7 @@ export function WorkoutSheet({
 
   const editor = (source: ServerWorkoutSet) =>
     editing ? (
-      <View style={{ gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.hairline }}>
+      <View style={{ gap: SPACE.sm, padding: SPACE.md, borderRadius: RADIUS.md, borderWidth: HAIRLINE, borderColor: colors.hairline }}>
         <T variant="strong">{editing.set ? 'Edit set' : 'New set'}</T>
         <Row style={{ gap: 8 }}>
           {(

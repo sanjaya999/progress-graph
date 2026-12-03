@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/lib/auth';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
+import { RADIUS } from '../../src/lib/tokens';
 
 /** `indicator` draws the Material 3 active pill; the icon box is smaller, so the pill overflows it evenly. */
 function tabIcon(Icon: LucideIcon, indicator: ColorValue | null) {
@@ -76,5 +77,5 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  indicator: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  indicator: { width: 56, height: 30, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
 });

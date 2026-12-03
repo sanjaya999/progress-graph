@@ -6,6 +6,7 @@ import type { NativeScrollEvent, NativeSyntheticEvent, ScrollView, TextStyle } f
 import { haptics } from '../lib/haptics';
 import { parseTime } from '../lib/notifications';
 import { useTheme } from '../lib/theme';
+import { RADIUS } from '../lib/tokens';
 import { PillRow } from './ui';
 
 // A whole number of device pixels, so rows never drift from their snap points.
@@ -221,7 +222,7 @@ export function TimeWheelPicker({ value, onChange }: { value: string; onChange: 
             right: 0,
             top: ITEM * SIDE,
             height: ITEM,
-            borderRadius: 12,
+            borderRadius: RADIUS.md,
             backgroundColor: surfaces.sunken,
           }}
         />

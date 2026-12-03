@@ -10,7 +10,6 @@ import {
   Divider,
   EmptyState,
   ErrorBanner,
-  GUTTER,
   IconButton,
   Loading,
   PillRow,
@@ -27,6 +26,7 @@ import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 export default function Plans() {
   const { colors } = useTheme();

@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { LineChart } from '../../components/charts';
-import { Button, ErrorBanner, Field, GUTTER, Row, T } from '../../components/ui';
+import { Button, ErrorBanner, Field, Row, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerWeightLog } from '../../lib/api';
 import { formatAmount, longDate, parsePositive, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import { useResource } from '../../lib/hooks';
 import { outbox, savedLabel, useSyncStatus } from '../../lib/sync';
+import { GUTTER } from '../../lib/tokens';
 import { scheduleWidgetRefresh } from '../../widgets/refreshWidgets';
 
 export function WeightCard({

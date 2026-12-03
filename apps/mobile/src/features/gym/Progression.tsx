@@ -6,12 +6,13 @@ import { View } from 'react-native';
 
 import { LineChart } from '../../components/charts';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { EmptyState, ErrorBanner, GUTTER, Loading, PillRow, Row, T } from '../../components/ui';
+import { EmptyState, ErrorBanner, Loading, PillRow, Row, T } from '../../components/ui';
 import { api } from '../../lib/api';
 import type { GymAnalytics, GymRange } from '../../lib/api';
 import { shortDate } from '../../lib/format';
 import { useResource } from '../../lib/hooks';
 import { useTheme } from '../../lib/theme';
+import { GUTTER } from '../../lib/tokens';
 import { compactTick, volumeText, weightText } from './shared';
 
 function Record({ label, value }: { label: string; value: string }) {
@@ -67,7 +68,7 @@ export function Progression({
         options={exercises.map((e) => ({
           value: e.exerciseId,
           label: e.exerciseName,
-          leading: <EquipmentIcon equipment={e.equipment} size={18} />,
+          leading: (ink: string) => <EquipmentIcon equipment={e.equipment} size={18} color={ink} />,
         }))}
         value={exercise.exerciseId}
         onChange={setChosen}

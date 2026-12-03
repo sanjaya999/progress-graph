@@ -21,7 +21,6 @@ import {
   Button,
   Divider,
   ErrorBanner,
-  GUTTER,
   IconButton,
   Loading,
   Pill,
@@ -44,6 +43,7 @@ import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
@@ -155,7 +155,7 @@ function Nutrition() {
             <Pill
               label={dateKey === today ? `Today · ${longDate(dateKey)}` : longDateLabel(dateKey, today)}
               selected={dateKey === today}
-              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
               onPress={() => setPicking(true)}
             />
             {dateKey === today ? null : <Pill label="Today" selected={false} onPress={() => setChosen(null)} />}
