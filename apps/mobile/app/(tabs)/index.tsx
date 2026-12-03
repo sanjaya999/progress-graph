@@ -139,6 +139,7 @@ export default function Overview() {
     <>
       <Screen
         title={firstName ? `${greeting()}, ${firstName}` : greeting()}
+        compactTitle
         refreshing={goals.refreshing}
         onRefresh={refresh}
       >
