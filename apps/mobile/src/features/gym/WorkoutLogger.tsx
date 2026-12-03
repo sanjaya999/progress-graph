@@ -1,4 +1,4 @@
-import { addDays } from '@progress-graph/core';
+import { addDays, summarizeWorkoutSets } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,13 +6,16 @@ import { Alert, ScrollView, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
 import { Button, Field, GUTTER, IconButton, Loading, PillRow, Row, Sheet, T } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
-import type { ServerExercise } from '../../lib/api';
+import { errorMessage } from '../../lib/api';
+import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { longDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
+import type { OutboxOp } from '../../lib/outbox';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../../lib/storage';
+import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
+import { generateUuid } from '../../lib/uuid';
 import { convertDraft, draftSets, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
 import type { DraftBlock, DraftSet, StoredDraft, WorkoutDraft } from './draft';
 import { ExercisePicker } from './ExercisePicker';
@@ -22,6 +25,13 @@ import { SPLITS, weightNumber } from './shared';
 import { useExercises } from './useExercises';
 
 type Previous = Record<string, PreviousExerciseSets>;
+type WorkoutOp = Extract<OutboxOp, { kind: 'workout.create' }>;
+
+/** The workout as the server will return it, for the list before it syncs. */
+function savedWorkout({ kind, sets, ...session }: WorkoutOp): ServerWorkout {
+  const saved = sets.map((set) => ({ ...set, sessionId: session.id }));
+  return { ...session, sets: saved, ...summarizeWorkoutSets(saved) };
+}
 
 /**
  * Pairs each row with last session's set: working sets match by position, and
@@ -48,7 +58,7 @@ export function WorkoutLogger({
   unit: WeightUnit;
   previousByExercise: Previous;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (workout: ServerWorkout) => void;
 }) {
   const { colors } = useTheme();
   const { user } = useAuth();
@@ -195,27 +205,32 @@ export function WorkoutLogger({
     }
     const duration = parseDecimal(draft.duration);
     if (duration !== null && duration > 1440) return Alert.alert('Check the duration', 'Enter minutes, up to 1440.');
+    // Client UUIDs let the server recognise a replay after a lost response.
+    const op: WorkoutOp = {
+      kind: 'workout.create',
+      id: generateUuid(),
+      title: draft.title.trim() || 'Workout',
+      dateKey: draft.dateKey,
+      durationMin: duration === null ? null : Math.round(duration),
+      notes: draft.notes.trim() || null,
+      sets: sets.map((set) => ({ ...set, id: generateUuid() })),
+    };
     setBusy(true);
     try {
-      await api.gym.createWorkout({
-        title: draft.title.trim() || 'Workout',
-        dateKey: draft.dateKey,
-        durationMin: duration === null ? null : Math.round(duration),
-        notes: draft.notes.trim() || null,
-        sets,
-      });
-      finished.current = true;
-      await removeKeys(STORAGE_KEYS.workoutDraft);
-      haptics.success();
-      toast('Workout saved');
-      onSaved();
-      onClose();
+      await outbox.enqueue(op);
     } catch (error) {
       haptics.error();
       Alert.alert('Couldn’t save', `${errorMessage(error)}\n\nYour entries are kept.`);
+      return;
     } finally {
       setBusy(false);
     }
+    finished.current = true;
+    await removeKeys(STORAGE_KEYS.workoutDraft);
+    haptics.success();
+    toast(savedLabel('Workout saved'));
+    onSaved(savedWorkout(op));
+    onClose();
   };
 
   return (

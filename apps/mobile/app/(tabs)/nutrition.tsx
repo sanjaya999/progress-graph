@@ -2,7 +2,7 @@ import { addDays } from '@progress-graph/core';
 import type { MealType } from '@progress-graph/core';
 import { BookmarkPlus, Calendar, ChevronLeft, ChevronRight, Copy, Plus, SlidersHorizontal, Trash2 } from 'lucide-react-native';
 import { Redirect } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { CalendarModal } from '../../src/components/CalendarModal';
@@ -22,16 +22,18 @@ import {
 } from '../../src/components/ui';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
-import { MEAL_TYPES, kcal, macroLine, mealTypeForNow } from '../../src/features/nutrition/shared';
+import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
 import { api, errorMessage } from '../../src/lib/api';
-import type { ServerCalorieLog } from '../../src/lib/api';
+import type { ServerCalorieLog, ServerWaterLog } from '../../src/lib/api';
 import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
+import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
+import { generateUuid } from '../../src/lib/uuid';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
 
 type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | null;
@@ -52,7 +54,6 @@ function Nutrition() {
   const chooseDate = (next: string) => setChosen(next >= today ? null : next);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [copying, setCopying] = useState(false);
-  const waterWrites = useRef(0);
 
   const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey));
   const data = day.data;
@@ -69,22 +70,15 @@ function Nutrition() {
 
   const addWater = async (amountMl: number) => {
     haptics.tap();
-    day.mutate((current) => {
-      const waterMl = current.summary.waterMl + amountMl;
-      return {
-        ...current,
-        summary: { ...current.summary, waterMl, waterPercent: (waterMl * 100) / current.target.waterMl },
-      };
-    });
-    waterWrites.current++;
+    const log: ServerWaterLog = { id: generateUuid(), dateKey, amountMl };
+    day.mutate((current) => withEntries(current, { waterLogs: [...current.waterLogs, log] }));
     try {
-      await api.nutrition.logWater(dateKey, amountMl);
+      await outbox.enqueue({ kind: 'water.add', ...log });
     } catch (error) {
+      // Not stored, so it must not look saved.
+      day.mutate((current) => withEntries(current, { waterLogs: current.waterLogs.filter((w) => w.id !== log.id) }));
       haptics.error();
       toast(errorMessage(error), { alert: true });
-    } finally {
-      // Reload once after a burst of taps rather than between them.
-      if (--waterWrites.current === 0) changed();
     }
   };
 
@@ -284,7 +278,12 @@ function Nutrition() {
         )}
 
         <Section title="Body weight">
-          <WeightCard dateKey={dateKey} entry={data?.weightLog} onChanged={changed} />
+          <WeightCard
+            dateKey={dateKey}
+            entry={data?.weightLog}
+            onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
+            onChanged={changed}
+          />
         </Section>
       </Screen>
 
@@ -292,7 +291,12 @@ function Nutrition() {
         <CalendarModal selected={dateKey} today={today} onSelect={chooseDate} onClose={() => setPicking(false)} />
       ) : null}
       {sheet?.kind === 'food' ? (
-        <FoodPicker dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
+        <FoodPicker
+          dateKey={dateKey}
+          initialMeal={sheet.meal}
+          onClose={() => setSheet(null)}
+          onLogged={(log) => day.mutate((current) => withEntries(current, { logs: [...current.logs, log] }))}
+        />
       ) : null}
       {sheet?.kind === 'meals' ? (
         <SavedMeals dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />

@@ -8,7 +8,9 @@
  *   node scripts/regression-e2e.mjs [baseUrl]
  *   (If baseUrl is omitted, starts `pnpm --filter @progress-graph/web start -p 3199` automatically.)
  */
+import { deepStrictEqual } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -23,7 +25,7 @@ async function main() {
   let srv = null;
   const base = explicitBase || 'http://127.0.0.1:3199';
   const qaEmail = `qa-regression-${Date.now()}@example.com`;
-  let qaUserId = null;
+  const qaUserIds = [];
 
   try {
     if (!explicitBase) {
@@ -74,7 +76,7 @@ async function main() {
       const d = await r.json();
       assert(r.status === 201 && d.token && d.user?.id, `register ${r.status}`);
       token = d.token;
-      qaUserId = d.user.id;
+      qaUserIds.push(d.user.id);
       const sc = r.headers.get('set-cookie');
       assert(sc && sc.includes('pg_session='), 'set-cookie');
       cookieHeader = sc.split(';')[0];
@@ -320,7 +322,91 @@ async function main() {
       assert(rga.ok && gad.summary.totalWorkouts === 1 && gad.exerciseProgress?.personalRecords?.maxWeightKg === 85, 'gym analytics PR');
     });
 
-    // 9. SSR Render Check for all pages
+    // 9. Offline create replays
+    await check('v1.1.4 Idempotent Replay Check', async () => {
+      const dateKey = '2026-12-01';
+      const water = { id: randomUUID(), dateKey, amountMl: 250 };
+      const log = {
+        id: randomUUID(), dateKey, mealType: 'breakfast', name: 'Offline breakfast',
+        calories: 300, protein: 24, carbs: 2, fat: 20,
+      };
+      const [earlierId, laterId] = [randomUUID(), randomUUID()].sort();
+      const set = { id: laterId, exerciseId: 'barbell-bench-press', weightKg: 80, reps: 8 };
+      const workout = {
+        id: randomUUID(), dateKey, title: 'Offline workout',
+        sets: [
+          { exerciseId: set.exerciseId, weightKg: 40, reps: 8 },
+          set,
+          { ...set, id: earlierId, setNumber: 2 },
+        ],
+      };
+      const post = (endpoint, payload, headers = authHeaders) => fetch(`${base}/api/${endpoint}`, {
+        method: 'POST', headers, body: JSON.stringify(payload),
+      });
+      const get = async (endpoint, headers = authHeaders) => {
+        const response = await fetch(`${base}/api/${endpoint}?dateKey=${dateKey}`, { headers });
+        assert(response.ok, `${endpoint} list: ${response.status}`);
+        return response.json();
+      };
+      const replay = async (endpoint, payload, key, concurrent = false) => {
+        const first = post(endpoint, payload);
+        const [created, repeated] = concurrent
+          ? await Promise.all([first, post(endpoint, payload)])
+          : [await first, await post(endpoint, payload)];
+        assert(created.ok && repeated.ok, `${endpoint} replay: ${created.status}, ${repeated.status}`);
+        const saved = (await created.json())[key];
+        assert(saved?.id === payload.id, `${endpoint} saved client ID`);
+        deepStrictEqual((await repeated.json())[key], saved, `${endpoint} returns the saved record on replay`);
+        return saved;
+      };
+
+      const savedWater = await replay('nutrition/water', water, 'waterLog');
+      const savedLog = await replay('nutrition/logs', log, 'log');
+      const savedWorkout = await replay('gym/workouts', workout, 'workout', true);
+      deepStrictEqual(savedWorkout.sets.map(({ setNumber }) => setNumber), [1, 2, 2]);
+      deepStrictEqual(savedWorkout.sets.slice(1).map(({ id }) => id), [earlierId, laterId], 'nested set IDs are ordered');
+
+      const nutrition = await get('nutrition/logs');
+      deepStrictEqual(nutrition.waterLogs, [savedWater], 'one water log persisted');
+      deepStrictEqual(nutrition.logs, [savedLog], 'one calorie log persisted');
+      deepStrictEqual((await get('gym/workouts')).workouts, [savedWorkout], 'one workout and its original sets persisted');
+
+      const removed = await fetch(`${base}/api/gym/sets/${set.id}`, { method: 'DELETE', headers: authHeaders });
+      assert(removed.ok, 'remove one set to simulate a partial workout');
+      const repaired = await post('gym/workouts', workout);
+      assert(repaired.ok, `repair incomplete workout: ${repaired.status}`);
+      const repairedWorkout = (await repaired.json()).workout;
+      deepStrictEqual(repairedWorkout.sets.map(({ id, setNumber }) => [id, setNumber]), [
+        [savedWorkout.sets[0].id, 1], [earlierId, 2], [laterId, 2],
+      ], 'replay repairs only the missing set');
+      deepStrictEqual((await get('gym/workouts')).workouts, [repairedWorkout], 'the repaired workout persisted');
+
+      const added = { ...set, id: randomUUID() };
+      await replay(`gym/workouts/${workout.id}/sets`, added, 'set');
+
+      const registered = await fetch(`${base}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: `other-${qaEmail}`, password: 'RegressionPassword123!', name: 'Other Regression Bot' }),
+      });
+      const other = await registered.json();
+      assert(registered.status === 201 && other.token && other.user?.id, 'register second QA user');
+      qaUserIds.push(other.user.id);
+      const otherHeaders = { ...authHeaders, Authorization: `Bearer ${other.token}` };
+      for (const [endpoint, payload] of [
+        ['nutrition/water', water], ['nutrition/logs', log], ['gym/workouts', workout],
+        ['gym/workouts', { ...workout, id: randomUUID() }],
+      ]) {
+        const collision = await post(endpoint, payload, otherHeaders);
+        assert(collision.status === 409, `${endpoint} cross-user collision: ${collision.status}`);
+        deepStrictEqual(await collision.json(), { error: 'Conflict' });
+      }
+      const otherNutrition = await get('nutrition/logs', otherHeaders);
+      deepStrictEqual(otherNutrition.waterLogs, []);
+      deepStrictEqual(otherNutrition.logs, []);
+      deepStrictEqual((await get('gym/workouts', otherHeaders)).workouts, []);
+    });
+
+    // 10. SSR Render Check for all pages
     await check('v1.0/v1.1 All Web Pages Render HTTP 200', async () => {
       for (const p of ['/login', '/register']) {
         const r = await fetch(`${base}${p}`);
@@ -337,7 +423,7 @@ async function main() {
     console.log('ALL_REGRESSION_CHECKS_PASSED');
   } finally {
     if (srv) srv.kill('SIGTERM');
-    if (qaUserId) {
+    if (qaUserIds.length > 0) {
       const envPath = path.join(repoRoot, 'apps/web/.env.local');
       if (fs.existsSync(envPath)) {
         const env = fs.readFileSync(envPath, 'utf8');
@@ -345,7 +431,7 @@ async function main() {
         if (dbLine) {
           const { neon } = require(path.join(repoRoot, 'apps/web/node_modules/@neondatabase/serverless'));
           const sql = neon(dbLine.slice('DATABASE_URL='.length));
-          await sql`DELETE FROM users WHERE id = ${qaUserId}`;
+          await sql`DELETE FROM users WHERE id = ANY(${qaUserIds}::text[])`;
           console.log('REGRESSION_QA_USER_CLEANED_UP');
         }
       }

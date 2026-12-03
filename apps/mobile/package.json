@@ -9,7 +9,8 @@
     "ios": "expo run:ios",
     "assets": "node scripts/generate-assets.mjs",
     "prebuild": "expo prebuild --platform android",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test 'src/lib/__tests__/*.test.ts'"
   },
   "dependencies": {
     "@babel/runtime": "^7.26.0",

@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Loading } from '../src/components/ui';
 import { AuthProvider, useAuth } from '../src/lib/auth';
 import { syncReminders } from '../src/lib/notifications';
+import { outbox } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
@@ -28,13 +29,14 @@ function useReminderLinks(ready: boolean) {
   }, [ready, response]);
 }
 
-/** Picks up reminder and data changes made elsewhere when the app comes back. */
+/** Sends queued changes and picks up reminder and data changes made elsewhere when the app comes back. */
 function useForegroundSync(signedIn: boolean) {
   const lastSync = useRef(0);
   useEffect(() => {
     if (!signedIn) return;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      void outbox.drain();
       refreshWidgets();
       if (Date.now() - lastSync.current < RESYNC_INTERVAL_MS) return;
       lastSync.current = Date.now();

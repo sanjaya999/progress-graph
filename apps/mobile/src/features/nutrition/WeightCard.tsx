@@ -9,18 +9,25 @@ import type { ServerWeightLog } from '../../lib/api';
 import { formatAmount, longDate, parsePositive, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import { useResource } from '../../lib/hooks';
+import { outbox, savedLabel, useSyncStatus } from '../../lib/sync';
 import { scheduleWidgetRefresh } from '../../widgets/refreshWidgets';
 
 export function WeightCard({
   dateKey,
   entry,
+  onSaved,
   onChanged,
 }: {
   dateKey: string;
   /** The weigh-in already stored for this date. */
   entry: ServerWeightLog | null | undefined;
+  /** Receives the weigh-in as it will appear once synced. */
+  onSaved: (entry: ServerWeightLog) => void;
+  /** After a weigh-in was removed. */
   onChanged: () => void;
 }) {
+  // A queued save for this date would bring a removed weigh-in back.
+  const { pending } = useSyncStatus();
   const history = useResource('weight:30d', () => api.weight.history('30d'));
   const [input, setInput] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
@@ -52,10 +59,14 @@ export function WeightCard({
   const save = () => {
     const weightKg = parsePositive(input);
     if (!weightKg || weightKg > 700) return Alert.alert('Check the weight', 'Enter your weight in kilograms.');
-    run(async () => {
-      await api.weight.save(dateKey, weightKg);
-      toast('Weigh-in saved');
-    });
+    outbox.enqueue({ kind: 'weight.save', dateKey, weightKg }).then(
+      () => {
+        haptics.success();
+        toast(savedLabel('Weigh-in saved'));
+        onSaved({ ...entry, id: entry?.id ?? `pending-weight-${dateKey}`, dateKey, weightKg });
+      },
+      (error) => Alert.alert('Couldn’t save', errorMessage(error)),
+    );
   };
 
   return (
@@ -101,7 +112,7 @@ export function WeightCard({
           small
           variant="ghost"
           label="Remove this weigh-in"
-          disabled={busy}
+          disabled={busy || pending > 0}
           onPress={() => run(async () => void (await api.weight.remove(entry.id)))}
         />
       ) : null}

@@ -72,17 +72,26 @@ export async function listWorkouts(
   return groupSets(sessions, sets);
 }
 
-export async function findWorkout(userId: string, id: string): Promise<WorkoutRecord> {
+export function workoutSetsFor(userId: string, id: string) {
+  return getDb().select().from(workoutSets)
+    .where(and(eq(workoutSets.userId, userId), eq(workoutSets.sessionId, id))).orderBy(...setOrder);
+}
+
+export async function lookupWorkout(userId: string, id: string): Promise<WorkoutRecord | undefined> {
   const db = getDb();
   const [session, sets] = await Promise.all([
     db.query.workoutSessions.findFirst({
       where: and(eq(workoutSessions.userId, userId), eq(workoutSessions.id, id)),
     }),
-    db.select().from(workoutSets)
-      .where(and(eq(workoutSets.userId, userId), eq(workoutSets.sessionId, id))).orderBy(...setOrder),
+    workoutSetsFor(userId, id),
   ]);
-  if (!session) throw new HttpError(404, 'Workout not found');
-  return workoutRecord(session, sets);
+  return session && workoutRecord(session, sets);
+}
+
+export async function findWorkout(userId: string, id: string): Promise<WorkoutRecord> {
+  const workout = await lookupWorkout(userId, id);
+  if (!workout) throw new HttpError(404, 'Workout not found');
+  return workout;
 }
 
 /** Throw a 404 unless the session exists and belongs to the user. */
@@ -122,16 +131,29 @@ async function resolveSnapshots(userId: string, inputs: SetInput[]): Promise<Map
 /**
  * Build insertable set rows. `nextSetNumber` seeds automatic numbering for sets
  * without an explicit `setNumber`; `pathPrefix` locates errors in the request body.
+ * `onlyIds` limits which rows are built after numbering the full request.
  */
 export async function buildSetRows(
   userId: string,
   sessionId: string,
   inputs: SetInput[],
-  { nextSetNumber = 1, pathPrefix }: { nextSetNumber?: number; pathPrefix?: string } = {},
+  { nextSetNumber = 1, pathPrefix, onlyIds }: {
+    nextSetNumber?: number;
+    pathPrefix?: string;
+    onlyIds?: ReadonlySet<string>;
+  } = {},
 ): Promise<Array<typeof workoutSets.$inferInsert>> {
-  const snapshots = await resolveSnapshots(userId, inputs);
   let next = nextSetNumber;
-  return inputs.map((input, index) => {
+  const numbered = inputs.map((input, index) => {
+    const setNumber = input.setNumber ?? next;
+    next = Math.max(next, setNumber) + 1;
+    return { input, index, setNumber };
+  });
+  const candidates = onlyIds
+    ? numbered.filter(({ input }) => input.id !== undefined && onlyIds.has(input.id))
+    : numbered;
+  const snapshots = await resolveSnapshots(userId, candidates.map(({ input }) => input));
+  return candidates.map(({ input, index, setNumber }) => {
     const known = snapshots.get(input.exerciseId);
     const exerciseName = input.exerciseName ?? known?.exerciseName;
     const muscleGroup = input.muscleGroup ?? known?.muscleGroup;
@@ -142,10 +164,8 @@ export async function buildSetRows(
         message: 'Unknown exercise. Use a catalog or custom exercise ID, or provide exerciseName, muscleGroup, and equipment.',
       }]);
     }
-    const setNumber = input.setNumber ?? next;
-    next = Math.max(next, setNumber) + 1;
     return {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       userId,
       sessionId,
       exerciseId: input.exerciseId,

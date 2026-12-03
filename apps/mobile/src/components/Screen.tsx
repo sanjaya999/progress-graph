@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
 import { Avatar, GUTTER, IconButton, Row, T } from './ui';
@@ -57,6 +58,7 @@ export function Screen({
               <Avatar name={user?.name} uri={user?.avatarUrl} />
             </Pressable>
           </Row>
+          <SyncStatusStrip />
           {children}
         </ScrollView>
       </KeyboardAvoidingView>

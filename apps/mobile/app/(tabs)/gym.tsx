@@ -260,7 +260,7 @@ function Gym() {
           unit={unit}
           previousByExercise={data?.previousByExercise ?? {}}
           onClose={() => setLogging(false)}
-          onSaved={changed}
+          onSaved={(workout) => workouts.mutate((current) => ({ workouts: [workout, ...current.workouts] }))}
         />
       ) : null}
       {open ? <WorkoutSheet workout={open} unit={unit} onClose={() => setOpen(null)} onChanged={changed} /> : null}

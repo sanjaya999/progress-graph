@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
   starterFavorites: 'pg.starterFavorites',
   preferences: 'pg.preferences',
   workoutDraft: 'pg.workoutDraft',
+  outbox: 'pg.outbox',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

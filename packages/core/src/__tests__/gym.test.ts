@@ -299,6 +299,21 @@ describe('gym & preference schemas', () => {
     expect(updateWorkoutSessionSchema.parse({ notes: null })).toEqual({ notes: null });
   });
 
+  it('accepts optional UUIDs for sessions and sets', () => {
+    const id = '16765529-26e8-4ca9-9594-35c90b31210a';
+    const setId = 'e784870c-d019-4a07-9272-b1182db0e3a0';
+    const set = { id: setId, exerciseId: 'barbell-squat', weightKg: 100, reps: 5 };
+    const session = { id, dateKey: '2026-12-03', sets: [set] };
+
+    expect(createWorkoutSessionSchema.parse(session)).toMatchObject({ id, sets: [{ id: setId }] });
+    expect(createWorkoutSetSchema.parse(set).id).toBe(setId);
+    expect(createWorkoutSessionSchema.safeParse({ ...session, id: 'invalid' }).error?.issues[0]?.path).toEqual(['id']);
+    const invalidSet = { ...set, id: 'invalid' };
+    expect(createWorkoutSetSchema.safeParse(invalidSet).error?.issues[0]?.path).toEqual(['id']);
+    expect(createWorkoutSessionSchema.safeParse({ ...session, sets: [invalidSet] }).error?.issues[0]?.path)
+      .toEqual(['sets', 0, 'id']);
+  });
+
   it('validates sets', () => {
     expect(createWorkoutSetSchema.safeParse({ exerciseId: 'plank', weightKg: 0, reps: 60 }).success).toBe(true);
     expect(createWorkoutSetSchema.safeParse({ exerciseId: 'x', weightKg: -1, reps: 5 }).success).toBe(false);
