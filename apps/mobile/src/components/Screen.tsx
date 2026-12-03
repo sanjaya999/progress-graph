@@ -11,13 +11,14 @@ import { Avatar, GUTTER, IconButton, Row, T } from './ui';
 /** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
 export function Screen({
   title,
-  eyebrow,
+  accessory,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  eyebrow?: string;
+  /** Sits above the title, such as the date picker pill. */
+  accessory?: ReactNode;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
@@ -41,7 +42,7 @@ export function Screen({
         >
           <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
             <View style={{ flex: 1 }}>
-              {eyebrow ? <T variant="label">{eyebrow}</T> : null}
+              {accessory}
               <T variant="title" accessibilityRole="header" numberOfLines={1}>
                 {title}
               </T>

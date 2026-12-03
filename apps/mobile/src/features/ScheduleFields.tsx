@@ -1,22 +1,13 @@
 /** Time-of-day and weekday inputs shared by goal and reminder editors. */
 import { Pressable, View } from 'react-native';
 
-import { Field, PillRow, Row, T } from '../components/ui';
+import { TimeWheelPicker } from '../components/TimeWheelPicker';
+import { Row, T } from '../components/ui';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
 
 const DAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-const PRESETS = ['07:00', '12:00', '18:00', '21:00'].map((value) => ({ value, label: value }));
-
-/** Turns typed digits into HH:MM. */
-function formatTime(input: string): string {
-  const typed = /^(\d{1,2}):(\d{0,2})$/.exec(input);
-  if (typed) return typed[2].length === 2 ? `${typed[1].padStart(2, '0')}:${typed[2]}` : input;
-  const digits = input.replace(/\D/g, '').slice(0, 4);
-  return digits.length > 2 ? `${digits.slice(0, -2)}:${digits.slice(-2)}` : digits;
-}
 
 export function describeDays(days: number[]): string {
   const sorted = [...new Set(days)].sort();
@@ -40,16 +31,9 @@ export function ScheduleFields({
   const { colors } = useTheme();
   return (
     <View style={{ gap: 12 }}>
-      <View>
-        <Field
-          label="Time (24-hour)"
-          value={time}
-          onChangeText={(value) => onTimeChange(formatTime(value))}
-          keyboardType="number-pad"
-          maxLength={5}
-          placeholder="08:30"
-        />
-        <PillRow options={PRESETS} value={time} onChange={onTimeChange} inset={0} />
+      <View style={{ gap: 8 }}>
+        <T variant="label">Time</T>
+        <TimeWheelPicker value={time} onChange={onTimeChange} />
       </View>
       <View style={{ gap: 8 }}>
         <T variant="label">{`Repeats: ${describeDays(days)}`}</T>

@@ -8,7 +8,7 @@ import { invalidate, useApi } from '@/lib/use-api';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
-export function ReflectionNote({ today }: { today: string }) {
+export function ReflectionNote({ today, prompt = 'What moved you forward today? What got in the way?' }: { today: string; prompt?: string }) {
   const { data, isLoading } = useApi(`note:${today}`, () => api.notes.get(today));
   const [content, setContent] = useState('');
   const [state, setState] = useState<SaveState>('idle');
@@ -65,7 +65,7 @@ export function ReflectionNote({ today }: { today: string }) {
             : null}
         </span>
       </div>
-      <p className="mt-1 text-sm text-ink-2">What moved you forward today? What got in the way?</p>
+      <p className="mt-1 text-sm text-ink-2">{prompt}</p>
       <TextArea
         aria-labelledby="reflection-heading"
         className="mt-3 min-h-32"

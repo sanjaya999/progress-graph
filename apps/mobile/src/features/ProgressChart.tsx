@@ -35,7 +35,7 @@ const CADENCE_OPTIONS = [
   { value: 'monthly', label: 'Monthly' },
 ] as const;
 
-function weightedScore(points: MomentumPoint[]): number | null {
+export function weightedScore(points: MomentumPoint[]): number | null {
   const total = points.reduce((sum, point) => sum + point.totalWeight, 0);
   const earned = points.reduce((sum, point) => sum + point.earnedWeight, 0);
   return total > 0 ? (earned * 100) / total : null;

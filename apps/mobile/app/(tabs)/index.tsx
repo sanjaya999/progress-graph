@@ -1,8 +1,10 @@
 import { STATUS_SCORE_FACTOR } from '@progress-graph/core';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Calendar } from 'lucide-react-native';
+import { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { CalendarModal } from '../../src/components/CalendarModal';
 import { Screen } from '../../src/components/Screen';
 import {
   Button,
@@ -12,6 +14,7 @@ import {
   Field,
   GUTTER,
   Loading,
+  Pill,
   ProgressBar,
   Row,
   Section,
@@ -28,7 +31,7 @@ import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/featur
 import { useStreak } from '../../src/features/useStreaks';
 import { api, errorMessage } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
-import { formatAmount, formatNumber, longDate } from '../../src/lib/format';
+import { dateLabel, formatAmount, formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
@@ -49,22 +52,31 @@ export default function Overview() {
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  // Null follows today, so the screen rolls over at midnight.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const dateKey = chosen ?? today;
+  const past = dateKey !== today;
+  const dayLabel = dateLabel(dateKey, today);
+  const chooseDate = (next: string) => setChosen(next >= today ? null : next);
 
-  const goals = useResource(`goals:${today}`, () => api.goals.list({ dateKey: today }));
+  // Goals, check-ins, reflection and food follow the chosen date; the graph,
+  // streak and collections always describe today.
+  const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }));
   const collections = useCollections(today);
   const groups = collections.data?.collections;
   // Streaks over all history, independent of the chart's range.
   const { streak, reload: reloadStreak } = useStreak(today, selected, groups);
-  const nutrition = useResource(`overview-nutrition:${today}:${showNutrition}`, async () =>
-    showNutrition ? api.nutrition.day(today) : null,
+  const nutrition = useResource(`overview-nutrition:${dateKey}:${showNutrition}`, async () =>
+    showNutrition ? api.nutrition.day(dateKey) : null,
   );
   const weight = useResource(`overview-weight:${today}:${showNutrition}`, async () =>
     showNutrition ? api.weight.history('30d') : null,
   );
-  const note = useResource(`note:${today}`, () => api.notes.get(today));
+  const note = useResource(`note:${dateKey}`, () => api.notes.get(dateKey));
 
   const setStatus = useCheckInWriter({
-    today,
+    today: dateKey,
     rows: goals.data?.checkIns ?? [],
     apply: (goalId, periodKey, next) =>
       goals.mutate((data) => ({ ...data, checkIns: withCheckIn(data.checkIns ?? [], goalId, periodKey, next) })),
@@ -76,10 +88,13 @@ export default function Overview() {
     },
   });
 
-  // The note draft follows the server until the user starts typing.
-  const [draft, setDraft] = useState<string | null>(null);
+  // A note draft follows the server until the user starts typing. Drafts are kept
+  // per date, so looking at another day doesn't discard unsaved writing.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[dateKey] ?? null;
   const [saving, setSaving] = useState(false);
-  useEffect(() => setDraft(null), [today]);
+  const shownDate = useRef(dateKey);
+  shownDate.current = dateKey;
   const saved = note.data?.note?.content ?? '';
   const dirty = draft !== null && draft !== saved;
 
@@ -87,9 +102,10 @@ export default function Overview() {
     if (draft === null) return;
     setSaving(true);
     try {
-      const { note: stored } = await api.notes.save(today, draft);
-      note.mutate(() => ({ note: stored }));
-      setDraft(null);
+      const { note: stored } = await api.notes.save(dateKey, draft);
+      // The date may have changed while saving.
+      if (shownDate.current === dateKey) note.mutate(() => ({ note: stored }));
+      setDrafts(({ [dateKey]: _, ...rest }) => rest);
       haptics.success();
       toast('Reflection saved');
     } catch (error) {
@@ -111,7 +127,7 @@ export default function Overview() {
 
   const all = goals.data?.goals ?? [];
   const list = selected ? all.filter((goal) => goal.collectionId === selected) : all;
-  const statuses = currentStatuses(all, goals.data?.checkIns ?? [], today);
+  const statuses = currentStatuses(all, goals.data?.checkIns ?? [], dateKey);
   let done = 0;
   let earned = 0;
   let scored = 0;
@@ -125,12 +141,24 @@ export default function Overview() {
 
   const day = nutrition.data;
   const latestWeight = weight.data?.series.at(-1);
+  // A past date shows that day's weigh-in rather than the latest one.
+  const shownWeight = past ? day?.weightLog?.weightKg : latestWeight?.weightKg;
   const firstName = user?.name.trim().split(/\s+/)[0];
 
   return (
     <>
       <Screen
-        eyebrow={longDate(today)}
+        accessory={
+          <Row style={{ gap: 8, paddingBottom: 8 }}>
+            <Pill
+              label={dayLabel}
+              selected={past}
+              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              onPress={() => setPicking(true)}
+            />
+            {past ? <Pill label="Today" selected={false} onPress={() => setChosen(null)} /> : null}
+          </Row>
+        }
         title={firstName ? `${greeting()}, ${firstName}` : greeting()}
         refreshing={goals.refreshing}
         onRefresh={refresh}
@@ -165,7 +193,7 @@ export default function Overview() {
 
         <Divider />
         <Section
-          title="Today’s goals"
+          title={past ? `Goals · ${dayLabel}` : 'Today’s goals'}
           action={
             list.length > 0 ? (
               <T variant="label">{`${done}/${list.length} done${scored ? ` · ${Math.round((earned * 100) / scored)}%` : ''}`}</T>
@@ -186,23 +214,23 @@ export default function Overview() {
             list.map((goal, index) => (
               <View key={goal.id}>
                 {index > 0 ? <Divider inset={GUTTER} /> : null}
-                <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={setStatus} />
+                <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={setStatus} past={past} />
               </View>
             ))
           )}
         </Section>
 
         <Divider />
-        <Section title="Daily reflection">
+        <Section title={past ? `Reflection · ${dayLabel}` : 'Daily reflection'}>
           <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 24 }}>
             <ErrorBanner message={note.error} onRetry={note.reload} />
             <Field
               multiline
-              placeholder="What moved you forward today? What got in the way?"
+              placeholder={`What moved you forward ${past ? 'that day' : 'today'}? What got in the way?`}
               maxLength={10_000}
               editable={Boolean(note.data)}
               value={draft ?? saved}
-              onChangeText={setDraft}
+              onChangeText={(text) => setDrafts((current) => ({ ...current, [dateKey]: text }))}
             />
             {dirty ? <Button label="Save reflection" onPress={saveNote} loading={saving} /> : null}
           </View>
@@ -231,9 +259,15 @@ export default function Overview() {
                 <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: colors.hairline }} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <T variant="label">Body weight</T>
-                  <T variant="title">{latestWeight ? `${formatAmount(latestWeight.weightKg)} kg` : '—'}</T>
+                  <T variant="title">{shownWeight ? `${formatAmount(shownWeight)} kg` : '—'}</T>
                   <T variant="caption">
-                    {latestWeight ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg` : 'No weigh-ins yet'}
+                    {past
+                      ? shownWeight
+                        ? `Weigh-in on ${dayLabel}`
+                        : 'No weigh-in that day'
+                      : latestWeight
+                        ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg`
+                        : 'No weigh-ins yet'}
                   </T>
                 </View>
               </Row>
@@ -249,6 +283,9 @@ export default function Overview() {
           </>
         ) : null}
       </Screen>
+      {picking ? (
+        <CalendarModal selected={dateKey} today={today} onSelect={chooseDate} onClose={() => setPicking(false)} />
+      ) : null}
       {creating ? (
         <CollectionEditor
           today={today}

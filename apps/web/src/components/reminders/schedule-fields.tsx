@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { Field, Input } from '@/components/ui/controls';
+import { TimeWheelPicker } from '@/components/ui/time-wheel-picker';
 import { cn } from '@/lib/cn';
 import { WEEKDAY_SHORT } from '@/lib/format';
 
@@ -27,16 +27,10 @@ export function ScheduleFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <Field label="Time" htmlFor={timeId}>
-        <Input
-          id={timeId}
-          type="time"
-          required
-          value={time}
-          onChange={(event) => onTimeChange(event.target.value)}
-          className="num w-40"
-        />
-      </Field>
+      <div className="flex flex-col gap-1.5">
+        <span id={timeId} className="text-[13px] font-semibold text-ink">Time</span>
+        <TimeWheelPicker value={time} onChange={onTimeChange} labelledBy={timeId} />
+      </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-[13px] font-semibold text-ink">Repeat</span>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Repeat on days">

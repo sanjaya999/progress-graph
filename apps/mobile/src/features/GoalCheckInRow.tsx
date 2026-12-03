@@ -8,6 +8,7 @@ import { GUTTER, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
 
 const CADENCE_LABEL = { daily: 'Daily', weekly: 'This week', monthly: 'This month' } as const;
+const PAST_CADENCE_LABEL = { daily: 'Daily', weekly: 'That week', monthly: 'That month' } as const;
 
 /** Heavy goals (8 and up) invert to solid ink, so they stand out without color. */
 export function WeightBadge({ weight }: { weight: number }) {
@@ -34,9 +35,12 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status,
   onSelect,
   onEdit,
+  past,
 }: {
   goal: G;
   status: RecordedCheckInStatus | undefined;
+  /** Viewing an earlier date. */
+  past?: boolean;
   /** Called with the tapped status; the same status again means "clear". */
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
@@ -60,7 +64,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
         <WeightBadge weight={goal.weight} />
         <View style={{ flex: 1 }}>
           <T variant="strong">{goal.title}</T>
-          <T variant="caption">{`${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}</T>
+          <T variant="caption">{`${(past ? PAST_CADENCE_LABEL : CADENCE_LABEL)[goal.cadence]} · ${goal.category}`}</T>
         </View>
         {onEdit ? <ChevronRight size={18} color={colors.ink3} /> : null}
       </Pressable>
@@ -99,6 +103,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status: RecordedCheckInStatus | undefined;
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
+  past?: boolean;
 }) => ReactElement;
 
 const styles = StyleSheet.create({

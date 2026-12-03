@@ -17,7 +17,6 @@ import type { ExerciseRecord, WorkoutRecord } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatWeekdayDate } from '@/lib/format';
 import { ExercisePicker } from './exercise-picker';
-import { SetSliders } from './set-sliders';
 import { inputWeight, refreshGym, volumeValue, weightText } from './use-gym';
 
 export const SPLIT_PRESETS = ['Push', 'Pull', 'Legs', 'Upper', 'Lower', 'Full Body'] as const;
@@ -384,150 +383,99 @@ export type WorkoutSession = ReturnType<typeof useWorkoutSession>;
 const cellInput = 'num h-10 w-full min-w-0 rounded-lg border border-line-strong bg-surface px-2 text-center text-[15px] font-semibold text-ink placeholder:font-normal placeholder:text-ink-3 transition-[border-color,box-shadow] focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink';
 const rowGrid = 'grid grid-cols-[34px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,52px)_34px_34px_30px] items-center gap-1.5 sm:gap-2';
 
-interface ActiveRowProps {
-  /** Key of the one set row whose sliders are expanded (null = all rows collapsed). */
-  activeSet: string | null;
-  setActiveSet: (updater: (current: string | null) => string | null) => void;
-}
-
-function SetRow({ block, set, index, session, activeSet, setActiveSet }: { block: DraftExercise; set: DraftSet; index: number; session: WorkoutSession } & ActiveRowProps) {
+function SetRow({ block, set, index, session }: { block: DraftExercise; set: DraftSet; index: number; session: WorkoutSession }) {
   const { draft, patchSet, saveSet, removeSet } = session;
   const unit = draft!.unit;
   const pr = isPr(set, unit, draft!.baseline[block.exerciseId]);
   const saved = Boolean(set.id) && !set.dirty;
   const label = `${block.name} set ${index + 1}`;
-  const active = activeSet === set.key;
-  const rowRef = useRef<HTMLLIElement>(null);
-  const slidersId = useId();
-  const expand = () => setActiveSet(() => set.key);
-  const collapse = useCallback(() => setActiveSet((current) => (current === set.key ? null : current)), [setActiveSet, set.key]);
-  const commit = async () => {
-    if (await saveSet(block.key, set.key)) collapse();
-  };
   const onEnter = (event: KeyboardEvent) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      void commit();
+      void saveSet(block.key, set.key);
     }
   };
 
-  // Tap anywhere outside the row (and its sliders) to tuck the sliders away.
-  useEffect(() => {
-    if (!active) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (rowRef.current && !rowRef.current.contains(event.target as Node)) collapse();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [active, collapse]);
-
   return (
-    <li
-      ref={rowRef}
-      onKeyDown={(event) => {
-        // Escape folds the sliders first; the sheet only closes on a second Escape.
-        if (active && event.key === 'Escape') {
-          event.stopPropagation();
-          collapse();
-        }
-      }}
-    >
-      <div className={rowGrid}>
-        <span className="flex justify-center">
-          {pr ? (
-            <span className="num rounded-full bg-done px-1.5 py-0.5 text-[11px] font-bold text-white" title={`Set ${index + 1}: new estimated 1RM`}>PR</span>
-          ) : (
-            <span className={cn('num text-[13px] font-semibold', set.isWarmup ? 'text-ink-3' : 'text-ink-2')}>{set.isWarmup ? 'W' : index + 1}</span>
-          )}
-        </span>
-        <input
-          aria-label={`${label} weight in ${unit}`}
-          className={cellInput}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="any"
-          placeholder={unit}
-          value={set.weight}
-          aria-controls={active ? slidersId : undefined}
-          onFocus={expand}
-          onKeyDown={onEnter}
-          onChange={(event) => patchSet(block.key, set.key, { weight: event.target.value, dirty: true })}
-        />
-        <input
-          aria-label={`${label} reps`}
-          className={cellInput}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          step={1}
-          placeholder="reps"
-          value={set.reps}
-          aria-controls={active ? slidersId : undefined}
-          onFocus={expand}
-          onKeyDown={onEnter}
-          onChange={(event) => patchSet(block.key, set.key, { reps: event.target.value, dirty: true })}
-        />
-        <input
-          aria-label={`${label} RPE (optional)`}
-          className={cn(cellInput, 'text-[13px]')}
-          type="number"
-          inputMode="decimal"
-          min={1}
-          max={10}
-          step={0.5}
-          placeholder="—"
-          value={set.rpe}
-          onKeyDown={onEnter}
-          onChange={(event) => patchSet(block.key, set.key, { rpe: event.target.value, dirty: true })}
-        />
-        <button
-          type="button"
-          aria-pressed={set.isWarmup}
-          aria-label={`${label} warm-up`}
-          title="Warm-up set (excluded from volume and PRs)"
-          onClick={() => patchSet(block.key, set.key, { isWarmup: !set.isWarmup, dirty: true })}
-          className={cn(
-            'h-10 rounded-lg border text-xs font-bold transition-[background-color,border-color,color,transform] active:scale-[0.94]',
-            set.isWarmup ? 'border-ink bg-subtle text-ink' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
-          )}
-        >
-          W
-        </button>
-        <button
-          type="button"
-          aria-label={saved ? `${label} saved` : `Save ${label}`}
-          title={saved ? 'Saved' : 'Save set'}
-          disabled={set.saving}
-          onClick={() => void commit()}
-          className={cn(
-            'flex h-10 items-center justify-center rounded-lg border transition-[background-color,border-color,color,transform] active:scale-[0.94]',
-            saved ? 'border-done bg-done text-white' : 'border-line-strong text-ink hover:border-ink',
-          )}
-        >
-          {set.saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" strokeWidth={2.6} aria-hidden />}
-        </button>
-        <IconButton label={`Delete ${label}`} size="sm" className="size-[30px] text-ink-3 hover:text-miss" onClick={() => void removeSet(block.key, set.key)}>
-          <Trash2 className="size-3.5" aria-hidden />
-        </IconButton>
-      </div>
-      {active && (
-        <SetSliders
-          id={slidersId}
-          name={label}
-          unit={unit}
-          weight={set.weight}
-          reps={set.reps}
-          onWeight={(weight) => patchSet(block.key, set.key, { weight, dirty: true })}
-          onReps={(reps) => patchSet(block.key, set.key, { reps, dirty: true })}
-          onCommit={() => void commit()}
-        />
-      )}
+    <li className={rowGrid}>
+      <span className="flex justify-center">
+        {pr ? (
+          <span className="num rounded-full bg-done px-1.5 py-0.5 text-[11px] font-bold text-white" title={`Set ${index + 1}: new estimated 1RM`}>PR</span>
+        ) : (
+          <span className={cn('num text-[13px] font-semibold', set.isWarmup ? 'text-ink-3' : 'text-ink-2')}>{set.isWarmup ? 'W' : index + 1}</span>
+        )}
+      </span>
+      <input
+        aria-label={`${label} weight in ${unit}`}
+        className={cellInput}
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step="any"
+        placeholder={unit}
+        value={set.weight}
+        onKeyDown={onEnter}
+        onChange={(event) => patchSet(block.key, set.key, { weight: event.target.value, dirty: true })}
+      />
+      <input
+        aria-label={`${label} reps`}
+        className={cellInput}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        step={1}
+        placeholder="reps"
+        value={set.reps}
+        onKeyDown={onEnter}
+        onChange={(event) => patchSet(block.key, set.key, { reps: event.target.value, dirty: true })}
+      />
+      <input
+        aria-label={`${label} RPE (optional)`}
+        className={cn(cellInput, 'text-[13px]')}
+        type="number"
+        inputMode="decimal"
+        min={1}
+        max={10}
+        step={0.5}
+        placeholder="—"
+        value={set.rpe}
+        onKeyDown={onEnter}
+        onChange={(event) => patchSet(block.key, set.key, { rpe: event.target.value, dirty: true })}
+      />
+      <button
+        type="button"
+        aria-pressed={set.isWarmup}
+        aria-label={`${label} warm-up`}
+        title="Warm-up set (excluded from volume and PRs)"
+        onClick={() => patchSet(block.key, set.key, { isWarmup: !set.isWarmup, dirty: true })}
+        className={cn(
+          'h-10 rounded-lg border text-xs font-bold transition-[background-color,border-color,color,transform] active:scale-[0.94]',
+          set.isWarmup ? 'border-ink bg-subtle text-ink' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+        )}
+      >
+        W
+      </button>
+      <button
+        type="button"
+        aria-label={saved ? `${label} saved` : `Save ${label}`}
+        title={saved ? 'Saved' : 'Save set'}
+        disabled={set.saving}
+        onClick={() => void saveSet(block.key, set.key)}
+        className={cn(
+          'flex h-10 items-center justify-center rounded-lg border transition-[background-color,border-color,color,transform] active:scale-[0.94]',
+          saved ? 'border-done bg-done text-white' : 'border-line-strong text-ink hover:border-ink',
+        )}
+      >
+        {set.saving ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" strokeWidth={2.6} aria-hidden />}
+      </button>
+      <IconButton label={`Delete ${label}`} size="sm" className="size-[30px] text-ink-3 hover:text-miss" onClick={() => void removeSet(block.key, set.key)}>
+        <Trash2 className="size-3.5" aria-hidden />
+      </IconButton>
     </li>
   );
 }
 
-function ExerciseBlock({ block, session, activeSet, setActiveSet }: { block: DraftExercise; session: WorkoutSession } & ActiveRowProps) {
+function ExerciseBlock({ block, session }: { block: DraftExercise; session: WorkoutSession }) {
   const { draft, addSet, removeExercise } = session;
   const unit = draft!.unit;
   const prev = draft!.previous[block.exerciseId];
@@ -563,9 +511,7 @@ function ExerciseBlock({ block, session, activeSet, setActiveSet }: { block: Dra
         <span />
       </div>
       <ol className="mt-1.5 flex flex-col gap-1.5">
-        {block.sets.map((set, index) => (
-          <SetRow key={set.key} block={block} set={set} index={index} session={session} activeSet={activeSet} setActiveSet={setActiveSet} />
-        ))}
+        {block.sets.map((set, index) => <SetRow key={set.key} block={block} set={set} index={index} session={session} />)}
       </ol>
       <button
         type="button"
@@ -584,7 +530,6 @@ export function WorkoutLogger({ open, onClose, session }: { open: boolean; onClo
   const [pickerOpen, setPickerOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [activeSet, setActiveSet] = useState<string | null>(null);
 
   if (!draft) return null;
   const unit = draft.unit;
@@ -688,7 +633,7 @@ export function WorkoutLogger({ open, onClose, session }: { open: boolean; onClo
           <div className="flex flex-col gap-5 border-t border-line pt-5">
             {draft.exercises.length === 0 ? (
               <p className="text-[15px] text-ink-2">Add a machine to start logging sets.</p>
-            ) : draft.exercises.map((block) => <ExerciseBlock key={block.key} block={block} session={session} activeSet={activeSet} setActiveSet={setActiveSet} />)}
+            ) : draft.exercises.map((block) => <ExerciseBlock key={block.key} block={block} session={session} />)}
             <button
               type="button"
               onClick={() => setPickerOpen(true)}
