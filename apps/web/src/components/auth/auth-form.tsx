@@ -181,6 +181,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
               {isRegister ? 'Log in' : 'Create an account'}
             </Link>
           </p>
+          <p className="mt-3 text-center text-[13px] text-ink-2">
+            <Link href="/ios" className="underline-offset-2 hover:text-ink hover:underline">
+              Using an iPhone? Install on iOS →
+            </Link>
+          </p>
         </div>
       </div>
     </main>

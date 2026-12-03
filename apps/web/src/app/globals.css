@@ -93,6 +93,7 @@
 html {
   background: var(--pg-canvas);
   -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
 }
 
 body {

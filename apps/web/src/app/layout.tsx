@@ -8,6 +8,9 @@ import './globals.css';
 export const metadata: Metadata = {
   title: { default: 'Progress Graph', template: '%s · Progress Graph' },
   description: 'Weighted goals, momentum, nutrition and body tracking in one calm graph.',
+  applicationName: 'Progress Graph',
+  appleWebApp: { capable: true, title: 'Progress Graph', statusBarStyle: 'default' },
+  icons: { icon: '/icon-512.png', apple: '/apple-touch-icon.png' },
 };
 
 export const viewport: Viewport = {
