@@ -17,13 +17,11 @@ export function GoalChecklist({
   goals,
   statuses,
   onSelect,
-  past,
   layoutKey,
 }: {
   goals: readonly Goal[];
   statuses: ReadonlyMap<string, RecordedCheckInStatus>;
   onSelect: (goal: Goal, status: RecordedCheckInStatus) => void;
-  past?: boolean;
   /** Changing it re-sorts the list with the statuses of that moment. */
   layoutKey: string;
 }) {
@@ -40,7 +38,7 @@ export function GoalChecklist({
       {plan.rows.map((goal, index) => (
         <Fragment key={goal.id}>
           {index > 0 ? <Divider inset={GUTTER} /> : null}
-          <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={onSelect} past={past} />
+          <GoalCheckInRow goal={goal} status={statuses.get(goal.id)} onSelect={onSelect} />
         </Fragment>
       ))}
       {plan.foldable ? (

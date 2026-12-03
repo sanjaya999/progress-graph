@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Added
 - **Android updates without an APK rebuild**. Staging and Production APKs with Expo Updates can download JavaScript and asset updates from their own GitHub Release. Select **Instant update ready · Restart** in Overview or Profile to apply the download. The first update-capable APK and later native changes still ship through the APK updater.
 
+### Fixed
+- **No Flicker on First Tab Visit (Android & iOS)**: Opening a tab for the first time no longer jumps by the status bar height for one frame, flashes a blank profile photo, or shows a spinner before the cached data. Overview, Plans, Analytics and the enabled Gym and Nutrition tabs now load in the background at launch and draw from the device cache. They still fetch from the server only when you open them, and switched-off tabs never load.
+
+### Changed
+- **Overview Header Matches Every Tab (Android & iOS)**: The date picker above the Overview greeting is gone, so the title, bell and profile photo sit at the same height on all five tabs. Overview always shows today. Pick earlier dates in Nutrition and Analytics.
+
 ## [1.1.8] - 2026-12-03
 ### Added
 - **Compact Today's Goals Check-In Rows (Android & iOS)**: Each goal on Overview now fits on one ~64dp row instead of a tall card. Lists of 8 or more goals fold to the first 5 behind **Show all**, with unanswered goals first. Row order stays fixed while you tap, so a check-in never moves the row under your finger.

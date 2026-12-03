@@ -353,7 +353,17 @@ export function ProgressBar({
 export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
   const { colors, surfaces } = useTheme();
   const shape = { width: size, height: size, borderRadius: RADIUS.pill };
-  if (uri) return <Image source={{ uri }} style={shape} accessibilityIgnoresInvertColors />;
+  // No Android fade, and a filled disc while the photo decodes.
+  if (uri) {
+    return (
+      <Image
+        source={{ uri }}
+        fadeDuration={0}
+        style={[shape, { backgroundColor: surfaces.sunken }]}
+        accessibilityIgnoresInvertColors
+      />
+    );
+  }
   return (
     <View style={[styles.center, shape, { backgroundColor: surfaces.sunken }]}>
       <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colors.ink }}>

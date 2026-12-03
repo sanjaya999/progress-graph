@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Bell } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
@@ -13,22 +13,29 @@ import { Avatar, IconButton, Row, T } from './ui';
 /** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
 export function Screen({
   title,
-  accessory,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  /** Sits above the title, such as the date picker pill. */
-  accessory?: ReactNode;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   const { colors, surfaces } = useTheme();
   const { user } = useAuth();
+  // Plain padding from the provider's metrics lays out with the right insets on the first frame.
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: surfaces.canvas }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: surfaces.canvas,
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -45,7 +52,6 @@ export function Screen({
         >
           <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
             <View style={{ flex: 1 }}>
-              {accessory}
               <T variant="title" accessibilityRole="header" numberOfLines={1}>
                 {title}
               </T>
@@ -64,6 +70,6 @@ export function Screen({
         </ScrollView>
       </KeyboardAvoidingView>
       <SyncStatusStrip />
-    </SafeAreaView>
+    </View>
   );
 }
