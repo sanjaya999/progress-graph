@@ -1,8 +1,8 @@
-/** Self-update for the sideloaded APK: check the server, download, hand over to Android. */
+/** Self-update for the sideloaded APK: check the server, download, hand over to Android. Android only. */
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 /** Body of `GET /api/app/latest`. */
 export interface LatestRelease {
@@ -16,6 +16,9 @@ export interface LatestRelease {
   publishedAt?: string | null;
   releaseUrl?: string;
 }
+
+/** iOS can't install an APK, so there is nothing to check for or download there. */
+export const canSelfUpdate = Platform.OS === 'android';
 
 export interface UpdateCheck {
   hasUpdate: boolean;
@@ -54,6 +57,13 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export async function checkForAppUpdate(apiBaseUrl: string): Promise<UpdateCheck> {
+  if (!canSelfUpdate) {
+    return {
+      hasUpdate: false,
+      currentVersion: getCurrentAppVersion(),
+      latest: { available: false, version: null, tagName: null, apkUrl: null },
+    };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   let latest: LatestRelease;
@@ -112,10 +122,7 @@ async function download(apkUrl: string, target: string, onProgress: (pct: number
 }
 
 export async function downloadAndInstallUpdate(apkUrl: string, onProgress: (pct: number) => void): Promise<void> {
-  if (Platform.OS !== 'android') {
-    await Linking.openURL(apkUrl);
-    return;
-  }
+  if (!canSelfUpdate) return;
 
   const target = `${FileSystem.cacheDirectory}progress-graph-update.apk`;
   await download(apkUrl, target, onProgress);
@@ -132,6 +139,7 @@ export async function downloadAndInstallUpdate(apkUrl: string, onProgress: (pct:
 
 /** Android's "Install unknown apps" switch for this app. */
 export async function openInstallPermissionSettings(): Promise<void> {
+  if (!canSelfUpdate) return;
   const packageName = Constants.expoConfig?.android?.package;
   await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', {
     data: packageName ? `package:${packageName}` : undefined,

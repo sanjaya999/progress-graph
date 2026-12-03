@@ -74,7 +74,7 @@ export function useCheckInWriter(options: {
         }
       } catch (error) {
         haptics.error();
-        toast(errorMessage(error));
+        toast(errorMessage(error), { alert: true });
       } finally {
         pending.current--;
         if (pending.current === 0) {

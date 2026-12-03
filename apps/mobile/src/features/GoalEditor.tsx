@@ -157,7 +157,7 @@ export function GoalEditor({
         }
         const result = await syncReminders({ prompt: remind });
         if (remind && !result.permitted) {
-          Alert.alert('Notifications are off', 'Allow notifications for Progress Graph in Android settings to be reminded.');
+          Alert.alert('Notifications are off', 'Allow notifications for Progress Graph in your phone’s settings to be reminded.');
         }
       } catch (error) {
         Alert.alert('Goal saved, reminder not set', errorMessage(error));

@@ -2,7 +2,7 @@ import { addDays } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, Platform, ScrollView, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
 import { Button, Field, GUTTER, IconButton, Loading, PillRow, Row, Sheet, T } from '../../components/ui';
@@ -25,16 +25,43 @@ type Previous = Record<string, PreviousExerciseSets>;
 
 /**
  * Pairs each row with last session's set: working sets match by position, and
- * warm-ups have none because history only keeps working sets.
+ * warm-ups have none because history only keeps working sets. An empty row
+ * suggests last session's numbers, or else those of the set done above it.
  */
-function matchPrevious(block: DraftBlock, previous: Previous) {
+function matchPrevious(block: DraftBlock, previous: Previous, unit: WeightUnit) {
   let working = 0;
-  return block.sets.map((set) => {
-    if (set.warmup) return { set, label: 'W', previous: undefined };
-    const match: PreviousSet | undefined = previous[block.exerciseId]?.sets[working];
-    working++;
-    return { set, label: String(working), previous: match };
+  return block.sets.map((set, index) => {
+    let match: PreviousSet | undefined;
+    let label = 'W';
+    if (!set.warmup) {
+      match = previous[block.exerciseId]?.sets[working];
+      working++;
+      label = String(working);
+    }
+    const above = block.sets.slice(0, index).reverse().find((s) => s.warmup === set.warmup && s.done);
+    return {
+      set,
+      label,
+      previous: match,
+      suggestedWeight: match ? weightNumber(match.weightKg, unit) : (above?.weight ?? ''),
+      suggestedReps: match ? String(match.reps) : (above?.reps ?? ''),
+    };
   });
+}
+
+/**
+ * Which set shows the slider tray. "auto" follows the current set: the first
+ * unticked one in the exercise last worked on, or else in the whole workout.
+ */
+type Tray = { kind: 'auto'; blockKey?: string } | { kind: 'set'; setKey: string } | { kind: 'closed' };
+
+function openSetKey(blocks: DraftBlock[], tray: Tray): string | null {
+  if (tray.kind === 'closed') return null;
+  if (tray.kind === 'set') return tray.setKey;
+  const current =
+    blocks.find((b) => b.key === tray.blockKey)?.sets.find((s) => !s.done) ??
+    blocks.flatMap((b) => b.sets).find((s) => !s.done);
+  return current?.key ?? null;
 }
 
 export function WorkoutLogger({
@@ -57,8 +84,10 @@ export function WorkoutLogger({
   const [draft, setDraft] = useState<WorkoutDraft | null>(null);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tray, setTray] = useState<Tray>({ kind: 'auto' });
   const scroll = useRef<ScrollView>(null);
-  const scrollToNewest = useRef(false);
+  /** A just-added exercise to bring into view once it has been laid out. */
+  const scrollToBlock = useRef<string | null>(null);
   /** Set once saved or discarded, so the draft isn't written back. */
   const finished = useRef(false);
   const history = useRef(previousByExercise);
@@ -114,34 +143,43 @@ export function WorkoutLogger({
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
+  const openKey = draft ? openSetKey(draft.blocks, tray) : null;
+  const openKeyRef = useRef(openKey);
+  openKeyRef.current = openKey;
+
+  const toggleTray = useCallback((setKey: string) => {
+    Keyboard.dismiss();
+    haptics.select();
+    setTray(openKeyRef.current === setKey ? { kind: 'closed' } : { kind: 'set', setKey });
+  }, []);
+
   /** Ticking an empty row adopts the set above it, or else last session's. */
   const toggleSet = useCallback(
     (blockKey: string, setKey: string) => {
       const current = draftRef.current;
       const block = current?.blocks.find((b) => b.key === blockKey);
       if (!current || !block) return;
-      const rows = matchPrevious(block, history.current);
-      const index = rows.findIndex((row) => row.set.key === setKey);
-      const row = rows[index];
+      const row = matchPrevious(block, history.current, current.unit).find((r) => r.set.key === setKey);
       if (!row) return;
       if (row.set.done) {
         haptics.tap();
         changeSet(blockKey, setKey, { done: false });
+        setTray({ kind: 'set', setKey });
         return;
       }
-      const above = block.sets.slice(0, index).reverse().find((s) => s.warmup === row.set.warmup && s.done);
-      const weight =
-        row.set.weight ||
-        (row.previous ? weightNumber(row.previous.weightKg, current.unit) : (above?.weight ?? ''));
-      const reps = row.set.reps || (row.previous ? String(row.previous.reps) : (above?.reps ?? ''));
+      const weight = row.set.weight || row.suggestedWeight;
+      const reps = row.set.reps || row.suggestedReps;
       const loaded = block.equipment === 'bodyweight' || parseDecimal(weight) !== null;
       if (!loaded || !parseDecimal(reps)) {
         haptics.error();
-        toast('Enter weight and reps first');
+        setTray({ kind: 'set', setKey });
+        toast('Enter weight and reps first', { alert: true });
         return;
       }
       haptics.success();
       changeSet(blockKey, setKey, { weight, reps, done: true });
+      // Move straight on to the next set.
+      setTray({ kind: 'auto', blockKey });
     },
     [changeSet],
   );
@@ -150,6 +188,7 @@ export function WorkoutLogger({
     (blockKey: string, setKey: string) => {
       haptics.tap();
       editBlock(blockKey, (block) => ({ ...block, sets: block.sets.filter((set) => set.key !== setKey) }));
+      setTray((t) => (t.kind === 'set' && t.setKey === setKey ? { kind: 'auto', blockKey } : t));
     },
     [editBlock],
   );
@@ -158,8 +197,9 @@ export function WorkoutLogger({
     (exercise: ServerExercise) => {
       haptics.tap();
       const setCount = history.current[exercise.id]?.sets.length ?? 3;
-      scrollToNewest.current = true;
-      edit((current) => ({ ...current, blocks: [...current.blocks, newBlock(exercise, Math.min(setCount, 10))] }));
+      const block = newBlock(exercise, Math.min(setCount, 10));
+      scrollToBlock.current = block.key;
+      edit((current) => ({ ...current, blocks: [...current.blocks, block] }));
       setPicking(false);
     },
     [edit],
@@ -251,12 +291,9 @@ export function WorkoutLogger({
         <ScrollView
           ref={scroll}
           keyboardShouldPersistTaps="handled"
+          // iOS number pads have no Done key, so dragging the list closes them.
+          keyboardDismissMode={Platform.OS === 'ios' ? 'on-drag' : 'none'}
           contentContainerStyle={{ paddingVertical: 16, gap: 16 }}
-          onContentSizeChange={() => {
-            if (!scrollToNewest.current) return;
-            scrollToNewest.current = false;
-            scroll.current?.scrollToEnd({ animated: true });
-          }}
         >
           <View>
             <PillRow
@@ -296,6 +333,12 @@ export function WorkoutLogger({
           {draft.blocks.map((block) => (
             <View
               key={block.key}
+              onLayout={(event) => {
+                if (scrollToBlock.current !== block.key) return;
+                scrollToBlock.current = null;
+                const { y } = event.nativeEvent.layout;
+                requestAnimationFrame(() => scroll.current?.scrollTo({ y, animated: true }));
+              }}
               style={{ borderTopWidth: 1, borderTopColor: colors.hairline, paddingHorizontal: GUTTER, paddingTop: 14, gap: 8 }}
             >
               <Row style={{ gap: 12 }}>
@@ -315,7 +358,7 @@ export function WorkoutLogger({
                 />
               </Row>
               <SetHeader unit={draft.unit} />
-              {matchPrevious(block, previousByExercise).map((row) => (
+              {matchPrevious(block, previousByExercise, draft.unit).map((row) => (
                 <SetRow
                   key={row.set.key}
                   blockKey={block.key}
@@ -323,9 +366,13 @@ export function WorkoutLogger({
                   label={row.label}
                   previous={row.previous}
                   unit={draft.unit}
+                  expanded={row.set.key === openKey}
+                  suggestedWeight={row.suggestedWeight}
+                  suggestedReps={row.suggestedReps}
                   onChange={changeSet}
                   onToggle={toggleSet}
                   onRemove={removeSet}
+                  onToggleTray={toggleTray}
                 />
               ))}
               <Button
@@ -333,14 +380,17 @@ export function WorkoutLogger({
                 variant="ghost"
                 icon={Plus}
                 label="Add set"
-                onPress={() => editBlock(block.key, (b) => ({ ...b, sets: [...b.sets, newSet()] }))}
+                onPress={() => {
+                  editBlock(block.key, (b) => ({ ...b, sets: [...b.sets, newSet()] }));
+                  setTray({ kind: 'auto', blockKey: block.key });
+                }}
               />
             </View>
           ))}
 
           <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
             {draft.blocks.length > 0 ? (
-              <T variant="caption">Tap a set number to mark a warm-up. Long-press it to delete the set.</T>
+              <T variant="caption">Tap weight or reps to adjust. Tap a set number to mark a warm-up; long-press it to delete the set.</T>
             ) : (
               <T variant="label">Pick a split, then add the machines you use.</T>
             )}

@@ -1,5 +1,5 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WithAndroidWidgetsParams } from 'react-native-android-widget';
 
@@ -38,7 +38,7 @@ const widgets: WithAndroidWidgetsParams = {
 };
 
 /**
- * Gradle evaluates this file again to embed `Constants.expoConfig` in the APK,
+ * Gradle and Xcode evaluate this file again to embed `Constants.expoConfig` in the app,
  * and APP_VERSION may only have been set for `expo prebuild`. Falling back to
  * what prebuild wrote keeps the in-app version equal to the installed one;
  * otherwise the updater would offer the same release forever.
@@ -48,11 +48,26 @@ function prebuilt(projectRoot: string, pattern: RegExp): string | undefined {
   return existsSync(gradle) ? pattern.exec(readFileSync(gradle, 'utf8'))?.[1] : undefined;
 }
 
+/** The same fallback for iOS, from the Info.plist that prebuild wrote. */
+function prebuiltIosVersion(projectRoot: string): string | undefined {
+  const ios = join(projectRoot, 'ios');
+  if (!existsSync(ios)) return undefined;
+  const plist = readdirSync(ios)
+    .map((name) => join(ios, name, 'Info.plist'))
+    .find((path) => existsSync(path));
+  if (!plist) return undefined;
+  return /<key>CFBundleShortVersionString<\/key>\s*<string>(\d[^<]*)<\/string>/.exec(readFileSync(plist, 'utf8'))?.[1];
+}
+
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Progress Graph',
   slug: 'progress-graph',
-  version: process.env.APP_VERSION || prebuilt(projectRoot, /versionName "([^"]+)"/) || '1.0.0',
+  version:
+    process.env.APP_VERSION ||
+    prebuilt(projectRoot, /versionName "([^"]+)"/) ||
+    prebuiltIosVersion(projectRoot) ||
+    '1.0.0',
   scheme: 'progressgraph',
   orientation: 'portrait',
   icon: './assets/icon.png',
@@ -60,7 +75,14 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   jsEngine: 'hermes',
   newArchEnabled: false,
-  platforms: ['android'],
+  platforms: ['android', 'ios'],
+  ios: {
+    bundleIdentifier: 'com.sanjaya.progressgraph',
+    supportsTablet: true,
+    infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
+    },
+  },
   android: {
     package: 'com.sanjaya.progressgraph',
     versionCode: Number(

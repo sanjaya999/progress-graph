@@ -1,13 +1,14 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
-import { X } from 'lucide-react-native';
+import { Smartphone, X } from 'lucide-react-native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, Divider, GUTTER, IconButton, ProgressBar, Row, Section, T } from '../components/ui';
+import { Button, Divider, GUTTER, IconButton, ListRow, ProgressBar, Row, Section, T } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { useTheme } from '../lib/theme';
 import {
   InstallNotCompletedError,
+  canSelfUpdate,
   checkForAppUpdate,
   downloadAndInstallUpdate,
   getCurrentAppVersion,
@@ -100,8 +101,7 @@ function UpdateError({ message, needsPermission }: { message: string; needsPermi
   );
 }
 
-/** Profile's "App Updates" section. */
-export function AppUpdateSection() {
+function ApkUpdateSection() {
   const { phase, update, upToDate, progress, error, needsPermission } = useUpdateState();
   return (
     <Section title="App Updates">
@@ -131,8 +131,7 @@ export function AppUpdateSection() {
   );
 }
 
-/** One-line hairline notice on Overview. Checks once when mounted. */
-export function UpdateStrip() {
+function ApkUpdateStrip() {
   const { colors } = useTheme();
   const { phase, update, progress, error, needsPermission } = useUpdateState();
   const [dismissed, setDismissed] = useState(false);
@@ -175,3 +174,14 @@ export function UpdateStrip() {
     </View>
   );
 }
+
+/** Where there is no APK to install, Profile only states the version. */
+function VersionRow() {
+  return <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />;
+}
+
+/** Profile's "App Updates" section. */
+export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
+
+/** One-line hairline notice on Overview. Checks once when mounted. Android only. */
+export const UpdateStrip = canSelfUpdate ? ApkUpdateStrip : () => null;

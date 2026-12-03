@@ -93,7 +93,7 @@ export default function Overview() {
       haptics.success();
       toast('Reflection saved');
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     } finally {
       setSaving(false);
     }

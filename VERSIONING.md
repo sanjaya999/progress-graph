@@ -3,9 +3,9 @@
 Progress Graph follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** across the monorepo, Git tags, and Android APK releases.
 
 ## Version Format: `vMAJOR.MINOR.PATCH`
-- **`MAJOR` (`X.0.0`)**: Breaking API or schema changes requiring manual migration, or major platform rewrites.
-- **`MINOR` (`1.X.0`)**: Backwards-compatible new features (e.g., `1.1.0` adds Collections, Streaks, and Multi-Angle Analytics).
-- **`PATCH` (`1.0.X`)**: Backwards-compatible bug fixes, UI polish, performance tuning, or CI fixes.
+- **`MAJOR` (`X.0.0`)**: Breaking API or schema changes requiring manual migration, or major platform rewrites. **Always ask the user before bumping `MAJOR`.**
+- **`MINOR` (`1.X.0`)**: Significant new product milestones. **Always ask the user before bumping `MINOR`.**
+- **`PATCH` (`1.1.X`)**: Default for incremental improvements, small feature additions, UI polish, bug fixes, and CI updates.
 
 ## Release Workflow
 1. **Pull Requests (Required CI Gate)**:

@@ -1,0 +1,54 @@
+name: Android CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/mobile/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-android.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/mobile/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-android.yml'
+
+concurrency:
+  group: ci-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-verify:
+    name: Android Typecheck, Expo Config & Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck core and mobile
+        run: |
+          pnpm --filter @progress-graph/core typecheck
+          pnpm --filter @progress-graph/mobile typecheck
+
+      - name: Verify Android Expo config & Metro bundle
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+        run: |
+          npx expo config --type public > /dev/null
+          npx expo export --platform android --output-dir .expo-ci-android
+          rm -rf .expo-ci-android

@@ -79,7 +79,7 @@ function Nutrition() {
       await api.nutrition.logWater(dateKey, amountMl);
     } catch (error) {
       haptics.error();
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     } finally {
       // Reload once after a burst of taps rather than between them.
       if (--waterWrites.current === 0) changed();
@@ -94,7 +94,7 @@ function Nutrition() {
       await api.nutrition.removeWater(last.id);
       toast(`Removed ${last.amountMl} ml`);
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     }
     changed();
   };
@@ -107,7 +107,7 @@ function Nutrition() {
       toast(copiedCount ? `Copied ${copiedCount} ${copiedCount === 1 ? 'entry' : 'entries'}` : 'Nothing new to copy');
       changed();
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     } finally {
       setCopying(false);
     }
@@ -123,7 +123,7 @@ function Nutrition() {
           api.nutrition
             .removeLog(log.id)
             .then(changed)
-            .catch((error) => toast(errorMessage(error))),
+            .catch((error) => toast(errorMessage(error), { alert: true })),
       },
     ]);
 

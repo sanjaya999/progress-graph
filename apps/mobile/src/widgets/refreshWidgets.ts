@@ -35,6 +35,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Coalesces bursts of check-ins or water taps into a single redraw. */
 export function scheduleWidgetRefresh(): void {
+  if (Platform.OS !== 'android') return;
   clearTimeout(timer);
   timer = setTimeout(() => {
     timer = undefined;

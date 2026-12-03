@@ -170,7 +170,7 @@ export function ExercisePicker({
             api.gym
               .removeExercise(exercise.id)
               .then(() => remove(exercise.id))
-              .catch((error) => toast(errorMessage(error))),
+              .catch((error) => toast(errorMessage(error), { alert: true })),
         },
       ]),
     [remove],

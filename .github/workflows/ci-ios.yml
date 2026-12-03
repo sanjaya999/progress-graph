@@ -1,0 +1,54 @@
+name: iOS CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/mobile/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-ios.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/core/**'
+      - 'apps/mobile/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - '.github/workflows/ci-ios.yml'
+
+concurrency:
+  group: ci-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-verify:
+    name: iOS Typecheck, Expo Config & Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck core and mobile
+        run: |
+          pnpm --filter @progress-graph/core typecheck
+          pnpm --filter @progress-graph/mobile typecheck
+
+      - name: Verify iOS Expo config & Metro bundle
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+        run: |
+          npx expo config --type public | grep -q "com.sanjaya.progressgraph"
+          npx expo export --platform ios --output-dir .expo-ci-ios
+          rm -rf .expo-ci-ios

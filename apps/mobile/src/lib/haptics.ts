@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { Platform, ToastAndroid } from 'react-native';
+import { Alert, Platform, ToastAndroid } from 'react-native';
 
 export const haptics = {
   tap: () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
@@ -8,6 +8,8 @@ export const haptics = {
   error: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {}),
 };
 
-export function toast(message: string): void {
+/** iOS has no system toast: pass `alert` for messages that must not be lost there. */
+export function toast(message: string, { alert = false }: { alert?: boolean } = {}): void {
   if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+  else if (alert) Alert.alert(message);
 }

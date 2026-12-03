@@ -40,7 +40,7 @@ async function reschedule(prompt: boolean): Promise<boolean> {
   try {
     return (await syncReminders({ prompt })).permitted;
   } catch (error) {
-    toast(`Saved, but not scheduled: ${errorMessage(error)}`);
+    toast(`Saved, but not scheduled: ${errorMessage(error)}`, { alert: true });
     return true;
   }
 }
@@ -180,7 +180,7 @@ export default function Reminders() {
       checkPermission();
     } catch (error) {
       apply(!enabled);
-      toast(errorMessage(error));
+      toast(errorMessage(error), { alert: true });
     }
   };
 

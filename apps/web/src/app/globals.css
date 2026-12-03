@@ -129,6 +129,94 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
+/*
+ * Tactile monochrome range slider (gym weight / reps).
+ * Fill percentage comes from the inline `--pg-range-fill` custom property.
+ */
+.pg-range {
+  --pg-range-ink: #111111;
+  --pg-range-base: var(--pg-track);
+  --pg-range-ring: #ffffff;
+  --pg-range-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 3px 8px rgba(0, 0, 0, 0.14);
+  -webkit-appearance: none;
+  appearance: none;
+  height: 36px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dark .pg-range {
+  --pg-range-ink: #ffffff;
+  --pg-range-ring: #000000;
+  --pg-range-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+.pg-range:focus {
+  outline: none;
+}
+
+.pg-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--pg-range-ink) 0 var(--pg-range-fill, 0%), var(--pg-range-base) var(--pg-range-fill, 0%) 100%);
+}
+
+.pg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 9999px;
+  border: 2px solid var(--pg-range-ring);
+  background: var(--pg-range-ink);
+  box-shadow: var(--pg-range-shadow);
+  transition: transform 120ms ease;
+}
+
+.pg-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.pg-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--pg-ink);
+  outline-offset: 2px;
+}
+
+.pg-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--pg-range-base);
+}
+
+.pg-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--pg-range-ink);
+}
+
+.pg-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 2px solid var(--pg-range-ring);
+  background: var(--pg-range-ink);
+  box-shadow: var(--pg-range-shadow);
+  transition: transform 120ms ease;
+}
+
+.pg-range:active::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+.pg-range:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--pg-ink);
+  outline-offset: 2px;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }

@@ -2,7 +2,7 @@
 import { Redirect, router } from 'expo-router';
 import { Bell, Dumbbell, LayoutGrid, LogOut, Moon, Scale, Server, Utensils } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert, Platform, Switch, View } from 'react-native';
 
 import { ModalScreen } from '../src/components/ModalScreen';
 import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T } from '../src/components/ui';
@@ -140,13 +140,17 @@ export default function Profile() {
           <ServerUrlForm />
         </View>
       ) : null}
-      <Divider inset={GUTTER} />
-      <ListRow
-        icon={LayoutGrid}
-        title="Refresh Widgets"
-        detail="Add them by long-pressing your home screen, then Widgets"
-        onPress={refresh}
-      />
+      {Platform.OS === 'android' ? (
+        <>
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={LayoutGrid}
+            title="Refresh Widgets"
+            detail="Add them by long-pressing your home screen, then Widgets"
+            onPress={refresh}
+          />
+        </>
+      ) : null}
       <Divider inset={GUTTER} />
       <AppUpdateSection />
       <Divider inset={GUTTER} />

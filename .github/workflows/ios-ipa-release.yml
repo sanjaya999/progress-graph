@@ -1,0 +1,86 @@
+name: Build & Release iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'Production API URL baked into the iOS bundle'
+        required: false
+        default: 'https://progress-graph.vercel.app'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies (isolated for typecheck)
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Typecheck core and mobile
+        run: |
+          pnpm --filter @progress-graph/core typecheck
+          pnpm --filter @progress-graph/mobile typecheck
+
+      - name: Hoist node_modules for Expo SDK 52 iOS CocoaPods
+        run: |
+          rm -rf node_modules apps/*/node_modules packages/*/node_modules
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+
+      - name: Expo Prebuild (iOS)
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+          APP_VERSION: 1.1.${{ github.run_number }}
+          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: pod install --repo-update
+
+      - name: Build Unsigned Release .app & Package .ipa
+        working-directory: apps/mobile/ios
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+        run: |
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -name "*.app" | head -n 1)
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q ../../progress-graph-ios-unsigned.ipa Payload
+          ls -lh ../../progress-graph-ios-unsigned.ipa
+
+      - name: Upload Unsigned iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: progress-graph-ios-unsigned-ipa
+          path: apps/mobile/progress-graph-ios-unsigned.ipa
+          retention-days: 30
