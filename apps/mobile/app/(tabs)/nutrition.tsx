@@ -319,14 +319,12 @@ function Nutrition() {
           </>
         )}
 
-        <Section title="Body weight">
-          <WeightCard
-            dateKey={dateKey}
-            entry={data?.weightLog}
-            onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
-            onChanged={changed}
-          />
-        </Section>
+        <WeightCard
+          dateKey={dateKey}
+          entry={data?.weightLog}
+          onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
+          onChanged={changed}
+        />
       </Screen>
 
       {picking ? (

@@ -11,6 +11,9 @@ export const STORAGE_KEYS = {
   preferences: 'pg.preferences',
   workoutDraft: 'pg.workoutDraft',
   outbox: 'pg.outbox',
+  /** Suffixed with the account id; see useAccountValue. */
+  workoutSchedule: 'pg.workoutSchedule',
+  weightGoal: 'pg.weightGoal',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {
