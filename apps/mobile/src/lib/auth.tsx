@@ -18,6 +18,7 @@ import {
 import type { Session, User } from './api';
 import { cancelAllReminders, syncReminders } from './notifications';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from './storage';
+import { attachSession, detachSession } from './sync';
 
 export const OAUTH_REDIRECT_URI = 'progressgraph://auth/callback';
 const OAUTH_WINDOW_MS = 10 * 60 * 1000;
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOutLocally = useCallback(async () => {
     await clearToken();
+    await detachSession();
     await removeKeys(
       STORAGE_KEYS.user,
       STORAGE_KEYS.widgetCache,
@@ -73,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await removeKeys(STORAGE_KEYS.widgetCache);
       await setToken(session.token);
       await writeJson(STORAGE_KEYS.user, session.user);
+      await attachSession(session.user.id);
       setUser(session.user);
       setStatus('signedIn');
       afterSignIn();
@@ -133,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       const cached = await readJson<User>(STORAGE_KEYS.user);
+      if (cached) await attachSession(cached.id);
       if (!active) return;
       // Trust the stored session straight away so the app opens offline.
       setUser(cached);
@@ -140,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const { user: fresh } = await api.auth.me();
         if (!active) return;
+        await attachSession(fresh.id);
         setUser(fresh);
         await writeJson(STORAGE_KEYS.user, fresh);
         afterSignIn();

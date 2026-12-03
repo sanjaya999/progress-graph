@@ -89,6 +89,21 @@ describe('gym & preferences route validation', () => {
     expect((await responses[3].json()).details).toEqual([expect.objectContaining({ path: 'sets.0.weightKg' })]);
   });
 
+  it('rejects malformed client IDs for workouts and sets before querying', async () => {
+    const set = { id: 'invalid', exerciseId: 'deadlift', weightKg: 100, reps: 5 };
+    const workout = { id: 'invalid', dateKey: '2026-12-03', sets: [set] };
+    const response = await createWorkout(request('gym/workouts', 'POST', workout));
+    expect(response.status).toBe(400);
+    expect((await response.json()).details).toEqual([
+      expect.objectContaining({ path: 'id' }),
+      expect.objectContaining({ path: 'sets.0.id' }),
+    ]);
+
+    const setResponse = await addSet(request('gym/workouts/w/sets', 'POST', set), idContext('w'));
+    expect(setResponse.status).toBe(400);
+    expect((await setResponse.json()).details).toEqual([expect.objectContaining({ path: 'id' })]);
+  });
+
   it('answers CORS preflight for gym routes', async () => {
     const response = await exercisesPreflight(new Request('https://progress.example/api/gym/exercises', {
       method: 'OPTIONS', headers: { Origin: 'https://progress.example' },

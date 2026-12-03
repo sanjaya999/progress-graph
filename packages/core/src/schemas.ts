@@ -118,6 +118,7 @@ export const nutritionTargetSchema = z.strictObject({
 });
 
 export const createCalorieLogSchema = z.strictObject({
+  id: z.uuid().optional(),
   ...nutrients,
   dateKey: dateKeySchema,
   mealType: mealTypeSchema,
@@ -142,6 +143,7 @@ export const createSavedMealSchema = z.strictObject({
 });
 
 export const logWaterSchema = z.strictObject({
+  id: z.uuid().optional(),
   dateKey: dateKeySchema,
   amountMl: z.number().int().positive(),
 });
@@ -215,6 +217,7 @@ const rpeSchema = z.number().min(1).max(10).multipleOf(0.5);
 const setNumberSchema = z.int().min(1).max(500);
 
 export const createWorkoutSetSchema = z.strictObject({
+  id: z.uuid().optional(),
   exerciseId: idSchema,
   /** Optional snapshot overrides; the server resolves them from the exercise catalog when omitted. */
   exerciseName: nameSchema.optional(),
@@ -242,6 +245,7 @@ const workoutTitleSchema = z.string().trim().min(1).max(120);
 const durationMinSchema = z.int().min(0).max(1_440);
 
 export const createWorkoutSessionSchema = z.strictObject({
+  id: z.uuid().optional(),
   title: workoutTitleSchema.default('Workout'),
   dateKey: dateKeySchema,
   durationMin: durationMinSchema.nullable().optional(),

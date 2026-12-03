@@ -1,6 +1,7 @@
+import { computeDailyNutritionSummary } from '@progress-graph/core';
 import type { FoodItem, MealType, Nutrients } from '@progress-graph/core';
 
-import type { CalorieLogInput, MealSnapshot } from '../../lib/api';
+import type { CalorieLogInput, MealSnapshot, NutritionDay, ServerCalorieLog, ServerWaterLog } from '../../lib/api';
 import { formatAmount, formatNumber, round1 } from '../../lib/format';
 
 export const MEAL_TYPES: ReadonlyArray<{ value: MealType; label: string; title: string }> = [
@@ -51,4 +52,12 @@ export function mealTotals(items: MealSnapshot[]): Nutrients {
     }),
     { calories: 0, protein: 0, carbs: 0, fat: 0 },
   );
+}
+
+/** The day with its entries replaced and totals recomputed, for edits the server hasn't confirmed. */
+export function withEntries(
+  day: NutritionDay,
+  { logs = day.logs, waterLogs = day.waterLogs }: { logs?: ServerCalorieLog[]; waterLogs?: ServerWaterLog[] },
+): NutritionDay {
+  return { ...day, logs, waterLogs, summary: computeDailyNutritionSummary(day.target, logs, waterLogs) };
 }

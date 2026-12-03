@@ -485,4 +485,13 @@ describe('API schemas', () => {
     expect(createWeightLogSchema.safeParse({ dateKey: breakfast.dateKey, weightKg: 75.5 }).success).toBe(true);
     expect(createWeightLogSchema.safeParse({ dateKey: breakfast.dateKey, weightKg: 0 }).success).toBe(false);
   });
+
+  it('accepts optional UUIDs for calorie and water logs', () => {
+    const id = '16765529-26e8-4ca9-9594-35c90b31210a';
+    const water = { dateKey: breakfast.dateKey, amountMl: 250 };
+    expect(createCalorieLogSchema.parse({ ...breakfast, id }).id).toBe(id);
+    expect(logWaterSchema.parse({ ...water, id }).id).toBe(id);
+    expect(createCalorieLogSchema.safeParse({ ...breakfast, id: 'invalid' }).error?.issues[0]?.path).toEqual(['id']);
+    expect(logWaterSchema.safeParse({ ...water, id: 'invalid' }).error?.issues[0]?.path).toEqual(['id']);
+  });
 });

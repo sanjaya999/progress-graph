@@ -151,6 +151,8 @@ export type ServerWorkout = Omit<WorkoutSessionWithSets, 'sets'> & {
 };
 
 export interface WorkoutSetInput {
+  /** Client UUID, so a replayed save keeps one copy. */
+  id?: string;
   exerciseId: string;
   exerciseName?: string;
   muscleGroup?: MuscleGroup;
@@ -165,6 +167,8 @@ export interface WorkoutSetInput {
 export type WorkoutSetPatch = Partial<Pick<WorkoutSetInput, 'setNumber' | 'weightKg' | 'reps' | 'rpe' | 'isWarmup'>>;
 
 export interface WorkoutInput {
+  /** Client UUID, so a replayed save keeps one copy. */
+  id?: string;
   title?: string;
   dateKey: string;
   durationMin?: number | null;
@@ -230,6 +234,8 @@ export type GoalPatch = Partial<Omit<GoalInput, 'description'>> & {
 };
 
 export interface CalorieLogInput extends Nutrients {
+  /** Client UUID, so a replayed save keeps one copy. */
+  id?: string;
   dateKey: string;
   mealType: MealType;
   name: string;
@@ -322,10 +328,16 @@ export function errorMessage(error: unknown): string {
 }
 
 let unauthorizedListener: (() => void) | null = null;
+let reachabilityListener: ((reachable: boolean) => void) | null = null;
 
 /** Called when the server rejects the stored session token. */
 export function onUnauthorized(listener: (() => void) | null): void {
   unauthorizedListener = listener;
+}
+
+/** Called after every request with whether the server answered at all. */
+export function onReachability(listener: ((reachable: boolean) => void) | null): void {
+  reachabilityListener = listener;
 }
 
 type Query = Record<string, string | undefined>;
@@ -368,10 +380,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     });
     payload = await response.json().catch(() => undefined);
   } catch {
+    reachabilityListener?.(false);
     throw new ApiError(0, 'Can’t reach the server. Check your connection and server URL.');
   } finally {
     clearTimeout(timer);
   }
+  reachabilityListener?.(true);
 
   if (!response.ok) {
     if (response.status === 401 && token) {
@@ -558,11 +572,8 @@ export const api = {
 
     water: (dateKey: string) =>
       request<{ waterLogs: ServerWaterLog[] }>('/api/nutrition/water', { query: { dateKey } }),
-    logWater: (dateKey: string, amountMl: number) =>
-      request<{ waterLog: ServerWaterLog }>('/api/nutrition/water', {
-        method: 'POST',
-        body: { dateKey, amountMl },
-      }),
+    logWater: (body: { id?: string; dateKey: string; amountMl: number }) =>
+      request<{ waterLog: ServerWaterLog }>('/api/nutrition/water', { method: 'POST', body }),
     removeWater: (logId: string) =>
       request<{ ok: true }>(`/api/nutrition/water/${id(logId)}`, { method: 'DELETE' }),
   },
@@ -593,3 +604,5 @@ export const api = {
   widgetSummary: (dateKey: string, timeoutMs?: number) =>
     request<WidgetSummaryResponse>('/api/widget/summary', { query: { dateKey }, timeoutMs }),
 };
+
+export type ApiClient = typeof api;

@@ -44,6 +44,9 @@ jobs:
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/mobile typecheck
 
+      - name: Run mobile offline & cache unit tests
+        run: pnpm --filter @progress-graph/mobile test
+
       - name: Verify Android Expo config & Metro bundle
         working-directory: apps/mobile
         env:

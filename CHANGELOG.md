@@ -5,6 +5,16 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-03
+### Added
+- **Offline Read Cache (Android & iOS)**: Per-account bounded LRU cache (`40` entries / `2 MB`) in `AsyncStorage` so Overview, Plans, Gym, Nutrition, Food Picker, and Analytics open instantly with zero internet.
+- **FIFO Offline Auto-Sync Outbox (Android & iOS)**: Check-ins, daily notes, water (`+250/+500ml`), food logs, weigh-ins, and full Gym workouts save locally when offline, update the UI immediately, and replay automatically in order when signal returns (on foreground, reconnect, or exponential backoff) with a minimal hairline sync status strip (`Offline · X pending sync` / `Syncing…`).
+- **Idempotent Client-UUID Backend Creates**: `POST /api/nutrition/logs`, `POST /api/nutrition/water`, and `POST /api/gym/workouts` (plus nested sets) accept optional client-generated UUIDs with `onConflictDoNothing` + user-scoped lookup + `409 Conflict` cross-account isolation, eliminating duplicate rows on flaky gym/airplane connections.
+- **34 Mobile Offline Sync Unit Tests**: Wired into `Android CI` and `iOS CI` alongside concurrent replay & missing-set repair E2E checks in `scripts/regression-e2e.mjs`.
+### Fixed
+- **Timeout Duplicate Risk**: Replaying timed-out water, calorie, or gym workout requests can no longer create duplicate records.
+- **Offline Session Expiry Protection**: A `401` response during sync pauses the outbox without wiping queued offline logs, resuming automatically once the same account signs back in.
+
 ## [1.1.3] - 2026-12-03
 ### Added
 - **iOS Install Guide (`/ios`)**: Public page (no sign-in needed) walking through Safari *Add to Home Screen*, Expo Go QR, and standalone `.ipa` options, with theme-aware step illustrations, a `Copy link` button, and a checklist of what works on the iOS web app.

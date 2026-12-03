@@ -1,6 +1,6 @@
 import type { MealType } from '@progress-graph/core';
 import { Plus, Star } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 
 import {
@@ -19,9 +19,12 @@ import {
   T,
 } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
-import type { ServerFood } from '../../lib/api';
+import type { CalorieLogInput, ServerCalorieLog, ServerFood } from '../../lib/api';
 import { parseNonNegative, parsePositive } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
+import { useResource } from '../../lib/hooks';
+import { outbox, savedLabel } from '../../lib/sync';
+import { generateUuid } from '../../lib/uuid';
 import { useTheme } from '../../lib/theme';
 import { MEAL_TYPES, kcal, logForServings, macroLine } from './shared';
 import { Stepper } from './Stepper';
@@ -40,29 +43,24 @@ export function FoodPicker({
   dateKey: string;
   initialMeal: MealType;
   onClose: () => void;
-  onLogged: () => void;
+  /** Receives the entry as it will appear once synced. */
+  onLogged: (log: ServerCalorieLog) => void;
 }) {
   const { colors } = useTheme();
   const starters = useStarterFavorites();
   const [view, setView] = useState<Step>('list');
   const [meal, setMeal] = useState<MealType>(initialMeal);
-  const [foods, setFoods] = useState<ServerFood[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Cached, so logging from the catalog works offline.
+  const catalog = useResource('nutrition-foods', () => api.nutrition.foods());
+  const foods = catalog.data?.foods ?? null;
+  const setFoods = (change: (current: ServerFood[]) => ServerFood[]) =>
+    catalog.mutate((current) => ({ foods: change(current.foods) }));
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [picked, setPicked] = useState<ServerFood | null>(null);
   const [servings, setServings] = useState(1);
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
-
-  const load = () => {
-    setLoadError(null);
-    api.nutrition
-      .foods()
-      .then((result) => setFoods(result.foods))
-      .catch((error) => setLoadError(errorMessage(error)));
-  };
-  useEffect(load, []);
 
   const isFavorite = (food: ServerFood) => (food.isCustom ? food.isFavorite : starters.favorites.has(food.id));
 
@@ -98,13 +96,19 @@ export function FoodPicker({
     }
   };
 
+  /** Resolves once the entry is stored on the device; it syncs from there. */
+  const queueLog = async (input: CalorieLogInput) => {
+    const log = { ...input, id: generateUuid() };
+    await outbox.enqueue({ kind: 'nutrition.add', ...log });
+    haptics.success();
+    onLogged(log);
+  };
+
   const logFood = (food: ServerFood, amount: number) =>
     submit(async () => {
-      await api.nutrition.log(logForServings(food, amount, dateKey, meal));
-      haptics.success();
-      toast(`${food.name} added to ${meal}`);
+      await queueLog(logForServings(food, amount, dateKey, meal));
+      toast(savedLabel(`${food.name} added to ${meal}`));
       setPicked(null);
-      onLogged();
     });
 
   const toggleFavorite = (food: ServerFood) => {
@@ -112,7 +116,7 @@ export function FoodPicker({
     if (!food.isCustom) return starters.toggle(food.id);
     const next = !food.isFavorite;
     const apply = (value: boolean) =>
-      setFoods((current) => current?.map((f) => (f.id === food.id ? { ...f, isFavorite: value } : f)) ?? null);
+      setFoods((current) => current.map((f) => (f.id === food.id ? { ...f, isFavorite: value } : f)));
     apply(next);
     api.nutrition.updateFood(food.id, { isFavorite: next }).catch((error) => {
       apply(!next);
@@ -129,7 +133,7 @@ export function FoodPicker({
         onPress: () =>
           submit(async () => {
             await api.nutrition.removeFood(food.id);
-            setFoods((current) => current?.filter((f) => f.id !== food.id) ?? null);
+            setFoods((current) => current.filter((f) => f.id !== food.id));
             setPicked(null);
           }),
       },
@@ -153,12 +157,10 @@ export function FoodPicker({
     if (!nutrients) return;
     if (!parsePositive(form.calories)) return Alert.alert('Add calories', 'Enter the calories to log.');
     submit(async () => {
-      await api.nutrition.log({ ...nutrients, dateKey, mealType: meal, name: form.name.trim() || 'Quick add' });
-      haptics.success();
-      toast(`Added to ${meal}`);
+      await queueLog({ ...nutrients, dateKey, mealType: meal, name: form.name.trim() || 'Quick add' });
+      toast(savedLabel(`Added to ${meal}`));
       setForm(EMPTY_FORM);
       setView('list');
-      onLogged();
     });
   };
 
@@ -173,7 +175,7 @@ export function FoodPicker({
         servingLabel: form.serving.trim() || '1 serving',
         category: form.category.trim() || 'Custom',
       });
-      setFoods((current) => [food, ...(current ?? [])]);
+      setFoods((current) => [food, ...current]);
       setForm(EMPTY_FORM);
       setSearch('');
       setFilter('custom');
@@ -266,9 +268,9 @@ export function FoodPicker({
             <PillRow options={filters} value={filter} onChange={setFilter} />
           </View>
           <Divider />
-          <ErrorBanner message={loadError} onRetry={load} />
+          <ErrorBanner message={catalog.error} onRetry={catalog.reload} />
           {!foods ? (
-            loadError ? null : (
+            catalog.error ? null : (
               <Loading />
             )
           ) : (

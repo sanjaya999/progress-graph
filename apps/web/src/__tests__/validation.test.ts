@@ -7,8 +7,10 @@ import { GET as checkIns, POST as upsertCheckIn } from '@/app/api/checkins/route
 import { GET as collections, POST as createCollection } from '@/app/api/collections/route';
 import { PATCH as updateCollection } from '@/app/api/collections/[id]/route';
 import { GET as goals, POST as createGoal, OPTIONS as goalsPreflight } from '@/app/api/goals/route';
+import { POST as createCalorieLog } from '@/app/api/nutrition/logs/route';
 import { POST as createMeal } from '@/app/api/nutrition/meals/route';
 import { PUT as setTargets } from '@/app/api/nutrition/targets/route';
+import { POST as createWaterLog } from '@/app/api/nutrition/water/route';
 import { signSession } from '@/lib/auth';
 
 let authorization: string;
@@ -77,6 +79,20 @@ describe('route validation', () => {
       name: 'Lunch', items: [{ foodItemId: 'egg', quantity: 0 }],
     }));
     expect(meal.status).toBe(400);
+  });
+
+  it('rejects malformed client IDs for calorie and water logs before querying', async () => {
+    const dateKey = '2026-12-03';
+    const responses = await Promise.all([
+      createCalorieLog(request('nutrition/logs', 'POST', {
+        id: 'invalid', dateKey, mealType: 'breakfast', name: 'Egg', calories: 80, protein: 6, carbs: 1, fat: 5,
+      })),
+      createWaterLog(request('nutrition/water', 'POST', { id: 'invalid', dateKey, amountMl: 250 })),
+    ]);
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+      expect((await response.json()).details).toEqual([expect.objectContaining({ path: 'id' })]);
+    }
   });
 
   it('validates collection filters and sprint date changes before querying', async () => {

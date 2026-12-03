@@ -35,6 +35,7 @@ import { dateLabel, formatAmount, formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
+import { outbox, savedLabel } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
 
 function greeting(): string {
@@ -80,19 +81,12 @@ export default function Overview() {
     rows: goals.data?.checkIns ?? [],
     apply: (goalId, periodKey, next) =>
       goals.mutate((data) => ({ ...data, checkIns: withCheckIn(data.checkIns ?? [], goalId, periodKey, next) })),
-    settled: async () => {
-      await goals.reload();
-      setVersion((value) => value + 1);
-      collections.reload();
-      reloadStreak();
-    },
   });
 
   // A note draft follows the server until the user starts typing. Drafts are kept
   // per date, so looking at another day doesn't discard unsaved writing.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[dateKey] ?? null;
-  const [saving, setSaving] = useState(false);
   const shownDate = useRef(dateKey);
   shownDate.current = dateKey;
   const saved = note.data?.note?.content ?? '';
@@ -100,19 +94,16 @@ export default function Overview() {
 
   const saveNote = async () => {
     if (draft === null) return;
-    setSaving(true);
     try {
-      const { note: stored } = await api.notes.save(dateKey, draft);
-      // The date may have changed while saving.
-      if (shownDate.current === dateKey) note.mutate(() => ({ note: stored }));
-      setDrafts(({ [dateKey]: _, ...rest }) => rest);
-      haptics.success();
-      toast('Reflection saved');
+      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
     } catch (error) {
-      toast(errorMessage(error), { alert: true });
-    } finally {
-      setSaving(false);
+      return toast(errorMessage(error), { alert: true });
     }
+    // The date may have changed while saving.
+    if (shownDate.current === dateKey) note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
+    setDrafts(({ [dateKey]: _, ...rest }) => rest);
+    haptics.success();
+    toast(savedLabel('Reflection saved'));
   };
 
   const refresh = () => {
@@ -232,7 +223,7 @@ export default function Overview() {
               value={draft ?? saved}
               onChangeText={(text) => setDrafts((current) => ({ ...current, [dateKey]: text }))}
             />
-            {dirty ? <Button label="Save reflection" onPress={saveNote} loading={saving} /> : null}
+            {dirty ? <Button label="Save reflection" onPress={saveNote} /> : null}
           </View>
         </Section>
 

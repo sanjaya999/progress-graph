@@ -63,10 +63,6 @@ export default function CollectionScreen() {
         ...current,
         checkIns: withCheckIn(current.checkIns, goalId, periodKey, next),
       })),
-    settled: async () => {
-      await detail.reload();
-      setVersion((value) => value + 1);
-    },
   });
   const editGoal = useCallback((goal: ServerGoal) => setGoalEditor({ goal }), []);
 

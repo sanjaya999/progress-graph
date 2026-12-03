@@ -5,7 +5,8 @@
 import { toKg } from '@progress-graph/core';
 import type { EquipmentType, MuscleGroup, WeightUnit } from '@progress-graph/core';
 
-import type { ServerExercise, WorkoutSetInput } from '../../lib/api';
+import type { ServerExercise } from '../../lib/api';
+import type { OutboxWorkoutSet } from '../../lib/outbox';
 import { weightNumber } from './shared';
 
 export interface DraftSet {
@@ -87,11 +88,12 @@ export function convertDraft(draft: WorkoutDraft, unit: WeightUnit): WorkoutDraf
 }
 
 /**
- * The sets to save: every ticked or typed row. Untouched rows are skipped.
- * Throws a message for the user when a row is incomplete or out of range.
+ * The sets to save: every ticked or typed row, numbered through the session as
+ * the server would. Untouched rows are skipped. Throws a message for the user
+ * when a row is incomplete or out of range.
  */
-export function draftSets(draft: WorkoutDraft): WorkoutSetInput[] {
-  return draft.blocks.flatMap((block) =>
+export function draftSets(draft: WorkoutDraft): Array<Omit<OutboxWorkoutSet, 'id'>> {
+  const rows = draft.blocks.flatMap((block) =>
     block.sets.flatMap((set, index) => {
       if (!set.done && !set.weight.trim() && !set.reps.trim() && !set.rpe.trim()) return [];
       const where = `${block.name}, set ${index + 1}`;
@@ -122,4 +124,5 @@ export function draftSets(draft: WorkoutDraft): WorkoutSetInput[] {
       ];
     }),
   );
+  return rows.map((row, index) => ({ ...row, setNumber: index + 1 }));
 }
