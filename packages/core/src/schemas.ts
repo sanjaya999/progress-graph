@@ -273,3 +273,10 @@ export const gymAnalyticsQuerySchema = z.strictObject({
   /** The client's civil "today"; defaults to the server's UTC date. */
   dateKey: dateKeySchema.optional(),
 });
+
+export const releaseChannelSchema = z.enum(['production', 'staging']);
+
+/** Not strict: older APKs may add cache-busting params, and a missing channel means production. */
+export const appLatestQuerySchema = z.object({
+  channel: releaseChannelSchema.default('production'),
+});

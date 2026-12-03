@@ -18,6 +18,7 @@ import {
   checkForAppUpdate,
   downloadAndInstallUpdate,
   getCurrentAppVersion,
+  isStagingBuild,
   openInstallPermissionSettings,
 } from '../lib/updater';
 
@@ -107,6 +108,10 @@ function allowInstalls() {
     set({ error: 'Open Android Settings, find “Install unknown apps” and allow Progress Graph.' }),
   );
 }
+
+/** Staging builds name their channel, so a tester never mistakes one for the production app. */
+const UPDATE_NOUN = isStagingBuild ? 'Staging update' : 'Update';
+const VERSION_CHANNEL = isStagingBuild ? ' · Staging' : '';
 
 function progressLabel(progress: number): string {
   return progress < 100 ? `Downloading ${progress}%…` : 'Opening installer…';
@@ -271,7 +276,7 @@ function ApkUpdateSection() {
     <Section title="App Updates">
       <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20, gap: 12 }}>
         <T variant="label">
-          {`Current version v${getCurrentAppVersion()}${upToDate ? ' · You’re up to date' : ''}`}
+          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate ? ' · You’re up to date' : ''}`}
         </T>
         {phase === 'downloading' ? (
           <>
@@ -339,7 +344,7 @@ function ApkUpdateStrip() {
           style={{ flex: 1, paddingVertical: 12 }}
         >
           <T variant="label" color={colors.ink} numberOfLines={1}>
-            {busy ? progressLabel(progress) : `Update v${update.version} available · `}
+            {busy ? progressLabel(progress) : `${UPDATE_NOUN} v${update.version} available · `}
             {busy ? null : (
               <T variant="label" color={colors.ink} style={{ fontWeight: '700' }}>
                 Install
