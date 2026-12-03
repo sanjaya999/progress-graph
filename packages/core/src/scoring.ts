@@ -1,5 +1,6 @@
 import {
   addDays,
+  addMonths,
   formatPeriodLabel,
   getDateKeysInRange,
   getPeriodEndDateKey,
@@ -17,6 +18,8 @@ import type {
   Collection,
   CollectionSummary,
   DailyNutritionSummary,
+  GhostComparison,
+  GhostStatus,
   Goal,
   HeatmapCell,
   MomentumPoint,
@@ -70,6 +73,8 @@ export interface ComputeMomentumOptions {
   dailyAxis?: boolean;
   /** Civil date used to decide closure. Defaults to endDateKey for repeatable snapshots. */
   todayDateKey?: string;
+  /** First date of the window. Overrides the start derived from range. */
+  startDateKey?: string;
 }
 
 function emptyTotals(): ScoreTotals {
@@ -146,15 +151,16 @@ export function computeMomentumAndScores({
   cadenceFilter = 'all',
   dailyAxis = false,
   todayDateKey = endDateKey,
+  startDateKey: startOverride,
 }: ComputeMomentumOptions): { points: ScoredMomentumPoint[]; summary: TrendSummary } {
   const axisCadence = dailyAxis || cadenceFilter === 'all' ? 'daily' : cadenceFilter;
   const selectedCadences = cadenceFilter === 'all' ? CADENCES : [cadenceFilter];
   const visibleThrough = earlier(endDateKey, todayDateKey);
   const goalIds = new Set(goals.map((goal) => goal.id));
   const selectedGoals = goals.filter((goal) => selectedCadences.includes(goal.cadence));
-  const startDateKey = range === 'all'
+  const startDateKey = startOverride ?? (range === 'all'
     ? selectedGoals.reduce((start, goal) => earlier(start, dayOf(goal.createdAt)), endDateKey)
-    : addDays(endDateKey, 1 - RANGE_DAYS[range]);
+    : addDays(endDateKey, 1 - RANGE_DAYS[range]));
 
   const recordsByGoal = new Map<string, Map<string, CheckIn>>();
   let trackingStartedOn: string | undefined;
@@ -241,6 +247,8 @@ export function computeMomentumAndScores({
   let totalDone = 0;
   let totalSemiDone = 0;
   let totalNotDone = 0;
+  let totalWeight = 0;
+  let earnedWeight = 0;
   const points: ScoredMomentumPoint[] = [];
   for (const [periodKey, totals] of totalsByPoint) {
     const score = withCompletionRate(totals);
@@ -252,6 +260,8 @@ export function computeMomentumAndScores({
     totalDone += score.doneCount;
     totalSemiDone += score.semiDoneCount;
     totalNotDone += score.notDoneCount;
+    totalWeight += score.totalWeight;
+    earnedWeight += score.earnedWeight;
     points.push({ ...score, ...totals.outcomeWeights, periodKey, index, label: formatPeriodLabel(periodKey, axisCadence) });
   }
 
@@ -282,6 +292,7 @@ export function computeMomentumAndScores({
       percentChange: (netDelta * 100) / BASELINE_INDEX,
       status: netDelta > 0 ? 'climbing' : netDelta < 0 ? 'declining' : 'steady',
       avgCompletionRate: completionRateCount > 0 ? completionRateSum / completionRateCount : 0,
+      weightedCompletionRate: totalWeight > 0 ? (earnedWeight * 100) / totalWeight : null,
       streakDays,
       bestStreakDays,
       totalDone,
@@ -294,6 +305,167 @@ export function computeMomentumAndScores({
       },
     },
   };
+}
+
+const GHOST_LEVEL_THRESHOLD = 0.05;
+
+function ghostStatus(lead: number): GhostStatus {
+  if (Math.abs(lead) < GHOST_LEVEL_THRESHOLD) return 'level';
+  return lead > 0 ? 'ahead' : 'behind';
+}
+
+/** Earned weight as a percentage of scored weight, or null when nothing is scored. */
+export function weightedRate(points: readonly Pick<MomentumPoint, 'totalWeight' | 'earnedWeight'>[]): number | null {
+  let total = 0;
+  let earned = 0;
+  for (const point of points) {
+    total += point.totalWeight;
+    earned += point.earnedWeight;
+  }
+  return total > 0 ? (earned * 100) / total : null;
+}
+
+/**
+ * Score the window just before the current one and align it with the current
+ * points by offset. A daily axis shifts by the range length, a weekly axis by
+ * whole weeks, and a monthly axis by calendar months, so the windows never
+ * overlap. The ghost window lies wholly in the past, so it is scored as of
+ * the day after its last date and an unlogged goal there is a miss. Points
+ * before the earliest selected goal active in the ghost window have no index,
+ * and the lead, scores and day tally cover only the offsets both windows
+ * share. On the daily axis an unlogged today is skipped, so a morning is
+ * compared with the previous full day.
+ */
+export function computeGhostComparison(
+  options: ComputeMomentumOptions & { current: readonly ScoredMomentumPoint[] },
+): GhostComparison {
+  const { current, range, endDateKey, cadenceFilter = 'all', dailyAxis = false, goals } = options;
+  if (range === 'all') return { available: false, reason: 'all_range' };
+  const noHistory = { available: false, reason: 'no_history' } as const;
+  const n = current.length;
+  if (n === 0) return noHistory;
+
+  const axisCadence = dailyAxis || cadenceFilter === 'all' ? 'daily' : cadenceFilter;
+  const shift = axisCadence === 'daily'
+    ? { unit: 'day' as const, amount: RANGE_DAYS[range] }
+    : { unit: axisCadence === 'weekly' ? 'week' as const : 'month' as const, amount: n };
+  const shiftBack = (dateKey: string) => shift.unit === 'month'
+    ? addMonths(dateKey, -shift.amount)
+    : addDays(dateKey, -(shift.unit === 'week' ? 7 * shift.amount : shift.amount));
+
+  let startDateKey: string;
+  let ghostEnd: string;
+  let ghost: ReturnType<typeof computeMomentumAndScores>;
+  try {
+    startDateKey = shiftBack(options.startDateKey ?? addDays(endDateKey, 1 - RANGE_DAYS[range]));
+    ghostEnd = shiftBack(endDateKey);
+    ghost = computeMomentumAndScores({
+      ...options, startDateKey, endDateKey: ghostEnd, todayDateKey: addDays(ghostEnd, 1),
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return noHistory;
+    throw error;
+  }
+
+  const selectedCadences = cadenceFilter === 'all' ? CADENCES : [cadenceFilter];
+  const firstCreatedOn = goals
+    .filter((goal) => selectedCadences.includes(goal.cadence)
+      && dayOf(goal.createdAt) <= ghostEnd
+      && !(goal.archivedAt && dayOf(goal.archivedAt) < startDateKey))
+    .reduce<string | undefined>((first, goal) => {
+      const createdOn = dayOf(goal.createdAt);
+      return first === undefined ? createdOn : earlier(first, createdOn);
+    }, undefined);
+  if (firstCreatedOn === undefined) return noHistory;
+  if (!ghost.points.some((point) => point.totalWeight > 0)) return noHistory;
+
+  const points = current.map((_, offset) => {
+    const { periodKey, label, index, completionRate } = ghost.points[offset];
+    const periodEnd = getPeriodEndDateKey(getPeriodStartDateKey(periodKey, axisCadence), axisCadence);
+    return periodEnd < firstCreatedOn
+      ? { periodKey, label, index: null, completionRate: null }
+      : { periodKey, label, index, completionRate };
+  });
+  const firstOffset = points.findIndex((point) => point.index !== null);
+
+  const last = current[n - 1];
+  const morning = axisCadence === 'daily' && n >= 2 && last.completionRate === null && last.pendingCount > 0;
+  const comparedOffset = morning ? n - 2 : n - 1;
+  const ghostIndex = points[comparedOffset].index;
+  if (firstOffset < 0 || ghostIndex === null) return noHistory;
+
+  // Measure both windows from the point before the ghost's history begins, so
+  // current days the ghost cannot match never count toward the lead.
+  const currentBase = firstOffset > 0 ? current[firstOffset - 1].index : BASELINE_INDEX;
+  const ghostBase = firstOffset > 0 ? ghost.points[firstOffset - 1].index : BASELINE_INDEX;
+  const leadAt = (offset: number) => (current[offset].index - currentBase) - (ghost.points[offset].index - ghostBase);
+  const currentIndex = current[comparedOffset].index;
+  const lead = leadAt(comparedOffset);
+  const tally = { ahead: 0, level: 0, behind: 0 };
+  for (let offset = firstOffset; offset <= comparedOffset; offset++) tally[ghostStatus(leadAt(offset))]++;
+  const currentScore = weightedRate(current.slice(firstOffset, comparedOffset + 1));
+  const ghostScore = weightedRate(ghost.points.slice(firstOffset, comparedOffset + 1));
+
+  return {
+    available: true,
+    startDateKey,
+    endDateKey: ghostEnd,
+    shift,
+    points,
+    summary: {
+      comparedOffset,
+      currentIndex,
+      ghostIndex,
+      lead,
+      status: ghostStatus(lead),
+      currentScore,
+      ghostScore,
+      scoreLead: currentScore !== null && ghostScore !== null ? currentScore - ghostScore : null,
+      firstOffset,
+      daysAhead: tally.ahead,
+      daysLevel: tally.level,
+      daysBehind: tally.behind,
+    },
+  };
+}
+
+/**
+ * Pick round axis bounds and evenly spaced ticks. `floor` and `ceil` pin the
+ * returned bounds as given; free bounds round outward to a nice step, and
+ * ticks are the step's multiples between the bounds. A flat series widens by
+ * one unit on each free side, and an empty one falls back to the pinned
+ * bounds or 0 to 1.
+ */
+export function niceScale(
+  values: readonly number[],
+  { floor, ceil, tickCount = 4 }: { floor?: number; ceil?: number; tickCount?: number } = {},
+): { min: number; max: number; ticks: number[] } {
+  const finite = values.filter(Number.isFinite);
+  let min = floor ?? (finite.length > 0 ? Math.min(...finite) : (ceil ?? 1) - 1);
+  let max = ceil ?? (finite.length > 0 ? Math.max(...finite) : min + 1);
+  if (max < min) {
+    if (floor === undefined) min = max;
+    else max = min;
+  }
+  // A span too small to resolve at this magnitude is flat. Ticks round to 12
+  // significant digits, so anything finer than 1e-9 of the scale would repeat.
+  const scale = Math.max(1, Math.abs(min), Math.abs(max));
+  if (max - min < scale * 1e-9) {
+    const pad = scale * 1e-6 > 1 ? scale * 1e-6 : 1;
+    if (ceil === undefined || floor !== undefined) max += pad;
+    if (floor === undefined) min -= pad;
+  }
+  const round = (value: number) => Number(value.toPrecision(12));
+  const raw = (max - min) / Math.max(1, tickCount);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((factor) => factor * magnitude >= raw) ?? 10) * magnitude;
+  // Count ticks by integer multiples of the step so float drift never repeats
+  // or skips one. A pin survives unless widening a flat range had to move it.
+  const first = min === floor ? Math.ceil(min / step - 1e-6) : Math.floor(min / step);
+  const last = max === ceil ? Math.floor(max / step + 1e-6) : Math.ceil(max / step);
+  const ticks: number[] = [];
+  for (let i = first; i <= last; i++) ticks.push(round(i * step));
+  return { min: min === floor ? min : round(first * step), max: max === ceil ? max : round(last * step), ticks };
 }
 
 function heatmapLevel(rate: number | null): HeatmapCell['level'] {

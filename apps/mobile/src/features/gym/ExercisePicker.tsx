@@ -1,7 +1,7 @@
 /** Searchable machine catalog filtered by muscle group and equipment. */
 import { EQUIPMENT_TYPES, MUSCLE_GROUPS } from '@progress-graph/core';
 import type { EquipmentType, MuscleGroup } from '@progress-graph/core';
-import { Plus } from 'lucide-react-native';
+import { Check, Plus } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, View } from 'react-native';
 
@@ -32,8 +32,10 @@ const ExerciseRow = memo(function ExerciseRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Add ${exercise.name}`}
+      accessibilityLabel={added ? `${exercise.name}, already in this workout` : `Add ${exercise.name}`}
       accessibilityHint={exercise.isCustom ? 'Long press to delete this custom machine' : undefined}
+      accessibilityState={{ disabled: added }}
+      disabled={added}
       onPress={() => onPick(exercise)}
       onLongPress={exercise.isCustom ? () => onDelete(exercise) : undefined}
       android_ripple={{ color: colors.hairline }}
@@ -47,8 +49,10 @@ const ExerciseRow = memo(function ExerciseRow({
         borderBottomColor: colors.hairline,
       }}
     >
-      <EquipmentIcon equipment={exercise.equipment} size={30} />
-      <View style={{ flex: 1 }}>
+      <View style={{ opacity: added ? 0.45 : 1 }}>
+        <EquipmentIcon equipment={exercise.equipment} size={30} />
+      </View>
+      <View style={{ flex: 1, opacity: added ? 0.45 : 1 }}>
         <T variant="strong" numberOfLines={1}>
           {exercise.name}
         </T>
@@ -57,13 +61,19 @@ const ExerciseRow = memo(function ExerciseRow({
             MUSCLE_LABEL[exercise.muscleGroup],
             EQUIPMENT_LABEL[exercise.equipment],
             exercise.isCustom ? 'Custom' : null,
-            added ? 'Added' : null,
           ]
             .filter(Boolean)
             .join(' · ')}
         </T>
       </View>
-      <Plus size={18} color={added ? colors.ink3 : colors.ink} />
+      {added ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Check size={16} color={colors.ink2} />
+          <T variant="caption">Added</T>
+        </View>
+      ) : (
+        <Plus size={18} color={colors.ink} />
+      )}
     </Pressable>
   );
 });

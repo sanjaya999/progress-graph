@@ -53,7 +53,7 @@ export function WeightCard({
   const latest = series.at(-1);
   const weekAgo = latest && [...series].reverse().find((point) => point.dateKey <= addDays(latest.dateKey, -7));
   const change = latest && weekAgo ? latest.movingAvg7d - weekAgo.movingAvg7d : null;
-  const point = selected === null ? latest : series[selected];
+  const point = selected === null ? latest : (series[selected] ?? latest);
   const progress = goal && latest ? goalProgress(goal, latest.weightKg, series) : null;
 
   // Both update the screen first and put the old weigh-in back if the write fails.

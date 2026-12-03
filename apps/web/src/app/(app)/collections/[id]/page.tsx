@@ -14,7 +14,10 @@ import { useCollectionDetail, useCollections } from '@/components/collections/us
 import { GoalEditor } from '@/components/goals/goal-editor';
 import { GoalRow } from '@/components/goals/goal-row';
 import { useGoals } from '@/components/goals/use-goals';
-import { CHART_MODE_OPTIONS, MomentumChart, ScoreLegend } from '@/components/overview/momentum-hero';
+import { periodScore } from '@/components/overview/ghost-rows';
+import {
+  CHART_MODE_OPTIONS, GhostReadout, GhostToggle, MomentumChart, PeriodScoreFigure, rangeLabelOf, ScoreLegend,
+} from '@/components/overview/momentum-hero';
 import type { ChartMode } from '@/components/overview/momentum-hero';
 import { useToast } from '@/components/providers/toast-provider';
 import { Button, IconButton } from '@/components/ui/button';
@@ -49,13 +52,14 @@ export default function CollectionPage() {
   const [goalEditorOpen, setGoalEditorOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const { data, error, isLoading, reload, mutate } = useCollectionDetail(id, range, 'all', today);
+  const { data, error, isLoading, isPlaceholder, reload, mutate } = useCollectionDetail(id, range, 'all', today);
   const { collections } = useCollections(today);
   const goalsQuery = useGoals(today, false, id);
   const categories = useMemo(() => [...new Set(goalsQuery.goals.map((goal) => goal.category))], [goalsQuery.goals]);
 
   const collection = data?.collection;
   const summary = data?.summary;
+  const ghost = isPlaceholder ? undefined : data?.ghost;
   const listed = collections.find((item) => item.id === id);
   // Prefer the server's sprint math; fall back to the stored dates for archived collections.
   const sprint = listed && listed.daysTotal !== null && listed.daysElapsed !== null
@@ -174,10 +178,7 @@ export default function CollectionPage() {
               <>
                 <p className="num text-[48px] font-bold leading-none tracking-[-0.04em] md:text-[56px]" aria-live="polite">
                   {mode === 'momentum' ? formatNumber(summary.currentIndex, 1) : (
-                    <>
-                      {formatNumber(summary.avgCompletionRate)}
-                      <span className="ml-0.5 text-[26px] font-semibold text-ink-2">%</span>
-                    </>
+                    <PeriodScoreFigure score={periodScore(summary, data?.points ?? [])} percentClass="ml-0.5 text-[26px] font-semibold text-ink-2" />
                   )}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pb-1.5">
@@ -187,10 +188,15 @@ export default function CollectionPage() {
               </>
             ) : <Skeleton className="h-[56px] w-56" />}
           </div>
-          <PillGroup<AnalyticsRange> className="mt-5" label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          <GhostReadout className="mt-2" ghost={ghost} mode={mode} rangeLabel={rangeLabelOf(range)} />
+          <div className="mt-3 flex min-w-0 items-center gap-2">
+            <PillGroup<AnalyticsRange> label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+            <GhostToggle ghost={ghost} rangeLabel={rangeLabelOf(range)} />
+          </div>
           <MomentumChart
             className="relative mt-4 h-[240px] md:h-[280px]"
             points={data?.points ?? []}
+            ghost={ghost}
             mode={mode}
             isLoading={isLoading}
             error={error}

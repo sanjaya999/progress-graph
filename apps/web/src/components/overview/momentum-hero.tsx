@@ -1,18 +1,21 @@
 'use client';
 
-import type { AnalyticsRange, MomentumPoint } from '@progress-graph/core';
+import type { AnalyticsRange, GhostComparison, MomentumPoint } from '@progress-graph/core';
 import Link from 'next/link';
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { AXIS_TICK, DeltaPill, toneColor, TooltipCard } from '@/components/analytics/chart-parts';
 import { CADENCE_OPTIONS, RANGE_OPTIONS, useAnalytics } from '@/components/analytics/use-analytics';
 import type { CadenceFilter } from '@/components/analytics/use-analytics';
 import { ColorDot, StreakBadge } from '@/components/collections/collection-parts';
 import { ALL_COLLECTIONS, CollectionPills } from '@/components/collections/collection-pills';
+import { ghostHint, ghostRows, leadText, momentumScale, periodScore } from '@/components/overview/ghost-rows';
+import type { GhostRow } from '@/components/overview/ghost-rows';
 import { ErrorNotice, PillGroup, Segmented, Skeleton } from '@/components/ui/controls';
+import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/api-client';
 import type { CollectionWithSummary } from '@/lib/api-client';
 import { deltaStatus, formatNumber, formatPercent, formatSigned, formatWeekdayDate, scoreTone } from '@/lib/format';
@@ -24,36 +27,209 @@ export const CHART_MODE_OPTIONS: Array<{ value: ChartMode; label: string }> = [
   { value: 'score', label: 'Period score' },
 ];
 
-function pointTooltip(point: MomentumPoint) {
+const MARGIN = { top: 8, right: 4, bottom: 0, left: -12 };
+const SCORE_DOMAIN: [number, number] = [0, 100];
+const SCORE_TICKS = [0, 50, 80, 100];
+const BASELINE_LABEL = { value: '100', position: 'insideTopRight', fill: 'var(--pg-ink-2)', fontSize: 11 } as const;
+const LINE_CURSOR = { stroke: 'var(--pg-line-strong)', strokeWidth: 1 };
+const BAR_CURSOR = { fill: 'var(--pg-subtle)' };
+const ACTIVE_DOT = { r: 5, fill: 'var(--pg-ink)', stroke: 'var(--pg-canvas)', strokeWidth: 2 };
+const GHOST_DOT = { r: 3, fill: 'var(--pg-canvas)', stroke: 'var(--pg-ink-3)', strokeWidth: 1.5 };
+const BAR_RADIUS: [number, number, number, number] = [4, 4, 0, 0];
+const EMPTY_POINTS: MomentumPoint[] = [];
+const percentTick = (value: number) => `${value}%`;
+
+const GHOST_KEY = 'pg.chartGhost';
+const ghostListeners = new Set<() => void>();
+/** Survives a blocked localStorage for the rest of the session. */
+let ghostMemory: boolean | null = null;
+
+function readGhost(): boolean {
+  try {
+    const stored = localStorage.getItem(GHOST_KEY);
+    if (stored !== null) return stored !== 'false';
+  } catch {
+    // Blocked storage: fall back to this session's choice.
+  }
+  return ghostMemory ?? true;
+}
+
+function subscribeGhost(listener: () => void) {
+  // Another tab changed or cleared the choice: its storage now wins over this tab's memory.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== GHOST_KEY && event.key !== null) return;
+    ghostMemory = null;
+    listener();
+  };
+  ghostListeners.add(listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    ghostListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+/** Whether charts draw the ghost. Shared by every chart and toggle on the page; on by default. */
+export function useGhostPreference(): [boolean, (on: boolean) => void] {
+  const on = useSyncExternalStore(subscribeGhost, readGhost, () => true);
+  const set = useCallback((next: boolean) => {
+    ghostMemory = next;
+    try {
+      localStorage.setItem(GHOST_KEY, String(next));
+    } catch {
+      // Private mode or a full quota: the in-memory value holds for this session.
+      // Drop any older stored value, so readGhost falls through to memory.
+      try {
+        localStorage.removeItem(GHOST_KEY);
+      } catch {
+        // Storage is blocked outright; readGhost already falls back to memory.
+      }
+    }
+    ghostListeners.forEach((listener) => listener());
+  }, []);
+  return [on, set];
+}
+
+function DashSwatch() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="shrink-0">
+      <line x1="0" x2="14" y1="7" y2="7" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3.2 2.2" />
+    </svg>
+  );
+}
+
+/** Toggles the ghost. Stays in place, faded, while the range has no ghost. */
+export function GhostToggle({ ghost, rangeLabel }: { ghost?: GhostComparison; rangeLabel: string }) {
+  const [on, setOn] = useGhostPreference();
+  const available = ghost?.available === true;
+  // Drawn off while disabled; the stored choice survives for the next range with a ghost.
+  const filled = on && available;
+  return (
+    <button
+      type="button"
+      aria-pressed={filled}
+      disabled={!available}
+      title={ghostHint(ghost, rangeLabel) ?? (on ? 'Hide the previous period' : 'Race the previous period')}
+      onClick={() => setOn(!on)}
+      className={cn(
+        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-[background-color,border-color,color,transform,opacity] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
+        filled ? 'border-primary bg-primary text-primary-ink' : 'border-line bg-surface text-ink shadow-pill hover:border-line-strong',
+      )}
+    >
+      <DashSwatch />
+      Ghost
+    </button>
+  );
+}
+
+function LeadValue({ lead, digits, unit }: { lead: number; digits: number; unit?: string }) {
+  const { tone, text } = leadText(lead, digits, unit);
+  return <span className={cn('font-semibold', tone === 'done' ? 'text-done' : tone === 'miss' ? 'text-miss' : 'text-ink')}>{text}</span>;
+}
+
+/**
+ * "Ghost 99.5 · +4.5 ahead", or why there is no ghost. Always one line tall,
+ * so the ghost arriving or leaving never moves the chart.
+ */
+export function GhostReadout({ ghost, mode, rangeLabel, className }: {
+  ghost?: GhostComparison;
+  mode: ChartMode;
+  rangeLabel: string;
+  className?: string;
+}) {
+  const [on] = useGhostPreference();
+  let content: ReactNode = null;
+  if (on && ghost?.available) {
+    const { ghostIndex, lead, ghostScore, scoreLead } = ghost.summary;
+    if (mode === 'momentum') {
+      content = <>Ghost {formatNumber(ghostIndex, 1)} · <LeadValue lead={lead} digits={1} /></>;
+    } else if (ghostScore !== null && scoreLead !== null) {
+      content = <>Ghost {formatNumber(ghostScore)}% · <LeadValue lead={scoreLead} digits={0} unit=" pts" /></>;
+    }
+  } else if (on) {
+    content = ghostHint(ghost, rangeLabel);
+  }
+  return (
+    <p className={cn('num h-5 truncate text-[13px] leading-5 text-ink-2', className)} aria-live="polite">
+      {content}
+    </p>
+  );
+}
+
+function MomentumTooltip({ active, payload, mode, showGhost }: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: unknown }>;
+  mode: ChartMode;
+  showGhost: boolean;
+}) {
+  const row = active ? (payload?.[0]?.payload as GhostRow | undefined) : undefined;
+  if (!row) return null;
+  const ghostValue = mode === 'momentum' ? row.ghostIndex : row.ghostCompletionRate;
+  const lead = mode === 'momentum' ? row.lead : row.scoreLead;
+  const racing = showGhost && ghostValue !== null && row.ghostLabel !== null;
+  const ghostRowsShown = racing
+    ? [
+      {
+        label: 'Ghost',
+        value: mode === 'momentum' ? formatNumber(ghostValue, 1) : formatPercent(ghostValue),
+        swatch: 'var(--pg-ink-3)',
+      },
+      ...(lead === null ? [] : [{
+        label: 'Lead',
+        value: <LeadValue lead={lead} digits={mode === 'momentum' ? 1 : 0} unit={mode === 'momentum' ? '' : ' pts'} />,
+      }]),
+    ]
+    : [];
   return (
     <TooltipCard
-      title={point.label}
+      title={racing ? `${row.label} vs ${row.ghostLabel}` : row.label}
       rows={[
-        { label: 'Index', value: formatNumber(point.index, 1) },
+        { label: 'Index', value: formatNumber(row.index, 1) },
+        ...(mode === 'momentum' ? ghostRowsShown : []),
         {
           label: 'Delta',
-          value: formatSigned(point.delta),
-          valueClass: point.delta > 0 ? 'text-done' : point.delta < 0 ? 'text-miss' : undefined,
+          value: formatSigned(row.delta),
+          valueClass: row.delta > 0 ? 'text-done' : row.delta < 0 ? 'text-miss' : undefined,
         },
-        { label: 'Completion', value: formatPercent(point.completionRate) },
+        { label: 'Completion', value: formatPercent(row.completionRate) },
+        ...(mode === 'score' ? ghostRowsShown : []),
       ]}
       footer={
         <span className="num flex gap-3 text-xs">
-          <span><span className="text-done">✓</span> {point.doneCount}</span>
-          <span><span className="text-semi">◐</span> {point.semiDoneCount}</span>
-          <span><span className="text-miss">✕</span> {point.notDoneCount}</span>
-          {point.pendingCount ? <span>· {point.pendingCount} pending</span> : null}
+          <span><span className="text-done">✓</span> {row.doneCount}</span>
+          <span><span className="text-semi">◐</span> {row.semiDoneCount}</span>
+          <span><span className="text-miss">✕</span> {row.notDoneCount}</span>
+          {row.pendingCount ? <span>· {row.pendingCount} pending</span> : null}
         </span>
       }
     />
   );
 }
 
-/** Momentum (area, 100 baseline) or weighted period score (threshold-colored bars). */
-export function MomentumChart({
-  points, mode, isLoading, error, onRetry, emptyText = 'Add a goal and check in to start your graph.', className,
+/**
+ * A 2px ghost score tick, a little wider than the bar it sits over. Bars fill
+ * 82% of their slot (barCategoryGap 18%), so the overhang stays within the
+ * 11%-of-bar gap on each side and dense 90D ticks never touch.
+ */
+function GhostTick({ x, y, width, payload, visible }: {
+  x?: number;
+  y?: number;
+  width?: number;
+  payload?: GhostRow;
+  visible: boolean;
+}) {
+  if (!visible || payload?.ghostCompletionRate == null || x === undefined || y === undefined || width === undefined) return <g />;
+  const overhang = Math.min(2, width * 0.1);
+  return <line x1={x - overhang} x2={x + width + overhang} y1={y} y2={y} stroke="var(--pg-ink-3)" strokeWidth={2} />;
+}
+
+/** Momentum (area, 100 baseline) or weighted period score (threshold-colored bars), each raced by its ghost. */
+export const MomentumChart = memo(function MomentumChart({
+  points, ghost, mode, isLoading, error, onRetry, emptyText = 'Add a goal and check in to start your graph.', className,
 }: {
   points: MomentumPoint[];
+  /** The previous window. Missing from payloads cached before 1.2. */
+  ghost?: GhostComparison;
   mode: ChartMode;
   isLoading: boolean;
   error?: Error;
@@ -61,15 +237,19 @@ export function MomentumChart({
   emptyText?: string;
   className?: string;
 }) {
-  const indexes = points.map((point) => point.index);
-  const low = Math.min(100, ...indexes);
-  const high = Math.max(100, ...indexes);
-  const pad = Math.max(4, (high - low) * 0.15);
-  const domain: [number, number] = [Math.floor(low - pad), Math.ceil(high + pad)];
+  const [ghostOn] = useGhostPreference();
+  const hasGhost = ghost?.available === true;
+  const showGhost = ghostOn && hasGhost;
+  const rows = useMemo(() => ghostRows(points, ghost), [points, ghost]);
+  const scale = useMemo(() => momentumScale(rows), [rows]);
   const scoredPoints = points.filter((point) => point.completionRate !== null).length;
+  const tooltip = <MomentumTooltip mode={mode} showGhost={showGhost} />;
 
   return (
-    <div className={className ?? 'relative h-[260px] md:h-[300px]'} aria-busy={isLoading}>
+    <div
+      className={cn(className ?? 'relative h-[260px] md:h-[300px]', 'touch-pan-y')}
+      aria-busy={isLoading}
+    >
       {error && points.length === 0 && !isLoading ? (
         <div className="flex h-full items-center"><ErrorNotice message={errorMessage(error)} onRetry={onRetry} /></div>
       ) : isLoading ? (
@@ -82,56 +262,74 @@ export function MomentumChart({
         <>
           <ResponsiveContainer width="100%" height="100%">
             {mode === 'momentum' ? (
-              <AreaChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: -12 }}>
+              <ComposedChart data={rows} margin={MARGIN}>
                 <CartesianGrid vertical={false} stroke="var(--pg-grid)" />
                 <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={28} tickMargin={10} />
-                <YAxis domain={domain} tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} allowDecimals={false} />
-                <ReferenceLine
-                  y={100}
-                  stroke="var(--pg-ink-3)"
-                  strokeDasharray="4 4"
-                  label={{ value: '100', position: 'insideTopRight', fill: 'var(--pg-ink-2)', fontSize: 11 }}
-                />
-                <Tooltip
-                  cursor={{ stroke: 'var(--pg-line-strong)', strokeWidth: 1 }}
-                  content={({ active, payload }) => (active && payload?.[0] ? pointTooltip(payload[0].payload as MomentumPoint) : null)}
-                />
+                <YAxis domain={scale.domain} ticks={scale.ticks} tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} />
+                <ReferenceLine y={100} stroke="var(--pg-ink-3)" strokeDasharray="4 4" label={BASELINE_LABEL} />
+                <Tooltip cursor={LINE_CURSOR} content={tooltip} animationDuration={0} isAnimationActive={false} />
                 <Area
-                  type="monotone"
+                  type="linear"
                   dataKey="index"
                   stroke="var(--pg-ink)"
                   strokeWidth={2}
                   fill="var(--pg-chart-area)"
                   fillOpacity={1}
                   dot={false}
-                  activeDot={{ r: 5, fill: 'var(--pg-ink)', stroke: 'var(--pg-canvas)', strokeWidth: 2 }}
-                  animationDuration={500}
+                  activeDot={ACTIVE_DOT}
+                  isAnimationActive={false}
                 />
-              </AreaChart>
+                {hasGhost ? (
+                  <Line
+                    dataKey="ghostIndex"
+                    type="linear"
+                    stroke="var(--pg-ink-3)"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 3"
+                    strokeLinecap="round"
+                    strokeOpacity={showGhost ? 1 : 0}
+                    className="[&_path]:transition-[stroke-opacity] [&_path]:duration-200"
+                    connectNulls={false}
+                    dot={false}
+                    activeDot={showGhost ? GHOST_DOT : false}
+                    isAnimationActive={false}
+                  />
+                ) : null}
+              </ComposedChart>
             ) : (
-              <BarChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: -12 }} barCategoryGap="18%">
+              <ComposedChart data={rows} margin={MARGIN} barCategoryGap="18%">
                 <CartesianGrid vertical={false} stroke="var(--pg-grid)" />
                 <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} minTickGap={28} tickMargin={10} />
+                {/* Same categories, hidden: the ghost ticks get their own band that sits exactly over each bar. */}
+                <XAxis xAxisId="ghost" dataKey="label" hide />
                 <YAxis
-                  domain={[0, 100]}
-                  ticks={[0, 50, 80, 100]}
+                  domain={SCORE_DOMAIN}
+                  ticks={SCORE_TICKS}
                   tick={AXIS_TICK}
                   tickLine={false}
                   axisLine={false}
                   width={44}
-                  tickFormatter={(value: number) => `${value}%`}
+                  tickFormatter={percentTick}
                 />
                 <ReferenceLine y={80} stroke="var(--pg-ink-3)" strokeDasharray="4 4" />
-                <Tooltip
-                  cursor={{ fill: 'var(--pg-subtle)' }}
-                  content={({ active, payload }) => (active && payload?.[0] ? pointTooltip(payload[0].payload as MomentumPoint) : null)}
-                />
-                <Bar dataKey="completionRate" radius={[4, 4, 0, 0]} maxBarSize={28} animationDuration={500}>
-                  {points.map((point) => (
-                    <Cell key={point.periodKey} fill={toneColor(scoreTone(point.completionRate))} />
+                {/* Unscored periods have a null rate; keep their tooltip instead of dropping it. */}
+                <Tooltip cursor={BAR_CURSOR} content={tooltip} filterNull={false} animationDuration={0} isAnimationActive={false} />
+                <Bar dataKey="completionRate" radius={BAR_RADIUS} maxBarSize={28} isAnimationActive={false}>
+                  {rows.map((row) => (
+                    <Cell key={row.periodKey} fill={toneColor(scoreTone(row.completionRate))} />
                   ))}
                 </Bar>
-              </BarChart>
+                {hasGhost ? (
+                  <Bar
+                    xAxisId="ghost"
+                    dataKey="ghostCompletionRate"
+                    maxBarSize={28}
+                    isAnimationActive={false}
+                    shape={<GhostTick visible={showGhost} />}
+                    activeBar={false}
+                  />
+                ) : null}
+              </ComposedChart>
             )}
           </ResponsiveContainer>
           {mode === 'score' && scoredPoints === 0 ? (
@@ -143,7 +341,7 @@ export function MomentumChart({
       )}
     </div>
   );
-}
+});
 
 /** Always laid out; `hidden` only hides it, so switching chart mode never moves what follows. */
 export function ScoreLegend({ hidden = false }: { hidden?: boolean }) {
@@ -158,6 +356,21 @@ export function ScoreLegend({ hidden = false }: { hidden?: boolean }) {
       <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-miss" aria-hidden />&lt; 50% off track</li>
     </ul>
   );
+}
+
+/** "84%" with a smaller percent sign, or "—" when nothing was scored. */
+export function PeriodScoreFigure({ score, percentClass }: { score: number | null; percentClass: string }) {
+  if (score === null) return <>—</>;
+  return (
+    <>
+      {formatNumber(score, 0)}
+      <span className={percentClass}>%</span>
+    </>
+  );
+}
+
+export function rangeLabelOf(range: AnalyticsRange): string {
+  return RANGE_OPTIONS.find((option) => option.value === range)?.label ?? range;
 }
 
 export function MomentumHero({
@@ -175,10 +388,13 @@ export function MomentumHero({
   const [range, setRange] = useState<AnalyticsRange>('30d');
   const [cadence, setCadence] = useState<CadenceFilter>('all');
   const selected = collectionId === ALL_COLLECTIONS ? null : collections.find((item) => item.id === collectionId) ?? null;
-  const { data, error, isLoading, isRefreshing, reload } = useAnalytics(range, cadence, today, selected?.id);
+  const { data, error, isLoading, isRefreshing, isPlaceholder, reload } = useAnalytics(range, cadence, today, selected?.id);
 
   const summary = data?.summary;
-  const points = data?.points ?? [];
+  const points = data?.points ?? EMPTY_POINTS;
+  // A kept-previous payload's ghost belongs to the old range; race nothing until the new one lands.
+  const ghost = isPlaceholder ? undefined : data?.ghost;
+  const rangeLabel = rangeLabelOf(range);
 
   return (
     <section aria-labelledby="momentum-heading" className="pt-2">
@@ -198,10 +414,7 @@ export function MomentumHero({
           <>
             <p className="num text-[52px] font-bold leading-none tracking-[-0.04em] md:text-[60px]" aria-live="polite">
               {mode === 'momentum' ? formatNumber(summary.currentIndex, 1) : (
-                <>
-                  {formatNumber(summary.avgCompletionRate, 0)}
-                  <span className="ml-0.5 text-[28px] font-semibold text-ink-2">%</span>
-                </>
+                <PeriodScoreFigure score={periodScore(summary, points)} percentClass="ml-0.5 text-[28px] font-semibold text-ink-2" />
               )}
             </p>
             <div className="flex flex-wrap items-center gap-2 pb-1.5">
@@ -213,7 +426,8 @@ export function MomentumHero({
           <Skeleton className="h-[60px] w-56" />
         )}
       </div>
-      <p className="mt-2 text-[13px] text-ink-2">
+      <GhostReadout className="mt-2" ghost={ghost} mode={mode} rangeLabel={rangeLabel} />
+      <p className="mt-1 text-[13px] text-ink-2">
         {selected
           ? 'This collection only. 100 = start of range.'
           : mode === 'momentum'
@@ -243,17 +457,21 @@ export function MomentumHero({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <PillGroup<AnalyticsRange> label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+        <div className="flex min-w-0 items-center gap-2">
+          <PillGroup<AnalyticsRange> label="Timeframe" size="sm" value={range} onChange={setRange} options={RANGE_OPTIONS} />
+          <GhostToggle ghost={ghost} rangeLabel={rangeLabel} />
+        </div>
         <PillGroup<CadenceFilter> label="Cadence" size="sm" value={cadence} onChange={setCadence} options={CADENCE_OPTIONS} />
       </div>
 
       <MomentumChart
         className="relative mt-4 h-[260px] md:h-[300px]"
         points={points}
+        ghost={ghost}
         mode={mode}
         isLoading={isLoading}
         error={error}
-        onRetry={() => void reload()}
+        onRetry={reload}
         emptyText={selected ? 'Add goals to this collection and check in to start its graph.' : undefined}
       />
       {isRefreshing ? <span className="sr-only" aria-live="polite">Updating graph</span> : null}

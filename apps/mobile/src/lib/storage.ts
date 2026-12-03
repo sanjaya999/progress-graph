@@ -14,6 +14,8 @@ export const STORAGE_KEYS = {
   /** Suffixed with the account id; see useAccountValue. */
   workoutSchedule: 'pg.workoutSchedule',
   weightGoal: 'pg.weightGoal',
+  /** Whether the Overview chart draws the previous window as a ghost. */
+  chartGhost: 'pg.chartGhost',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

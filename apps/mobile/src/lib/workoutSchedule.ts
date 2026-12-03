@@ -1,16 +1,15 @@
 /**
- * The weekly training plan the Gym tab shows as "Today · Push". It lives on
- * the device per account; nothing here touches React Native.
+ * The weekly training plan the Gym tab shows as "Today · Push". It syncs
+ * through user preferences and is cached on the device per account; nothing
+ * here touches React Native.
  */
+import type { WeeklyWorkoutSchedule, WorkoutScheduleDay } from '@progress-graph/core';
 
 /** A rest day keeps its label so toggling rest off brings the name back. */
-export interface ScheduleDay {
-  label: string;
-  isRest?: boolean;
-}
+export type ScheduleDay = WorkoutScheduleDay;
 
 /** Seven days indexed like `Date.getDay()`: 0 is Sunday, 6 is Saturday. */
-export type WeeklySchedule = readonly ScheduleDay[];
+export type WeeklySchedule = WeeklyWorkoutSchedule;
 
 export interface TodaySplit {
   weekday: number;

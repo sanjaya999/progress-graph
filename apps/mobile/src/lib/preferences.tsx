@@ -23,6 +23,8 @@ interface PreferencesValue {
   preferences: UserPreferences;
   /** False until the cached copy has been read, so nothing flashes on launch. */
   ready: boolean;
+  /** True once the server has answered this session, so `preferences` is live rather than cached. */
+  synced: boolean;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
 }
 
@@ -32,6 +34,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [ready, setReady] = useState(false);
+  const [synced, setSynced] = useState(false);
 
   /** The last value the server (or its cache) confirmed. */
   const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
@@ -61,6 +64,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       const { preferences: server } = await api.preferences.get();
       if (started !== generation.current || pending.current.length > 0) return;
       confirmed.current = server;
+      setSynced(true);
       publish();
     } catch {
       // Offline, or a server without this endpoint: the cached copy stands.
@@ -72,6 +76,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     generation.current++;
     pending.current = [];
     confirmed.current = DEFAULT_PREFERENCES;
+    setSynced(false);
     if (status !== 'signedIn') {
       setPreferences(DEFAULT_PREFERENCES);
       setReady(false);
@@ -111,6 +116,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           const { preferences: server } = await api.preferences.update(patch);
           if (owner !== session.current) return;
           confirmed.current = server;
+          setSynced(true);
         } catch (error) {
           if (owner !== session.current) return;
           haptics.error();
@@ -124,8 +130,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preferences, ready, updatePreferences }),
-    [preferences, ready, updatePreferences],
+    () => ({ preferences, ready, synced, updatePreferences }),
+    [preferences, ready, synced, updatePreferences],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
