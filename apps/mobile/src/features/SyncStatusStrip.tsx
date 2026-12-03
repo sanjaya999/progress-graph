@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
-import { Divider, GUTTER, Row, T } from '../components/ui';
+import { Divider, Row, T } from '../components/ui';
 import { errorMessage } from '../lib/api';
 import { formatAmount, shortDate } from '../lib/format';
 import { toast } from '../lib/haptics';
@@ -11,6 +11,7 @@ import { outbox, useSyncStatus } from '../lib/sync';
 import { QUIET_NOTICE_DELAY_MS, changeCount, syncNotice } from '../lib/syncNotice';
 import type { SyncAction, SyncNotice } from '../lib/syncNotice';
 import { useTheme } from '../lib/theme';
+import { GUTTER } from '../lib/tokens';
 
 function describe(op: OutboxOp): string {
   switch (op.kind) {

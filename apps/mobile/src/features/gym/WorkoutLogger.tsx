@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Field, GUTTER, IconButton, Loading, PillRow, Row, Sheet, T } from '../../components/ui';
+import { Button, Field, IconButton, Loading, PillRow, Row, Sheet, T } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -15,6 +15,7 @@ import type { OutboxOp } from '../../lib/outbox';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../../lib/storage';
 import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
+import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { convertDraft, draftSets, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
 import type { DraftBlock, DraftSet, StoredDraft, WorkoutDraft } from './draft';
@@ -271,7 +272,7 @@ export function WorkoutLogger({
         <ScrollView
           ref={scroll}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingVertical: 16, gap: 16 }}
+          contentContainerStyle={{ paddingVertical: SPACE.lg, gap: SPACE.lg }}
           onContentSizeChange={() => {
             if (!scrollToNewest.current) return;
             scrollToNewest.current = false;
@@ -285,7 +286,7 @@ export function WorkoutLogger({
               onChange={(title) => edit((current) => ({ ...current, title }))}
             />
           </View>
-          <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
+          <View style={{ paddingHorizontal: GUTTER, gap: SPACE.md }}>
             <Field
               label="Title"
               value={draft.title}
@@ -297,14 +298,14 @@ export function WorkoutLogger({
               <IconButton
                 icon={ChevronLeft}
                 label="Previous day"
-                size={36}
+                size={CONTROL.buttonSmall}
                 onPress={() => edit((current) => ({ ...current, dateKey: addDays(current.dateKey, -1) }))}
               />
               <T variant="strong">{draft.dateKey === today ? `Today · ${longDate(draft.dateKey)}` : longDate(draft.dateKey)}</T>
               <IconButton
                 icon={ChevronRight}
                 label="Next day"
-                size={36}
+                size={CONTROL.buttonSmall}
                 color={draft.dateKey >= today ? colors.strong : colors.ink}
                 onPress={() => {
                   if (draft.dateKey < today) edit((current) => ({ ...current, dateKey: addDays(current.dateKey, 1) }));
@@ -316,9 +317,15 @@ export function WorkoutLogger({
           {draft.blocks.map((block) => (
             <View
               key={block.key}
-              style={{ borderTopWidth: 1, borderTopColor: colors.hairline, paddingHorizontal: GUTTER, paddingTop: 14, gap: 8 }}
+              style={{
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                paddingHorizontal: GUTTER,
+                paddingTop: SPACE.lg,
+                gap: SPACE.sm,
+              }}
             >
-              <Row style={{ gap: 12 }}>
+              <Row style={{ gap: SPACE.md }}>
                 <EquipmentIcon equipment={block.equipment} size={28} />
                 <T variant="strong" style={{ flex: 1 }}>
                   {block.name}
@@ -358,7 +365,7 @@ export function WorkoutLogger({
             </View>
           ))}
 
-          <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
+          <View style={{ paddingHorizontal: GUTTER, gap: SPACE.md }}>
             {draft.blocks.length > 0 ? (
               <T variant="caption">Tap a set number to mark a warm-up. Long-press it to delete the set.</T>
             ) : (

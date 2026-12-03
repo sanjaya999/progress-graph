@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
-import { Avatar, GUTTER, IconButton, Row, T } from './ui';
+import { GUTTER } from '../lib/tokens';
+import { Avatar, IconButton, Row, T } from './ui';
 
 /** Scrolling tab screen with a large title and the Bell and Avatar shortcuts. */
 export function Screen({

@@ -20,7 +20,7 @@ interface ThemeValue {
    * to an icon or chart.
    */
   surfaces: Record<SurfaceRole, ColorValue>;
-  /** The soft real shadow used by tactile pills and hero containers. */
+  /** A soft shadow. Only app/profile.tsx still uses it; ESLint blocks new elevation elsewhere. */
   shadow: ViewStyle;
   setMode: (mode: ThemeMode) => void;
   /** The stored experimental setting. */

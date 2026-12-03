@@ -78,4 +78,24 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['apps/mobile/**/*.{ts,tsx}'],
+    // tokens.ts defines the scale and theme.tsx the one shared shadow. Widgets render
+    // through react-native-android-widget, outside the app's tokens. profile.tsx is
+    // being rewritten on a parallel branch; drop it from this list once it uses RADIUS.
+    ignores: ['apps/mobile/src/lib/tokens.ts', 'apps/mobile/src/lib/theme.tsx', 'apps/mobile/src/widgets/**', 'apps/mobile/app/profile.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Property[key.name=/^border\\w*Radius$/][value.type='Literal']",
+          message: 'Use a RADIUS token from src/lib/tokens.ts, not a literal corner radius.',
+        },
+        {
+          selector: "Property[key.name='elevation'][value.value>0]",
+          message: 'No drop shadows on mobile. Use surfaces.sunken / surfaces.raised and hairlines.',
+        },
+      ],
+    },
+  },
 );

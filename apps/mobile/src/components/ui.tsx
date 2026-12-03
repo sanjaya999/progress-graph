@@ -1,4 +1,4 @@
-/** Shared primitives: flat hairline layout, Uber primary buttons, tactile pills. */
+/** Shared primitives: flat hairline layout, Uber primary buttons, flat pills. Sizes come from tokens.ts. */
 import type { LucideIcon } from 'lucide-react-native';
 import { ChevronRight, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -24,8 +24,10 @@ import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, stepDrawer } from '../lib/draw
 import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
+import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 
-export const GUTTER = 20;
+/** app/profile.tsx still imports GUTTER from here; everything else imports it from tokens.ts. */
+export { GUTTER };
 
 type Variant = 'hero' | 'title' | 'heading' | 'body' | 'strong' | 'label' | 'caption';
 
@@ -62,7 +64,7 @@ export function T({
 
 export function Divider({ inset = 0 }: { inset?: number }) {
   const { colors } = useTheme();
-  return <View style={{ height: 1, backgroundColor: colors.hairline, marginLeft: inset }} />;
+  return <View style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: inset }} />;
 }
 
 export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -79,8 +81,8 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <View style={{ paddingTop: 28 }}>
-      <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, marginBottom: 12 }}>
+    <View style={{ paddingTop: SPACE.xxl }}>
+      <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, marginBottom: SPACE.md }}>
         <T variant="heading" accessibilityRole="header" style={{ flexShrink: 1 }}>
           {title}
         </T>
@@ -123,10 +125,12 @@ export function Button({
       hitSlop={small ? 6 : 0}
       style={({ pressed }) => [
         styles.button,
-        { height: small ? 36 : 50, paddingHorizontal: small ? 14 : 20 },
-        isMaterialYou && { borderRadius: 999 },
+        small
+          ? { height: CONTROL.buttonSmall, paddingHorizontal: SPACE.lg }
+          : { height: CONTROL.button, paddingHorizontal: SPACE.xl },
+        isMaterialYou && { borderRadius: RADIUS.pill },
         variant === 'primary' && { backgroundColor: surfaces.primary },
-        variant === 'secondary' && { borderWidth: 1, borderColor: colors.strong, backgroundColor: surfaces.raised },
+        variant === 'secondary' && { borderWidth: HAIRLINE, borderColor: colors.strong, backgroundColor: surfaces.raised },
         { opacity: disabled ? 0.4 : pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
         style,
       ]}
@@ -147,7 +151,7 @@ export function IconButton({
   icon: Icon,
   label,
   onPress,
-  size = 44,
+  size = CONTROL.iconButton,
   color,
   fill,
   plain,
@@ -173,7 +177,7 @@ export function IconButton({
         {
           width: size,
           height: size,
-          borderRadius: size / 2,
+          borderRadius: RADIUS.pill,
           backgroundColor: plain ? 'transparent' : surfaces.sunken,
           opacity: pressed ? 0.6 : 1,
         },
@@ -184,7 +188,7 @@ export function IconButton({
   );
 }
 
-/** Airbnb-style raised filter pill; the selected one reads as pressed in. */
+/** Flat filter pill with the same fills as `Segmented`: sunken at rest, primary when selected. */
 export function Pill({
   label,
   selected,
@@ -197,9 +201,11 @@ export function Pill({
   onPress: () => void;
   /** A small color marker, as for collections. */
   dot?: string;
-  leading?: ReactNode;
+  /** An icon drawn in the pill's ink color, which flips when selected. */
+  leading?: (color: string) => ReactNode;
 }) {
-  const { colors, surfaces, shadow } = useTheme();
+  const { colors, surfaces } = useTheme();
+  const ink = selected ? colors.onPrimary : colors.ink;
   return (
     <Pressable
       accessibilityRole="button"
@@ -211,15 +217,13 @@ export function Pill({
       hitSlop={4}
       style={({ pressed }) => [
         styles.pill,
-        selected
-          ? { backgroundColor: surfaces.sunken, borderColor: colors.ink, borderWidth: 1.5 }
-          : [shadow, { elevation: 3, backgroundColor: surfaces.raised, borderColor: colors.hairline }],
+        { backgroundColor: selected ? surfaces.primary : surfaces.sunken },
         { transform: [{ scale: pressed ? 0.96 : 1 }] },
       ]}
     >
-      {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} /> : null}
-      {leading}
-      <Text numberOfLines={1} style={{ color: colors.ink, fontSize: 13, fontWeight: selected ? '700' : '500', maxWidth: 180 }}>
+      {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
+      {leading?.(ink)}
+      <Text numberOfLines={1} style={{ color: ink, fontSize: 13, fontWeight: '600', maxWidth: 180 }}>
         {label}
       </Text>
     </Pressable>
@@ -233,7 +237,7 @@ export function PillRow<Value extends string>({
   inset = GUTTER,
   trailing,
 }: {
-  options: ReadonlyArray<{ value: Value; label: string; dot?: string; leading?: ReactNode }>;
+  options: ReadonlyArray<{ value: Value; label: string; dot?: string; leading?: (color: string) => ReactNode }>;
   /** Null when something outside the options is selected. */
   value: Value | null;
   onChange: (value: Value) => void;
@@ -245,8 +249,7 @@ export function PillRow<Value extends string>({
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      // Vertical padding leaves room for the pill shadows.
-      contentContainerStyle={{ gap: 10, paddingHorizontal: inset, paddingVertical: 8 }}
+      contentContainerStyle={{ gap: SPACE.sm, paddingHorizontal: inset, paddingVertical: SPACE.sm }}
     >
       {options.map((option) => (
         <Pill
@@ -274,7 +277,7 @@ export function Segmented<Value extends string>({
 }) {
   const { colors, surfaces } = useTheme();
   return (
-    <View style={[styles.segmented, { backgroundColor: surfaces.sunken }]}>
+    <View style={[segmentStyles.track, { backgroundColor: surfaces.sunken }]}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -286,7 +289,7 @@ export function Segmented<Value extends string>({
               haptics.select();
               onChange(option.value);
             }}
-            style={[styles.segment, selected && { backgroundColor: surfaces.primary }]}
+            style={[segmentStyles.segment, styles.textSegment, selected && { backgroundColor: surfaces.primary }]}
           >
             <Text
               numberOfLines={1}
@@ -304,7 +307,7 @@ export function Segmented<Value extends string>({
 export function Field({ label, style, ...props }: TextInputProps & { label?: string }) {
   const { colors, mode } = useTheme();
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: SPACE.sm }}>
       {label ? <T variant="label">{label}</T> : null}
       <TextInput
         accessibilityLabel={label ?? props.placeholder}
@@ -316,7 +319,7 @@ export function Field({ label, style, ...props }: TextInputProps & { label?: str
         style={[
           styles.input,
           { borderColor: colors.strong, color: colors.ink },
-          props.multiline && { height: undefined, minHeight: 96, paddingTop: 12, textAlignVertical: 'top' },
+          props.multiline && { height: undefined, minHeight: 96, paddingTop: SPACE.md, textAlignVertical: 'top' },
           style,
         ]}
       />
@@ -339,16 +342,16 @@ export function ProgressBar({
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(width) }}
-      style={{ height, borderRadius: height / 2, backgroundColor: surfaces.sunken, overflow: 'hidden' }}
+      style={{ height, borderRadius: RADIUS.pill, backgroundColor: surfaces.sunken, overflow: 'hidden' }}
     >
-      <View style={{ width: `${width}%`, height, borderRadius: height / 2, backgroundColor: color ?? colors.ink }} />
+      <View style={{ width: `${width}%`, height, borderRadius: RADIUS.pill, backgroundColor: color ?? colors.ink }} />
     </View>
   );
 }
 
 export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
   const { colors, surfaces } = useTheme();
-  const shape = { width: size, height: size, borderRadius: size / 2 };
+  const shape = { width: size, height: size, borderRadius: RADIUS.pill };
   if (uri) return <Image source={{ uri }} style={shape} accessibilityIgnoresInvertColors />;
   return (
     <View style={[styles.center, shape, { backgroundColor: surfaces.sunken }]}>
@@ -398,7 +401,7 @@ export function ListRow({
 
 export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
   return (
-    <View style={{ alignItems: 'center', gap: 12, paddingVertical: 28, paddingHorizontal: GUTTER }}>
+    <View style={{ alignItems: 'center', gap: SPACE.md, paddingVertical: SPACE.xxl, paddingHorizontal: GUTTER }}>
       <T muted style={{ textAlign: 'center' }}>
         {text}
       </T>
@@ -413,11 +416,11 @@ export function ErrorBanner({ message, onRetry }: { message: string | null; onRe
   return (
     <Row
       style={{
-        gap: 12,
+        gap: SPACE.md,
         marginHorizontal: GUTTER,
-        marginVertical: 8,
-        padding: 12,
-        borderRadius: 12,
+        marginVertical: SPACE.sm,
+        padding: SPACE.md,
+        borderRadius: RADIUS.md,
         backgroundColor: colors.missSoft,
       }}
     >
@@ -556,7 +559,7 @@ export function Drawer({
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.drawerLayer, { paddingTop: insets.top + 8 }]}>
+    <View style={[styles.drawerLayer, { paddingTop: insets.top + SPACE.sm }]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close" onPress={onClose} />
       </Animated.View>
@@ -569,12 +572,12 @@ export function Drawer({
           { transform: [{ translateY: motion.translateY }] },
         ]}
       >
-        <Row style={{ gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+        <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
           <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
             {title}
           </T>
           {headerAction}
-          <IconButton icon={X} label="Close" size={36} onPress={onClose} />
+          <IconButton icon={X} label="Close" size={CONTROL.buttonSmall} onPress={onClose} />
         </Row>
         <Divider />
         {children}
@@ -619,7 +622,7 @@ export function Sheet({
             <ScrollView
               keyboardShouldPersistTaps="handled"
               style={{ flexGrow: full ? 1 : 0 }}
-              contentContainerStyle={{ padding: GUTTER, gap: 16 }}
+              contentContainerStyle={{ padding: GUTTER, gap: SPACE.lg }}
             >
               {children}
             </ScrollView>
@@ -630,7 +633,7 @@ export function Sheet({
             {footer ? (
               <>
                 <Divider />
-                <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>{footer}</View>
+                <View style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md, gap: SPACE.sm }}>{footer}</View>
               </>
             ) : null}
           </View>
@@ -640,26 +643,39 @@ export function Sheet({
   );
 }
 
+/**
+ * The segmented track: one sunken pill holding the options, the selected one filled with
+ * `surfaces.primary`. Shared by `Segmented` and the Done / Semi / Miss check-in control.
+ */
+export const segmentStyles = StyleSheet.create({
+  track: { flexDirection: 'row', borderRadius: RADIUS.pill, padding: CONTROL.trackInset },
+  segment: { height: CONTROL.segmented, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+});
+
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10 },
+  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm, borderRadius: RADIUS.md },
   pill: {
-    height: 38,
+    height: CONTROL.buttonSmall,
     minWidth: 52,
-    paddingHorizontal: 16,
-    borderRadius: 19,
-    borderWidth: 1,
+    paddingHorizontal: SPACE.lg,
+    borderRadius: RADIUS.pill,
     flexDirection: 'row',
-    gap: 7,
+    gap: SPACE.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segmented: { flexDirection: 'row', borderRadius: 999, padding: 3 },
-  segment: { flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: GUTTER, paddingVertical: 16 },
+  dot: { width: 8, height: 8, borderRadius: RADIUS.pill },
+  textSegment: { flex: 1, paddingHorizontal: SPACE.xs },
+  input: { height: CONTROL.input, borderWidth: HAIRLINE, borderRadius: RADIUS.md, paddingHorizontal: SPACE.md, fontSize: 16 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, paddingHorizontal: GUTTER, paddingVertical: SPACE.lg },
   drawerLayer: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderBottomWidth: 0 },
+  sheet: {
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderWidth: HAIRLINE,
+    borderBottomWidth: 0,
+  },
 });

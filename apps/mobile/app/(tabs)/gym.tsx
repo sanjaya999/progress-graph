@@ -13,7 +13,6 @@ import {
   Divider,
   EmptyState,
   ErrorBanner,
-  GUTTER,
   Loading,
   PillRow,
   ProgressBar,
@@ -33,6 +32,7 @@ import { longDate, shortDate } from '../../src/lib/format';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 const UNITS = [
   { value: 'kg', label: 'kg' },

@@ -11,7 +11,6 @@ import {
   Divider,
   EmptyState,
   ErrorBanner,
-  GUTTER,
   IconButton,
   Loading,
   Row,
@@ -30,6 +29,7 @@ import { useAuth } from '../../src/lib/auth';
 import { signedDelta, trendOf } from '../../src/lib/format';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
   return (

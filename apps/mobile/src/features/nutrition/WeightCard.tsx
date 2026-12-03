@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { LineChart } from '../../components/charts';
-import { Button, ErrorBanner, Field, GUTTER, ProgressBar, Row, Section, Sheet, T } from '../../components/ui';
+import { Button, ErrorBanner, Field, ProgressBar, Row, Section, Sheet, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerWeightLog } from '../../lib/api';
 import { formatAmount, longDate, parsePositive, shortDate } from '../../lib/format';
@@ -14,6 +14,7 @@ import { usePreferences } from '../../lib/preferences';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { outbox, savedLabel, useSyncStatus } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
+import { GUTTER } from '../../lib/tokens';
 import { useAccountValue } from '../../lib/useAccountValue';
 import { goalProgress, isGoalWeight, parseWeightGoal } from '../../lib/weightGoal';
 import type { GoalProgress, WeightGoal } from '../../lib/weightGoal';

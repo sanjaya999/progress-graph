@@ -4,26 +4,27 @@ import { memo } from 'react';
 import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { GUTTER, T } from '../components/ui';
+import { T, segmentStyles } from '../components/ui';
 import { useTheme } from '../lib/theme';
+import { CONTROL, GUTTER, RADIUS, SPACE } from '../lib/tokens';
 
 const CADENCE_LABEL = { daily: 'Daily', weekly: 'This week', monthly: 'This month' } as const;
 const PAST_CADENCE_LABEL = { daily: 'Daily', weekly: 'That week', monthly: 'That month' } as const;
 
-/** Heavy goals (8 and up) invert to solid ink, so they stand out without color. */
+const OPTIONS = [
+  { value: 'done', label: 'Done', icon: Check },
+  { value: 'semi_done', label: 'Semi', icon: Contrast },
+  { value: 'not_done', label: 'Miss', icon: X },
+] as const;
+
+/** A flat sunken chip; heavy goals (8 and up) fill with primary, so they stand out without color. */
 export function WeightBadge({ weight }: { weight: number }) {
   const { colors, surfaces } = useTheme();
   const heavy = weight >= 8;
   return (
     <View
       accessibilityLabel={`Weight ${weight} of 10`}
-      style={[
-        styles.badge,
-        {
-          borderColor: heavy ? surfaces.primary : colors.strong,
-          backgroundColor: heavy ? surfaces.primary : 'transparent',
-        },
-      ]}
+      style={[styles.badge, { backgroundColor: heavy ? surfaces.primary : surfaces.sunken }]}
     >
       <T variant="caption" color={heavy ? colors.onPrimary : colors.ink} style={{ fontWeight: '700' }}>
         {`W${weight}`}
@@ -33,8 +34,8 @@ export function WeightBadge({ weight }: { weight: number }) {
 }
 
 /**
- * One line per goal with Done / Semi / Miss as icon buttons, so a long list
- * stays scannable. Memoized: pass stable callbacks so one check-in redraws only its own row.
+ * One line per goal with Done / Semi / Miss in the same segmented track as kg | lb, so a long
+ * list stays scannable. Memoized: pass stable callbacks so one check-in redraws only its own row.
  */
 export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   goal,
@@ -52,11 +53,6 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   onEdit?: (goal: G) => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const options = [
-    { value: 'done', label: 'Done', icon: Check, ink: colors.done, wash: colors.doneSoft },
-    { value: 'semi_done', label: 'Semi', icon: Contrast, ink: colors.semi, wash: colors.semiSoft },
-    { value: 'not_done', label: 'Miss', icon: X, ink: colors.miss, wash: colors.missSoft },
-  ] as const;
 
   return (
     <View style={styles.row}>
@@ -77,8 +73,12 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
           </T>
         </View>
       </Pressable>
-      <View accessibilityRole="radiogroup" accessibilityLabel={`Status for ${goal.title}`} style={styles.choices}>
-        {options.map(({ value, label, icon: Icon, ink, wash }) => {
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={`Status for ${goal.title}`}
+        style={[segmentStyles.track, { backgroundColor: surfaces.sunken }]}
+      >
+        {OPTIONS.map(({ value, label, icon: Icon }) => {
           const selected = status === value;
           return (
             <Pressable
@@ -86,15 +86,16 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               accessibilityLabel={`${label}${selected ? ', tap to clear' : ''}`}
-              hitSlop={{ top: 6, bottom: 6 }}
+              hitSlop={{ top: SPACE.sm, bottom: SPACE.sm }}
               onPress={() => onSelect(goal, value)}
               style={({ pressed }) => [
+                segmentStyles.segment,
                 styles.choice,
-                { backgroundColor: selected ? wash : surfaces.sunken, borderColor: selected ? ink : 'transparent' },
-                { transform: [{ scale: pressed ? 0.9 : 1 }] },
+                selected && { backgroundColor: surfaces.primary },
+                { opacity: pressed ? 0.6 : 1 },
               ]}
             >
-              <Icon size={18} color={selected ? ink : colors.ink3} strokeWidth={selected ? 2.8 : 2.2} />
+              <Icon size={18} color={selected ? colors.onPrimary : colors.ink2} strokeWidth={selected ? 2.6 : 2.2} />
             </Pressable>
           );
         })}
@@ -110,9 +111,8 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
 }) => ReactElement;
 
 const styles = StyleSheet.create({
-  badge: { width: 42, height: 28, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: GUTTER, paddingVertical: 12 },
-  identity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  choices: { flexDirection: 'row', gap: 6 },
-  choice: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  badge: { width: 42, height: 28, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: GUTTER, paddingVertical: SPACE.md },
+  identity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
+  choice: { width: CONTROL.iconButton },
 });

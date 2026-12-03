@@ -3,10 +3,11 @@ import { ChevronRight } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { GUTTER, T } from '../../components/ui';
+import { T } from '../../components/ui';
 import type { ServerCollection } from '../../lib/api';
 import { signedDelta, trendOf } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
+import { GUTTER } from '../../lib/tokens';
 import { CollectionDot, sprintLabel } from './shared';
 
 /** Name, sprint day, streak and net change; opens the collection's own screen. */

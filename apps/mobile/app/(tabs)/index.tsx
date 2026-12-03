@@ -12,7 +12,6 @@ import {
   EmptyState,
   ErrorBanner,
   Field,
-  GUTTER,
   Loading,
   Pill,
   ProgressBar,
@@ -37,6 +36,7 @@ import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { outbox, savedLabel } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
+import { GUTTER } from '../../src/lib/tokens';
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -144,7 +144,7 @@ export default function Overview() {
             <Pill
               label={dayLabel}
               selected={past}
-              leading={<Calendar size={14} color={colors.ink2} strokeWidth={2} />}
+              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
               onPress={() => setPicking(true)}
             />
             {past ? <Pill label="Today" selected={false} onPress={() => setChosen(null)} /> : null}

@@ -3,9 +3,10 @@ import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Fragment, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Divider, GUTTER, Row, T } from '../components/ui';
+import { Divider, Row, T } from '../components/ui';
 import { planGoalList } from '../lib/goalList';
 import { useTheme } from '../lib/theme';
+import { GUTTER, SPACE } from '../lib/tokens';
 import { GoalCheckInRow } from './GoalCheckInRow';
 
 /**
@@ -50,11 +51,11 @@ export function GoalChecklist({
             accessibilityState={{ expanded }}
             onPress={() => setExpanded((value) => !value)}
             android_ripple={{ color: colors.hairline }}
-            style={({ pressed }) => ({ paddingHorizontal: GUTTER, paddingVertical: 16, opacity: pressed ? 0.6 : 1 })}
+            style={({ pressed }) => ({ paddingHorizontal: GUTTER, paddingVertical: SPACE.lg, opacity: pressed ? 0.6 : 1 })}
           >
-            <Row style={{ justifyContent: 'space-between', gap: 12 }}>
+            <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
               <T variant="strong">{expanded ? 'Show fewer' : `Show all ${goals.length} goals`}</T>
-              <Row style={{ gap: 6 }}>
+              <Row style={{ gap: SPACE.xs }}>
                 <T variant="label">{open ? `${open} open` : 'All checked in'}</T>
                 <Chevron size={18} color={colors.ink3} />
               </Row>

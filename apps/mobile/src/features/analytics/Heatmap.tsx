@@ -9,6 +9,7 @@ import { Row, T } from '../../components/ui';
 import { longDate } from '../../lib/format';
 import { haptics } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
+import { RADIUS } from '../../lib/tokens';
 
 const LABEL_WIDTH = 18;
 const GAP = 3;
@@ -95,7 +96,7 @@ export const Heatmap = memo(function Heatmap({ cells }: { cells: HeatmapCell[] }
           Less
         </T>
         {LEVEL_OPACITY.map((opacity, level) => (
-          <View key={level} style={{ width: 11, height: 11, borderRadius: 3, backgroundColor: fill(level), opacity }} />
+          <View key={level} style={{ width: 11, height: 11, borderRadius: RADIUS.mark, backgroundColor: fill(level), opacity }} />
         ))}
         <T variant="caption" style={{ marginLeft: 4 }}>
           More

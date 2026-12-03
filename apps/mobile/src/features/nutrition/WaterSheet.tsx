@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Field, Pill, Row, Sheet, T } from '../../components/ui';
+import { SPACE } from '../../lib/tokens';
 import { MAX_WATER_ML, WATER_PRESETS, parseWaterMl, waterLabel } from '../../lib/water';
 
 /** Any amount of water: a named preset in one tap, or a typed amount such as 20 ml. */
@@ -37,7 +38,7 @@ export function WaterSheet({
         />
       }
     >
-      <Row style={{ flexWrap: 'wrap', gap: 8 }}>
+      <Row style={{ flexWrap: 'wrap', gap: SPACE.sm }}>
         {WATER_PRESETS.map((preset) => (
           <Pill
             key={preset.name}
@@ -47,7 +48,7 @@ export function WaterSheet({
           />
         ))}
       </Row>
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: SPACE.xs }}>
         <Field
           label="Amount (ml)"
           placeholder="e.g. 20, 150, 330"
