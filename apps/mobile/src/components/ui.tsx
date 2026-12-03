@@ -536,8 +536,10 @@ export function useDrawerMotion(visible: boolean): DrawerMotion {
 
   const onSheetLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const { height } = event.nativeEvent.layout;
+      if (height <= 0) return;
       const firstLayout = sheetHeight.current === null;
-      sheetHeight.current = event.nativeEvent.layout.height;
+      sheetHeight.current = height;
       if (!firstLayout || phase.current !== 'open') return;
       translateY.setValue(sheetHeight.current);
       slide('in');
@@ -627,7 +629,7 @@ export function Sheet({
   const close = onBack ?? (() => motion.dismiss(onClose));
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={StyleSheet.absoluteFill}>
         <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
           {scroll ? (
             <ScrollView

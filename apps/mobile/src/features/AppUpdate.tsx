@@ -395,7 +395,7 @@ export function UpdateStrip() {
 }
 
 const styles = StyleSheet.create({
-  layer: { flex: 1, justifyContent: 'flex-end' },
+  layer: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
     maxHeight: '100%',

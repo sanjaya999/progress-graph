@@ -167,7 +167,7 @@ export function CalendarModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', paddingHorizontal: 12 },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', paddingHorizontal: 12 },
   sheet: { borderRadius: RADIUS.sheet, borderWidth: HAIRLINE, padding: SPACE.lg, gap: SPACE.md },
   weekday: { flex: 1, textAlign: 'center', paddingBottom: 6 },
   week: { borderRadius: RADIUS.pill },
