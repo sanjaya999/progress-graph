@@ -50,12 +50,15 @@ function matchPrevious(block: DraftBlock, previous: Previous) {
 export function WorkoutLogger({
   today,
   unit,
+  initialTitle,
   previousByExercise,
   onClose,
   onSaved,
 }: {
   today: string;
   unit: WeightUnit;
+  /** Names a fresh workout, or an untitled resumed draft, such as today's split. */
+  initialTitle?: string;
   previousByExercise: Previous;
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
@@ -79,7 +82,8 @@ export function WorkoutLogger({
     readJson<StoredDraft>(STORAGE_KEYS.workoutDraft).then((stored) => {
       if (!active) return;
       const mine = stored?.userId === userId && stored.draft?.blocks ? stored.draft : null;
-      setDraft(mine ? convertDraft(mine, unit) : emptyDraft(today, unit));
+      const opened = mine ? convertDraft(mine, unit) : emptyDraft(today, unit);
+      setDraft(initialTitle && !opened.title ? { ...opened, title: initialTitle } : opened);
     });
     return () => {
       active = false;

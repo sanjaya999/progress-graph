@@ -25,6 +25,7 @@ import {
 import { Progression } from '../../src/features/gym/Progression';
 import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
 import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
+import { WorkoutScheduleCard } from '../../src/features/gym/WorkoutScheduleCard';
 import { WorkoutSheet } from '../../src/features/gym/WorkoutSheet';
 import { api } from '../../src/lib/api';
 import type { GymRange, ServerWorkout } from '../../src/lib/api';
@@ -133,7 +134,8 @@ function Gym() {
   const { preferences, updatePreferences } = usePreferences();
   const unit = preferences.weightUnit;
   const [range, setRange] = useState<GymRange>('90d');
-  const [logging, setLogging] = useState(false);
+  /** Open while logging; `title` prefills it from today's split. */
+  const [logging, setLogging] = useState<{ title?: string } | null>(null);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
@@ -142,6 +144,7 @@ function Gym() {
   const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 20 }));
   const data = useLatest(analytics.data);
   const recent = workouts.data?.workouts;
+  const trainedToday = recent?.some((workout) => workout.dateKey === today) ?? false;
 
   const { reload: reloadAnalytics } = analytics;
   const { reload: reloadWorkouts } = workouts;
@@ -166,11 +169,12 @@ function Gym() {
           setVersion((value) => value + 1);
         }}
       >
-        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 8 }}>
+        <WorkoutScheduleCard today={today} trainedToday={trainedToday} onStart={(title) => setLogging({ title })} />
+        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
           <View style={{ width: 116 }}>
             <Segmented options={UNITS} value={unit} onChange={(weightUnit) => updatePreferences({ weightUnit })} />
           </View>
-          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging(true)} />
+          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging({})} />
         </Row>
 
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
@@ -248,7 +252,7 @@ function Gym() {
           ) : recent.length === 0 ? (
             <EmptyState
               text="No workouts yet."
-              action={<Button small label="Log your first" onPress={() => setLogging(true)} />}
+              action={<Button small label="Log your first" onPress={() => setLogging({})} />}
             />
           ) : (
             recent.map((workout) => <WorkoutRow key={workout.id} workout={workout} unit={unit} onOpen={setOpen} />)
@@ -260,8 +264,9 @@ function Gym() {
         <WorkoutLogger
           today={today}
           unit={unit}
+          initialTitle={logging.title}
           previousByExercise={data?.previousByExercise ?? {}}
-          onClose={() => setLogging(false)}
+          onClose={() => setLogging(null)}
           onSaved={(workout) => workouts.mutate((current) => ({ workouts: [workout, ...current.workouts] }))}
         />
       ) : null}
