@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Animated,
   Image,
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -628,28 +627,6 @@ export function Drawer({
   );
 }
 
-/**
- * Android keyboard height while `active`, 0 otherwise. RN 0.76's `KeyboardAvoidingView` keeps
- * ~72dp of bottom padding after `keyboardDidHide` inside a Modal, so Android tracks it directly.
- */
-function useAndroidKeyboardInset(active: boolean): number {
-  const [inset, setInset] = useState(0);
-  const enabled = Platform.OS === 'android' && active;
-  useEffect(() => {
-    if (!enabled) {
-      setInset(0);
-      return;
-    }
-    const show = Keyboard.addListener('keyboardDidShow', (e) => setInset(e.endCoordinates.height));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setInset(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, [enabled]);
-  return enabled ? inset : 0;
-}
-
 /** Bottom sheet used by every editor. `full` takes the whole screen for lists. */
 export function Sheet({
   visible,
@@ -678,12 +655,11 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const motion = useDrawerMotion(visible, onClose);
   const close = onBack ?? (() => motion.dismiss(onClose));
-  const keyboardInset = useAndroidKeyboardInset(motion.rendered);
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={[StyleSheet.absoluteFill, keyboardInset > 0 ? { paddingBottom: keyboardInset } : null]}
+        style={StyleSheet.absoluteFill}
       >
         <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
           {scroll ? (
