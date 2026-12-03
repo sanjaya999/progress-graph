@@ -14,8 +14,9 @@ Progress Graph follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** acros
 2. **Updating `CHANGELOG.md`**:
    - Every feature or fix PR appends an entry under the current version or `[Unreleased]` in `CHANGELOG.md`.
 3. **Android APK Versioning & In-App Self-Updates**:
-   - Pushing a SemVer tag (`git tag v1.1.0 && git push origin v1.1.0`) or pushing mobile/core changes to `main` triggers `.github/workflows/android-apk-release.yml`.
-   - `APP_VERSION` matches the SemVer tag (or `1.0.<run_number>` for `main` snapshot builds) and `ANDROID_VERSION_CODE` monotonically increments via `github.run_number` so Android always recognizes newer releases as in-place upgrades.
+   - Pushing native mobile changes to `main` or `staging` triggers `.github/workflows/android-apk-release.yml`. You can also run it manually.
+   - `APP_VERSION` uses `1.1.<run_number>` for branch builds, with `-staging` on `staging`. `ANDROID_VERSION_CODE` increases via `github.run_number` so Android recognizes newer releases as in-place upgrades.
    - `GET /api/app/latest` exposes the latest GitHub Release so installed Android apps detect and install newer APKs directly in-app.
+   - `.github/workflows/mobile-ota-update.yml` publishes JavaScript and assets from `main` and `staging` to separate runtime releases. Update `runtimeVersion` in `apps/mobile/app.config.ts` when native dependencies, plugins, or widgets change. The installed APK and the manifest must use the same runtime version.
 4. **Web Production Deploys**:
    - Deployed from `main` to `https://progress-graph.vercel.app` only after all tests, typechecks, and E2E regression checks pass.

@@ -280,3 +280,37 @@ export const releaseChannelSchema = z.enum(['production', 'staging']);
 export const appLatestQuerySchema = z.object({
   channel: releaseChannelSchema.default('production'),
 });
+
+const otaRuntimeVersionSchema = z.string().regex(/^[a-z0-9][a-z0-9.+_-]{0,127}$/i);
+
+export const otaRequestSchema = z.object({
+  platform: z.enum(['android', 'ios']),
+  runtimeVersion: otaRuntimeVersionSchema,
+  channel: releaseChannelSchema,
+  currentUpdateId: z.string().nullable(),
+});
+
+const otaAssetSchema = z.object({
+  hash: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
+  key: z.string().min(1),
+  contentType: z.string().min(1),
+  fileExtension: z.string().regex(/^\.[a-zA-Z0-9]+$/).optional(),
+  url: z.url(),
+});
+
+export const otaManifestSchema = z.object({
+  id: z.uuid(),
+  createdAt: z.iso.datetime(),
+  runtimeVersion: otaRuntimeVersionSchema,
+  launchAsset: otaAssetSchema,
+  assets: z.array(otaAssetSchema),
+  metadata: z.record(z.string(), z.string()),
+  extra: z.record(z.string(), z.unknown()),
+});
+
+export const otaReleaseSchema = z.object({
+  tag_name: z.string(),
+  draft: z.boolean(),
+  prerelease: z.boolean(),
+  assets: z.array(z.object({ name: z.string(), browser_download_url: z.url() })),
+});

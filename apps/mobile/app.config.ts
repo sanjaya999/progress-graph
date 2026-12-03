@@ -66,10 +66,8 @@ const widgets: WithAndroidWidgetsParams = {
 };
 
 /**
- * Gradle and Xcode evaluate this file again to embed `Constants.expoConfig` in the app,
- * and APP_VERSION may only have been set for `expo prebuild`. Falling back to
- * what prebuild wrote keeps the in-app version equal to the installed one;
- * otherwise the updater would offer the same release forever.
+ * Gradle and Xcode evaluate this file again to embed `Constants.expoConfig`.
+ * Read the generated version when APP_VERSION was set only for `expo prebuild`.
  */
 function prebuilt(projectRoot: string, pattern: RegExp): string | undefined {
   const gradle = join(projectRoot, 'android/app/build.gradle');
@@ -91,6 +89,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const isStaging =
     process.env.APP_VARIANT === 'staging' ||
     prebuilt(projectRoot, /applicationId "([^"]+)"/)?.endsWith('.staging') === true;
+  const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app').replace(/\/+$/, '');
 
   return {
     ...config,
@@ -107,6 +106,14 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
+    runtimeVersion: '1.1.8',
+    updates: {
+      enabled: true,
+      url: `${apiBaseUrl}/api/updates/manifest`,
+      checkAutomatically: 'ON_LOAD',
+      fallbackToCacheTimeout: 0,
+      requestHeaders: { 'expo-channel-name': isStaging ? 'staging' : 'production' },
+    },
     newArchEnabled: false,
     platforms: ['android', 'ios'],
     extra: {

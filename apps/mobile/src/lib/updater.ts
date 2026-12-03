@@ -1,14 +1,19 @@
 /** Self-update for the sideloaded APK: check the server, download, hand over to Android. Android only. */
-import Constants from 'expo-constants';
+import { applicationId, nativeApplicationVersion } from 'expo-application';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 
-import { hasUpdateFor, isChannelApkUrl } from './updateChannel';
+import { hasUpdateFor, isChannelApkUrl, PACKAGE_NAMES } from './updateChannel';
 import type { AppChannel, LatestRelease } from './updateChannel';
 
-/** True when built from the `staging` branch (`com.sanjaya.progressgraph.staging`). */
-export const isStagingBuild = Constants.expoConfig?.extra?.appVariant === 'staging';
+const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const installedPackage = isExpoGo ? null : applicationId;
+
+export const isStagingBuild = installedPackage
+  ? installedPackage === PACKAGE_NAMES.staging
+  : Constants.expoConfig?.extra?.appVariant === 'staging';
 
 /** Each build only ever installs updates from its own release channel. */
 export const appChannel: AppChannel = isStagingBuild ? 'staging' : 'production';
@@ -33,7 +38,7 @@ export class InstallNotCompletedError extends Error {
 }
 
 export function getCurrentAppVersion(): string {
-  return Constants.expoConfig?.version ?? '1.0.0';
+  return (isExpoGo ? null : nativeApplicationVersion) ?? Constants.expoConfig?.version ?? '1.0.0';
 }
 
 export async function checkForAppUpdate(apiBaseUrl: string): Promise<UpdateCheck> {
@@ -118,7 +123,7 @@ export async function downloadAndInstallUpdate(apkUrl: string, onProgress: (pct:
 /** Android's "Install unknown apps" switch for this app. */
 export async function openInstallPermissionSettings(): Promise<void> {
   if (!canSelfUpdate) return;
-  const packageName = Constants.expoConfig?.android?.package;
+  const packageName = installedPackage ?? Constants.expoConfig?.android?.package;
   await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', {
     data: packageName ? `package:${packageName}` : undefined,
   });

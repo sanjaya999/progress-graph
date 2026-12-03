@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Divider, IconButton, ListRow, ProgressBar, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
+import { restartForOtaUpdate, useOtaUpdateReady } from '../lib/ota';
 import type { Palette } from '../lib/palette';
 import { formatSizeMb, hasReleaseNotes, parseReleaseNotes } from '../lib/releaseNotes';
 import type { ReleaseNote, ReleaseNotes } from '../lib/releaseNotes';
@@ -113,6 +114,7 @@ function allowInstalls() {
 /** Staging builds name their channel, so a tester never mistakes one for the production app. */
 const UPDATE_NOUN = isStagingBuild ? 'Staging update' : 'Update';
 const VERSION_CHANNEL = isStagingBuild ? ' · Staging' : '';
+const OTA_RESTART_LABEL = 'Instant update ready · Restart';
 
 function progressLabel(progress: number): string {
   return progress < 100 ? `Downloading ${progress}%…` : 'Opening installer…';
@@ -273,12 +275,14 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
 function ApkUpdateSection() {
   const { phase, update, upToDate, progress, error, needsPermission } = useUpdateState();
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const otaReady = useOtaUpdateReady();
   return (
     <Section title="App Updates">
       <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xl, gap: SPACE.md }}>
         <T variant="label">
-          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate ? ' · You’re up to date' : ''}`}
+          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate && !otaReady ? ' · You’re up to date' : ''}`}
         </T>
+        {otaReady ? <Button variant="secondary" label={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
         {phase === 'downloading' ? (
           <>
             <T variant="strong">{progressLabel(progress)}</T>
@@ -367,16 +371,28 @@ function ApkUpdateStrip() {
   );
 }
 
-/** Where there is no APK to install, Profile only states the version. */
 function VersionRow() {
-  return <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />;
+  const otaReady = useOtaUpdateReady();
+  return (
+    <>
+      <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />
+      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+    </>
+  );
 }
 
 /** Profile's "App Updates" section. */
 export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
 
-/** One-line hairline notice on Overview. Checks once when mounted. Android only. */
-export const UpdateStrip = canSelfUpdate ? ApkUpdateStrip : () => null;
+export function UpdateStrip() {
+  const otaReady = useOtaUpdateReady();
+  return (
+    <>
+      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+      {canSelfUpdate ? <ApkUpdateStrip /> : null}
+    </>
+  );
+}
 
 const styles = StyleSheet.create({
   layer: { flex: 1, justifyContent: 'flex-end' },

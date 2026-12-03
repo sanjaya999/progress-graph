@@ -3,6 +3,10 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [1.1.9] - 2026-12-03
+### Added
+- **Android updates without an APK rebuild**. Staging and Production APKs with Expo Updates can download JavaScript and asset updates from their own GitHub Release. Select **Instant update ready · Restart** in Overview or Profile to apply the download. The first update-capable APK and later native changes still ship through the APK updater.
+
 ## [1.1.8] - 2026-12-03
 ### Added
 - **Compact Today's Goals Check-In Rows (Android & iOS)**: Each goal on Overview now fits on one ~64dp row instead of a tall card. Lists of 8 or more goals fold to the first 5 behind **Show all**, with unanswered goals first. Row order stays fixed while you tap, so a check-in never moves the row under your finger.
