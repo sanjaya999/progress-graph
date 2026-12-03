@@ -188,7 +188,17 @@ export default function Reminders() {
     <>
       <ModalScreen
         title="Reminders"
-        action={<Button small icon={Plus} label="New" onPress={() => setEditing({})} />}
+        action={
+          <Button
+            small
+            icon={Plus}
+            label="New"
+            onPress={() => {
+              haptics.tap();
+              setEditing({});
+            }}
+          />
+        }
       >
         {permitted === false ? (
           <View style={{ marginHorizontal: GUTTER, marginTop: 16, marginBottom: 12, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.lg, borderWidth: HAIRLINE, borderColor: colors.hairline }}>
@@ -207,13 +217,19 @@ export default function Reminders() {
         ) : (
           list.map((reminder) => (
             <View key={reminder.id}>
-              <Row style={{ gap: 12, paddingRight: GUTTER }}>
+              <Row style={{ paddingRight: GUTTER }}>
+                {/* Padding instead of a row gap, so the strip beside the switch still opens the editor. */}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Edit ${reminder.title}`}
-                  onPress={() => setEditing({ reminder })}
-                  android_ripple={{ color: colors.hairline }}
-                  style={{ flex: 1, paddingLeft: GUTTER, paddingVertical: 16, gap: 2 }}
+                  onPress={() => {
+                    haptics.tap();
+                    setEditing({ reminder });
+                  }}
+                  style={({ pressed }) => [
+                    { flex: 1, paddingLeft: GUTTER, paddingRight: 12, paddingVertical: 16, gap: 2 },
+                    pressed && { backgroundColor: surfaces.sunken },
+                  ]}
                 >
                   <T variant="title" muted={!reminder.enabled}>
                     {reminder.timeOfDay}
