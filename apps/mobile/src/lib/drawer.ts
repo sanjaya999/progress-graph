@@ -19,10 +19,10 @@ export const DRAWER_OPEN_SPRING: DrawerSpring = {
   overshootClamping: true,
 };
 
-/** Quicker critically damped spring on dismiss, zero bounce. */
+/** Stiffer critically damped spring on dismiss (zeta = 1.00), zero bounce. */
 export const DRAWER_CLOSE_SPRING: DrawerSpring = {
-  stiffness: 260,
-  damping: 32,
+  stiffness: 420,
+  damping: 41,
   mass: 1,
   overshootClamping: true,
 };
