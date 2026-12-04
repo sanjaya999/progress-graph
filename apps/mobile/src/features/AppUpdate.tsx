@@ -1,6 +1,6 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
 import { formatDateKey } from '@progress-graph/core';
-import { FileText, RotateCw, Smartphone, Sparkles, X } from 'lucide-react-native';
+import { FileText, RotateCw, Smartphone, X } from 'lucide-react-native';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -444,7 +444,6 @@ function ApkUpdateStrip() {
 
 /** An instant update, visible while it downloads and impossible to miss once it's ready. */
 function OtaStrip() {
-  const { colors, surfaces } = useTheme();
   const { phase, progress } = useOtaState();
   if (phase !== 'downloading' && phase !== 'ready') return null;
   return (
@@ -456,9 +455,6 @@ function OtaStrip() {
         </View>
       ) : (
         <Row style={[styles.stripBody, { gap: SPACE.md }]}>
-          <View style={[styles.badge, { backgroundColor: surfaces.sunken }]}>
-            <Sparkles size={18} color={colors.ink} strokeWidth={2} />
-          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T variant="strong">Update ready</T>
             <T variant="label">Tap Restart to apply the latest fixes</T>
@@ -504,13 +500,6 @@ const styles = StyleSheet.create({
   },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: RADIUS.pill, marginTop: SPACE.sm },
   stripBody: { paddingHorizontal: GUTTER, paddingVertical: SPACE.md },
-  badge: {
-    width: CONTROL.buttonSmall,
-    height: CONTROL.buttonSmall,
-    borderRadius: RADIUS.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   fillTrack: { height: CONTROL.button, borderWidth: HAIRLINE, overflow: 'hidden' },
   fillClip: { overflow: 'hidden' },
   fillLabel: { height: '100%', paddingHorizontal: SPACE.lg, gap: SPACE.md },
