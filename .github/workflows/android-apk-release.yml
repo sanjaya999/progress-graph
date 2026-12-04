@@ -64,7 +64,7 @@ jobs:
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/mobile typecheck
 
-      - name: Hoist node_modules for Expo SDK 54 Gradle Autolinking
+      - name: Hoist node_modules for Expo SDK 52 Gradle Autolinking
         run: |
           rm -rf node_modules apps/*/node_modules packages/*/node_modules
           printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
@@ -172,7 +172,7 @@ jobs:
           ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1024m"
+          ./gradlew assembleRelease --no-daemon
 
       - name: Verify APK Signature & Locate Output
         id: apk
