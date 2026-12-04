@@ -48,3 +48,9 @@ export function stepDrawer(phase: DrawerPhase, event: DrawerEvent): DrawerStep {
       return { phase: phase === 'closing' ? 'closed' : phase, motion: null };
   }
 }
+
+/** Pull past a quarter of the sheet (at most 120px) or flick down, and letting go closes the drawer. */
+export function shouldDismissDrag(dy: number, vy: number, height: number): boolean {
+  if (vy < -0.5) return false;
+  return dy > Math.min(120, height * 0.25) || (vy > 0.65 && dy > 24);
+}
