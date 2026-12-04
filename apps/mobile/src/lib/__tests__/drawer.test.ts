@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, stepDrawer } from '../drawer.ts';
+import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, shouldDismissDrag, stepDrawer } from '../drawer.ts';
 import type { DrawerEvent, DrawerPhase } from '../drawer.ts';
 
 function run(start: DrawerPhase, events: DrawerEvent[]) {
@@ -45,4 +45,29 @@ test('open and close use critically damped zero-bounce springs, closing faster t
     assert.ok(zeta >= 0.95 && zeta <= 1.15, `expected near-critical damping, got ${zeta}`);
   }
   assert.ok(DRAWER_CLOSE_SPRING.stiffness > DRAWER_OPEN_SPRING.stiffness);
+});
+
+test('a short drag or slow release springs back open', () => {
+  assert.equal(shouldDismissDrag(0, 0, 800), false);
+  assert.equal(shouldDismissDrag(100, 0.2, 800), false);
+  assert.equal(shouldDismissDrag(20, 2, 800), false);
+});
+
+test('pulling past a quarter of a short sheet dismisses it', () => {
+  assert.equal(shouldDismissDrag(76, 0, 300), true);
+  assert.equal(shouldDismissDrag(74, 0, 300), false);
+});
+
+test('tall sheets dismiss past 120px instead of a quarter of their height', () => {
+  assert.equal(shouldDismissDrag(121, 0, 900), true);
+  assert.equal(shouldDismissDrag(119, 0, 900), false);
+});
+
+test('a downward flick dismisses once it has moved past the slop', () => {
+  assert.equal(shouldDismissDrag(30, 0.8, 900), true);
+  assert.equal(shouldDismissDrag(30, 0.5, 900), false);
+});
+
+test('an upward cancel flick springs back even past the distance threshold', () => {
+  assert.equal(shouldDismissDrag(150, -0.6, 900), false);
 });
