@@ -54,7 +54,7 @@ function Wheel({
   const positioned = useRef(false);
   /** Where a programmatic scroll is heading; rows passed on the way are not selections. */
   const target = useRef<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const scrollToIndex = (next: number, animated = true) => {
     const y = next * ITEM;

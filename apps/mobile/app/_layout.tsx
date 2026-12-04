@@ -63,7 +63,7 @@ function Navigator() {
 
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>
-      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} backgroundColor="transparent" translucent />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       {status === 'loading' ? (
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Loading />
