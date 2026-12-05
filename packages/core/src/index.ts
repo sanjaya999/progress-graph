@@ -5,3 +5,4 @@ export * from './scoring';
 export * from './foods';
 export * from './exercises';
 export * from './gym';
+export * from './assistant';
