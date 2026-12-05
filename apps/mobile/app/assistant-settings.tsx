@@ -1,5 +1,5 @@
 /** Connect the assistant to any OpenAI-compatible endpoint with the person's own key. */
-import { ASSISTANT_PROVIDER_PRESETS } from '@progress-graph/core';
+import { ASSISTANT_PROVIDER_PRESETS, cacheRateLabel } from '@progress-graph/core';
 import type { AssistantConnectionTest, AssistantSettings } from '@progress-graph/core';
 import { Redirect } from 'expo-router';
 import { Unplug } from 'lucide-react-native';
@@ -9,7 +9,6 @@ import { Alert, ScrollView, View } from 'react-native';
 import { closeModal, ModalScreen } from '../src/components/ModalScreen';
 import { Button, Divider, ErrorBanner, Field, ListRow, Loading, Pill, PillRow, Row, Section, T } from '../src/components/ui';
 import { api, errorMessage } from '../src/lib/api';
-import { cacheRateLabel } from '../src/lib/assistantChat';
 import { useAuth } from '../src/lib/auth';
 import { haptics, toast } from '../src/lib/haptics';
 import { useResource } from '../src/lib/hooks';

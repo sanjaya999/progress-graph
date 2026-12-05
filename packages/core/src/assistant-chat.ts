@@ -1,11 +1,11 @@
-/** Pure state for the Assistant screen: NDJSON parsing, the chat reducer and text cleanup. */
+/** Client-side assistant state shared by web and mobile: NDJSON parsing, the chat reducer and text cleanup. */
 import type {
   AssistantAction,
   AssistantClientContext,
   AssistantConversationDetail,
   AssistantMessage,
   AssistantStreamEvent,
-} from '@progress-graph/core';
+} from './assistant';
 
 /** Splits a streamed NDJSON body into events. Lines may arrive split across chunks. */
 export class NdjsonParser {

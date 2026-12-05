@@ -1,9 +1,8 @@
-import type { AssistantDecision, AssistantStreamEvent } from '@progress-graph/core';
+import { chatFromDetail, chatReducer, EMPTY_CHAT } from '@progress-graph/core';
+import type { AssistantDecision, AssistantStreamEvent, ChatEvent, ChatState } from '@progress-graph/core';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { api, errorMessage } from '../../lib/api';
-import { chatFromDetail, chatReducer, EMPTY_CHAT } from '../../lib/assistantChat';
-import type { ChatEvent, ChatState } from '../../lib/assistantChat';
 import { haptics } from '../../lib/haptics';
 import { syncReminders } from '../../lib/notifications';
 import { refreshWidgets } from '../../widgets/refreshWidgets';

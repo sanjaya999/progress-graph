@@ -1,5 +1,6 @@
 /** Typed client for every endpoint in apps/web/src/app/api. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clientContext, NdjsonParser } from '@progress-graph/core';
 import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 
@@ -52,7 +53,6 @@ import type {
   WorkoutSet,
 } from '@progress-graph/core';
 
-import { clientContext, NdjsonParser } from './assistantChat';
 import { STORAGE_KEYS } from './storage';
 
 export const DEFAULT_API_URL = (

@@ -1,11 +1,11 @@
 /** Pieces of the Assistant screen: messages, action captions, confirmation cards and the composer. */
+import { plainText } from '@progress-graph/core';
 import type { AssistantAction, AssistantDecision, AssistantMessage } from '@progress-graph/core';
 import { ArrowUp, Check, CircleAlert, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 
 import { Button, Pill, Row, T } from '../../components/ui';
-import { plainText } from '../../lib/assistantChat';
 import { haptics } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
