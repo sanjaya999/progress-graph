@@ -1,9 +1,17 @@
 /** Typed client for every endpoint in apps/web/src/app/api. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 
 import type {
   AnalyticsRange,
+  AssistantConnectionTest,
+  AssistantConversation,
+  AssistantConversationDetail,
+  AssistantDecision,
+  AssistantSettings,
+  AssistantSettingsInput,
+  AssistantStreamEvent,
   Cadence,
   CalorieLog,
   CheckIn,
@@ -44,6 +52,7 @@ import type {
   WorkoutSet,
 } from '@progress-graph/core';
 
+import { clientContext, NdjsonParser } from './assistantChat';
 import { STORAGE_KEYS } from './storage';
 
 export const DEFAULT_API_URL = (
@@ -377,6 +386,14 @@ function queryString(query?: Query): string {
   return pairs.length ? `?${pairs.join('&')}` : '';
 }
 
+function failureMessage(status: number, payload: unknown): string {
+  const failure = payload as { error?: string; details?: Array<{ path: string; message: string }> } | undefined;
+  const detail = failure?.details?.[0];
+  return detail
+    ? `${detail.path ? `${detail.path}: ` : ''}${detail.message}`
+    : failure?.error ?? `Request failed (${status})`;
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', query, body, anonymous = false, timeoutMs = 15_000 } = options;
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
@@ -411,12 +428,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       // Ignore a stale rejection that arrives after a newer sign-in.
       if ((await getToken()) === bearer) unauthorizedListener?.();
     }
-    const failure = payload as { error?: string; details?: Array<{ path: string; message: string }> } | undefined;
-    const detail = failure?.details?.[0];
-    const message = detail
-      ? `${detail.path ? `${detail.path}: ` : ''}${detail.message}`
-      : failure?.error ?? `Request failed (${response.status})`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, failureMessage(response.status, payload));
   }
   if (payload === undefined) {
     throw new ApiError(response.status, 'The server sent an unexpected response. Check your server URL.');
@@ -425,6 +437,54 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 const id = (value: string) => encodeURIComponent(value);
+
+/**
+ * POSTs to a streaming assistant endpoint and reports each NDJSON event as it
+ * arrives. `expo/fetch` exposes the response body as a stream; React Native's
+ * built-in fetch buffers it.
+ */
+async function streamEvents(
+  path: string,
+  body: unknown,
+  onEvent: (event: AssistantStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const [baseUrl, bearer] = await Promise.all([getApiUrl(), getToken()]);
+  let response: Awaited<ReturnType<typeof streamingFetch>>;
+  try {
+    response = await streamingFetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/x-ndjson',
+        'Content-Type': 'application/json',
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+      body: JSON.stringify(body),
+      credentials: 'omit',
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    reachabilityListener?.(false);
+    throw new ApiError(0, 'Can’t reach the server. Check your connection and server URL.');
+  }
+  reachabilityListener?.(true);
+  if (!response.ok) {
+    if (response.status === 401 && bearer && (await getToken()) === bearer) unauthorizedListener?.();
+    throw new ApiError(response.status, failureMessage(response.status, await response.json().catch(() => undefined)));
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiError(response.status, 'The server sent an unexpected response.');
+  const decoder = new TextDecoder();
+  const parser = new NdjsonParser();
+  for (;;) {
+    const { done, value } = await reader.read();
+    const events = done ? parser.end() : parser.push(decoder.decode(value, { stream: true }));
+    events.forEach(onEvent);
+    if (done) return;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Endpoints
@@ -618,6 +678,35 @@ export const api = {
       request<{ reminder: ServerReminder }>(`/api/reminders/${id(reminderId)}`, { method: 'PATCH', body }),
     remove: (reminderId: string) =>
       request<{ ok: true }>(`/api/reminders/${id(reminderId)}`, { method: 'DELETE' }),
+  },
+
+  assistant: {
+    settings: () => request<{ settings: AssistantSettings }>('/api/assistant/settings'),
+    saveSettings: (body: AssistantSettingsInput) =>
+      request<{ settings: AssistantSettings }>('/api/assistant/settings', { method: 'PUT', body }),
+    removeSettings: () => request<{ ok: true }>('/api/assistant/settings', { method: 'DELETE' }),
+    test: (body: { baseUrl: string; apiKey?: string }) =>
+      request<AssistantConnectionTest>('/api/assistant/settings/test', { method: 'POST', body, timeoutMs: 30_000 }),
+    conversations: () => request<{ conversations: AssistantConversation[] }>('/api/assistant/conversations'),
+    createConversation: () =>
+      request<{ conversation: AssistantConversation }>('/api/assistant/conversations', { method: 'POST', body: {} }),
+    conversation: (conversationId: string) =>
+      request<AssistantConversationDetail>(`/api/assistant/conversations/${id(conversationId)}`),
+    removeConversation: (conversationId: string) =>
+      request<{ ok: true }>(`/api/assistant/conversations/${id(conversationId)}`, { method: 'DELETE' }),
+    send: (conversationId: string, text: string, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+      streamEvents(
+        `/api/assistant/conversations/${id(conversationId)}/messages`,
+        { text, context: clientContext() },
+        onEvent,
+        signal,
+      ),
+    resolve: (
+      conversationId: string,
+      decisions: AssistantDecision[],
+      onEvent: (event: AssistantStreamEvent) => void,
+      signal?: AbortSignal,
+    ) => streamEvents(`/api/assistant/conversations/${id(conversationId)}/actions`, { decisions }, onEvent, signal),
   },
 
   widgetSummary: (dateKey: string, timeoutMs?: number) =>
