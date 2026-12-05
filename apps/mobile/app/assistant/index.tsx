@@ -3,7 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, MessagesSquare, SquarePen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, ErrorBanner, IconButton, Loading, Row, T } from '../../src/components/ui';
@@ -103,7 +103,7 @@ function Conversation({ initialId }: { initialId?: string }) {
   const empty = state.messages.length === 0 && !state.busy;
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
