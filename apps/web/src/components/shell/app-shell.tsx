@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, ChartNoAxesCombined, Dumbbell, House, ListChecks, Moon, Sun, Utensils } from 'lucide-react';
+import { Bell, ChartNoAxesCombined, Dumbbell, House, ListChecks, MessageCircle, Moon, Sun, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
@@ -165,6 +165,18 @@ function TopBar() {
         </nav>
 
         <div className="flex items-center gap-1">
+          <Link
+            href="/assistant"
+            aria-label="Assistant"
+            title="Assistant"
+            aria-current={isActive(pathname, '/assistant') ? 'page' : undefined}
+            className={cn(
+              'inline-flex size-10 shrink-0 items-center justify-center rounded-full text-ink transition-[background-color,transform] duration-150 hover:bg-subtle active:scale-[0.94]',
+              isActive(pathname, '/assistant') && 'bg-subtle',
+            )}
+          >
+            <MessageCircle className="size-5" aria-hidden />
+          </Link>
           <IconButton label={due.length ? `Notifications, ${due.length} due` : 'Notifications'} onClick={openDrawer}>
             <Bell className="size-5" aria-hidden />
             {due.length > 0 ? (
