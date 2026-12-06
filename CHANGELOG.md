@@ -3,7 +3,7 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
-## [Unreleased]
+## [1.3.1] - 2026-12-06
 ### Fixed
 - **No dark flash when closing drawers (Android)**: Closing Reminders, Profile, Chat history or a bottom sheet, especially with the back gesture, could flash the dim backdrop at full strength for one frame. On React Native 0.76's renderer, an animated view that re-renders resets its opacity to 1 until the next frame. The backdrop and the sliding sheet no longer re-render while closing, and update checks no longer re-render the whole app. Touches that start within 48 dp of either screen edge (the back-gesture zone) no longer grab the drawer's swipe-down handle.
 ### Changed
