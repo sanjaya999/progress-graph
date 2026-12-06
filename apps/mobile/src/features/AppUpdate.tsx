@@ -1,14 +1,15 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
 import { formatDateKey } from '@progress-graph/core';
-import { FileText, Smartphone, X } from 'lucide-react-native';
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { FileText, RotateCw, Smartphone, X } from 'lucide-react-native';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Divider, IconButton, ListRow, ProgressBar, Row, Section, T, useDrawerMotion } from '../components/ui';
+import { Button, Divider, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
-import { restartForOtaUpdate, useOtaUpdateReady } from '../lib/ota';
+import { checkForOtaUpdateNow, restartForOtaUpdate, useOtaState } from '../lib/ota';
+import { apkProgressStatus, clampPercent } from '../lib/otaProgress';
 import type { Palette } from '../lib/palette';
 import { formatSizeMb, hasReleaseNotes, parseReleaseNotes } from '../lib/releaseNotes';
 import type { ReleaseNote, ReleaseNotes } from '../lib/releaseNotes';
@@ -114,10 +115,68 @@ function allowInstalls() {
 /** Staging builds name their channel, so a tester never mistakes one for the production app. */
 const UPDATE_NOUN = isStagingBuild ? 'Staging update' : 'Update';
 const VERSION_CHANNEL = isStagingBuild ? ' · Staging' : '';
-const OTA_RESTART_LABEL = 'Instant update ready · Restart';
 
-function progressLabel(progress: number): string {
-  return progress < 100 ? `Downloading ${progress}%…` : 'Opening installer…';
+/** Critically damped (ζ ≈ 1): the fill rises without overshooting past the real percent. */
+const FILL_SPRING = { stiffness: 180, damping: 27, mass: 1 };
+
+/**
+ * A 48dp track that fills left to right. The label is drawn twice: ink on the empty track, and
+ * onPrimary inside the clipped fill, counter-shifted so both copies line up. Each glyph is on
+ * exactly one of the two pairings the primary Button already uses, so it stays legible at every percent.
+ */
+function FillProgressBar({ percent, status }: { percent: number; status: string }) {
+  const { colors, surfaces, isMaterialYou } = useTheme();
+  const value = clampPercent(percent);
+  const [width, setWidth] = useState(0);
+  const fill = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(fill, { toValue: value / 100, useNativeDriver: true, ...FILL_SPRING }).start();
+  }, [fill, value]);
+
+  const fillX = useMemo(() => fill.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }), [fill, width]);
+  const labelX = useMemo(() => fill.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }), [fill, width]);
+
+  const label = (ink: string) => (
+    <Row style={[styles.fillLabel, width > 0 && { width }]}>
+      <T variant="strong" color={ink} numberOfLines={1} style={{ flex: 1 }}>
+        {status}
+      </T>
+      <T variant="strong" color={ink} style={{ fontWeight: '700' }}>{`${value}%`}</T>
+    </Row>
+  );
+
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={status}
+      accessibilityValue={{ min: 0, max: 100, now: value }}
+      style={[
+        styles.fillTrack,
+        {
+          borderRadius: isMaterialYou ? RADIUS.pill : RADIUS.md,
+          backgroundColor: surfaces.sunken,
+          borderColor: colors.hairline,
+        },
+      ]}
+    >
+      <View style={StyleSheet.absoluteFill} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+        {label(colors.ink)}
+      </View>
+      {width > 0 ? (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.fillClip,
+            { backgroundColor: surfaces.primary, transform: [{ translateX: fillX }] },
+          ]}
+        >
+          <Animated.View style={{ height: '100%', transform: [{ translateX: labelX }] }}>{label(colors.onPrimary)}</Animated.View>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
 }
 
 function UpdateError({ message, needsPermission }: { message: string; needsPermission: boolean }) {
@@ -189,10 +248,7 @@ function SheetInstall({ update }: { update: AvailableUpdate }) {
     <View style={{ gap: SPACE.md }}>
       {error ? <UpdateError message={error} needsPermission={needsPermission} /> : null}
       {phase === 'downloading' ? (
-        <View style={{ gap: SPACE.sm, paddingVertical: SPACE.xs }}>
-          <T variant="strong">{progressLabel(progress)}</T>
-          <ProgressBar percent={progress} />
-        </View>
+        <FillProgressBar status={apkProgressStatus(progress)} percent={progress} />
       ) : (
         <Button label={`Download & Install v${update.version}`} onPress={install} />
       )}
@@ -272,22 +328,33 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   );
 }
 
+/** Profile's button looks for both kinds of update: an instant OTA bundle and a new APK. */
+function checkAll() {
+  void checkForOtaUpdateNow();
+  void check();
+}
+
 function ApkUpdateSection() {
   const { phase, update, upToDate, progress, error, needsPermission } = useUpdateState();
   const [changelogOpen, setChangelogOpen] = useState(false);
-  const otaReady = useOtaUpdateReady();
+  const ota = useOtaState();
+  const bar =
+    phase === 'downloading'
+      ? { status: apkProgressStatus(progress), percent: progress }
+      : ota.phase === 'downloading'
+        ? { status: 'Downloading update…', percent: ota.progress }
+        : null;
   return (
     <Section title="App Updates">
       <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xl, gap: SPACE.md }}>
         <T variant="label">
-          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate && !otaReady ? ' · You’re up to date' : ''}`}
+          {`Current version v${getCurrentAppVersion()}${VERSION_CHANNEL}${upToDate && ota.phase === 'idle' ? ' · You’re up to date' : ''}`}
         </T>
-        {otaReady ? <Button variant="secondary" label={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
-        {phase === 'downloading' ? (
-          <>
-            <T variant="strong">{progressLabel(progress)}</T>
-            <ProgressBar percent={progress} />
-          </>
+        {ota.phase === 'ready' ? (
+          <Button icon={RotateCw} label="Restart to update" onPress={restartForOtaUpdate} />
+        ) : null}
+        {bar ? (
+          <FillProgressBar status={bar.status} percent={bar.percent} />
         ) : (
           <>
             {update ? (
@@ -299,12 +366,13 @@ function ApkUpdateSection() {
             <Button
               variant="secondary"
               label="Check for updates"
-              loading={phase === 'checking'}
-              onPress={() => check()}
+              loading={phase === 'checking' || ota.phase === 'checking'}
+              onPress={checkAll}
             />
           </>
         )}
         {error ? <UpdateError message={error} needsPermission={needsPermission} /> : null}
+        {!error && ota.error ? <UpdateError message={ota.error} needsPermission={false} /> : null}
       </View>
       <ChangelogSheet visible={changelogOpen} onClose={() => setChangelogOpen(false)} />
     </Section>
@@ -340,26 +408,29 @@ function ApkUpdateStrip() {
   return (
     <View>
       <Divider />
-      <Row style={{ paddingLeft: GUTTER, paddingRight: GUTTER - SPACE.sm, gap: SPACE.sm }}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={install}
-          android_ripple={{ color: colors.hairline }}
-          style={{ flex: 1, paddingVertical: SPACE.md }}
-        >
-          <T variant="label" color={colors.ink} numberOfLines={1}>
-            {busy ? progressLabel(progress) : `${UPDATE_NOUN} v${update.version} available · `}
-            {busy ? null : (
+      {busy ? (
+        <View style={styles.stripBody}>
+          <FillProgressBar status={apkProgressStatus(progress)} percent={progress} />
+        </View>
+      ) : (
+        <Row style={{ paddingLeft: GUTTER, paddingRight: GUTTER - SPACE.sm, gap: SPACE.sm }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={install}
+            android_ripple={{ color: colors.hairline }}
+            style={{ flex: 1, paddingVertical: SPACE.md }}
+          >
+            <T variant="label" color={colors.ink} numberOfLines={1}>
+              {`${UPDATE_NOUN} v${update.version} available · `}
               <T variant="label" color={colors.ink} style={{ fontWeight: '700' }}>
                 Install
               </T>
-            )}
-          </T>
-        </Pressable>
-        <IconButton plain icon={FileText} label="View changelog" size={32} onPress={() => setChangelogOpen(true)} />
-        <IconButton plain icon={X} label="Dismiss update notice" size={32} onPress={() => setDismissed(true)} />
-      </Row>
+            </T>
+          </Pressable>
+          <IconButton plain icon={FileText} label="View changelog" size={32} onPress={() => setChangelogOpen(true)} />
+          <IconButton plain icon={X} label="Dismiss update notice" size={32} onPress={() => setDismissed(true)} />
+        </Row>
+      )}
       {error ? (
         <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md }}>
           <UpdateError message={error} needsPermission={needsPermission} />
@@ -371,12 +442,36 @@ function ApkUpdateStrip() {
   );
 }
 
+/** An instant update, visible while it downloads and impossible to miss once it's ready. */
+function OtaStrip() {
+  const { phase, progress } = useOtaState();
+  if (phase !== 'downloading' && phase !== 'ready') return null;
+  return (
+    <View>
+      <Divider />
+      {phase === 'downloading' ? (
+        <View style={styles.stripBody}>
+          <FillProgressBar status="Updating app…" percent={progress} />
+        </View>
+      ) : (
+        <Row style={[styles.stripBody, { gap: SPACE.md }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="strong">Update ready</T>
+            <T variant="label">Tap Restart to apply the latest fixes</T>
+          </View>
+          <Button small icon={RotateCw} label="Restart" onPress={restartForOtaUpdate} />
+        </Row>
+      )}
+      <Divider />
+    </View>
+  );
+}
+
 function VersionRow() {
-  const otaReady = useOtaUpdateReady();
   return (
     <>
       <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />
-      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+      <OtaStrip />
     </>
   );
 }
@@ -385,10 +480,9 @@ function VersionRow() {
 export const AppUpdateSection = canSelfUpdate ? ApkUpdateSection : VersionRow;
 
 export function UpdateStrip() {
-  const otaReady = useOtaUpdateReady();
   return (
     <>
-      {otaReady ? <ListRow title={OTA_RESTART_LABEL} onPress={restartForOtaUpdate} /> : null}
+      <OtaStrip />
       {canSelfUpdate ? <ApkUpdateStrip /> : null}
     </>
   );
@@ -405,4 +499,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: RADIUS.pill, marginTop: SPACE.sm },
+  stripBody: { paddingHorizontal: GUTTER, paddingVertical: SPACE.md },
+  fillTrack: { height: CONTROL.button, borderWidth: HAIRLINE, overflow: 'hidden' },
+  fillClip: { overflow: 'hidden' },
+  fillLabel: { height: '100%', paddingHorizontal: SPACE.lg, gap: SPACE.md },
 });

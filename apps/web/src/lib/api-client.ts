@@ -1,7 +1,9 @@
+import { clientContext, NdjsonParser } from '@progress-graph/core';
 import type {
-  AnalyticsRange, Cadence, CalorieLog, Collection, CollectionSummary, DailyNutritionSummary, EquipmentType,
+  AnalyticsRange, AssistantConnectionTest, AssistantConversation, AssistantConversationDetail, AssistantDecision,
+  AssistantSettings, AssistantSettingsInput, AssistantStreamEvent, Cadence, CalorieLog, Collection, CollectionSummary, DailyNutritionSummary, EquipmentType,
   ExerciseDefinition, ExerciseProgressPoint, ExercisePersonalRecords, FoodItem, GhostComparison, Goal, GymSummary, HeatmapCell,
-  LoggedExerciseSummary, MealType, MomentumPoint, MuscleDistributionPoint, MuscleGroup, NutritionTarget,
+  LoggedExerciseSummary, MealType, MomentumPoint, MuscleDistributionPoint, MuscleGroup, NoteField, NutritionTarget,
   OutcomeDistribution, PreviousExerciseSets, RecordedCheckInStatus, Reminder, ReminderChannel, TrendSummary,
   UserPreferences, WeekdayPatternPoint, WeeklyVolumePoint, WeightPoint, WorkoutSet,
 } from '@progress-graph/core';
@@ -37,6 +39,7 @@ export interface NoteRecord {
   id: string;
   dateKey: string;
   content: string;
+  gratitude?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -282,6 +285,36 @@ export async function request<T>(
   return payload as T;
 }
 
+/** POSTs to a streaming assistant endpoint and reports each NDJSON event as it arrives. */
+async function streamEvents(path: string, body: unknown, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'Network error. Check your connection and try again.');
+  }
+  if (!response.ok || !response.body) {
+    const failure = (await response.json().catch(() => null) ?? {}) as { error?: string; details?: ApiError['details'] };
+    throw new ApiError(response.status, failure.error ?? `Request failed (${response.status})`, failure.details);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = new NdjsonParser();
+  for (;;) {
+    const { done, value } = await reader.read();
+    (done ? parser.end() : parser.push(decoder.decode(value, { stream: true }))).forEach(onEvent);
+    if (done) return;
+  }
+}
+
 const get = <T>(path: string, query?: Query) => request<T>('GET', path, { query });
 const post = <T>(path: string, body?: unknown) => request<T>('POST', path, { body: body ?? {} });
 const put = <T>(path: string, body: unknown) => request<T>('PUT', path, { body });
@@ -319,7 +352,8 @@ export const api = {
   },
   notes: {
     get: (dateKey: string) => get<{ note: NoteRecord | null }>('notes', { dateKey }),
-    save: (dateKey: string, content: string) => post<{ note: NoteRecord }>('notes', { dateKey, content }),
+    save: (dateKey: string, text: string, field: NoteField = 'content') =>
+      post<{ note: NoteRecord }>('notes', { dateKey, [field]: text }),
   },
   analytics: {
     get: (query: { range: AnalyticsRange; cadence: 'all' | Cadence; dateKey: string; collectionId?: string }) =>
@@ -387,6 +421,20 @@ export const api = {
     weight: (range: '30d' | '90d' | 'all' = '30d') => get<WeightHistory>('body/weight', { range }),
     logWeight: (dateKey: string, weightKg: number) => post<{ weightLog: WeightLogRecord }>('body/weight', { dateKey, weightKg }),
     removeWeight: (id: string) => del(`body/weight/${encodeURIComponent(id)}`),
+  },
+  assistant: {
+    settings: () => get<{ settings: AssistantSettings }>('assistant/settings'),
+    saveSettings: (input: AssistantSettingsInput) => put<{ settings: AssistantSettings }>('assistant/settings', input),
+    removeSettings: () => del('assistant/settings'),
+    test: (input: { baseUrl: string; apiKey?: string }) => post<AssistantConnectionTest>('assistant/settings/test', input),
+    conversations: () => get<{ conversations: AssistantConversation[] }>('assistant/conversations'),
+    createConversation: () => post<{ conversation: AssistantConversation }>('assistant/conversations'),
+    conversation: (id: string) => get<AssistantConversationDetail>(`assistant/conversations/${encodeURIComponent(id)}`),
+    removeConversation: (id: string) => del(`assistant/conversations/${encodeURIComponent(id)}`),
+    send: (id: string, text: string, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+      streamEvents(`assistant/conversations/${encodeURIComponent(id)}/messages`, { text, context: clientContext() }, onEvent, signal),
+    resolve: (id: string, decisions: AssistantDecision[], onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+      streamEvents(`assistant/conversations/${encodeURIComponent(id)}/actions`, { decisions }, onEvent, signal),
   },
   reminders: {
     list: () => get<{ reminders: ReminderRecord[] }>('reminders'),

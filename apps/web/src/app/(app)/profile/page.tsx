@@ -13,6 +13,7 @@ import { useReminders } from '@/components/providers/reminders-provider';
 import { useTheme } from '@/components/providers/theme-provider';
 import type { ThemePreference } from '@/components/providers/theme-provider';
 import { useToast } from '@/components/providers/toast-provider';
+import { AssistantSettingsSection } from '@/components/assistant/assistant-settings';
 import { ChannelIcon, CHANNEL_LABEL } from '@/components/reminders/channel';
 import { ReminderEditor } from '@/components/reminders/reminder-editor';
 import { Button, IconButton } from '@/components/ui/button';
@@ -49,8 +50,9 @@ export default function ProfilePage() {
 
   useEffect(() => {
     // Content renders after the auth check, so the browser's own hash scroll misses it.
-    if (window.location.hash === '#reminders') {
-      document.getElementById('reminders')?.scrollIntoView({ block: 'start' });
+    const target = window.location.hash.slice(1);
+    if (target === 'reminders' || target === 'assistant') {
+      document.getElementById(target)?.scrollIntoView({ block: 'start' });
     }
   }, []);
 
@@ -251,6 +253,8 @@ export default function ProfilePage() {
             </li>
           </ul>
         </section>
+
+        <AssistantSettingsSection />
 
         <section aria-labelledby="appearance-heading">
           <SectionHeader title={<span id="appearance-heading">Appearance</span>} />

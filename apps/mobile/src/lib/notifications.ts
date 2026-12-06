@@ -1,13 +1,16 @@
 /**
  * Mirrors the user's /api/reminders as native Android local notifications.
  * The server is the source of truth: every sync cancels the schedule and
- * rebuilds it, so edits made on the web are picked up too.
+ * rebuilds it from the reminders and today's check-ins, so edits made on the
+ * web are picked up too.
  */
-import type { ReminderChannel } from '@progress-graph/core';
+import { getPeriodEndDateKey, getPeriodKeyForCadence } from '@progress-graph/core';
 import * as Notifications from 'expo-notifications';
 
 import { api, getToken } from './api';
-import type { ServerReminder } from './api';
+import { todayKey } from './format';
+import { planReminders } from './reminderPlan';
+import type { AndroidChannelId, GoalState } from './reminderPlan';
 
 /** Tints the small icon and the notification header. */
 const ACCENT = '#111111';
@@ -33,48 +36,10 @@ const ANDROID_CHANNELS = {
     importance: Notifications.AndroidImportance.DEFAULT,
     vibrationPattern: [0, 120],
   },
-} satisfies Record<string, Notifications.NotificationChannelInput>;
-
-type AndroidChannelId = keyof typeof ANDROID_CHANNELS;
+} satisfies Record<AndroidChannelId, Notifications.NotificationChannelInput>;
 
 /** Older builds posted every reminder here; it is removed once the schedule moves to the channels above. */
 const LEGACY_CHANNEL_ID = 'reminders';
-
-const REMINDER_KINDS: Record<
-  ReminderChannel,
-  { channelId: AndroidChannelId; label: string; route: '/' | '/nutrition'; body: string }
-> = {
-  goal: {
-    channelId: 'checkin',
-    label: 'Goals',
-    route: '/',
-    body: 'Ten focused minutes is enough to keep the line climbing.',
-  },
-  checkin: {
-    channelId: 'checkin',
-    label: 'Check-in',
-    route: '/',
-    body: 'Mark what you got done today. It takes ten seconds and keeps your streak honest.',
-  },
-  nutrition: {
-    channelId: 'nutrition',
-    label: 'Nutrition',
-    route: '/nutrition',
-    body: 'Log your last meal while the portions are still fresh.',
-  },
-  water: {
-    channelId: 'hydration',
-    label: 'Hydration',
-    route: '/nutrition',
-    body: 'Drink a glass now, then tap to log it.',
-  },
-  weight: {
-    channelId: 'nutrition',
-    label: 'Weigh-in',
-    route: '/nutrition',
-    body: 'Same scale, same time. Log today’s weight to keep the trend clean.',
-  },
-};
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -104,29 +69,6 @@ export async function requestNotificationPermission(): Promise<boolean> {
   return (await Notifications.requestPermissionsAsync()).granted;
 }
 
-export function parseTime(timeOfDay: string): { hour: number; minute: number } | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(timeOfDay);
-  return match ? { hour: Number(match[1]), minute: Number(match[2]) } : null;
-}
-
-/** One daily trigger for "every day", otherwise one weekly trigger per chosen day. */
-export function buildTriggers(reminder: ServerReminder): Notifications.NotificationTriggerInput[] {
-  const time = parseTime(reminder.timeOfDay);
-  if (!time) return [];
-  const { channelId } = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
-  const days = [...new Set(reminder.daysOfWeek)].filter((day) => day >= 0 && day <= 6);
-  if (days.length === 0 || days.length === 7) {
-    return [{ type: Notifications.SchedulableTriggerInputTypes.DAILY, channelId, ...time }];
-  }
-  return days.map((day) => ({
-    type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-    channelId,
-    // Expo counts 1 = Sunday; the API counts 0 = Sunday.
-    weekday: day + 1,
-    ...time,
-  }));
-}
-
 export interface SyncResult {
   permitted: boolean;
   scheduled: number;
@@ -147,7 +89,11 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
   return enqueue(async () => {
     if (!(await getToken())) return { permitted: false, scheduled: 0 };
     // Fetch before cancelling: an offline sync keeps the existing schedule.
-    const { reminders } = await api.reminders.list();
+    const today = todayKey();
+    const [{ reminders }, { goals, checkIns = [] }] = await Promise.all([
+      api.reminders.list(),
+      api.goals.list({ dateKey: today }),
+    ]);
     if (startedAt !== generation) return { permitted: false, scheduled: 0 };
 
     const enabled = reminders.filter((reminder) => reminder.enabled);
@@ -162,26 +108,25 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
     await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID);
     if (!permitted) return { permitted, scheduled: 0 };
 
-    let scheduled = 0;
-    for (const reminder of enabled) {
-      // A channel added on the web after this build falls back to a check-in.
-      const kind = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
-      for (const [index, trigger] of buildTriggers(reminder).entries()) {
-        await Notifications.scheduleNotificationAsync({
-          identifier: `pg-${reminder.id}-${index}`,
-          content: {
-            title: reminder.title,
-            subtitle: kind.label,
-            body: reminder.message || kind.body,
-            color: ACCENT,
-            data: { url: kind.route, reminderId: reminder.id },
-          },
-          trigger,
-        });
-        scheduled++;
-      }
+    const goalStates: GoalState[] = goals.map((goal) => {
+      const periodKey = getPeriodKeyForCadence(today, goal.cadence);
+      return {
+        id: goal.id,
+        title: goal.title,
+        cadence: goal.cadence,
+        status: checkIns.find((row) => row.goalId === goal.id && row.periodKey === periodKey)?.status,
+        periodEnd: getPeriodEndDateKey(today, goal.cadence),
+      };
+    });
+    const planned = planReminders({ reminders: enabled, goals: goalStates, now: new Date() });
+    for (const { identifier, date, channelId, data, ...content } of planned) {
+      await Notifications.scheduleNotificationAsync({
+        identifier,
+        content: { ...content, color: ACCENT, data },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId },
+      });
     }
-    return { permitted, scheduled };
+    return { permitted, scheduled: planned.length };
   });
 }
 

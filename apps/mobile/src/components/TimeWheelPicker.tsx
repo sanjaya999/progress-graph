@@ -4,7 +4,7 @@ import { Animated, PixelRatio, Pressable, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent, ScrollView, TextStyle } from 'react-native';
 
 import { haptics } from '../lib/haptics';
-import { parseTime } from '../lib/notifications';
+import { parseTime } from '../lib/reminderPlan';
 import { useTheme } from '../lib/theme';
 import { RADIUS } from '../lib/tokens';
 import { PillRow } from './ui';

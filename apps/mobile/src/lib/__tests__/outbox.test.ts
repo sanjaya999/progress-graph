@@ -214,6 +214,7 @@ describe('outbox coalescing', () => {
     await outbox.enqueue({ kind: 'weight.save', dateKey: 'd2', weightKg: 79 });
     await outbox.enqueue({ kind: 'weight.save', dateKey: 'd1', weightKg: 81.5 });
     await outbox.enqueue({ kind: 'note.save', dateKey: 'd1', content: 'final' });
+    await outbox.enqueue({ kind: 'note.save', dateKey: 'd1', content: 'thanks', field: 'gratitude' });
     await outbox.drain();
     server.respond = () => 200;
     scheduler.fire();
@@ -222,6 +223,8 @@ describe('outbox coalescing', () => {
       { kind: 'weight.save', dateKey: 'd2', weightKg: 79 },
       { kind: 'weight.save', dateKey: 'd1', weightKg: 81.5 },
       { kind: 'note.save', dateKey: 'd1', content: 'final' },
+      // Gratitude is its own entry: it never replaces the reflection for the same day.
+      { kind: 'note.save', dateKey: 'd1', content: 'thanks', field: 'gratitude' },
     ]);
   });
 
@@ -717,11 +720,13 @@ describe('deliver', () => {
     await deliver({ kind: 'checkin.delete', goalId: 'g', periodKey: '2026-12' }, client);
     await deliver({ kind: 'weight.save', dateKey: '2026-12-01', weightKg: 80 }, client);
     await deliver({ kind: 'note.save', dateKey: '2026-12-01', content: 'ok' }, client);
+    await deliver({ kind: 'note.save', dateKey: '2026-12-01', content: 'sun', field: 'gratitude' }, client);
     assert.deepEqual(calls, [
       ['checkIns.upsert', [{ goalId: 'g', periodKey: '2026-12', status: 'done', note: undefined }]],
       ['checkIns.remove', ['g', '2026-12']],
       ['weight.save', ['2026-12-01', 80]],
-      ['notes.save', ['2026-12-01', 'ok']],
+      ['notes.save', ['2026-12-01', 'ok', undefined]],
+      ['notes.save', ['2026-12-01', 'sun', 'gratitude']],
     ]);
   });
 });

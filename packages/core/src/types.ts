@@ -40,7 +40,11 @@ export interface DailyNote {
   id?: string;
   dateKey: string;
   content: string;
+  /** Missing from servers older than 1.3.0. */
+  gratitude?: string | null;
 }
+
+export type NoteField = 'content' | 'gratitude';
 
 export interface MomentumPoint {
   periodKey: string;

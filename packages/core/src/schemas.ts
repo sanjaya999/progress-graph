@@ -100,9 +100,13 @@ export const upsertCheckInSchema = z.strictObject({
   note: noteSchema.optional(),
 });
 
+/** Saves the reflection, the gratitude entry, or both. A field left out keeps its saved text. */
 export const upsertDailyNoteSchema = z.strictObject({
   dateKey: dateKeySchema,
-  content: z.string().max(10_000),
+  content: z.string().max(10_000).optional(),
+  gratitude: z.string().max(10_000).optional(),
+}).refine((note) => note.content !== undefined || note.gratitude !== undefined, {
+  message: 'Send content or gratitude',
 });
 
 const nutrients = {

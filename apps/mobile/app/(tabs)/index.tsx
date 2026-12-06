@@ -1,4 +1,5 @@
 import { STATUS_SCORE_FACTOR } from '@progress-graph/core';
+import type { NoteField } from '@progress-graph/core';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -14,6 +15,7 @@ import {
   ProgressBar,
   Row,
   Section,
+  Segmented,
   T,
 } from '../../src/components/ui';
 import { UpdateStrip } from '../../src/features/AppUpdate';
@@ -34,6 +36,24 @@ import { usePreferences } from '../../src/lib/preferences';
 import { outbox, savedLabel } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
+
+const NOTE_TABS: ReadonlyArray<{ value: NoteField; label: string }> = [
+  { value: 'content', label: 'Reflection' },
+  { value: 'gratitude', label: 'Gratitude' },
+];
+
+const NOTE_COPY: Record<NoteField, { placeholder: string; save: string; saved: string }> = {
+  content: {
+    placeholder: 'What moved you forward today? What got in the way?',
+    save: 'Save reflection',
+    saved: 'Reflection saved',
+  },
+  gratitude: {
+    placeholder: 'Who or what are you grateful for today?',
+    save: 'Save gratitude',
+    saved: 'Gratitude saved',
+  },
+};
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -78,31 +98,36 @@ export default function Overview() {
       goals.mutate((data) => ({ ...data, checkIns: withCheckIn(data.checkIns ?? [], goalId, periodKey, next) })),
   });
 
-  // A note draft follows the server until the user starts typing. Drafts are kept
-  // per date, so rolling over at midnight doesn't discard unsaved writing.
+  // Reflection and gratitude are two entries for the same day; the tab picks which one you write.
+  const [noteField, setNoteField] = useState<NoteField>('content');
+  // A draft follows the server until the user starts typing. Drafts are kept per
+  // date and entry, so swapping tabs or rolling over at midnight keeps unsaved writing.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draft = drafts[dateKey] ?? null;
+  const draftKey = `${dateKey}:${noteField}`;
+  const draft = drafts[draftKey] ?? null;
   const shownDate = useRef(dateKey);
   shownDate.current = dateKey;
-  const saved = note.data?.note?.content ?? '';
+  const saved = (noteField === 'gratitude' ? note.data?.note?.gratitude : note.data?.note?.content) ?? '';
   const dirty = draft !== null && draft !== saved;
 
   // Saved on screen at once; if it can't be queued the writing comes back as a draft.
   const saveNote = async () => {
     if (draft === null) return;
+    const field = noteField;
+    const key = draftKey;
     const previous = saved;
-    note.mutate((current) => ({ note: { ...current.note, dateKey, content: draft } }));
-    setDrafts(({ [dateKey]: _, ...rest }) => rest);
+    const show = (text: string) =>
+      note.mutate((current) => ({ note: { content: '', ...current.note, dateKey, [field]: text } }));
+    show(draft);
+    setDrafts(({ [key]: _, ...rest }) => rest);
     haptics.success();
     try {
-      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft });
-      toast(savedLabel('Reflection saved'));
+      await outbox.enqueue({ kind: 'note.save', dateKey, content: draft, field });
+      toast(savedLabel(NOTE_COPY[field].saved));
     } catch (error) {
       // The date may have changed while storing.
-      if (shownDate.current === dateKey) {
-        note.mutate((current) => ({ note: { ...current.note, dateKey, content: previous } }));
-      }
-      setDrafts((current) => ({ ...current, [dateKey]: draft }));
+      if (shownDate.current === dateKey) show(previous);
+      setDrafts((current) => ({ ...current, [key]: draft }));
       toast(errorMessage(error), { alert: true });
     }
   };
@@ -140,6 +165,7 @@ export default function Overview() {
       <Screen
         title={firstName ? `${greeting()}, ${firstName}` : greeting()}
         compactTitle
+        assistant
         refreshing={goals.refreshing}
         onRefresh={refresh}
       >
@@ -207,16 +233,17 @@ export default function Overview() {
         <Section title="Daily reflection">
           <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 24 }}>
             <ErrorBanner message={note.error} onRetry={note.reload} />
+            <Segmented options={NOTE_TABS} value={noteField} onChange={setNoteField} />
             <Field
               multiline
-              placeholder="What moved you forward today? What got in the way?"
+              placeholder={NOTE_COPY[noteField].placeholder}
               maxLength={10_000}
               editable={Boolean(note.data)}
               value={draft ?? saved}
-              onChangeText={(text) => setDrafts((current) => ({ ...current, [dateKey]: text }))}
+              onChangeText={(text) => setDrafts((current) => ({ ...current, [draftKey]: text }))}
             />
             {/* Always laid out, so the first keystroke never pushes the page down. */}
-            <Button label="Save reflection" disabled={!dirty} onPress={saveNote} />
+            <Button label={NOTE_COPY[noteField].save} disabled={!dirty} onPress={saveNote} />
           </View>
         </Section>
 

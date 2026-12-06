@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Bell } from 'lucide-react-native';
+import { Bell, MessageCircle } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,16 +13,19 @@ import { Avatar, IconButton, Row, T } from './ui';
 /**
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
  * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
+ * `assistant` adds the Assistant shortcut beside the Bell.
  */
 export function Screen({
   title,
   compactTitle = false,
+  assistant = false,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
   compactTitle?: boolean;
+  assistant?: boolean;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
@@ -68,6 +71,9 @@ export function Screen({
                 {title}
               </T>
             </View>
+            {assistant ? (
+              <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
+            ) : null}
             <IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />
             <Pressable
               accessibilityRole="button"
