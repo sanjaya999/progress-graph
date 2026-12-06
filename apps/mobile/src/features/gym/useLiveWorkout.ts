@@ -1,8 +1,8 @@
 /**
  * Keeps the live notification in step with the logger. Changes reach it after
  * a short pause, so typing a weight doesn't flood Android's notification rate
- * limit, and a pending change is sent if the logger closes first. Rest changes
- * made from the notification come back through `onSynced`.
+ * limit, and a pending change is sent if the logger closes first. Rests started
+ * or changed from the notification come back through `onSynced`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -14,7 +14,7 @@ const PUSH_DELAY_MS = 250;
 
 /**
  * `state` is undefined while the draft loads, and null for a draft with no
- * ticked set, which clears any notification an earlier workout left behind.
+ * exercise, which clears any notification an earlier workout left behind.
  */
 export function useLiveWorkout(
   state: LiveWorkoutState | null | undefined,

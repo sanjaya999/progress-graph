@@ -15,73 +15,84 @@ import android.os.Build
 import android.os.Bundle
 import org.json.JSONObject
 
-/** A rest countdown. `endsAt` in the past means it ran out or was skipped. */
+/** A rest countdown. `endsAt` in the past means it ran out or was stopped. */
 data class LiveRest(
   val setKey: String,
+  /** A later start is a newer rest, which is how JS tells Rest and Reset from its own copy. */
+  val startedAt: Long,
   val endsAt: Long,
-  val text: String,
-  val alertTitle: String,
-  val alertText: String,
-)
+) {
+  fun toMap(): Map<String, Any?> = mapOf(
+    "setKey" to setKey,
+    "startedAt" to startedAt.toDouble(),
+    "endsAt" to endsAt.toDouble(),
+  )
 
-/** What JS last sent, with any +15 s or Skip from the notification applied. */
+  companion object {
+    fun fromJson(json: JSONObject) = LiveRest(
+      setKey = json.optString("setKey"),
+      startedAt = json.optLong("startedAt"),
+      endsAt = json.optLong("endsAt"),
+    )
+  }
+}
+
+/** The set after the rest: shown while resting and in the rest-over alert. */
+data class LiveNext(val text: String, val alertTitle: String, val alertText: String) {
+  fun toMap(): Map<String, Any?> = mapOf("text" to text, "alertTitle" to alertTitle, "alertText" to alertText)
+
+  companion object {
+    fun fromJson(json: JSONObject?) = LiveNext(
+      text = json?.optString("text").orEmpty(),
+      alertTitle = json?.optString("alertTitle").orEmpty(),
+      alertText = json?.optString("alertText").orEmpty(),
+    )
+  }
+}
+
+/** What JS last sent, with any Rest, Stop, Reset or +15 s from the notification applied. */
 data class LiveWorkout(
   val title: String,
-  val startedAt: Long,
+  /** Null until the first set or rest: no clock shows. */
+  val startedAt: Long?,
   val summary: String,
+  /** One line per exercise for the expanded notification. */
+  val lines: List<String>,
   val url: String,
+  /** The length of a rest that Rest or Reset starts. */
+  val restMs: Long,
+  val next: LiveNext,
   val rest: LiveRest?,
 ) {
   fun resting(now: Long = System.currentTimeMillis()) = rest != null && rest.endsAt > now
 
-  fun toJson(): JSONObject = JSONObject()
-    .put("title", title)
-    .put("startedAt", startedAt)
-    .put("summary", summary)
-    .put("url", url)
-    .put(
-      "rest",
-      rest?.let {
-        JSONObject()
-          .put("setKey", it.setKey)
-          .put("endsAt", it.endsAt)
-          .put("text", it.text)
-          .put("alertTitle", it.alertTitle)
-          .put("alertText", it.alertText)
-      } ?: JSONObject.NULL,
-    )
+  /** 90 s when JS sent none. */
+  val restLength: Long get() = if (restMs > 0) restMs else 90_000L
 
   fun toMap(): Map<String, Any?> = mapOf(
     "title" to title,
-    "startedAt" to startedAt.toDouble(),
+    "startedAt" to startedAt?.toDouble(),
     "summary" to summary,
+    "lines" to lines,
     "url" to url,
-    "rest" to rest?.let {
-      mapOf(
-        "setKey" to it.setKey,
-        "endsAt" to it.endsAt.toDouble(),
-        "text" to it.text,
-        "alertTitle" to it.alertTitle,
-        "alertText" to it.alertText,
-      )
-    },
+    "restMs" to restMs.toDouble(),
+    "next" to next.toMap(),
+    "rest" to rest?.toMap(),
   )
+
+  /** JSONObject(Map) stores nulls as JSONObject.NULL, which `fromJson` reads back as null. */
+  fun toJson(): JSONObject = JSONObject(toMap())
 
   companion object {
     fun fromJson(json: JSONObject) = LiveWorkout(
       title = json.optString("title"),
-      startedAt = json.optLong("startedAt"),
+      startedAt = if (json.isNull("startedAt")) null else json.optLong("startedAt"),
       summary = json.optString("summary"),
+      lines = json.optJSONArray("lines")?.let { array -> List(array.length()) { array.optString(it) } }.orEmpty(),
       url = json.optString("url"),
-      rest = json.optJSONObject("rest")?.let {
-        LiveRest(
-          setKey = it.optString("setKey"),
-          endsAt = it.optLong("endsAt"),
-          text = it.optString("text"),
-          alertTitle = it.optString("alertTitle"),
-          alertText = it.optString("alertText"),
-        )
-      },
+      restMs = json.optLong("restMs"),
+      next = LiveNext.fromJson(json.optJSONObject("next")),
+      rest = json.optJSONObject("rest")?.let(LiveRest::fromJson),
     )
   }
 }
@@ -95,10 +106,14 @@ data class LiveWorkout(
  * alarm start this process on demand, and nothing here runs between them.
  */
 object WorkoutLive {
+  const val ACTION_REST = "expo.modules.workoutlive.REST"
+  const val ACTION_STOP = "expo.modules.workoutlive.STOP"
+  const val ACTION_RESET = "expo.modules.workoutlive.RESET"
   const val ACTION_ADD = "expo.modules.workoutlive.ADD_15"
-  const val ACTION_SKIP = "expo.modules.workoutlive.SKIP"
   const val ACTION_REST_OVER = "expo.modules.workoutlive.REST_OVER"
-  const val STEP_MS = 15_000L
+  private const val STEP_MS = 15_000L
+  /** The set key of a rest the Rest button started, which belongs to no set. */
+  private const val NOTIFICATION_REST = "notification"
 
   private const val LIVE_CHANNEL = "workout-live"
   private const val ALERT_CHANNEL = "workout-rest"
@@ -139,6 +154,30 @@ object WorkoutLive {
     return true
   }
 
+  /**
+   * What a notification button does to the state, or null when it no longer
+   * applies, e.g. Stop pressed on a rest that already ran out. Stop keeps the
+   * rest with an end in the past, so JS can tell which rest it was.
+   */
+  fun press(state: LiveWorkout, action: String?, now: Long): LiveWorkout? {
+    val rest = state.rest
+    if (action == ACTION_REST) {
+      if (state.resting(now)) return null
+      return state.copy(
+        startedAt = state.startedAt ?: now,
+        rest = LiveRest(setKey = NOTIFICATION_REST, startedAt = now, endsAt = now + state.restLength),
+      )
+    }
+    if (rest == null || !state.resting(now)) return null
+    val next = when (action) {
+      ACTION_STOP -> rest.copy(endsAt = now)
+      ACTION_RESET -> rest.copy(startedAt = now, endsAt = now + state.restLength)
+      ACTION_ADD -> rest.copy(endsAt = rest.endsAt + STEP_MS)
+      else -> return null
+    }
+    return state.copy(rest = next)
+  }
+
   /** The alarm fired: alert once, then show the elapsed time again. */
   fun restOver(context: Context) {
     val state = read(context) ?: return
@@ -152,7 +191,7 @@ object WorkoutLive {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (manager.areNotificationsEnabled()) {
       ensureChannels(manager)
-      manager.notify(ALERT_ID, buildAlert(context, state, rest))
+      manager.notify(ALERT_ID, buildAlert(context, state))
     }
     apply(context, state)
   }
@@ -193,34 +232,46 @@ object WorkoutLive {
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setCategory(Notification.CATEGORY_PROGRESS)
       .setContentIntent(open(context, state.url))
-      .setShowWhen(true)
-      .setUsesChronometer(true)
       // Live Updates (Android 16) promote ongoing, titled, uncolorized notifications without custom views.
+      // The status-bar chip and HyperOS's island then show the chronometer as m:ss.
       .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+    val text: String
     if (rest != null && state.resting()) {
+      text = state.next.text
       builder
         .setContentTitle("Rest")
-        .setContentText(rest.text)
+        .setShowWhen(true)
+        .setUsesChronometer(true)
         .setWhen(rest.endsAt)
         .setChronometerCountDown(true)
+        .addAction(action(context, ACTION_STOP, "Stop"))
+        .addAction(action(context, ACTION_RESET, "Reset"))
         .addAction(action(context, ACTION_ADD, "+15 s"))
-        .addAction(action(context, ACTION_SKIP, "Skip"))
     } else {
+      text = state.summary
+      val startedAt = state.startedAt
       builder
         .setContentTitle(state.title)
-        .setContentText(state.summary)
-        .setWhen(state.startedAt)
+        .setShowWhen(startedAt != null)
+        .setUsesChronometer(startedAt != null)
         .setChronometerCountDown(false)
+        .addAction(action(context, ACTION_REST, "Rest ${clock(state.restLength)}"))
+      if (startedAt != null) builder.setWhen(startedAt)
+    }
+    builder.setContentText(text)
+    // BigTextStyle keeps the notification promotable; the expanded view lists the exercises under the text.
+    if (state.lines.isNotEmpty()) {
+      builder.setStyle(Notification.BigTextStyle().bigText((listOf(text) + state.lines).joinToString("\n")))
     }
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setPriority(Notification.PRIORITY_LOW)
     return builder.build()
   }
 
-  private fun buildAlert(context: Context, state: LiveWorkout, rest: LiveRest): Notification {
+  private fun buildAlert(context: Context, state: LiveWorkout): Notification {
     val builder = builder(context, ALERT_CHANNEL)
-      .setContentTitle(rest.alertTitle)
-      .setContentText(rest.alertText)
+      .setContentTitle(state.next.alertTitle.ifEmpty { "Rest over" })
+      .setContentText(state.next.alertText)
       .setCategory(Notification.CATEGORY_REMINDER)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setContentIntent(open(context, state.url))
@@ -267,8 +318,19 @@ object WorkoutLive {
     )
 
   private fun action(context: Context, action: String, label: String): Notification.Action {
-    val requestCode = if (action == ACTION_ADD) 1 else 2
+    val requestCode = when (action) {
+      ACTION_ADD -> 1
+      ACTION_STOP -> 2
+      ACTION_REST -> 4
+      else -> 5
+    }
     return Notification.Action.Builder(null as Icon?, label, broadcast(context, action, requestCode)).build()
+  }
+
+  /** "1:30", as the in-app rest presets read. */
+  private fun clock(ms: Long): String {
+    val seconds = ms / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
   }
 
   private fun scheduleAlarm(context: Context, at: Long) {

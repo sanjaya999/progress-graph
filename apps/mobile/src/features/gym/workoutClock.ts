@@ -6,7 +6,7 @@
  */
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 
-import type { LiveWorkoutState } from '../../../modules/workout-live';
+import type { LiveRest, LiveWorkoutState } from '../../../modules/workout-live';
 import type { DraftBlock, DraftSet, WorkoutDraft } from './draft';
 import type { PreviousSet } from './SetRow';
 
@@ -21,7 +21,7 @@ export function parseRestSeconds(raw: unknown): number {
 }
 
 export interface RestPeriod {
-  /** The set whose tick started it; un-ticking that set cancels it. */
+  /** The set whose tick started it; un-ticking that set cancels it. The notification's Rest button uses "notification". */
   setKey: string;
   /** Epoch ms when the countdown reaches zero. Skipping moves it to now. */
   endsAt: number;
@@ -29,8 +29,13 @@ export interface RestPeriod {
   totalMs: number;
 }
 
+/** When the rest began. Adjusting and skipping move the end and the length together, so this never changes. */
+export function restStart(rest: RestPeriod): number {
+  return rest.endsAt - rest.totalMs;
+}
+
 export interface WorkoutClock {
-  /** Epoch ms of the first set ticked done; null until then. */
+  /** Epoch ms of the first set ticked done, or of the first rest the notification started; null until then. */
   startedAt: number | null;
   /** The latest rest. It stays after running out; `restLeft` says whether it is running. */
   rest: RestPeriod | null;
@@ -43,8 +48,8 @@ export type ClockEvent =
   | { type: 'setUndone'; setKey: string }
   | { type: 'adjust'; byMs: number; at: number }
   | { type: 'skip'; at: number }
-  /** The notification's buttons changed this rest while the app wasn't looking. */
-  | { type: 'synced'; rest: { setKey: string; endsAt: number } | null };
+  /** The notification's buttons started or changed a rest while the app wasn't looking. */
+  | { type: 'synced'; rest: LiveRest | null };
 
 export function restLeft(clock: WorkoutClock, now: number): number {
   return clock.rest ? Math.max(0, clock.rest.endsAt - now) : 0;
@@ -70,10 +75,21 @@ export function stepClock(clock: WorkoutClock, event: ClockEvent): WorkoutClock 
     case 'skip':
       if (!rest || restLeft(clock, event.at) === 0) return clock;
       return { ...clock, rest: moveEnd(rest, event.at) };
-    case 'synced':
-      // A rest the native side never saw is newer than its copy, so it stands.
-      if (!rest || event.rest?.setKey !== rest.setKey || event.rest.endsAt === rest.endsAt) return clock;
-      return { ...clock, rest: moveEnd(rest, event.rest.endsAt) };
+    case 'synced': {
+      const native = event.rest;
+      if (!native) return clock;
+      // The same rest: take its +15 s or Stop.
+      if (rest && native.setKey === rest.setKey && native.startedAt === restStart(rest)) {
+        return native.endsAt === rest.endsAt ? clock : { ...clock, rest: moveEnd(rest, native.endsAt) };
+      }
+      // An older rest is a copy the app already replaced, so the app's stands.
+      if (rest && native.startedAt <= restStart(rest)) return clock;
+      // Rest or Reset in the notification began a newer one.
+      return {
+        startedAt: clock.startedAt ?? native.startedAt,
+        rest: { setKey: native.setKey, endsAt: native.endsAt, totalMs: Math.max(0, native.endsAt - native.startedAt) },
+      };
+    }
   }
 }
 
@@ -141,6 +157,8 @@ export function prefill(
 }
 
 export interface NextSet {
+  /** The logger block the set is in. */
+  blockKey: string;
   exercise: string;
   /** "set 3", or "warm-up". */
   label: string;
@@ -167,6 +185,7 @@ export function nextSet(
   if (!open) return null;
   const { weight, reps } = prefill(open.rows, open.index, weightOf);
   return {
+    blockKey: open.block.key,
     exercise: open.block.name,
     label: open.row.set.warmup ? 'warm-up' : `set ${open.row.label}`,
     weight,
@@ -191,27 +210,50 @@ export function doneCount(draft: WorkoutDraft): number {
   return draft.blocks.reduce((sum, block) => sum + block.sets.filter((set) => set.done).length, 0);
 }
 
-/** What the live notification shows; null until the first set is ticked. */
+/** The most exercises the expanded notification lists before folding the rest into "+N more". */
+export const LIVE_MAX_LINES = 8;
+
+/**
+ * One line per exercise in logger order, e.g. "✓ Lat pulldown 4/4",
+ * "▶ Seated cable row 1/3" for the one `currentBlockKey` names, and
+ * "   Face pull 0/3". A long list keeps a window around the current exercise.
+ */
+export function liveLines(draft: WorkoutDraft, currentBlockKey: string | null): string[] {
+  const lines = draft.blocks.map((block) => {
+    const done = block.sets.filter((set) => set.done).length;
+    const mark = block.key === currentBlockKey ? '▶' : done === block.sets.length && done > 0 ? '✓' : '\u2003';
+    return `${mark} ${block.name} ${done}/${block.sets.length}`;
+  });
+  if (lines.length <= LIVE_MAX_LINES) return lines;
+  const shown = LIVE_MAX_LINES - 1;
+  const current = draft.blocks.findIndex((block) => block.key === currentBlockKey);
+  const from = Math.max(0, Math.min(current - 1, lines.length - shown));
+  return [...lines.slice(from, from + shown), `+${lines.length - shown} more`];
+}
+
+/** What the live notification shows; null until the logger has an exercise. */
 export function liveState(
   draft: WorkoutDraft,
   clock: WorkoutClock,
   next: NextSet | null,
   url: string,
+  restMs: number,
 ): LiveWorkoutState | null {
-  if (clock.startedAt === null) return null;
+  if (draft.blocks.length === 0) return null;
   const done = doneCount(draft);
   const { rest } = clock;
   return {
     title: draft.title.trim() || 'Workout',
     startedAt: clock.startedAt,
     summary: `${done} ${done === 1 ? 'set' : 'sets'} done`,
+    lines: liveLines(draft, next?.blockKey ?? null),
     url,
-    rest: rest && {
-      setKey: rest.setKey,
-      endsAt: rest.endsAt,
+    restMs,
+    next: {
       text: nextText(next, draft.unit),
       alertTitle: next ? `Rest over: ${next.exercise} ${next.label}` : 'Rest over',
       alertText: next ? loadText(next, draft.unit) : 'All sets done',
     },
+    rest: rest && { setKey: rest.setKey, startedAt: restStart(rest), endsAt: rest.endsAt },
   };
 }
