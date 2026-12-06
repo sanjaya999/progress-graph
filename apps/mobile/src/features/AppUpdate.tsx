@@ -1,11 +1,11 @@
 /** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
 import { formatDateKey } from '@progress-graph/core';
 import { FileText, RotateCw, Smartphone, X } from 'lucide-react-native';
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Divider, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
+import { Button, Divider, DrawerScrim, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
 import { checkForOtaUpdateNow, restartForOtaUpdate, useOtaState } from '../lib/ota';
@@ -269,7 +269,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const { dismiss } = motion;
-  const close = () => dismiss(onCloseRef.current);
+  const close = useCallback(() => dismiss(onCloseRef.current), [dismiss]);
 
   const pan = useRef(
     PanResponder.create({
@@ -294,9 +294,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   return (
     <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <View style={[styles.layer, { paddingTop: insets.top + SPACE.xxl }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close changelog" onPress={close} />
-        </Animated.View>
+        <DrawerScrim opacity={motion.opacity} onClose={close} accessibilityLabel="Close changelog" />
         <Animated.View
           onLayout={motion.onSheetLayout}
           style={[
@@ -490,7 +488,6 @@ export function UpdateStrip() {
 
 const styles = StyleSheet.create({
   layer: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end' },
-  scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
     maxHeight: '100%',
     borderTopLeftRadius: RADIUS.sheet,

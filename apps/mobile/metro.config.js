@@ -14,9 +14,4 @@ config.resolver.nodeModulesPaths = [
   path.resolve(workspaceRoot, 'node_modules'),
 ];
 
-// The web app's sources and build output are never part of the mobile bundle.
-const escapePath = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const webRoot = new RegExp(`^${escapePath(path.resolve(workspaceRoot, 'apps/web'))}[/\\\\].*`);
-config.resolver.blockList = [config.resolver.blockList, webRoot].flat().filter(Boolean);
-
 module.exports = config;

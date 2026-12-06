@@ -42,6 +42,8 @@ export function ModalScreen({
     [navigation, dismiss, isClosed],
   );
 
+  if (!motion.rendered) return null;
+
   return (
     <Drawer motion={motion} title={title} headerAction={action} onClose={closeModal} full>
       <ScrollView

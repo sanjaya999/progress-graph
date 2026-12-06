@@ -63,7 +63,17 @@ export function chatFromDetail(detail: Pick<AssistantConversationDetail, 'messag
   return { ...EMPTY_CHAT, messages: detail.messages, pending: detail.pendingActions };
 }
 
-export type ChatEvent = AssistantStreamEvent | { type: 'start' } | { type: 'failed'; message: string };
+export type ChatEvent =
+  | AssistantStreamEvent
+  | { type: 'start' }
+  | { type: 'failed'; message: string }
+  /** The person's message, shown at once while the server stores it. */
+  | { type: 'local'; text: string; at: string }
+  /** The person stopped the reply: what streamed so far stays on screen. */
+  | { type: 'stopped'; at: string };
+
+/** Local messages use negative sequence numbers until the server's copy replaces them. */
+const isLocal = (message: AssistantMessage) => message.seq < 0;
 
 function upsertMessage(messages: AssistantMessage[], message: AssistantMessage) {
   const index = messages.findIndex((existing) => existing.seq === message.seq);
@@ -95,8 +105,35 @@ export function chatReducer(state: ChatState, event: ChatEvent): ChatState {
   switch (event.type) {
     case 'start':
       return { ...state, busy: true, error: null, draft: '', activity: [] };
-    case 'user':
-      return { ...state, messages: upsertMessage(state.messages, event.message) };
+    case 'local':
+      return {
+        ...state,
+        error: null,
+        messages: [
+          ...state.messages,
+          { seq: -(state.messages.filter(isLocal).length + 1), role: 'user', text: event.text, createdAt: event.at, actions: [] },
+        ],
+      };
+    case 'user': {
+      // The server's copy replaces the local one with the same text; an unsent one stays.
+      const local = state.messages.findIndex(
+        (message) => isLocal(message) && message.role === 'user' && message.text.trim() === event.message.text.trim(),
+      );
+      const messages = local === -1 ? state.messages : state.messages.filter((_, index) => index !== local);
+      return { ...state, messages: upsertMessage(messages, event.message) };
+    }
+    case 'stopped':
+      return state.draft.trim()
+        ? {
+            ...state,
+            draft: '',
+            activity: [],
+            messages: [
+              ...state.messages,
+              { seq: -(state.messages.filter(isLocal).length + 1), role: 'assistant', text: state.draft, createdAt: event.at, actions: [] },
+            ],
+          }
+        : { ...state, draft: '', activity: [] };
     case 'delta':
       return { ...state, draft: state.draft + event.text };
     case 'tool':
@@ -132,6 +169,101 @@ export function plainText(text: string): string {
     .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** A run of reply text with one style. */
+export interface ChatSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+}
+
+/** One block of a reply, in the small Markdown subset the chat renders. */
+export type ChatBlock =
+  | { type: 'paragraph'; spans: ChatSpan[] }
+  | { type: 'heading'; spans: ChatSpan[] }
+  | { type: 'bullet'; spans: ChatSpan[]; depth: number }
+  | { type: 'ordered'; spans: ChatSpan[]; marker: string; depth: number }
+  | { type: 'code'; text: string };
+
+const INLINE = /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+`|\*(?!\s)[^*\n]+?\*(?!\w)|\[[^\]\n]+\]\([^)\s]+\))/g;
+
+/** Bold, italic, inline code and links; anything unmatched stays literal. */
+export function chatSpans(line: string): ChatSpan[] {
+  const spans: ChatSpan[] = [];
+  let last = 0;
+  for (const match of line.matchAll(INLINE)) {
+    const token = match[0];
+    const at = match.index ?? 0;
+    if (at > last) spans.push({ text: line.slice(last, at) });
+    if (token.startsWith('**') || token.startsWith('__')) spans.push({ text: token.slice(2, -2), bold: true });
+    else if (token.startsWith('`')) spans.push({ text: token.slice(1, -1), code: true });
+    else if (token.startsWith('[')) spans.push({ text: token.slice(1, token.indexOf('](')) });
+    else spans.push({ text: token.slice(1, -1), italic: true });
+    last = at + token.length;
+  }
+  if (last < line.length) spans.push({ text: line.slice(last) });
+  return spans.filter((span) => span.text.length > 0);
+}
+
+/**
+ * Splits a reply into blocks. Lines inside a paragraph join with a space, as in
+ * Markdown. While a reply streams, a dangling `**` or backtick is hidden so
+ * half-written marks never flash on screen.
+ */
+export function chatBlocks(text: string, { streaming = false } = {}): ChatBlock[] {
+  let source = text.replace(/\r\n?/g, '\n');
+  if (streaming) {
+    if ((source.match(/\*\*/g)?.length ?? 0) % 2 === 1) source = source.replace(/\*\*(?!.*\*\*)/s, '');
+    if ((source.match(/`/g)?.length ?? 0) % 2 === 1) source = source.replace(/`(?!.*`)/s, '');
+  }
+  const blocks: ChatBlock[] = [];
+  let paragraph: string[] = [];
+  let code: string[] | null = null;
+  const flush = () => {
+    if (paragraph.length) blocks.push({ type: 'paragraph', spans: chatSpans(paragraph.join(' ')) });
+    paragraph = [];
+  };
+  const depthOf = (indent: string) => Math.min(2, Math.floor(indent.replace(/\t/g, '  ').length / 2));
+
+  for (const line of source.split('\n')) {
+    if (code) {
+      if (/^\s*```/.test(line)) {
+        blocks.push({ type: 'code', text: code.join('\n') });
+        code = null;
+      } else code.push(line);
+      continue;
+    }
+    if (/^\s*```/.test(line)) {
+      flush();
+      code = [];
+      continue;
+    }
+    if (!line.trim()) {
+      flush();
+      continue;
+    }
+    const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
+    const bullet = /^(\s*)[-*+•]\s+(.*)$/.exec(line);
+    const ordered = /^(\s*)(\d{1,3})[.)]\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      blocks.push({ type: 'heading', spans: chatSpans(heading[1].replace(/\s*#+\s*$/, '')) });
+    } else if (bullet) {
+      flush();
+      blocks.push({ type: 'bullet', spans: chatSpans(bullet[2]), depth: depthOf(bullet[1]) });
+    } else if (ordered) {
+      flush();
+      blocks.push({ type: 'ordered', spans: chatSpans(ordered[3]), marker: `${ordered[2]}.`, depth: depthOf(ordered[1]) });
+    } else {
+      paragraph.push(line.trim());
+    }
+  }
+  flush();
+  // An unclosed fence still shows what has streamed so far.
+  if (code) blocks.push({ type: 'code', text: code.join('\n') });
+  return blocks;
 }
 
 /** Label for the share of prompt tokens served from cache. */

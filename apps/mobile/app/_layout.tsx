@@ -85,11 +85,16 @@ function Navigator() {
   );
 }
 
-export default function RootLayout() {
+/** Isolates `Updates.useUpdates()` transitions so OTA checks never re-render the root navigator tree. */
+function OtaUpdateChecker() {
   useCheckForOtaUpdates();
+  return null;
+}
 
+export default function RootLayout() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <OtaUpdateChecker />
       <ThemeProvider>
         <AuthProvider>
           <PreferencesProvider>

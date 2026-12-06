@@ -1,8 +1,8 @@
 /** Connect the assistant to any OpenAI-compatible endpoint with the person's own key. */
 import { ASSISTANT_PROVIDER_PRESETS, cacheRateLabel } from '@progress-graph/core';
 import type { AssistantConnectionTest, AssistantSettings } from '@progress-graph/core';
-import { Redirect } from 'expo-router';
-import { Unplug } from 'lucide-react-native';
+import { Redirect, router } from 'expo-router';
+import { MessageCircle, Unplug } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
@@ -93,7 +93,8 @@ function SettingsForm({ settings, onSaved }: { settings: AssistantSettings; onSa
       haptics.success();
       toast('Assistant connected');
       onSaved();
-      closeModal();
+      // Straight into the chat, so the next step is obvious.
+      router.replace('/assistant');
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -125,6 +126,12 @@ function SettingsForm({ settings, onSaved }: { settings: AssistantSettings; onSa
 
   return (
     <View>
+      {settings.configured ? (
+        <>
+          <ListRow icon={MessageCircle} title="Open chat" detail={settings.model ?? undefined} onPress={() => router.replace('/assistant')} />
+          <Divider />
+        </>
+      ) : null}
       <T muted style={{ paddingHorizontal: GUTTER, paddingTop: GUTTER }}>
         Use any OpenAI-compatible provider with your own key. The key is encrypted on the server and never shown again.
       </T>

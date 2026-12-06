@@ -9,7 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-web.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-web.yml/badge.svg" alt="Web CI" /></a>
+  This repository holds the Android and iOS app. The website and API live in <a href="https://github.com/sanjaya999/progress-graph-web"><code>sanjaya999/progress-graph-web</code></a>.
+</p>
+
+<p align="center">
   <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-android.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-android.yml/badge.svg" alt="Android CI" /></a>
   <a href="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-ios.yml"><img src="https://github.com/sanjaya999/progress-graph/actions/workflows/ci-ios.yml/badge.svg" alt="iOS CI" /></a>
   <a href="https://github.com/sanjaya999/progress-graph/releases/latest"><img src="https://img.shields.io/github/v/release/sanjaya999/progress-graph?label=Android%20APK&color=111111" alt="Latest Android APK" /></a>
@@ -28,24 +31,9 @@
 
 ## Preview
 
-<table>
-  <tr>
-    <td><strong>Web Dashboard (Light Mode)</strong></td>
-    <td><strong>Web Dashboard (Dark Mode)</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/web-overview-light.png" alt="Web Overview Light" /></td>
-    <td><img src="docs/screenshots/web-overview-dark.png" alt="Web Overview Dark" /></td>
-  </tr>
-  <tr>
-    <td><strong>Period Completion View (Dark Mode)</strong></td>
-    <td><strong>Mobile Layout</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/web-period-score-dark.png" alt="Period Score Dark" /></td>
-    <td align="center"><img src="docs/screenshots/mobile-overview-light.png" width="240" alt="Mobile Overview Light" /></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/mobile-overview-light.png" width="240" alt="Mobile Overview Light" />
+</p>
 
 ---
 
@@ -94,13 +82,12 @@
 ```text
 progress-graph/
 ├── packages/core/         # Shared TypeScript types, Zod schemas, scoring/gym/nutrition math & unit tests
-├── apps/web/              # Next.js 16 App Router (Web UI + Serverless REST API + Drizzle ORM for Neon Postgres)
-├── apps/mobile/           # Expo React Native Android app, Home Screen Widgets, Push Reminders & In-App Updater
-├── scripts/               # End-to-end regression suite (scripts/regression-e2e.mjs)
-└── .github/workflows/     # PR regression CI gate & automated Android APK GitHub Releases
+├── apps/mobile/           # Expo React Native app, Home Screen Widgets, Push Reminders & In-App Updater
+└── .github/workflows/     # Android & iOS CI, APK/IPA builds, OTA updates
 ```
 
-- **Auth & Security**: Salted `scrypt` password hashing, signed HS256 JWTs (`HttpOnly` cookies for Web, `Authorization: Bearer` in Android SecureStore), PKCE Google OAuth, strict Zod validation, and user-scoped Drizzle ORM queries.
+- **API**: The app talks to the REST API in [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web). It sends the session token as `Authorization: Bearer`, stored in SecureStore.
+- **`packages/core`**: This repo owns its copy. The web repo has its own. When you change a shared type or schema, make the same change in both repos.
 
 ---
 
@@ -114,14 +101,19 @@ Every push that touches `apps/mobile/**` or `packages/core/**` on `main` or `sta
 | Android package | `com.sanjaya.progressgraph` | `com.sanjaya.progressgraph.staging` |
 | Deep-link scheme | `progressgraph` | `progressgraph-staging` |
 | GitHub Release | **Latest** release (`android-v*`) | **Pre-release** (`android-staging-v*`, `make_latest: false`) |
+| API server | `https://progress-graph.vercel.app` | `https://progress-graph-staging.vercel.app` |
 | Update check | `/api/app/latest?channel=production` | `/api/app/latest?channel=staging` |
 
 Staging builds use `APP_VARIANT=staging` and install side by side with Production on the same phone. Test changes on `staging` first, then merge them to `main` to ship.
 
+The branch also picks the API server that APK, IPA, and OTA builds bake in as `EXPO_PUBLIC_API_URL`. The `main` branch of `progress-graph-web` deploys `https://progress-graph.vercel.app`, and its `staging` branch deploys `https://progress-graph-staging.vercel.app`. To build against another server, run the workflow by hand and set `api_url`. A server URL saved in the app under **Profile → Server URL** still wins over the built-in default.
+
+Ship an API change to the web repo's `staging` before the Staging app depends on it, and to its `main` before the Production app does.
+
 Three layers keep the channels apart, so neither app can install the other's APK:
 
 1. **Android OS**: The package IDs differ. Android treats the two apps as separate installs and refuses to install one over the other.
-2. **Backend** (`apps/web/src/lib/app-release.ts`): `/api/app/latest?channel=…` returns Production only from non-pre-releases without the `android-staging-` tag. It returns Staging only from pre-releases with that tag. It also picks only APK assets of the requested channel. A missing `channel` means `production`, so older installs keep working.
+2. **Backend** (`src/lib/app-release.ts` in `progress-graph-web`): `/api/app/latest?channel=…` returns Production only from non-pre-releases without the `android-staging-` tag. It returns Staging only from pre-releases with that tag. It also picks only APK assets of the requested channel. A missing `channel` means `production`, so older installs keep working.
 3. **Client** (`apps/mobile/src/lib/updateChannel.ts`): The app offers an update only when the response's `channel`, `packageName`, tag prefix, and APK file name all match its own build. Staging also requires an explicit `channel: "staging"`, so a server that ignores `?channel=` can never push a Production APK to Staging.
 
 ---
@@ -130,30 +122,25 @@ Three layers keep the channels apart, so neither app can install the other's APK
 
 ### Prerequisites
 - Node.js `>= 22` and `pnpm >= 10`
-- A PostgreSQL database (e.g. [Neon](https://neon.tech))
 
-### Setup
+### Run the app
 ```bash
 pnpm install
-cp apps/web/.env.example apps/web/.env.local
-# Fill DATABASE_URL and AUTH_SECRET (plus optional GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)
-pnpm --filter @progress-graph/web exec drizzle-kit push
-pnpm dev:web
+pnpm dev:mobile
 ```
 
-### Verification & Regression Suite
+The app uses `https://progress-graph.vercel.app` unless you set `EXPO_PUBLIC_API_URL`. To run the API locally, see [`progress-graph-web`](https://github.com/sanjaya999/progress-graph-web).
+
+### Verification
 ```bash
 pnpm lint
-pnpm --filter @progress-graph/core test
-pnpm --filter @progress-graph/web test
 pnpm --filter @progress-graph/core typecheck
-pnpm --filter @progress-graph/web typecheck
+pnpm --filter @progress-graph/core test
 pnpm --filter @progress-graph/mobile typecheck
-pnpm --filter @progress-graph/web build
-node scripts/regression-e2e.mjs
+pnpm --filter @progress-graph/mobile test
 ```
 
-`pnpm lint` runs ESLint 9 (flat config in `eslint.config.mjs`) across `packages/core`, `apps/web`, and `apps/mobile` with `--max-warnings 0`, so any warning fails. `Web CI`, `Android CI`, and `iOS CI` run the same lint. The mobile config bans `Animated.timing` so a 60fps animation can't slip back in.
+`pnpm lint` runs ESLint 9 (flat config in `eslint.config.mjs`) across `packages/core` and `apps/mobile` with `--max-warnings 0`, so any warning fails. `Android CI` and `iOS CI` run the same lint on `main` and `staging`. The mobile config bans `Animated.timing` so a 60fps animation can't slip back in.
 
 ---
 

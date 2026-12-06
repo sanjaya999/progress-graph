@@ -20,6 +20,18 @@ export function useAssistantChat(initialId: string | undefined) {
   const [loading, setLoading] = useState(Boolean(initialId));
   const abort = useRef<AbortController | null>(null);
 
+  // Streamed text arrives in many small pieces; it is drawn at most once per frame.
+  const buffered = useRef('');
+  const frame = useRef<number | null>(null);
+  const flushText = useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    if (!buffered.current) return;
+    const text = buffered.current;
+    buffered.current = '';
+    dispatch({ type: 'delta', text });
+  }, []);
+
   // Mounted once per conversation: the screen keys this hook's owner by conversation.
   useEffect(() => {
     if (!initialId) return;
@@ -33,7 +45,10 @@ export function useAssistantChat(initialId: string | undefined) {
     };
   }, [initialId]);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => () => {
+    abort.current?.abort();
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+  }, []);
 
   const stream = useCallback(async (run: (id: string, onEvent: (event: AssistantStreamEvent) => void, signal: AbortSignal) => Promise<void>, id: string) => {
     const controller = new AbortController();
@@ -42,6 +57,13 @@ export function useAssistantChat(initialId: string | undefined) {
     let applied = false;
     try {
       await run(id, (event) => {
+        if (controller.signal.aborted) return;
+        if (event.type === 'delta') {
+          buffered.current += event.text;
+          frame.current ??= requestAnimationFrame(flushText);
+          return;
+        }
+        flushText();
         if (event.type === 'actions' && event.actions.some((action) => action.status === 'applied')) applied = true;
         if (event.type === 'actions' && event.actions.some((action) => action.status === 'pending')) haptics.tap();
         dispatch(event);
@@ -49,16 +71,20 @@ export function useAssistantChat(initialId: string | undefined) {
     } catch (error) {
       if (!controller.signal.aborted) dispatch({ type: 'failed', message: errorMessage(error) });
     } finally {
-      if (!controller.signal.aborted) dispatch({ type: 'done' });
+      flushText();
+      if (abort.current === controller) abort.current = null;
+      dispatch({ type: 'done' });
     }
     if (applied) {
       haptics.success();
       refreshWidgets();
       syncReminders().catch(() => {});
     }
-  }, []);
+  }, [flushText]);
 
   const send = useCallback(async (text: string) => {
+    // On screen before any network call, so sending feels instant.
+    dispatch({ type: 'local', text, at: new Date().toISOString() });
     let id = conversationId;
     if (!id) {
       dispatch({ type: 'start' });
@@ -80,5 +106,14 @@ export function useAssistantChat(initialId: string | undefined) {
     return stream((target, onEvent, signal) => api.assistant.resolve(target, decisions, onEvent, signal), conversationId);
   }, [conversationId, stream]);
 
-  return { conversationId, state, loading, send, resolve };
+  /** Stops the reply on screen. What the server already stored shows when the chat is reopened. */
+  const stop = useCallback(() => {
+    if (!abort.current) return;
+    abort.current.abort();
+    flushText();
+    dispatch({ type: 'stopped', at: new Date().toISOString() });
+    haptics.tap();
+  }, [flushText]);
+
+  return { conversationId, state, loading, send, resolve, stop };
 }

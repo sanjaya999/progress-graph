@@ -1,4 +1,4 @@
-/** Typed client for every endpoint in apps/web/src/app/api. */
+/** Typed client for every endpoint in `src/app/api` of sanjaya999/progress-graph-web. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clientContext, NdjsonParser } from '@progress-graph/core';
 import { fetch as streamingFetch } from 'expo/fetch';
