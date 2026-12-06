@@ -28,9 +28,46 @@ export const assistantConnectionTestSchema = z.strictObject({
   apiKey: apiKeySchema.optional(),
 });
 
+/** Photo formats a message may carry. The phone sends JPEG; the others are accepted for other clients. */
+export const ASSISTANT_IMAGE_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const ASSISTANT_MAX_IMAGES = 2;
+/** Decoded bytes per photo. Two of them plus the text stay under Vercel's 4.5 MB request body limit. */
+export const ASSISTANT_MAX_IMAGE_BYTES = 1_500_000;
+
+export type AssistantImageMediaType = typeof ASSISTANT_IMAGE_MEDIA_TYPES[number];
+
+/** How each format's file signature starts once base64-encoded. */
+const BASE64_SIGNATURE: Record<AssistantImageMediaType, string> = {
+  'image/jpeg': '/9j/',
+  'image/png': 'iVBORw0KGgo',
+  'image/webp': 'UklGR',
+};
+
+/** Decoded size of a base64 string. */
+export function base64Bytes(data: string) {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return (data.length / 4) * 3 - padding;
+}
+
+export const assistantImageSchema = z.strictObject({
+  mediaType: z.enum(ASSISTANT_IMAGE_MEDIA_TYPES),
+  data: z.string()
+    .max(Math.ceil(ASSISTANT_MAX_IMAGE_BYTES / 3) * 4, 'Photos must be 1.5 MB or smaller')
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Photo data must be base64')
+    .refine((data) => data.length % 4 === 0, 'Photo data must be base64')
+    .refine((data) => base64Bytes(data) <= ASSISTANT_MAX_IMAGE_BYTES, 'Photos must be 1.5 MB or smaller'),
+}).refine(({ mediaType, data }) => data.startsWith(BASE64_SIGNATURE[mediaType]), {
+  path: ['data'],
+  message: 'Photo data does not match its media type',
+});
+
 export const sendAssistantMessageSchema = z.strictObject({
-  text: z.string().trim().min(1).max(4_000),
+  text: z.string().trim().max(4_000),
   context: assistantClientContextSchema,
+  images: z.array(assistantImageSchema).max(ASSISTANT_MAX_IMAGES, `Attach at most ${ASSISTANT_MAX_IMAGES} photos`).optional(),
+}).refine(({ text, images }) => text.length > 0 || Boolean(images?.length), {
+  path: ['text'],
+  message: 'Write a message or attach a photo',
 });
 
 /** The client sends decisions only. Confirmed actions run with the arguments the server stored. */
@@ -44,6 +81,8 @@ export const resolveAssistantActionsSchema = z.strictObject({
 export type AssistantClientContext = z.infer<typeof assistantClientContextSchema>;
 export type AssistantSettingsInput = z.infer<typeof assistantSettingsInputSchema>;
 export type AssistantDecision = z.infer<typeof resolveAssistantActionsSchema>['decisions'][number];
+export type AssistantImageInput = z.infer<typeof assistantImageSchema>;
+export type SendAssistantMessage = z.infer<typeof sendAssistantMessageSchema>;
 
 export interface AssistantUsageTotals {
   promptTokens: number;
@@ -94,6 +133,16 @@ export interface AssistantMessage {
   createdAt: string;
   /** Tool calls this assistant message made, in call order. */
   actions: AssistantAction[];
+  /** Photos the person attached. Absent on messages without photos and from servers before photo support. */
+  images?: AssistantImage[];
+}
+
+export interface AssistantImage {
+  /**
+   * A root-relative API path (`/api/assistant/...`) that serves the stored photo to its owner,
+   * or a local `file:` or `data:` URI while the message is still being sent.
+   */
+  url: string;
 }
 
 export interface AssistantConversationDetail {

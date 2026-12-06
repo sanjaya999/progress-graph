@@ -3,6 +3,7 @@ import type {
   AssistantAction,
   AssistantClientContext,
   AssistantConversationDetail,
+  AssistantImage,
   AssistantMessage,
   AssistantStreamEvent,
 } from './assistant';
@@ -68,7 +69,7 @@ export type ChatEvent =
   | { type: 'start' }
   | { type: 'failed'; message: string }
   /** The person's message, shown at once while the server stores it. */
-  | { type: 'local'; text: string; at: string }
+  | { type: 'local'; text: string; at: string; images?: AssistantImage[] }
   /** The person stopped the reply: what streamed so far stays on screen. */
   | { type: 'stopped'; at: string };
 
@@ -111,16 +112,26 @@ export function chatReducer(state: ChatState, event: ChatEvent): ChatState {
         error: null,
         messages: [
           ...state.messages,
-          { seq: -(state.messages.filter(isLocal).length + 1), role: 'user', text: event.text, createdAt: event.at, actions: [] },
+          {
+            seq: -(state.messages.filter(isLocal).length + 1),
+            role: 'user',
+            text: event.text,
+            createdAt: event.at,
+            actions: [],
+            ...(event.images?.length ? { images: event.images } : {}),
+          },
         ],
       };
     case 'user': {
-      // The server's copy replaces the local one with the same text; an unsent one stays.
-      const local = state.messages.findIndex(
-        (message) => isLocal(message) && message.role === 'user' && message.text.trim() === event.message.text.trim(),
-      );
-      const messages = local === -1 ? state.messages : state.messages.filter((_, index) => index !== local);
-      return { ...state, messages: upsertMessage(messages, event.message) };
+      // The server's copy replaces the local one with the same text and photo count; an unsent one stays.
+      const photos = (message: AssistantMessage) => message.images?.length ?? 0;
+      const local = state.messages.findIndex((message) => isLocal(message) && message.role === 'user'
+        && message.text.trim() === event.message.text.trim() && photos(message) === photos(event.message));
+      if (local === -1) return { ...state, messages: upsertMessage(state.messages, event.message) };
+      // The photos already on screen stay, so they don't load again from the server.
+      const { images } = state.messages[local];
+      const stored = images ? { ...event.message, images } : event.message;
+      return { ...state, messages: upsertMessage(state.messages.filter((_, index) => index !== local), stored) };
     }
     case 'stopped':
       return state.draft.trim()

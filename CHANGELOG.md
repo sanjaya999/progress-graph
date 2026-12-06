@@ -3,6 +3,15 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [Unreleased]
+### Added
+- **Photos in the assistant chat (Android & iOS)**: The photo button left of the message box opens **Photo library** or **Camera**. Attach up to 2 photos, such as a meal or a nutrition label, and send them with or without text. Each photo is resized so its longest side is at most 1280 px and re-encoded as JPEG at quality 0.7, which also drops EXIF data such as location. Photos wait as thumbnails above the box, each with a remove button, and show in your message once sent. For a meal, the assistant estimates portions and proposes `log_food` changes for you to confirm. Needs the matching `progress-graph-web` server.
+- `expo-image-picker` and `expo-image-manipulator`. The app asks for camera access only when you first take a photo, and never for the microphone.
+
+### Changed
+- **`runtimeVersion` 1.1.9**: New native modules need a new APK. Over-the-air updates for 1.1.9 do not reach APKs built with 1.1.8.
+- `packages/core`: new `assistantImageSchema`, `ASSISTANT_MAX_IMAGES`, `ASSISTANT_MAX_IMAGE_BYTES` and `AssistantImage`, an optional `images` field on `AssistantMessage` and on the send-message body, and photo support in the chat reducer's `local` event. The web repo has the same change.
+
 ## [1.3.1] - 2026-12-06
 ### Fixed
 - **No dark flash when closing drawers (Android)**: Closing Reminders, Profile, Chat history or a bottom sheet, especially with the back gesture, could flash the dim backdrop at full strength for one frame. On React Native 0.76's renderer, an animated view that re-renders resets its opacity to 1 until the next frame. The backdrop and the sliding sheet no longer re-render while closing, and update checks no longer re-render the whole app. Touches that start within 48 dp of either screen edge (the back-gesture zone) no longer grab the drawer's swipe-down handle.

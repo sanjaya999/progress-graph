@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clientContext, NdjsonParser } from '@progress-graph/core';
 import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
+import type { ImageURISource } from 'react-native';
 
 import type {
   AnalyticsRange,
@@ -10,6 +11,7 @@ import type {
   AssistantConversation,
   AssistantConversationDetail,
   AssistantDecision,
+  AssistantImageInput,
   AssistantSettings,
   AssistantSettingsInput,
   AssistantStreamEvent,
@@ -327,6 +329,13 @@ export function getToken(): Promise<string | null> {
   // A restored backup can leave a value the device key cannot decrypt.
   token ??= SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
   return token;
+}
+
+/** Where to load a chat photo from: a local URI as it is, a server path with the session's token. */
+export async function photoSource(url: string): Promise<ImageURISource> {
+  if (!url.startsWith('/')) return { uri: url };
+  const [baseUrl, bearer] = await Promise.all([getApiUrl(), getToken()]);
+  return { uri: `${baseUrl}${url}`, ...(bearer ? { headers: { Authorization: `Bearer ${bearer}` } } : {}) };
 }
 
 export function setToken(value: string): Promise<void> {
@@ -695,10 +704,15 @@ export const api = {
       request<AssistantConversationDetail>(`/api/assistant/conversations/${id(conversationId)}`),
     removeConversation: (conversationId: string) =>
       request<{ ok: true }>(`/api/assistant/conversations/${id(conversationId)}`, { method: 'DELETE' }),
-    send: (conversationId: string, text: string, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+    send: (
+      conversationId: string,
+      { text, images }: { text: string; images: AssistantImageInput[] },
+      onEvent: (event: AssistantStreamEvent) => void,
+      signal?: AbortSignal,
+    ) =>
       streamEvents(
         `/api/assistant/conversations/${id(conversationId)}/messages`,
-        { text, context: clientContext() },
+        { text, context: clientContext(), ...(images.length ? { images } : {}) },
         onEvent,
         signal,
       ),
