@@ -1,21 +1,30 @@
 /** Pieces of the Assistant screen: messages, action captions, confirmation cards and the composer. */
-import { plainText } from '@progress-graph/core';
-import type { AssistantAction, AssistantDecision, AssistantMessage } from '@progress-graph/core';
-import { ArrowUp, Check, CircleAlert, X } from 'lucide-react-native';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { chatBlocks } from '@progress-graph/core';
+import type { AssistantAction, AssistantDecision, AssistantMessage, ChatSpan } from '@progress-graph/core';
+import { ArrowUp, Check, CircleAlert, Square, X } from 'lucide-react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import type { TextStyle } from 'react-native';
 
-import { Button, Pill, Row, T } from '../../components/ui';
+import { Button, Row, T } from '../../components/ui';
 import { haptics } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
-import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
+import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
 
 export const SUGGESTIONS = [
-  'How am I doing this week?',
-  'Mark today’s goals done',
-  'Log 500 ml of water',
-  'Plan my workout week',
+  { title: 'How am I doing', detail: 'this week?', prompt: 'How am I doing this week?' },
+  { title: 'Mark today’s goals', detail: 'as done', prompt: 'Mark today’s goals done' },
+  { title: 'Log water', detail: '500 ml', prompt: 'Log 500 ml of water' },
+  { title: 'Plan my workouts', detail: 'for the week', prompt: 'Plan my workout week' },
 ] as const;
+
+/**
+ * Reply text. `simple` line breaking fills each line before wrapping; Android's
+ * default balances line lengths, which leaves short, ragged lines.
+ */
+const READING: TextStyle = { fontSize: 16, lineHeight: 25 };
+const BREAKS = { textBreakStrategy: 'simple', android_hyphenationFrequency: 'none' } as const;
+const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 const CAPTION: Record<AssistantAction['status'], string> = {
   pending: 'Waiting for you',
@@ -56,43 +65,140 @@ export function ActivityCaptions({ captions }: { captions: string[] }) {
   ));
 }
 
-export function MessageItem({ message }: { message: AssistantMessage }) {
-  const { surfaces } = useTheme();
+function Spans({ spans }: { spans: ChatSpan[] }) {
+  const { colors, surfaces } = useTheme();
+  return spans.map((span, index) => (
+    <Text
+      key={index}
+      style={[
+        span.bold && { fontWeight: '700' },
+        span.italic && { fontStyle: 'italic' },
+        span.code && { fontFamily: MONO, fontSize: 14, backgroundColor: surfaces.sunken, color: colors.ink },
+      ]}
+    >
+      {span.text}
+    </Text>
+  ));
+}
+
+/** A reply rendered from its Markdown: paragraphs, headings, lists and code. */
+export const ReplyText = memo(function ReplyText({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const { colors, surfaces } = useTheme();
+  const blocks = useMemo(() => chatBlocks(text, { streaming }), [text, streaming]);
+  const body: TextStyle = { ...READING, color: colors.ink };
+  return (
+    <View style={{ gap: SPACE.md }}>
+      {blocks.map((block, index) => {
+        if (block.type === 'code') {
+          return (
+            <View key={index} style={{ backgroundColor: surfaces.sunken, borderRadius: RADIUS.md, padding: SPACE.md }}>
+              <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.ink }}>
+                {block.text}
+              </Text>
+            </View>
+          );
+        }
+        if (block.type === 'heading') {
+          return (
+            <Text key={index} selectable {...BREAKS} style={{ ...body, fontSize: 17, fontWeight: '700', marginTop: index ? SPACE.xs : 0 }}>
+              <Spans spans={block.spans} />
+            </Text>
+          );
+        }
+        if (block.type === 'bullet' || block.type === 'ordered') {
+          // A hanging indent: wrapped lines line up under the text, not the marker.
+          return (
+            <View key={index} style={{ flexDirection: 'row', paddingLeft: block.depth * SPACE.lg, marginTop: -SPACE.xs }}>
+              <Text style={{ ...body, width: block.type === 'ordered' ? 26 : 18, color: colors.ink2 }}>
+                {block.type === 'ordered' ? block.marker : '•'}
+              </Text>
+              <Text selectable {...BREAKS} style={{ ...body, flex: 1 }}>
+                <Spans spans={block.spans} />
+              </Text>
+            </View>
+          );
+        }
+        return (
+          <Text key={index} selectable {...BREAKS} style={body}>
+            <Spans spans={block.spans} />
+          </Text>
+        );
+      })}
+    </View>
+  );
+});
+
+/** Memoized so a streaming reply re-renders only itself, not the whole history. */
+export const MessageItem = memo(function MessageItem({ message }: { message: AssistantMessage }) {
+  const { colors, surfaces } = useTheme();
   if (message.role === 'user') {
     return (
-      <View style={{ alignItems: 'flex-end', paddingLeft: 48 }}>
-        <View style={{ backgroundColor: surfaces.sunken, borderRadius: RADIUS.lg, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md }}>
-          <T selectable>{message.text}</T>
+      <View style={{ alignItems: 'flex-end', paddingLeft: 56 }}>
+        <View
+          style={{
+            backgroundColor: surfaces.sunken,
+            borderRadius: RADIUS.sheet,
+            paddingHorizontal: SPACE.lg,
+            paddingVertical: SPACE.sm + 2,
+            opacity: message.seq < 0 ? 0.75 : 1,
+          }}
+        >
+          <Text selectable {...BREAKS} style={{ ...READING, color: colors.ink }}>
+            {message.text}
+          </Text>
         </View>
       </View>
     );
   }
   const captions = message.actions.filter((action) => action.status !== 'pending');
-  const text = plainText(message.text);
-  if (!text && captions.length === 0) return null;
+  if (!message.text.trim() && captions.length === 0) return null;
   return (
-    <View style={{ gap: SPACE.sm, paddingRight: SPACE.xxl }}>
+    <View style={{ gap: SPACE.sm }}>
       {captions.length ? (
         <View style={{ gap: SPACE.xs }}>
           {captions.map((action) => <ActionCaption key={action.toolCallId} action={action} />)}
         </View>
       ) : null}
-      {text ? <T selectable style={{ fontSize: 16, lineHeight: 23 }}>{text}</T> : null}
+      {message.text.trim() ? <ReplyText text={message.text} /> : null}
     </View>
+  );
+});
+
+/** A softly pulsing dot while the model thinks. Springs, not timing, so it steps at the display's refresh rate. */
+function ThinkingDot() {
+  const { colors } = useTheme();
+  const pulse = useRef(new Animated.Value(0.35)).current;
+  useEffect(() => {
+    const spring = (toValue: number) => Animated.spring(pulse, { toValue, useNativeDriver: true, speed: 2, bounciness: 0 });
+    const loop = Animated.loop(Animated.sequence([spring(1), spring(0.35)]));
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+  return (
+    <Animated.View
+      style={{
+        width: 12,
+        height: 12,
+        borderRadius: RADIUS.pill,
+        backgroundColor: colors.ink,
+        opacity: pulse,
+        transform: [{ scale: pulse }],
+      }}
+    />
   );
 }
 
-/** Reply text as it streams in, with a spinner until the first words arrive. */
+/** Reply text as it streams in, with a thinking dot until the first words arrive. */
 export function StreamingReply({ draft, captions }: { draft: string; captions: string[] }) {
-  const { colors } = useTheme();
-  const text = plainText(draft);
   return (
-    <View style={{ gap: SPACE.sm, paddingRight: SPACE.xxl }}>
+    <View style={{ gap: SPACE.sm }}>
       <ActivityCaptions captions={captions} />
-      {text ? (
-        <T style={{ fontSize: 16, lineHeight: 23 }}>{text}</T>
+      {draft.trim() ? (
+        <ReplyText text={draft} streaming />
       ) : (
-        <ActivityIndicator size="small" color={colors.ink2} style={{ alignSelf: 'flex-start' }} />
+        <View style={{ height: 25, justifyContent: 'center' }}>
+          <ThinkingDot />
+        </View>
       )}
     </View>
   );
@@ -191,41 +297,76 @@ export function ConfirmationCard({
   );
 }
 
+/** Starter prompts as two-line tiles above the composer. */
 export function Suggestions({ onPick }: { onPick: (text: string) => void }) {
+  const { surfaces } = useTheme();
   return (
-    <Row style={{ flexWrap: 'wrap', gap: SPACE.sm, justifyContent: 'center' }}>
-      {SUGGESTIONS.map((text) => (
-        <Pill key={text} label={text} selected={false} onPress={() => onPick(text)} />
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm }}>
+      {SUGGESTIONS.map((item) => (
+        <Pressable
+          key={item.prompt}
+          accessibilityRole="button"
+          accessibilityLabel={item.prompt}
+          onPress={() => onPick(item.prompt)}
+          style={({ pressed }) => ({
+            flexBasis: '48%',
+            flexGrow: 1,
+            borderRadius: RADIUS.lg,
+            backgroundColor: surfaces.sunken,
+            paddingHorizontal: SPACE.md + 2,
+            paddingVertical: SPACE.md,
+            transform: [{ scale: pressed ? 0.98 : 1 }],
+          })}
+        >
+          <T variant="strong" numberOfLines={1}>
+            {item.title}
+          </T>
+          <T variant="label" numberOfLines={1}>
+            {item.detail}
+          </T>
+        </Pressable>
       ))}
-    </Row>
+    </View>
   );
 }
 
+/**
+ * The message box. You can type while a reply streams; the button then stops
+ * the reply, and sends once it is done.
+ */
 export function Composer({
   value,
   onChange,
   onSend,
-  disabled,
+  onStop,
+  streaming,
+  locked,
   placeholder,
 }: {
   value: string;
   onChange: (text: string) => void;
   onSend: () => void;
-  disabled: boolean;
+  onStop: () => void;
+  /** A reply is streaming: the button stops it. */
+  streaming: boolean;
+  /** Waiting on a confirmation card: nothing can be sent. */
+  locked: boolean;
   placeholder: string;
 }) {
   const { colors, surfaces, mode } = useTheme();
-  const canSend = !disabled && value.trim().length > 0;
+  const canSend = !streaming && !locked && value.trim().length > 0;
+  const active = streaming || canSend;
   return (
-    <Row
+    <View
       style={{
-        gap: SPACE.sm,
+        flexDirection: 'row',
         alignItems: 'flex-end',
-        marginHorizontal: GUTTER,
-        paddingLeft: SPACE.lg,
-        paddingRight: SPACE.xs,
-        paddingVertical: SPACE.xs,
-        borderRadius: RADIUS.lg,
+        marginHorizontal: GUTTER - SPACE.xs,
+        paddingLeft: SPACE.lg + 2,
+        paddingRight: SPACE.xs + 2,
+        paddingVertical: SPACE.xs + 2,
+        minHeight: 52,
+        borderRadius: RADIUS.sheet,
         backgroundColor: surfaces.sunken,
       }}
     >
@@ -233,7 +374,7 @@ export function Composer({
         accessibilityLabel="Message"
         value={value}
         onChangeText={onChange}
-        editable={!disabled}
+        editable={!locked}
         placeholder={placeholder}
         placeholderTextColor={colors.ink3}
         selectionColor={mode === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(17,17,17,0.18)'}
@@ -241,28 +382,33 @@ export function Composer({
         keyboardAppearance={mode}
         multiline
         maxLength={4000}
-        style={{ flex: 1, color: colors.ink, fontSize: 16, maxHeight: 140, paddingVertical: SPACE.sm + 2 }}
+        textAlignVertical="center"
+        style={{ flex: 1, color: colors.ink, fontSize: 16, lineHeight: 22, maxHeight: 150, paddingTop: 9, paddingBottom: 9 }}
       />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Send"
-        accessibilityState={{ disabled: !canSend }}
-        disabled={!canSend}
-        onPress={onSend}
-        hitSlop={6}
+        accessibilityLabel={streaming ? 'Stop reply' : 'Send'}
+        accessibilityState={{ disabled: !active }}
+        disabled={!active}
+        onPress={streaming ? onStop : onSend}
+        hitSlop={8}
         style={({ pressed }) => ({
-          width: CONTROL.iconButton,
-          height: CONTROL.iconButton,
+          width: 40,
+          height: 40,
+          marginLeft: SPACE.sm,
           borderRadius: RADIUS.pill,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: surfaces.primary,
-          opacity: canSend ? (pressed ? 0.7 : 1) : 0.3,
-          transform: [{ scale: pressed ? 0.94 : 1 }],
+          backgroundColor: active ? surfaces.primary : colors.hairline,
+          transform: [{ scale: pressed ? 0.92 : 1 }],
         })}
       >
-        <ArrowUp size={20} color={colors.onPrimary} strokeWidth={2.4} />
+        {streaming ? (
+          <Square size={14} color={colors.onPrimary} fill={colors.onPrimary} strokeWidth={0} />
+        ) : (
+          <ArrowUp size={20} color={active ? colors.onPrimary : colors.ink3} strokeWidth={2.6} />
+        )}
       </Pressable>
-    </Row>
+    </View>
   );
 }

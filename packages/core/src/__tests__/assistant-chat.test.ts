@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AssistantAction, AssistantMessage } from '../assistant';
-import { cacheRateLabel, chatReducer, clientContext, EMPTY_CHAT, NdjsonParser, plainText } from '../assistant-chat';
+import { cacheRateLabel, chatBlocks, chatReducer, chatSpans, clientContext, EMPTY_CHAT, NdjsonParser, plainText } from '../assistant-chat';
 import type { ChatEvent, ChatState } from '../assistant-chat';
 
 const message = (seq: number, role: 'user' | 'assistant', text: string, actions: AssistantAction[] = []): AssistantMessage =>
@@ -76,4 +76,46 @@ test('markdown slips render as plain text', () => {
 test('cache rate reads as a percentage', () => {
   expect(cacheRateLabel(null)).toBe('No replies yet');
   expect(cacheRateLabel(0.8534)).toBe('85% of prompt tokens from cache');
+});
+
+test('the person\'s message shows at once and the stored copy replaces it', () => {
+  const sent = run([{ type: 'local', text: 'How am I doing?', at: '2026-12-05T09:30:00.000Z' }, { type: 'start' }]);
+  expect(sent.messages).toEqual([{ ...message(-1, 'user', 'How am I doing?'), createdAt: '2026-12-05T09:30:00.000Z' }]);
+  const stored = run([{ type: 'user', message: message(4, 'user', 'How am I doing?') }], sent);
+  expect(stored.messages.map((m) => m.seq)).toEqual([4]);
+});
+
+test('a failed send keeps the local message on screen with the error', () => {
+  const state = run([{ type: 'local', text: 'Hi', at: 'now' }, { type: 'start' }, { type: 'failed', message: 'Offline' }, { type: 'done' }]);
+  expect(state.messages.map((m) => m.text)).toEqual(['Hi']);
+  expect(state.error).toBe('Offline');
+});
+
+test('replies split into paragraphs, lists and headings with inline styles', () => {
+  const blocks = chatBlocks('## This week\nMomentum is **75**,\nup from 70.\n\n- Speaking: *done*\n  - weight `10`\n2. Writing [notes](https://x.example)\n\n```\nraw *text*\n```');
+  expect(blocks).toEqual([
+    { type: 'heading', spans: [{ text: 'This week' }] },
+    { type: 'paragraph', spans: [{ text: 'Momentum is ' }, { text: '75', bold: true }, { text: ', up from 70.' }] },
+    { type: 'bullet', depth: 0, spans: [{ text: 'Speaking: ' }, { text: 'done', italic: true }] },
+    { type: 'bullet', depth: 1, spans: [{ text: 'weight ' }, { text: '10', code: true }] },
+    { type: 'ordered', depth: 0, marker: '2.', spans: [{ text: 'Writing ' }, { text: 'notes' }] },
+    { type: 'code', text: 'raw *text*' },
+  ]);
+});
+
+test('plain replies stay one paragraph, and literal stars in math are kept', () => {
+  expect(chatBlocks('You logged 3 * 500 ml today.')).toEqual([{ type: 'paragraph', spans: [{ text: 'You logged 3 * 500 ml today.' }] }]);
+  expect(chatSpans('a ** b')).toEqual([{ text: 'a ** b' }]);
+});
+
+test('while streaming, a half-written bold mark is hidden until it closes', () => {
+  expect(chatBlocks('Your index is **7', { streaming: true })).toEqual([{ type: 'paragraph', spans: [{ text: 'Your index is 7' }] }]);
+  expect(chatBlocks('Your index is **75**', { streaming: true })[0]).toEqual({ type: 'paragraph', spans: [{ text: 'Your index is ' }, { text: '75', bold: true }] });
+});
+
+test('stopping keeps the words that already streamed, and the next send keeps them too', () => {
+  const stopped = run([{ type: 'local', text: 'Hi', at: 'a' }, { type: 'start' }, { type: 'delta', text: 'Hello the' }, { type: 'stopped', at: 'b' }, { type: 'done' }]);
+  expect(stopped.messages.map((m) => [m.role, m.text])).toEqual([['user', 'Hi'], ['assistant', 'Hello the']]);
+  const next = run([{ type: 'local', text: 'Again', at: 'c' }, { type: 'user', message: message(7, 'user', 'Again') }], stopped);
+  expect(next.messages.map((m) => [m.role, m.text])).toEqual([['user', 'Hi'], ['assistant', 'Hello the'], ['user', 'Again']]);
 });
