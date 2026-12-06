@@ -5,11 +5,13 @@ import type { DraftBlock, DraftSet, WorkoutDraft } from '../../features/gym/draf
 import {
   IDLE_CLOCK,
   formatClock,
+  liveLines,
   liveState,
   nextSet,
   nextText,
   parseRestSeconds,
   restLeft,
+  restStart,
   savedDuration,
   stepClock,
 } from '../../features/gym/workoutClock.ts';
@@ -83,19 +85,74 @@ describe('workout clock', () => {
     assert.equal(restLeft(skipped, T0 + 20_000), 0);
   });
 
-  test('takes the notification’s +15 s or Skip for the same rest', () => {
+  test('a rest starts when its countdown began, through +15 s, −15 s and skip', () => {
     const resting = tick(IDLE_CLOCK, 'a', T0);
-    const extended = stepClock(resting, { type: 'synced', rest: { setKey: 'a', endsAt: T0 + REST + 15_000 } });
+    assert.equal(restStart(resting.rest!), T0);
+    const moved = stepClock(stepClock(resting, { type: 'adjust', byMs: 15_000, at: T0 + 5_000 }), {
+      type: 'skip',
+      at: T0 + 20_000,
+    });
+    assert.equal(restStart(moved.rest!), T0);
+  });
+
+  test('takes the notification’s +15 s or Stop for the same rest', () => {
+    const resting = tick(IDLE_CLOCK, 'a', T0);
+    const extended = stepClock(resting, {
+      type: 'synced',
+      rest: { setKey: 'a', startedAt: T0, endsAt: T0 + REST + 15_000 },
+    });
     assert.equal(restLeft(extended, T0), REST + 15_000);
-    const skipped = stepClock(resting, { type: 'synced', rest: { setKey: 'a', endsAt: T0 + 30_000 } });
-    assert.equal(restLeft(skipped, T0 + 30_000), 0);
+    const stopped = stepClock(resting, { type: 'synced', rest: { setKey: 'a', startedAt: T0, endsAt: T0 + 30_000 } });
+    assert.equal(restLeft(stopped, T0 + 30_000), 0);
   });
 
   test('keeps a newer rest the notification has not seen yet', () => {
     const resting = tick(tick(IDLE_CLOCK, 'a', T0), 'b', T0 + 60_000);
-    const stale = { setKey: 'a', endsAt: T0 + 1_000 };
+    const stale = { setKey: 'a', startedAt: T0, endsAt: T0 + 1_000 };
     assert.deepEqual(stepClock(resting, { type: 'synced', rest: stale }), resting);
     assert.deepEqual(stepClock(resting, { type: 'synced', rest: null }), resting);
+  });
+
+  test('takes a rest the notification’s Rest button started after the app’s last one', () => {
+    const over = tick(IDLE_CLOCK, 'a', T0);
+    const at = T0 + 5 * 60_000;
+    const fromNotification = { setKey: 'notification', startedAt: at, endsAt: at + 120_000 };
+    const clock = stepClock(over, { type: 'synced', rest: fromNotification });
+    assert.deepEqual(clock, { startedAt: T0, rest: { setKey: 'notification', endsAt: at + 120_000, totalMs: 120_000 } });
+    assert.equal(restLeft(clock, at + 20_000), 100_000);
+    // Ticking a set afterwards replaces it, and the notification’s copy no longer wins.
+    const ticked = tick(clock, 'b', at + 30_000);
+    assert.deepEqual(stepClock(ticked, { type: 'synced', rest: fromNotification }), ticked);
+  });
+
+  test('a rest from the notification before any set starts the workout clock', () => {
+    const fromNotification = { setKey: 'notification', startedAt: T0, endsAt: T0 + REST };
+    const clock = stepClock(IDLE_CLOCK, { type: 'synced', rest: fromNotification });
+    assert.equal(clock.startedAt, T0);
+    assert.equal(restLeft(clock, T0), REST);
+  });
+
+  test('takes Reset as a newer rest of the full length from the moment it was pressed', () => {
+    const resting = tick(IDLE_CLOCK, 'a', T0);
+    const at = T0 + 70_000;
+    const reset = stepClock(resting, { type: 'synced', rest: { setKey: 'a', startedAt: at, endsAt: at + REST } });
+    assert.equal(restLeft(reset, at), REST);
+    assert.equal(reset.rest?.totalMs, REST);
+    assert.equal(reset.startedAt, T0);
+  });
+
+  test('a later Stop of a rest from the notification matches it', () => {
+    const at = T0 + 60_000;
+    const started = stepClock(tick(IDLE_CLOCK, 'a', T0), {
+      type: 'synced',
+      rest: { setKey: 'notification', startedAt: at, endsAt: at + REST },
+    });
+    const stopped = stepClock(started, {
+      type: 'synced',
+      rest: { setKey: 'notification', startedAt: at, endsAt: at + 10_000 },
+    });
+    assert.equal(restLeft(stopped, at + 10_000), 0);
+    assert.equal(restStart(stopped.rest!), at);
   });
 });
 
@@ -146,7 +203,7 @@ describe('next set', () => {
 
   test('is the next open set in the same exercise, numbered among working sets', () => {
     const next = nextSet(draft([bench, fly]), 'b2', {}, kgText);
-    assert.deepEqual(next, { exercise: 'Bench press', label: 'set 2', weight: '80', reps: '8' });
+    assert.deepEqual(next, { blockKey: 'bench', exercise: 'Bench press', label: 'set 2', weight: '80', reps: '8' });
     assert.equal(nextText(next, 'kg'), 'Next: Bench press · set 2 · 80 kg × 8');
   });
 
@@ -182,29 +239,82 @@ describe('live notification state', () => {
   const workout = draft([sets], { title: '  ' });
   const next = nextSet(workout, 'b2', {}, kgText);
 
-  test('stays hidden until a set is ticked', () => {
-    assert.equal(liveState(workout, IDLE_CLOCK, next, 'app://gym'), null);
+  test('stays hidden until the logger has an exercise', () => {
+    assert.equal(liveState(draft([]), IDLE_CLOCK, null, 'app://gym', REST), null);
   });
 
-  test('shows the rest, what is next and the alert text while resting', () => {
+  test('shows before the first tick, with no clock yet, so Rest is a tap away', () => {
+    const state = liveState(workout, IDLE_CLOCK, nextSet(workout, '', {}, kgText), 'app://gym', REST);
+    assert.equal(state?.startedAt, null);
+    assert.equal(state?.rest, null);
+    assert.equal(state?.restMs, REST);
+    assert.equal(state?.next.text, 'Next: Bench press · set 3 · 80 kg × 8');
+  });
+
+  test('shows the rest, what is next, the exercises and the alert text while resting', () => {
     const clock = tick(IDLE_CLOCK, 'b2', T0);
-    assert.deepEqual(liveState(workout, clock, next, 'app://gym'), {
+    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST), {
       title: 'Workout',
       startedAt: T0,
       summary: '2 sets done',
+      lines: ['▶ Bench press 2/3'],
       url: 'app://gym',
-      rest: {
-        setKey: 'b2',
-        endsAt: T0 + REST,
+      restMs: REST,
+      next: {
         text: 'Next: Bench press · set 3 · 80 kg × 8',
         alertTitle: 'Rest over: Bench press set 3',
         alertText: '80 kg × 8',
       },
+      rest: { setKey: 'b2', startedAt: T0, endsAt: T0 + REST },
+    });
+  });
+
+  test('sends a rest’s start unchanged after +15 s, so the notification matches it', () => {
+    const clock = stepClock(tick(IDLE_CLOCK, 'b2', T0), { type: 'adjust', byMs: 15_000, at: T0 + 1_000 });
+    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST)?.rest, {
+      setKey: 'b2',
+      startedAt: T0,
+      endsAt: T0 + REST + 15_000,
     });
   });
 
   test('has no rest once the rest is cancelled', () => {
     const clock = stepClock(tick(IDLE_CLOCK, 'b2', T0), { type: 'setUndone', setKey: 'b2' });
-    assert.equal(liveState(workout, clock, next, 'app://gym')?.rest, null);
+    assert.equal(liveState(workout, clock, next, 'app://gym', REST)?.rest, null);
+  });
+});
+
+describe('live exercise list', () => {
+  const done = (key: string) => set(key, { weight: '50', reps: '10', done: true });
+
+  test('lists each exercise in order with done and total sets, marking the next one', () => {
+    const workout = draft([
+      block('lat', 'Lat pulldown', [done('l1'), done('l2'), done('l3'), done('l4')]),
+      block('row', 'Seated cable row', [done('r1'), set('r2'), set('r3')]),
+      block('face', 'Face pull', [set('f1'), set('f2'), set('f3')]),
+    ]);
+    assert.deepEqual(liveLines(workout, nextSet(workout, 'r1', {}, kgText)?.blockKey ?? null), [
+      '✓ Lat pulldown 4/4',
+      '▶ Seated cable row 1/3',
+      '\u2003 Face pull 0/3',
+    ]);
+  });
+
+  test('marks nothing once every set is done', () => {
+    const workout = draft([block('lat', 'Lat pulldown', [done('l1')])]);
+    assert.deepEqual(liveLines(workout, nextSet(workout, 'l1', {}, kgText)?.blockKey ?? null), ['✓ Lat pulldown 1/1']);
+  });
+
+  test('folds a long list into seven lines around the current exercise and "+N more"', () => {
+    const blocks = Array.from({ length: 12 }, (_, i) => block(`e${i}`, `Exercise ${i}`, [set(`s${i}`)]));
+    const workout = draft(blocks);
+    const top = liveLines(workout, 'e0');
+    assert.equal(top.length, 8);
+    assert.equal(top[0], '▶ Exercise 0 0/1');
+    assert.equal(top[7], '+5 more');
+    const late = liveLines(workout, 'e10');
+    assert.ok(late.includes('▶ Exercise 10 0/1'));
+    assert.equal(late[0], '\u2003 Exercise 5 0/1');
+    assert.equal(late[7], '+5 more');
   });
 });

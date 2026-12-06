@@ -243,12 +243,6 @@ export function WorkoutLogger({
         return;
       }
       haptics.success();
-      // The first set starts the workout: the moment to ask for the notification that shows it.
-      if (current.clock.startedAt === null && Platform.OS === 'android') {
-        requestNotificationPermission()
-          .then((granted) => granted && liveRef.current.refresh())
-          .catch(() => {});
-      }
       changeSet(
         blockKey,
         setKey,
@@ -282,17 +276,25 @@ export function WorkoutLogger({
   const split = SPLITS.find((s) => s.value === draft?.title);
   const completed = draft ? doneCount(draft) : 0;
   const rest = draft?.clock.rest ?? null;
+  // After the latest rest's set, or from the top before any rest.
   const next = useMemo(
-    () => (draft && rest ? nextSet(draft, rest.setKey, previous, (kg) => weightNumber(kg, draft.unit)) : null),
+    () => (draft ? nextSet(draft, rest?.setKey ?? '', previous, (kg) => weightNumber(kg, draft.unit)) : null),
     [draft, rest, previous],
   );
   const live = useLiveWorkout(
-    draft ? liveState(draft, draft.clock, next, LIVE_URL) : undefined,
+    draft ? liveState(draft, draft.clock, next, LIVE_URL, restSeconds * 1000) : undefined,
     useCallback((native) => stepRest({ type: 'synced', rest: native }), [stepRest]),
   );
-  // toggleSet is memoized for the rows; it reaches the latest hook through this.
-  const liveRef = useRef(live);
-  liveRef.current = live;
+  const refreshLive = live.refresh;
+  const hasExercises = Boolean(draft?.blocks.length);
+
+  // The first exercise brings up the notification: the moment to ask for permission to show it.
+  useEffect(() => {
+    if (!hasExercises || Platform.OS !== 'android') return;
+    requestNotificationPermission()
+      .then((granted) => granted && refreshLive())
+      .catch(() => {});
+  }, [hasExercises, refreshLive]);
 
   const discard = () => {
     const continuing = Boolean(draft?.workoutId);
