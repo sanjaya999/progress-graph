@@ -237,6 +237,11 @@ export function WorkoutLogger({
         toast('Enter weight and reps first');
         return;
       }
+      if (!/^\d+$/.test(reps.trim())) {
+        haptics.error();
+        toast('Reps must be a whole number');
+        return;
+      }
       haptics.success();
       // The first set starts the workout: the moment to ask for the notification that shows it.
       if (current.clock.startedAt === null && Platform.OS === 'android') {

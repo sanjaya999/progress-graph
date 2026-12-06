@@ -120,7 +120,8 @@ export const SetRow = memo(function SetRow({
         keyboardType="number-pad"
         placeholder={previous ? String(previous.reps) : undefined}
         value={set.reps}
-        onChangeText={(reps) => onChange(blockKey, set.key, { reps })}
+        // Some keyboards show a decimal point even on the number pad; reps are whole.
+        onChangeText={(reps) => onChange(blockKey, set.key, { reps: reps.replace(/\D/g, '') })}
       />
       <Cell
         width={COLUMN.rpe}

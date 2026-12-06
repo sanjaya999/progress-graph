@@ -18,6 +18,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - `expo-image-picker` and `expo-image-manipulator`. The app asks for camera access only when you first take a photo, and never for the microphone.
 
 ### Fixed
+- **Reps are whole numbers when you type them**: Some Android keyboards show a decimal point on the number pad, so a set could be ticked with `4.5` reps and only be refused at **Finish workout**. The reps box now drops anything that isn't a digit, and ticking a set with non-whole reps says **Reps must be a whole number** straight away.
 - **Start a split brings back the whole day**: **Start Pull** (or any split) used to copy only the last workout titled exactly like the split. A gym visit saved one exercise at a time, as "Pull", "Workout", "Cable row" and so on, came back as one exercise. It now also brings every other workout saved that same day, in the order they were saved. A workout titled as a different split, such as a Push the same morning, is left out.
 
 ### Changed
