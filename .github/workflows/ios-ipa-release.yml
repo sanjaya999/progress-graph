@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: 'Production API URL baked into the iOS bundle'
+        description: 'API URL baked into the iOS bundle. Empty uses the branch server: staging → progress-graph-staging, main → progress-graph.'
         required: false
-        default: 'https://progress-graph.vercel.app'
+        default: ''
 
 permissions:
   contents: write
@@ -46,8 +46,9 @@ jobs:
         working-directory: apps/mobile
         env:
           CI: '1'
+          APP_VARIANT: ${{ github.ref_name == 'staging' && 'staging' || 'production' }}
           APP_VERSION: 1.1.${{ github.run_number }}
-          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
         run: npx expo prebuild --platform ios --clean
 
       - name: Install CocoaPods
@@ -58,7 +59,8 @@ jobs:
         working-directory: apps/mobile/ios
         env:
           NODE_ENV: production
-          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+          APP_VARIANT: ${{ github.ref_name == 'staging' && 'staging' || 'production' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
         run: |
           WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
