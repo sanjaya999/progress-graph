@@ -3,8 +3,9 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-06
 ### Added
+- **Gratitude Next to Your Reflection (Android, iOS & Web)**: The **Daily reflection** section on Overview has a **Reflection · Gratitude** switch. Each is its own entry for the day, so you can write either one or both, and swapping never loses what you typed. Analytics lists a day's gratitude under its reflection as `Grateful for: …`. `POST /api/notes` accepts `content`, `gratitude` or both, and only overwrites what it is sent; older apps that send only `content` keep working. New nullable column `daily_notes.gratitude` (migration `apps/web/src/db/migrations/0004_gratitude.sql`, additive only).
 - **AI Assistant (Android, iOS & Web)**: Chat with an assistant that reads your goals, check-ins, momentum, nutrition, water, weight, workouts and reminders. Open it from the chat icon beside the bell on Overview (Android, iOS) or in the top bar (Web). Replies stream in, with a short caption for each thing it looked up. Past chats are listed so you can reopen or delete them.
 - **Confirm Before Anything Changes**: When the assistant proposes a change, such as `Add goal “Writing” · daily · Craft · weight 10` or `Log 500 ml of water on 2026-12-05`, it shows a card with **Confirm** and **Cancel**, and nothing is saved until you confirm. The card text comes from the app, not the model. Unconfirmed changes expire after an hour, and one turn can propose at most 10. The assistant cannot delete anything or touch your account, password or AI settings.
 - **Bring Your Own Model**: **Profile → AI assistant** connects any OpenAI-compatible endpoint with your own base URL, model and API key, with presets for OpenAI, OpenRouter, Groq, DeepSeek and Gemini. **Test connection** checks the key and suggests models. The key is encrypted on the server and only its last four characters are ever shown. The section also shows how much of the prompt was served from the provider's cache.

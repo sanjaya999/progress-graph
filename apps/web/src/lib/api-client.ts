@@ -3,7 +3,7 @@ import type {
   AnalyticsRange, AssistantConnectionTest, AssistantConversation, AssistantConversationDetail, AssistantDecision,
   AssistantSettings, AssistantSettingsInput, AssistantStreamEvent, Cadence, CalorieLog, Collection, CollectionSummary, DailyNutritionSummary, EquipmentType,
   ExerciseDefinition, ExerciseProgressPoint, ExercisePersonalRecords, FoodItem, GhostComparison, Goal, GymSummary, HeatmapCell,
-  LoggedExerciseSummary, MealType, MomentumPoint, MuscleDistributionPoint, MuscleGroup, NutritionTarget,
+  LoggedExerciseSummary, MealType, MomentumPoint, MuscleDistributionPoint, MuscleGroup, NoteField, NutritionTarget,
   OutcomeDistribution, PreviousExerciseSets, RecordedCheckInStatus, Reminder, ReminderChannel, TrendSummary,
   UserPreferences, WeekdayPatternPoint, WeeklyVolumePoint, WeightPoint, WorkoutSet,
 } from '@progress-graph/core';
@@ -39,6 +39,7 @@ export interface NoteRecord {
   id: string;
   dateKey: string;
   content: string;
+  gratitude?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -351,7 +352,8 @@ export const api = {
   },
   notes: {
     get: (dateKey: string) => get<{ note: NoteRecord | null }>('notes', { dateKey }),
-    save: (dateKey: string, content: string) => post<{ note: NoteRecord }>('notes', { dateKey, content }),
+    save: (dateKey: string, text: string, field: NoteField = 'content') =>
+      post<{ note: NoteRecord }>('notes', { dateKey, [field]: text }),
   },
   analytics: {
     get: (query: { range: AnalyticsRange; cadence: 'all' | Cadence; dateKey: string; collectionId?: string }) =>

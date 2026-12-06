@@ -33,6 +33,7 @@ import type {
   MomentumPoint,
   MuscleDistributionPoint,
   MuscleGroup,
+  NoteField,
   NutritionTarget,
   Nutrients,
   OutcomeDistribution,
@@ -529,8 +530,8 @@ export const api = {
 
   notes: {
     get: (dateKey: string) => request<{ note: DailyNote | null }>('/api/notes', { query: { dateKey } }),
-    save: (dateKey: string, content: string) =>
-      request<{ note: DailyNote }>('/api/notes', { method: 'POST', body: { dateKey, content } }),
+    save: (dateKey: string, text: string, field: NoteField = 'content') =>
+      request<{ note: DailyNote }>('/api/notes', { method: 'POST', body: { dateKey, [field]: text } }),
   },
 
   analytics: (options: {

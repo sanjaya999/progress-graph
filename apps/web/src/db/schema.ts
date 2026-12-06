@@ -97,6 +97,7 @@ export const dailyNotes = pgTable('daily_notes', {
   userId: userId(),
   dateKey: text('date_key').notNull(),
   content: text('content').notNull(),
+  gratitude: text('gratitude'),
   updatedAt: updatedAt(),
 }, (table) => [
   uniqueIndex('daily_notes_user_date_uidx').on(table.userId, table.dateKey),

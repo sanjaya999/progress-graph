@@ -207,6 +207,37 @@ async function main() {
       const r2 = await fetch(`${base}/api/notes?dateKey=${today}`, { headers: authHeaders });
       const d = await r2.json();
       assert(d.note?.content === 'Regression note ok', 'note get');
+
+      // v1.3 gratitude is its own entry: saving it keeps the reflection.
+      const r3 = await fetch(`${base}/api/notes`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ dateKey: today, gratitude: 'Regression gratitude ok' }),
+      });
+      assert(r3.ok, 'gratitude post');
+      const d2 = await (await fetch(`${base}/api/notes?dateKey=${today}`, { headers: authHeaders })).json();
+      assert(d2.note?.content === 'Regression note ok', 'reflection kept after gratitude save');
+      assert(d2.note?.gratitude === 'Regression gratitude ok', 'gratitude get');
+    });
+
+    // 5b. AI assistant: tables exist, nothing is configured, and private provider URLs are refused.
+    await check('v1.3 AI Assistant settings + conversations', async () => {
+      const rs = await fetch(`${base}/api/assistant/settings`, { headers: authHeaders });
+      assert(rs.ok, 'assistant settings get');
+      const sd = await rs.json();
+      assert(sd.settings?.configured === false, 'assistant starts unconfigured');
+
+      const bad = await fetch(`${base}/api/assistant/settings`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ baseUrl: 'https://169.254.169.254/v1', model: 'x', apiKey: 'sk-test' }),
+      });
+      assert(bad.status === 400, `private provider URL refused (got ${bad.status})`);
+
+      const rc = await fetch(`${base}/api/assistant/conversations`, { method: 'POST', headers: authHeaders, body: '{}' });
+      assert(rc.ok, `conversation create (got ${rc.status})`);
+      const rl = await (await fetch(`${base}/api/assistant/conversations`, { headers: authHeaders })).json();
+      assert(Array.isArray(rl.conversations) && rl.conversations.length === 1, 'conversation listed');
     });
 
     // 6. Nutrition, Saved Meals, Copy Yesterday, Water, Weight

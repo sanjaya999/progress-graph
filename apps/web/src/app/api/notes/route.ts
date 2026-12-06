@@ -18,11 +18,16 @@ export const GET = authenticated(async (request, userId) => {
 });
 
 export const POST = authenticated(async (request, userId) => {
-  const input = await readBody(request, upsertDailyNoteSchema);
-  const [note] = await getDb().insert(dailyNotes).values({ ...input, userId })
+  const { dateKey, content, gratitude } = await readBody(request, upsertDailyNoteSchema);
+  // Only the fields sent are written, so saving gratitude never clears the reflection.
+  const [note] = await getDb().insert(dailyNotes).values({ userId, dateKey, content: content ?? '', gratitude })
     .onConflictDoUpdate({
       target: [dailyNotes.userId, dailyNotes.dateKey],
-      set: { content: input.content, updatedAt: sql`now()` },
+      set: {
+        ...(content === undefined ? {} : { content }),
+        ...(gratitude === undefined ? {} : { gratitude }),
+        updatedAt: sql`now()`,
+      },
     }).returning();
   return json({ note: publicRecord(note) });
 });

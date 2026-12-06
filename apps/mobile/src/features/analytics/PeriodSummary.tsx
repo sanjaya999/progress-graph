@@ -67,7 +67,7 @@ export function PeriodSummary({
   const logged = data.nutritionTrend.filter((point) => within(point) && point.calories > 0);
   const calories = logged.length ? logged.reduce((sum, p) => sum + p.calories, 0) / logged.length : null;
   const weight = data.weightSeries.filter(within).at(-1);
-  const notes = data.dailyNotes.filter((note) => within(note) && note.content.trim());
+  const notes = data.dailyNotes.filter((note) => within(note) && (note.content.trim() || note.gratitude?.trim()));
 
   return (
     <>
@@ -149,7 +149,8 @@ export function PeriodSummary({
             <View key={note.dateKey}>
               <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
                 <T variant="label">{longDate(note.dateKey)}</T>
-                <T>{note.content}</T>
+                {note.content.trim() ? <T>{note.content}</T> : null}
+                {note.gratitude?.trim() ? <T muted>Grateful for: {note.gratitude}</T> : null}
               </View>
               <Divider inset={GUTTER} />
             </View>

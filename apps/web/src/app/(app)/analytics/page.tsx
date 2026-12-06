@@ -283,14 +283,21 @@ export default function AnalyticsPage() {
         <SectionHeader title={<span id="journal-heading">Daily reflections</span>} subtitle="Your most recent notes in this range." />
         {isLoading ? (
           <div className="mt-4 flex flex-col gap-3"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
-        ) : (data?.dailyNotes ?? []).filter((note) => note.content.trim()).length === 0 ? (
+        ) : (data?.dailyNotes ?? []).filter((note) => note.content.trim() || note.gratitude?.trim()).length === 0 ? (
           <EmptyState icon={<BookOpen className="size-5" aria-hidden />} title="No reflections yet" body="Write a line on Overview at the end of each day." />
         ) : (
           <ul className="mt-4 divide-y divide-line border-t border-line">
-            {(data?.dailyNotes ?? []).filter((note) => note.content.trim()).map((note) => (
+            {(data?.dailyNotes ?? []).filter((note) => note.content.trim() || note.gratitude?.trim()).map((note) => (
               <li key={note.dateKey} className="grid gap-1 py-4 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-6">
                 <time dateTime={note.dateKey} className="num text-[13px] font-semibold text-ink-2">{formatLongDate(note.dateKey)}</time>
-                <p className="max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed">{note.content}</p>
+                <div className="grid gap-1.5">
+                  {note.content.trim() ? <p className="max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed">{note.content}</p> : null}
+                  {note.gratitude?.trim() ? (
+                    <p className="max-w-[72ch] whitespace-pre-line text-[15px] leading-relaxed text-ink-2">
+                      <span className="font-semibold">Grateful for: </span>{note.gratitude}
+                    </p>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
