@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Fixed
+- **No dark flash when closing drawers (Android)**: Closing Reminders, Profile, Chat history or a bottom sheet, especially with the back gesture, could flash the dim backdrop at full strength for one frame. On React Native 0.76's renderer, an animated view that re-renders resets its opacity to 1 until the next frame. The backdrop and the sliding sheet no longer re-render while closing, and update checks no longer re-render the whole app. Touches that start in the edge back-gesture zone no longer grab the drawer's swipe-down handle.
 ### Changed
 - **Mobile-only repo**: The website, API, `Web CI` and the E2E regression suite moved to [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web). This repo keeps `apps/mobile` and its own copy of `packages/core`.
 - **Staging app uses the staging server**: APK, IPA and OTA builds from `staging` now use `https://progress-graph-staging.vercel.app`. Builds from `main` keep `https://progress-graph.vercel.app`. A manual run's `api_url` input overrides either, and a server saved under **Profile → Server URL** still wins. The repo variable `EXPO_PUBLIC_API_URL` is no longer read.
