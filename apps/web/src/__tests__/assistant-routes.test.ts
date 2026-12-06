@@ -19,6 +19,7 @@ vi.mock('@/db', () => ({ getDb: () => state.db }));
 vi.mock('@/lib/assistant/url-guard', () => ({
   UnsafeUrlError: class extends Error {},
   normalizeBaseUrl: (input: string) => input.trim().replace(/\/+$/, ''),
+  assertResolvesPublic: async () => {},
 }));
 
 let database: TestDatabase;

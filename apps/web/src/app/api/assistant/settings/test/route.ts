@@ -11,7 +11,7 @@ export const OPTIONS = preflight;
 /** Lists the provider's models with the given (or saved) key. Provider failures are a result, not an error. */
 export const POST = authenticated(async (request, userId) => {
   const input = await readBody(request, assistantConnectionTestSchema);
-  const baseUrl = checkedBaseUrl(input.baseUrl);
+  const baseUrl = await checkedBaseUrl(input.baseUrl);
   const apiKey = input.apiKey ?? storedKey(await storeFor(userId).settings(), userId);
   try {
     return json({ ok: true, models: await listModels({ baseUrl, apiKey }) } satisfies AssistantConnectionTest);

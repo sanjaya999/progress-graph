@@ -6,11 +6,11 @@ import * as goalsRoute from '@/app/api/goals/route';
 import * as remindersRoute from '@/app/api/reminders/route';
 import { compactResult } from './compact';
 import { SYSTEM_PROMPT, userMessageContent, visibleUserText } from './prompt';
-import { streamCompletion } from './provider';
+import { quirksFor, streamCompletion } from './provider';
 import type { ProviderConfig } from './provider';
 import { buildRequestBody, nextWindowStart } from './request';
 import type { ActionRow, AssistantStore, ConversationRow, NewAction, NewMessage } from './store';
-import { TOOLS_BY_NAME, TOOLS_JSON, ToolInputError } from './tools';
+import { PORTABLE_TOOLS_JSON, TOOLS_BY_NAME, TOOLS_JSON, ToolInputError } from './tools';
 import type { Invoker, Lookup, RouteHandler, Tool } from './tools';
 import { parseWire } from './wire';
 import type { StoredMessage, WireMessage, WireToolCall } from './wire';
@@ -250,7 +250,7 @@ class Turn {
         baseUrl: provider.baseUrl,
         conversationId: conversation.id,
         systemWire: SYSTEM_WIRE,
-        toolsJson: TOOLS_JSON,
+        toolsJson: quirksFor(provider.baseUrl).portableSchema ? PORTABLE_TOOLS_JSON : TOOLS_JSON,
         messages: this.messages.filter(({ seq }) => seq >= this.windowStart),
       });
 

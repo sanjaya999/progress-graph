@@ -12,8 +12,9 @@ export interface ProviderConfig {
  * Provider-specific request fields, keyed by host. Unknown hosts get none:
  * strict OpenAI-compatible servers reject parameters they do not know.
  */
-const QUIRKS: Record<string, { promptCacheKey?: boolean }> = {
+const QUIRKS: Record<string, { promptCacheKey?: boolean; portableSchema?: boolean }> = {
   'api.openai.com': { promptCacheKey: true },
+  'generativelanguage.googleapis.com': { portableSchema: true },
 };
 
 export function quirksFor(baseUrl: string) {

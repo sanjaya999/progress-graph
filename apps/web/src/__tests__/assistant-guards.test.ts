@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compactResult } from '@/lib/assistant/compact';
 import { buildRequestBody, nextWindowStart } from '@/lib/assistant/request';
 import { decryptSecret, encryptSecret, keyHint } from '@/lib/assistant/secret';
-import { normalizeBaseUrl, UnsafeUrlError } from '@/lib/assistant/url-guard';
+import { PORTABLE_TOOLS_JSON, TOOLS_JSON } from '@/lib/assistant/tools';
+import { assertResolvesPublic, normalizeBaseUrl, UnsafeUrlError } from '@/lib/assistant/url-guard';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,6 +28,52 @@ describe('normalizeBaseUrl', () => {
     'https://[::ffff:a9fe:a9fe]/', 'https://[ff02::1]/',
   ])('refuses %s in production', (url) => {
     expect(() => normalizeBaseUrl(url, { allowHttp: false })).toThrow(UnsafeUrlError);
+  });
+});
+
+describe('assertResolvesPublic', () => {
+  const answers = (...addresses: string[]) => async () => addresses.map((address) => ({ address }));
+
+  it('accepts a host whose every address is public', async () => {
+    await expect(assertResolvesPublic('https://api.example.com/v1', answers('8.8.8.8', '2606:4700::1111'))).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['loopback', ['127.0.0.1']],
+    ['cloud metadata', ['169.254.169.254']],
+    ['one private among public', ['8.8.8.8', '10.0.0.5']],
+    ['IPv6 unique local', ['fd12::1']],
+    ['no answers', []],
+  ])('refuses a public-looking name that resolves to %s', async (_label, addresses) => {
+    await expect(assertResolvesPublic('https://api.example.com/v1', answers(...addresses))).rejects.toThrow(UnsafeUrlError);
+  });
+
+  it('refuses a host that does not resolve', async () => {
+    const missing = async () => { throw new Error('ENOTFOUND'); };
+    await expect(assertResolvesPublic('https://nope.example/v1', missing)).rejects.toThrow('Could not find that host');
+  });
+});
+
+describe('Gemini tool schemas', () => {
+  it('keep every tool but drop the keywords Gemini rejects', () => {
+    const keys = new Set<string>();
+    const nullBranches: unknown[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (typeof node !== 'object' || node === null) return;
+      for (const [key, value] of Object.entries(node)) {
+        keys.add(key === 'format' ? `format:${String(value)}` : key);
+        if (key === 'type' && value === 'null') nullBranches.push(node);
+        walk(value);
+      }
+    };
+    const portable = JSON.parse(PORTABLE_TOOLS_JSON) as { function: { name: string } }[];
+    walk(portable);
+    expect(portable.map((tool) => tool.function.name))
+      .toEqual((JSON.parse(TOOLS_JSON) as { function: { name: string } }[]).map((tool) => tool.function.name));
+    for (const banned of ['additionalProperties', 'multipleOf', 'exclusiveMinimum', 'format:date']) expect(keys).not.toContain(banned);
+    expect(nullBranches).toEqual([]);
+    expect(keys).toContain('nullable');
   });
 });
 

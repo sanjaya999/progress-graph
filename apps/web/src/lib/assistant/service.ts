@@ -5,16 +5,18 @@ import type { ProviderConfig } from './provider';
 import { decryptSecret } from './secret';
 import { assistantStore } from './store';
 import type { AssistantStore, SettingsRow } from './store';
-import { normalizeBaseUrl, UnsafeUrlError } from './url-guard';
+import { assertResolvesPublic, normalizeBaseUrl, UnsafeUrlError } from './url-guard';
 
 export function storeFor(userId: string) {
   return assistantStore(getDb(), userId);
 }
 
-/** Parses a base URL at the API boundary, reporting a guard failure as a field error. */
-export function checkedBaseUrl(input: string) {
+/** Parses and resolves a base URL at the API boundary, reporting a guard failure as a field error. */
+export async function checkedBaseUrl(input: string) {
   try {
-    return normalizeBaseUrl(input);
+    const baseUrl = normalizeBaseUrl(input);
+    await assertResolvesPublic(baseUrl);
+    return baseUrl;
   } catch (error) {
     if (error instanceof UnsafeUrlError) throw new HttpError(400, 'Invalid input', [{ path: 'baseUrl', message: error.message }]);
     throw error;
@@ -33,7 +35,7 @@ export async function providerFor(store: AssistantStore): Promise<ProviderConfig
   const row = await store.settings();
   if (!row) throw new HttpError(409, 'Connect a model in AI settings first');
   // Re-check on use: a URL saved under an older, looser rule must not be fetched.
-  return { baseUrl: checkedBaseUrl(row.baseUrl), model: row.model, apiKey: storedKey(row, store.userId) };
+  return { baseUrl: await checkedBaseUrl(row.baseUrl), model: row.model, apiKey: storedKey(row, store.userId) };
 }
 
 export async function settingsView(store: AssistantStore, row?: SettingsRow): Promise<AssistantSettings> {

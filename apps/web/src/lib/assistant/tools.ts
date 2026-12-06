@@ -390,8 +390,51 @@ function trimSchema(node: unknown): unknown {
   return result;
 }
 
+/**
+ * Rewrites a schema into the OpenAPI subset Gemini's function declarations
+ * accept: no `additionalProperties`, `multipleOf` or exclusive bounds, only
+ * `date-time` as a string format, and `nullable` instead of a `null` branch.
+ * Inputs are still checked against the full Zod schema when a tool runs.
+ */
+function portableSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(portableSchema);
+  if (typeof node !== 'object' || node === null) return node;
+  const source = node as Record<string, unknown>;
+  const branches = source.anyOf;
+  if (Array.isArray(branches) && branches.length === 2 && isNullType(branches[1])) {
+    const { anyOf: _anyOf, ...rest } = source;
+    return portableSchema({ ...(branches[0] as object), ...rest, nullable: true });
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (key === 'additionalProperties' || key === 'multipleOf') continue;
+    if (key === 'exclusiveMinimum') {
+      if (source.type === 'integer' && typeof value === 'number') result.minimum = value + 1;
+      continue;
+    }
+    if (key === 'format' && value === 'date') {
+      result.pattern = '^\\d{4}-\\d{2}-\\d{2}$';
+      continue;
+    }
+    if (key === 'format' && value !== 'date-time') continue;
+    result[key] = portableSchema(value);
+  }
+  return result;
+}
+
+function isNullType(node: unknown) {
+  return typeof node === 'object' && node !== null && (node as { type?: unknown }).type === 'null';
+}
+
+function serializeTools(transform: (schema: unknown) => unknown = (schema) => schema) {
+  return JSON.stringify(TOOLS.map((tool) => ({
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: transform(parametersFor(tool.input)) },
+  })));
+}
+
 /** Serialized once per process: identical bytes on every request. */
-export const TOOLS_JSON = JSON.stringify(TOOLS.map((tool) => ({
-  type: 'function',
-  function: { name: tool.name, description: tool.description, parameters: parametersFor(tool.input) },
-})));
+export const TOOLS_JSON = serializeTools();
+
+/** The same tools for providers that only accept the OpenAPI schema subset. */
+export const PORTABLE_TOOLS_JSON = serializeTools(portableSchema);

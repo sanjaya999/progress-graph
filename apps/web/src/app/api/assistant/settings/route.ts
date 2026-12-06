@@ -15,7 +15,7 @@ export const PUT = authenticated(async (request, userId) => {
   const { baseUrl, model, apiKey } = await readBody(request, assistantSettingsInputSchema);
   const store = storeFor(userId);
   const row = await store.saveSettings({
-    baseUrl: checkedBaseUrl(baseUrl),
+    baseUrl: await checkedBaseUrl(baseUrl),
     model,
     ...(apiKey ? { apiKeyCiphertext: encryptSecret(apiKey, userId), apiKeyHint: keyHint(apiKey) } : {}),
   });

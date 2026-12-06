@@ -1,11 +1,13 @@
+import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
 /**
  * Validates a user-supplied provider base URL before the server ever fetches it.
  * The server holds the user's key and runs inside a cloud network, so a URL
  * that reaches loopback, link-local metadata, or private ranges is refused.
- * Hostnames are not resolved here; a public name that resolves to a private
- * address is outside what a static check can catch.
+ * `assertResolvesPublic` adds the DNS half: a public-looking name that points
+ * at a private address is refused too. A name that changes its answer between
+ * this lookup and the fetch (DNS rebinding) is not caught.
  */
 export class UnsafeUrlError extends Error {}
 
@@ -32,6 +34,24 @@ export function normalizeBaseUrl(input: string, { allowHttp = process.env.NODE_E
   if (isPrivateAddress(stripBrackets(host))) throw new UnsafeUrlError('Private and loopback addresses are not allowed');
 
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+}
+
+type Resolver = (host: string) => Promise<{ address: string }[]>;
+
+const systemResolver: Resolver = (host) => lookup(host, { all: true, verbatim: true });
+
+/** Resolves the URL's host and refuses it when any address it points to is private. */
+export async function assertResolvesPublic(baseUrl: string, resolve: Resolver = systemResolver): Promise<void> {
+  const host = stripBrackets(new URL(baseUrl).hostname);
+  let addresses: { address: string }[];
+  try {
+    addresses = await resolve(host);
+  } catch {
+    throw new UnsafeUrlError('Could not find that host. Check the base URL.');
+  }
+  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateAddress(address))) {
+    throw new UnsafeUrlError('That host points to a private address');
+  }
 }
 
 function stripBrackets(host: string) {
