@@ -3,6 +3,13 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [Unreleased]
+### Changed
+- **Mobile-only repo**: The website, API, `Web CI` and the E2E regression suite moved to [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web). This repo keeps `apps/mobile` and its own copy of `packages/core`.
+- **Staging app uses the staging server**: APK, IPA and OTA builds from `staging` now use `https://progress-graph-staging.vercel.app`. Builds from `main` keep `https://progress-graph.vercel.app`. A manual run's `api_url` input overrides either, and a server saved under **Profile → Server URL** still wins. The repo variable `EXPO_PUBLIC_API_URL` is no longer read.
+- **iOS builds from `staging` are Staging builds**: `ios-ipa-release.yml` sets `APP_VARIANT=staging` on `staging`, so the IPA gets the `com.sanjaya.progressgraph.staging` bundle id.
+- **Mobile CI on `staging`**: `Android CI` and `iOS CI` run on pushes and pull requests to `staging` as well as `main`.
+
 ## [1.3.0] - 2026-12-06
 ### Added
 - **Gratitude Next to Your Reflection (Android, iOS & Web)**: The **Daily reflection** section on Overview has a **Reflection · Gratitude** switch. Each is its own entry for the day, so you can write either one or both, and swapping never loses what you typed. Analytics lists a day's gratitude under its reflection as `Grateful for: …`. `POST /api/notes` accepts `content`, `gratitude` or both, and only overwrites what it is sent; older apps that send only `content` keep working. New nullable column `daily_notes.gratitude` (migration `apps/web/src/db/migrations/0004_gratitude.sql`, additive only).
