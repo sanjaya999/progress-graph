@@ -2,17 +2,21 @@ import { addDays, summarizeWorkoutSets } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, Platform, ScrollView, View } from 'react-native';
 
+import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Field, IconButton, Loading, PillRow, Row, Sheet, T } from '../../components/ui';
+import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { longDate, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
+import { requestNotificationPermission } from '../../lib/notifications';
 import type { OutboxOp } from '../../lib/outbox';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../../lib/storage';
+import { usePreferences } from '../../lib/preferences';
+import { APP_SCHEME } from '../../lib/scheme';
 import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
@@ -21,10 +25,25 @@ import { draftFromWorkout, emptyDraft, newBlock, newSet, parseDecimal } from './
 import type { DraftBlock, DraftSet, StoredDraft, WorkoutDraft } from './draft';
 import { convertDraft, draftSets } from './draftWeights';
 import { ExercisePicker } from './ExercisePicker';
+import { ElapsedClock, RestBar } from './RestBar';
 import { SetHeader, SetRow } from './SetRow';
-import type { PreviousSet } from './SetRow';
 import { SPLITS, weightNumber } from './shared';
 import { useExercises } from './useExercises';
+import { useLiveWorkout } from './useLiveWorkout';
+import {
+  IDLE_CLOCK,
+  REST_PRESETS,
+  doneCount,
+  formatClock,
+  liveState,
+  matchPrevious,
+  nextSet,
+  nextText,
+  prefill,
+  savedDuration,
+  stepClock,
+} from './workoutClock';
+import type { ClockEvent } from './workoutClock';
 
 type Previous = Record<string, PreviousExerciseSets>;
 type WorkoutOp = Extract<OutboxOp, { kind: 'workout.create' }>;
@@ -35,18 +54,15 @@ function savedWorkout({ kind, sets, ...session }: WorkoutOp): ServerWorkout {
   return { ...session, sets: saved, ...summarizeWorkoutSets(saved) };
 }
 
-/**
- * Pairs each row with last session's set: working sets match by position, and
- * warm-ups have none because history only keeps working sets.
- */
-function matchPrevious(block: DraftBlock, previous: Previous) {
-  let working = 0;
-  return block.sets.map((set) => {
-    if (set.warmup) return { set, label: 'W', previous: undefined };
-    const match: PreviousSet | undefined = previous[block.exerciseId]?.sets[working];
-    working++;
-    return { set, label: String(working), previous: match };
-  });
+/** Where tapping the live notification leads: the Gym tab, which reopens this logger. */
+const LIVE_URL = `${APP_SCHEME}://gym?workout=resume`;
+
+const REST_OPTIONS = REST_PRESETS.map((seconds) => ({ value: String(seconds), label: formatClock(seconds * 1000) }));
+
+/** Adopts rest changes the notification's buttons made while the logger was closed. */
+function withNativeRest(draft: WorkoutDraft): WorkoutDraft {
+  const native = WorkoutLive.getState();
+  return native ? { ...draft, clock: stepClock(draft.clock, { type: 'synced', rest: native.rest }) } : draft;
 }
 
 export function WorkoutLogger({
@@ -71,6 +87,9 @@ export function WorkoutLogger({
   const { colors } = useTheme();
   const { user } = useAuth();
   const userId = user?.id ?? '';
+  const { restSeconds, setRestSeconds } = usePreferences();
+  const restMs = useRef(restSeconds * 1000);
+  restMs.current = restSeconds * 1000;
   const catalog = useExercises();
   const [draft, setDraft] = useState<WorkoutDraft | null>(null);
   const [picking, setPicking] = useState(false);
@@ -88,7 +107,11 @@ export function WorkoutLogger({
     let active = true;
     readJson<StoredDraft>(STORAGE_KEYS.workoutDraft).then((stored) => {
       if (!active) return;
-      const mine = stored?.userId === userId && stored.draft?.blocks ? convertDraft(stored.draft, unit) : null;
+      // Drafts saved before the workout clock have none.
+      const mine =
+        stored?.userId === userId && stored.draft?.blocks
+          ? withNativeRest(convertDraft({ ...stored.draft, clock: stored.draft.clock ?? IDLE_CLOCK }, unit))
+          : null;
       // Machines already in progress always win over last session's.
       if (template && !mine?.blocks.length) {
         const filled = draftFromWorkout(template, today, unit);
@@ -97,6 +120,7 @@ export function WorkoutLogger({
           title: initialTitle || filled.title,
           duration: mine?.duration ?? '',
           notes: mine?.notes ?? '',
+          clock: mine?.clock ?? IDLE_CLOCK,
         });
         setLoadedFrom(template);
         return;
@@ -135,14 +159,24 @@ export function WorkoutLogger({
   );
 
   const changeSet = useCallback(
-    (blockKey: string, setKey: string, patch: Partial<DraftSet>) => {
+    (blockKey: string, setKey: string, patch: Partial<DraftSet>, clockEvent?: ClockEvent) => {
       if (patch.warmup !== undefined) haptics.select();
-      editBlock(blockKey, (block) => ({
-        ...block,
-        sets: block.sets.map((set) => (set.key === setKey ? { ...set, ...patch } : set)),
+      edit((current) => ({
+        ...current,
+        blocks: current.blocks.map((block) =>
+          block.key === blockKey
+            ? { ...block, sets: block.sets.map((set) => (set.key === setKey ? { ...set, ...patch } : set)) }
+            : block,
+        ),
+        clock: clockEvent ? stepClock(current.clock, clockEvent) : current.clock,
       }));
     },
-    [editBlock],
+    [edit],
+  );
+
+  const stepRest = useCallback(
+    (event: ClockEvent) => edit((current) => ({ ...current, clock: stepClock(current.clock, event) })),
+    [edit],
   );
 
   const draftRef = useRef(draft);
@@ -160,14 +194,10 @@ export function WorkoutLogger({
       if (!row) return;
       if (row.set.done) {
         haptics.tap();
-        changeSet(blockKey, setKey, { done: false });
+        changeSet(blockKey, setKey, { done: false }, { type: 'setUndone', setKey });
         return;
       }
-      const above = block.sets.slice(0, index).reverse().find((s) => s.warmup === row.set.warmup && s.done);
-      const weight =
-        row.set.weight ||
-        (row.previous ? weightNumber(row.previous.weightKg, current.unit) : (above?.weight ?? ''));
-      const reps = row.set.reps || (row.previous ? String(row.previous.reps) : (above?.reps ?? ''));
+      const { weight, reps } = prefill(rows, index, (kg) => weightNumber(kg, current.unit));
       const loaded = block.equipment === 'bodyweight' || parseDecimal(weight) !== null;
       if (!loaded || !parseDecimal(reps)) {
         haptics.error();
@@ -175,7 +205,18 @@ export function WorkoutLogger({
         return;
       }
       haptics.success();
-      changeSet(blockKey, setKey, { weight, reps, done: true });
+      // The first set starts the workout: the moment to ask for the notification that shows it.
+      if (current.clock.startedAt === null && Platform.OS === 'android') {
+        requestNotificationPermission()
+          .then((granted) => granted && liveRef.current.refresh())
+          .catch(() => {});
+      }
+      changeSet(
+        blockKey,
+        setKey,
+        { weight, reps, done: true },
+        { type: 'setDone', setKey, at: Date.now(), restMs: restMs.current },
+      );
     },
     [changeSet],
   );
@@ -201,7 +242,19 @@ export function WorkoutLogger({
 
   const addedIds = useMemo(() => new Set(draft?.blocks.map((block) => block.exerciseId)), [draft?.blocks]);
   const split = SPLITS.find((s) => s.value === draft?.title);
-  const completed = draft?.blocks.reduce((sum, block) => sum + block.sets.filter((s) => s.done).length, 0) ?? 0;
+  const completed = draft ? doneCount(draft) : 0;
+  const rest = draft?.clock.rest ?? null;
+  const next = useMemo(
+    () => (draft && rest ? nextSet(draft, rest.setKey, previousByExercise, (kg) => weightNumber(kg, draft.unit)) : null),
+    [draft, rest, previousByExercise],
+  );
+  const live = useLiveWorkout(
+    draft ? liveState(draft, draft.clock, next, LIVE_URL) : undefined,
+    useCallback((native) => stepRest({ type: 'synced', rest: native }), [stepRest]),
+  );
+  // toggleSet is memoized for the rows; it reaches the latest hook through this.
+  const liveRef = useRef(live);
+  liveRef.current = live;
 
   const discard = () =>
     Alert.alert('Discard this workout?', 'Nothing from it will be saved.', [
@@ -211,6 +264,7 @@ export function WorkoutLogger({
         style: 'destructive',
         onPress: () => {
           finished.current = true;
+          live.stop();
           removeKeys(STORAGE_KEYS.workoutDraft).then(onClose);
         },
       },
@@ -227,7 +281,8 @@ export function WorkoutLogger({
       haptics.error();
       return Alert.alert('Check your sets', errorMessage(error));
     }
-    const duration = parseDecimal(draft.duration);
+    // An empty field takes the time since the first ticked set.
+    const duration = parseDecimal(savedDuration(draft.duration, draft.clock, Date.now()));
     if (duration !== null && duration > 1440) return Alert.alert('Check the duration', 'Enter minutes, up to 1440.');
     // Client UUIDs let the server recognise a replay after a lost response.
     const op: WorkoutOp = {
@@ -250,6 +305,7 @@ export function WorkoutLogger({
       setBusy(false);
     }
     finished.current = true;
+    live.stop();
     await removeKeys(STORAGE_KEYS.workoutDraft);
     haptics.success();
     toast(savedLabel('Workout saved'));
@@ -263,6 +319,7 @@ export function WorkoutLogger({
       full
       scroll={false}
       title={picking ? 'Add machine' : 'Log workout'}
+      headerAction={!picking && draft?.clock.startedAt ? <ElapsedClock startedAt={draft.clock.startedAt} /> : undefined}
       onBack={picking ? () => setPicking(false) : undefined}
       onClose={() => {
         if (draft?.blocks.length) toast('Draft kept. Log Workout resumes it.');
@@ -271,6 +328,16 @@ export function WorkoutLogger({
       footer={
         picking ? undefined : (
           <>
+            <RestBar
+              rest={rest}
+              next={nextText(next, draft?.unit ?? unit)}
+              onAdjust={(byMs) => stepRest({ type: 'adjust', byMs, at: Date.now() })}
+              onSkip={() => stepRest({ type: 'skip', at: Date.now() })}
+              onRunOut={() => {
+                // The notification alerts when it shows; otherwise the app does.
+                if (!live.showing) haptics.success();
+              }}
+            />
             <Button
               label={completed ? `Finish workout · ${completed} ${completed === 1 ? 'set' : 'sets'} done` : 'Finish workout'}
               onPress={save}
@@ -407,8 +474,17 @@ export function WorkoutLogger({
               <T variant="label">Pick a split, then add the machines you use.</T>
             )}
             <Button variant="secondary" icon={Plus} label="Add machine or exercise" onPress={() => setPicking(true)} />
+            <View style={{ gap: SPACE.sm }}>
+              <T variant="label">Rest between sets</T>
+              <Segmented
+                options={REST_OPTIONS}
+                value={String(restSeconds)}
+                onChange={(seconds) => setRestSeconds(Number(seconds))}
+              />
+            </View>
             <Field
               label="Duration in minutes (optional)"
+              placeholder={draft.clock.startedAt ? 'Uses the workout timer' : undefined}
               value={draft.duration}
               onChangeText={(duration) => edit((current) => ({ ...current, duration }))}
               keyboardType="number-pad"

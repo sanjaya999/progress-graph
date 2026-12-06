@@ -1,8 +1,8 @@
 import { displayWeight } from '@progress-graph/core';
 import type { MuscleDistributionPoint, WeightUnit } from '@progress-graph/core';
-import { Redirect } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, Plus } from 'lucide-react-native';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { BarChart } from '../../src/components/charts';
@@ -135,6 +135,14 @@ function Gym() {
   // Stable, so a scrub never redraws the memoized bars.
   const volumeBar = useCallback(() => colors.ink, [colors]);
   const [version, setVersion] = useState(0);
+  /** Set by tapping the live workout notification. */
+  const { workout: resume } = useLocalSearchParams<{ workout?: string }>();
+
+  useEffect(() => {
+    if (resume !== 'resume') return;
+    setLogging((current) => current ?? {});
+    router.setParams({ workout: undefined });
+  }, [resume]);
 
   // Changing range keeps the last figures up until the new ones load, so nothing blinks.
   const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }), {
