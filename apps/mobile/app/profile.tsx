@@ -1,6 +1,6 @@
 /** Profile and settings, laid out after design/references/airbnb-profile.jpg. */
 import { Redirect, router } from 'expo-router';
-import { Bell, Dumbbell, LayoutGrid, LogOut, MessageCircle, Moon, Palette, Scale, Server, Utensils } from 'lucide-react-native';
+import { Bell, Dumbbell, LayoutGrid, LogOut, MessageCircle, Moon, Palette, Scale, Server, SlidersHorizontal, Utensils } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Platform, Switch, View } from 'react-native';
 
@@ -162,9 +162,11 @@ export default function Profile() {
       <Divider inset={GUTTER} />
       <ListRow icon={Bell} title="Reminders" detail="Notifications on this phone" onPress={() => router.push('/reminders')} />
       <Divider inset={GUTTER} />
+      <ListRow icon={MessageCircle} title="Chat with assistant" onPress={() => router.push('/assistant')} />
+      <Divider inset={GUTTER} />
       <ListRow
-        icon={MessageCircle}
-        title="AI assistant"
+        icon={SlidersHorizontal}
+        title="AI assistant settings"
         detail="Your model, key and prompt cache"
         onPress={() => router.push('/assistant-settings')}
       />

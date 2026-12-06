@@ -8,6 +8,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Mobile-only repo**: The website, API, `Web CI` and the E2E regression suite moved to [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web). This repo keeps `apps/mobile` and its own copy of `packages/core`.
 - **Staging app uses the staging server**: APK, IPA and OTA builds from `staging` now use `https://progress-graph-staging.vercel.app`. Builds from `main` keep `https://progress-graph.vercel.app`. A manual run's `api_url` input overrides either, and a server saved under **Profile → Server URL** still wins. The repo variable `EXPO_PUBLIC_API_URL` is no longer read.
 - **iOS builds from `staging` are Staging builds**: `ios-ipa-release.yml` sets `APP_VARIANT=staging` on `staging`, so the IPA gets the `com.sanjaya.progressgraph.staging` bundle id.
+- **Easier to find the AI chat (Android & iOS)**: The chat icon now sits beside the bell on every tab, not just Overview. Profile has a **Chat with assistant** row above **AI assistant settings**. Saving your provider opens the chat, and the settings screen shows **Open chat** once a model is connected.
 - **Mobile CI on `staging`**: `Android CI` and `iOS CI` run on pushes and pull requests to `staging` as well as `main`.
 
 ## [1.3.0] - 2026-12-06
