@@ -6,6 +6,7 @@
 import type { EquipmentType, MuscleGroup, WeightUnit } from '@progress-graph/core';
 
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
+import type { WorkoutClock } from './workoutClock';
 
 export interface DraftSet {
   key: string;
@@ -33,6 +34,8 @@ export interface WorkoutDraft {
   /** The unit the weight strings were typed in. */
   unit: WeightUnit;
   blocks: DraftBlock[];
+  /** Kept with the sets so the elapsed time survives Android reclaiming the app. */
+  clock: WorkoutClock;
 }
 
 /** What storage holds: only the account that typed a draft gets it back. */
@@ -45,7 +48,7 @@ let counter = 0;
 const newKey = () => `${Date.now().toString(36)}-${counter++}`;
 
 export function emptyDraft(dateKey: string, unit: WeightUnit): WorkoutDraft {
-  return { title: '', dateKey, duration: '', notes: '', unit, blocks: [] };
+  return { title: '', dateKey, duration: '', notes: '', unit, blocks: [], clock: { startedAt: null, rest: null } };
 }
 
 export function newSet(warmup = false): DraftSet {
