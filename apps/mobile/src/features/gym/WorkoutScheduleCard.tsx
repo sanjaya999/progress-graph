@@ -1,15 +1,18 @@
-/** "Today · Push": the weekly split, today's place in it, and its editor. */
-import { CalendarDays, Check, Play } from 'lucide-react-native';
+/** "Today · Push": the weekly split, today's place in it, its variations, and its editors. */
+import type { WorkoutVariation } from '@progress-graph/core';
+import { CalendarDays, Play, RotateCcw } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 
 import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
+import type { ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { haptics, toast } from '../../lib/haptics';
 import { usePreferences } from '../../lib/preferences';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { useTheme } from '../../lib/theme';
-import { RADIUS } from '../../lib/tokens';
+import { RADIUS, SPACE } from '../../lib/tokens';
 import { useAccountValue } from '../../lib/useAccountValue';
 import {
   MAX_SPLIT_LABEL,
@@ -24,22 +27,42 @@ import {
   todaySplit,
 } from '../../lib/workoutSchedule';
 import type { ScheduleDay, ScheduleTemplateId, WeeklySchedule } from '../../lib/workoutSchedule';
+import { templateForSplit } from './draft';
+import { PlanSheet } from './PlanSheet';
+import { SPLITS } from './shared';
+import {
+  defaultVariation,
+  exercisesFromSets,
+  nextVariationName,
+  savedToday,
+  scheduleSplits,
+  variationsOf,
+} from './variations';
+import type { WorkoutStart } from './variations';
 
 export function WorkoutScheduleCard({
   today,
-  trainedToday,
+  variations,
+  workouts,
   onStart,
+  onVariationsChanged,
 }: {
   today: string;
-  /** A workout is already logged for today. */
-  trainedToday: boolean;
-  /** Opens the logger titled with today's split. */
-  onStart: (title: string) => void;
+  /** Undefined until loaded, and from servers that predate variations. */
+  variations: readonly WorkoutVariation[] | undefined;
+  /** Recent workouts: today's saved one is continued, and the split's last one fills a fresh start. */
+  workouts: readonly ServerWorkout[] | undefined;
+  onStart: (start: WorkoutStart) => void;
+  onVariationsChanged: () => void;
 }) {
   const { user } = useAuth();
   const { preferences, synced, updatePreferences } = usePreferences();
   const [local, saveLocal] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
   const [editing, setEditing] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  /** The variation chip tapped today; null follows today's saved workout, else the default. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   /** The account whose device-only schedule has already been sent up. */
   const migratedFor = useRef<string | null>(null);
 
@@ -91,36 +114,89 @@ export function WorkoutScheduleCard({
   }
 
   const split = todaySplit(schedule, today);
+  const own = variations ? variationsOf(variations, split.label) : [];
+  const saved = split.isRest || !workouts ? null : savedToday(workouts, today, split.label, own);
+  const savedVariation = own.find((variation) => variation.id === saved?.variationId) ?? null;
+  // Tapping another chip starts that variation; the saved workout stays as it is.
+  const continuing = saved && (chosen === null || chosen === (saved.variationId ?? null)) ? saved : null;
+  const picked = own.find((variation) => variation.id === chosen) ?? savedVariation ?? defaultVariation(own);
+  const template =
+    split.isRest || continuing || own.length
+      ? null
+      : templateForSplit([...(workouts ?? [])], split.label, SPLITS.map((s) => s.value));
+  const firstName = nextVariationName(split.label, []);
+
+  const start = () => {
+    if (continuing) onStart({ kind: 'continue', workout: continuing });
+    else if (picked) onStart({ kind: 'variation', variation: picked });
+    else onStart({ kind: 'split', title: split.label, template });
+  };
+
+  const saveFirstVariation = async () => {
+    if (!template) return;
+    setSaving(true);
+    try {
+      await api.gym.createVariation({ split: split.label, name: firstName, exercises: exercisesFromSets(template.sets) });
+      haptics.success();
+      toast(`Saved as ${firstName}`);
+      onVariationsChanged();
+    } catch (error) {
+      haptics.error();
+      toast(errorMessage(error), { alert: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <View style={{ paddingHorizontal: GUTTER, paddingTop: 16, gap: 12 }}>
-      <Row style={{ gap: 12 }}>
+    <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.md }}>
+      <Row style={{ gap: SPACE.sm }}>
         <View style={{ flex: 1 }}>
           <T variant="caption">{`Today · ${WEEKDAY_NAMES[split.weekday]}`}</T>
           <T variant="heading" numberOfLines={1}>
             {split.label}
           </T>
         </View>
-        {trainedToday ? <DoneBadge /> : null}
+        {variations ? <Button small variant="ghost" label="Machines" onPress={() => setPlanning(true)} /> : null}
         <Button small variant="ghost" label="Edit" onPress={() => setEditing(true)} />
       </Row>
       <WeekStrip schedule={schedule} todayWeekday={split.weekday} onPress={() => setEditing(true)} />
-      {!split.isRest && !trainedToday ? (
-        <Button icon={Play} label={`Start ${split.label}`} onPress={() => onStart(split.label)} />
+      {!split.isRest && own.length > 0 ? (
+        <View style={{ marginHorizontal: -GUTTER, marginVertical: -SPACE.sm }}>
+          <PillRow
+            options={own.map((variation) => ({
+              value: variation.id,
+              label: variation.isDefault ? `★ ${variation.name}` : variation.name,
+            }))}
+            value={continuing ? (continuing.variationId ?? null) : (picked?.id ?? null)}
+            onChange={setChosen}
+          />
+        </View>
+      ) : null}
+      {split.isRest ? null : (
+        <Button
+          icon={continuing ? RotateCcw : Play}
+          label={
+            continuing
+              ? `Continue ${savedVariation?.name ?? continuing.title.trim()}`
+              : `Start ${picked?.name ?? split.label}`
+          }
+          onPress={start}
+        />
+      )}
+      {template && variations ? (
+        <Button small variant="ghost" label={`Save these machines as ${firstName}`} loading={saving} onPress={saveFirstVariation} />
       ) : null}
       {editor}
+      {planning ? (
+        <PlanSheet
+          splits={scheduleSplits(schedule)}
+          variations={variations ?? []}
+          onChanged={onVariationsChanged}
+          onClose={() => setPlanning(false)}
+        />
+      ) : null}
     </View>
-  );
-}
-
-function DoneBadge() {
-  const { colors } = useTheme();
-  return (
-    <Row style={{ gap: 4 }}>
-      <Check size={16} color={colors.done} strokeWidth={2.6} />
-      <T variant="label" color={colors.done}>
-        Done
-      </T>
-    </Row>
   );
 }
 

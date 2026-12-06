@@ -22,12 +22,13 @@ import {
   T,
 } from '../../src/components/ui';
 import { Progression } from '../../src/features/gym/Progression';
-import { templateForSplit } from '../../src/features/gym/draft';
-import { MUSCLE_LABEL, SPLITS, compactTick, volumeText } from '../../src/features/gym/shared';
+import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
+import { VariationCompare } from '../../src/features/gym/VariationCompare';
+import type { WorkoutStart } from '../../src/features/gym/variations';
 import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
 import { WorkoutScheduleCard } from '../../src/features/gym/WorkoutScheduleCard';
 import { WorkoutSheet } from '../../src/features/gym/WorkoutSheet';
-import { api } from '../../src/lib/api';
+import { ApiError, api } from '../../src/lib/api';
 import type { GymRange, ServerWorkout } from '../../src/lib/api';
 import { longDate, shortDate } from '../../src/lib/format';
 import { useResource, useToday } from '../../src/lib/hooks';
@@ -128,8 +129,8 @@ function Gym() {
   const { preferences, updatePreferences } = usePreferences();
   const unit = preferences.weightUnit;
   const [range, setRange] = useState<GymRange>('90d');
-  /** Open while logging; today's split prefills the title and last session's machines. */
-  const [logging, setLogging] = useState<{ title?: string; template?: ServerWorkout | null } | null>(null);
+  /** Open while logging: a draft, today's saved workout, a variation, or a split's last session. */
+  const [logging, setLogging] = useState<WorkoutStart | null>(null);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   // Stable, so a scrub never redraws the memoized bars.
@@ -140,7 +141,7 @@ function Gym() {
 
   useEffect(() => {
     if (resume !== 'resume') return;
-    setLogging((current) => current ?? {});
+    setLogging((current) => current ?? { kind: 'draft' });
     router.setParams({ workout: undefined });
   }, [resume]);
 
@@ -149,9 +150,20 @@ function Gym() {
     keepPrevious: true,
   });
   const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 20 }));
+  // Null from servers that predate variations, which hides everything built on them.
+  const variationList = useResource('gym-variations', () =>
+    api.gym.variations().then(
+      (result) => result.variations,
+      (error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      },
+    ),
+  );
   const data = analytics.data;
   const recent = workouts.data?.workouts;
-  const trainedToday = recent?.some((workout) => workout.dateKey === today) ?? false;
+  const variations = variationList.data ?? undefined;
+  const { reload: reloadVariations } = variationList;
 
   const { reload: reloadAnalytics } = analytics;
   const { reload: reloadWorkouts } = workouts;
@@ -160,6 +172,10 @@ function Gym() {
     reloadWorkouts();
     setVersion((value) => value + 1);
   }, [reloadAnalytics, reloadWorkouts]);
+  const variationsChanged = useCallback(() => {
+    reloadVariations();
+    setVersion((value) => value + 1);
+  }, [reloadVariations]);
 
   const weeks = data?.weeklyVolume ?? [];
   const week = weekIndex === null ? weeks.at(-1) : weeks[weekIndex];
@@ -173,19 +189,22 @@ function Gym() {
         onRefresh={() => {
           analytics.refresh();
           workouts.reload();
+          variationList.reload();
           setVersion((value) => value + 1);
         }}
       >
         <WorkoutScheduleCard
           today={today}
-          trainedToday={trainedToday}
-          onStart={(title) => setLogging({ title, template: templateForSplit(recent ?? [], title, SPLITS.map((split) => split.value)) })}
+          variations={variations}
+          workouts={recent}
+          onStart={setLogging}
+          onVariationsChanged={variationsChanged}
         />
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
           <View style={{ width: 116 }}>
             <Segmented options={UNITS} value={unit} onChange={(weightUnit) => updatePreferences({ weightUnit })} />
           </View>
-          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging({})} />
+          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging({ kind: 'draft' })} />
         </Row>
 
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
@@ -210,10 +229,13 @@ function Gym() {
                 range={range}
                 unit={unit}
                 exercises={data.loggedExercises}
+                variations={variations ?? []}
                 version={version}
               />
               <View style={{ height: 16 }} />
             </Section>
+
+            {variations ? <VariationCompare today={today} unit={unit} variations={variations} version={version} /> : null}
 
             <Divider />
             <Section title="Weekly volume">
@@ -263,7 +285,7 @@ function Gym() {
           ) : recent.length === 0 ? (
             <EmptyState
               text="No workouts yet."
-              action={<Button small label="Log your first" onPress={() => setLogging({})} />}
+              action={<Button small label="Log your first" onPress={() => setLogging({ kind: 'draft' })} />}
             />
           ) : (
             recent.map((workout) => <WorkoutRow key={workout.id} workout={workout} unit={unit} onOpen={setOpen} />)
@@ -275,11 +297,17 @@ function Gym() {
         <WorkoutLogger
           today={today}
           unit={unit}
-          initialTitle={logging.title}
-          template={logging.template}
+          start={logging}
           previousByExercise={data?.previousByExercise ?? {}}
+          workouts={recent ?? []}
+          variations={variations ?? []}
           onClose={() => setLogging(null)}
-          onSaved={(workout) => workouts.mutate((current) => ({ workouts: [workout, ...current.workouts] }))}
+          onSaved={(workout) =>
+            workouts.mutate((current) => ({
+              workouts: [workout, ...current.workouts.filter((saved) => saved.id !== workout.id)],
+            }))
+          }
+          onVariationsChanged={variationsChanged}
         />
       ) : null}
       {open ? <WorkoutSheet workout={open} unit={unit} onClose={() => setOpen(null)} onChanged={changed} /> : null}
