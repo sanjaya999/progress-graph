@@ -3,6 +3,14 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [Unreleased]
+### Fixed
+- **Deleted reminders stop firing (Android)**: Reminders were repeating alarms that an app rebuilt only when it was opened. A reminder deleted in one install, such as Staging, kept firing every day from another install, such as Production. Reminders are now one-shot alarms for the next 14 days, rebuilt on every sync, so a stale install goes quiet within two weeks.
+- **E2E regression suite uses the real date**: `scripts/regression-e2e.mjs` checked in on a fixed `2026-12-03`, so goals created after that day fell outside the chart window and the momentum checks failed.
+
+### Changed
+- **Reminders know what you've done (Android)**: A goal reminder skips any day the goal is already marked done, and otherwise reads **Not done yet** · `You haven’t done this today`, or **Halfway there** for a semi-done goal. Weekly and monthly goals stay quiet for the rest of a period they're done. A check-in reminder lists what is still open (`Writing is still open. Mark what you got done.`) and skips a day where every goal is logged. Marking or clearing a check-in reschedules reminders as soon as it reaches the server.
+
 ## [1.2.0] - 2026-12-03
 ### Added
 - **Ghost in the Graph (Android, iOS & Web)**: The Momentum and Period Score charts race this period against the one just before it. On 7D, 30D and 90D a dashed ghost line (Momentum) or a thin tick over each bar (Period Score) shows where you were at the same point last time. The readout under the headline says `Ghost 99.5 · +4.5 ahead` or `Ghost 65% · +7 pts ahead`, with only the lead in green or red. Weekly and monthly views compare whole weeks and calendar months.

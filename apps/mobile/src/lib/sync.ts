@@ -9,6 +9,7 @@ import { AppState } from 'react-native';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, getApiUrl, onReachability } from './api';
 import { cacheScope, createReadCache } from './cache';
+import { syncReminders } from './notifications';
 import { createOutbox, deliver } from './outbox';
 import type { OutboxOp, OutboxStatus } from './outbox';
 import { STORAGE_KEYS } from './storage';
@@ -40,6 +41,10 @@ export const outbox = createOutbox({
     invalidationListeners.forEach((listener) => listener(ops));
     // Coalesces a burst of taps into one widget redraw.
     scheduleWidgetRefresh();
+    // A goal checked off today stops nagging; one un-checked starts again.
+    if (ops.some((op) => op.kind === 'checkin.upsert' || op.kind === 'checkin.delete')) {
+      syncReminders().catch(() => {});
+    }
   },
 });
 

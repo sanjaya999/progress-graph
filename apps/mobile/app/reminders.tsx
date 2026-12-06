@@ -23,7 +23,8 @@ import type { ServerReminder } from '../src/lib/api';
 import { useAuth } from '../src/lib/auth';
 import { haptics, toast } from '../src/lib/haptics';
 import { useResource } from '../src/lib/hooks';
-import { hasNotificationPermission, parseTime, requestNotificationPermission, syncReminders } from '../src/lib/notifications';
+import { hasNotificationPermission, requestNotificationPermission, syncReminders } from '../src/lib/notifications';
+import { parseTime } from '../src/lib/reminderPlan';
 import { useTheme } from '../src/lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../src/lib/tokens';
 

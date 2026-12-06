@@ -89,8 +89,10 @@ async function main() {
     });
 
     const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-    const today = '2026-12-03';
-    const yesterday = '2026-12-02';
+    // The server dates new goals by the real clock, so a fixed date falls out of the chart window.
+    const localKey = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const today = localKey(new Date());
+    const yesterday = localKey(new Date(Date.now() - 86_400_000));
 
     // 3. v1.1 Collections CRUD
     let cStudy;
