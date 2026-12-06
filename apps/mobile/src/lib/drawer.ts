@@ -50,7 +50,8 @@ export function stepDrawer(phase: DrawerPhase, event: DrawerEvent): DrawerStep {
 }
 
 /** Width on each side reserved for Android's edge back gesture. */
-export const DRAWER_EDGE_INSET = 28;
+// Android's back-gesture strip widens with the back-sensitivity setting; 48 dp covers the widest one.
+export const DRAWER_EDGE_INSET = 48;
 
 /** Claims only an interior downward pull, leaving horizontal swipes and Android's edge back gesture alone. */
 export function shouldClaimDrawerDrag(dx: number, dy: number, startX: number, windowWidth: number): boolean {
