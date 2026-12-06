@@ -3,6 +3,17 @@
 All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
+## [1.3.1] - 2026-12-06
+### Fixed
+- **No dark flash when closing drawers (Android)**: Closing Reminders, Profile, Chat history or a bottom sheet, especially with the back gesture, could flash the dim backdrop at full strength for one frame. On React Native 0.76's renderer, an animated view that re-renders resets its opacity to 1 until the next frame. The backdrop and the sliding sheet no longer re-render while closing, and update checks no longer re-render the whole app. Touches that start within 48 dp of either screen edge (the back-gesture zone) no longer grab the drawer's swipe-down handle.
+### Changed
+- **Mobile-only repo**: The website, API, `Web CI` and the E2E regression suite moved to [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web). This repo keeps `apps/mobile` and its own copy of `packages/core`.
+- **Staging app uses the staging server**: APK, IPA and OTA builds from `staging` now use `https://progress-graph-staging.vercel.app`. Builds from `main` keep `https://progress-graph.vercel.app`. A manual run's `api_url` input overrides either, and a server saved under **Profile → Server URL** still wins. The repo variable `EXPO_PUBLIC_API_URL` is no longer read.
+- **iOS builds from `staging` are Staging builds**: `ios-ipa-release.yml` sets `APP_VARIANT=staging` on `staging`, so the IPA gets the `com.sanjaya.progressgraph.staging` bundle id.
+- **Chat-style Assistant (Android & iOS)**: Your message appears the instant you tap send, and replies stream in smoothly, drawn once per frame. Replies render bullets, numbered lists, bold and headings, and wrap to full lines instead of short, ragged ones. While a reply streams, the send button becomes **Stop**, and stopping keeps what was already written. The chat stays put when you scroll up to read. A new chat opens on **What can I help with?** with four starter tiles, and the header shows the model name.
+- **Easier to find the AI chat (Android & iOS)**: The chat icon now sits beside the bell on every tab, not just Overview. Profile has a **Chat with assistant** row above **AI assistant settings**. Saving your provider opens the chat, and the settings screen shows **Open chat** once a model is connected.
+- **Mobile CI on `staging`**: `Android CI` and `iOS CI` run on pushes and pull requests to `staging` as well as `main`.
+
 ## [1.3.0] - 2026-12-06
 ### Added
 - **Gratitude Next to Your Reflection (Android, iOS & Web)**: The **Daily reflection** section on Overview has a **Reflection · Gratitude** switch. Each is its own entry for the day, so you can write either one or both, and swapping never loses what you typed. Analytics lists a day's gratitude under its reflection as `Grateful for: …`. `POST /api/notes` accepts `content`, `gratitude` or both, and only overwrites what it is sent; older apps that send only `content` keep working. New nullable column `daily_notes.gratitude` (migration `apps/web/src/db/migrations/0004_gratitude.sql`, additive only).

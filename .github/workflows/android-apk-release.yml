@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: 'Production API URL baked into the APK'
+        description: 'API URL baked into the APK. Empty uses the branch server: staging → progress-graph-staging, main → progress-graph.'
         required: false
-        default: 'https://progress-graph.vercel.app'
+        default: ''
 
 permissions:
   contents: write
@@ -110,7 +110,7 @@ jobs:
           APP_VARIANT: ${{ steps.ver.outputs.variant }}
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
-          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
         run: npx expo prebuild --platform android --clean
 
       - name: Configure & Verify Android Release Signing
@@ -165,7 +165,7 @@ jobs:
           APP_VARIANT: ${{ steps.ver.outputs.variant }}
           APP_VERSION: ${{ steps.ver.outputs.version }}
           ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
-          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
           ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE: release.keystore
           ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

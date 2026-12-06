@@ -49,6 +49,18 @@ export function stepDrawer(phase: DrawerPhase, event: DrawerEvent): DrawerStep {
   }
 }
 
+/** Width on each side reserved for Android's edge back gesture. */
+// Android's back-gesture strip widens with the back-sensitivity setting; 48 dp covers the widest one.
+export const DRAWER_EDGE_INSET = 48;
+
+/** Claims only an interior downward pull, leaving horizontal swipes and Android's edge back gesture alone. */
+export function shouldClaimDrawerDrag(dx: number, dy: number, startX: number, windowWidth: number): boolean {
+  if (windowWidth > DRAWER_EDGE_INSET * 2 && (startX < DRAWER_EDGE_INSET || startX > windowWidth - DRAWER_EDGE_INSET)) {
+    return false;
+  }
+  return dy > 6 && Math.abs(dy) > Math.abs(dx) * 1.2;
+}
+
 /** Pull past a quarter of the sheet (at most 120px) or flick down, and letting go closes the drawer. */
 export function shouldDismissDrag(dy: number, vy: number, height: number): boolean {
   if (vy < -0.5) return false;

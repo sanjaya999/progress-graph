@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, staging]
     paths:
       - 'packages/core/**'
       - 'apps/mobile/**'
@@ -11,7 +11,7 @@ on:
       - 'eslint.config.mjs'
       - '.github/workflows/ci-android.yml'
   push:
-    branches: [main]
+    branches: [main, staging]
     paths:
       - 'packages/core/**'
       - 'apps/mobile/**'

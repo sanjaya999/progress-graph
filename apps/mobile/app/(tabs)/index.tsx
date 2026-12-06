@@ -165,7 +165,6 @@ export default function Overview() {
       <Screen
         title={firstName ? `${greeting()}, ${firstName}` : greeting()}
         compactTitle
-        assistant
         refreshing={goals.refreshing}
         onRefresh={refresh}
       >

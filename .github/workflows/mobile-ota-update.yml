@@ -8,6 +8,11 @@ on:
       - 'apps/mobile/src/**'
       - 'packages/core/src/**'
   workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'API URL baked into the update bundle. Empty uses the branch server: staging → progress-graph-staging, main → progress-graph.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -28,7 +33,7 @@ jobs:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
       APP_VARIANT: ${{ github.ref_name == 'staging' && 'staging' || 'production' }}
-      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app' }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
 
     steps:
       - uses: actions/checkout@v4

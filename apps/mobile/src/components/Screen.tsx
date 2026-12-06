@@ -13,12 +13,12 @@ import { Avatar, IconButton, Row, T } from './ui';
 /**
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
  * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
- * `assistant` adds the Assistant shortcut beside the Bell.
+ * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
  */
 export function Screen({
   title,
   compactTitle = false,
-  assistant = false,
+  assistant = true,
   children,
   refreshing,
   onRefresh,

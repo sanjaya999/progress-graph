@@ -4,6 +4,7 @@ import { ChevronLeft, MessagesSquare, SquarePen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, ErrorBanner, IconButton, Loading, Row, T } from '../../src/components/ui';
@@ -37,6 +38,7 @@ export default function AssistantScreen() {
   const configured = settings.data?.settings.configured;
   return (
     <Shell
+      model={settings.data?.settings.model ?? null}
       onNewChat={() => {
         haptics.tap();
         setSession((current) => ({ key: current.key + 1, id: undefined }));
@@ -53,16 +55,23 @@ export default function AssistantScreen() {
   );
 }
 
-function Shell({ children, onNewChat }: { children: ReactNode; onNewChat: () => void }) {
+function Shell({ children, model, onNewChat }: { children: ReactNode; model: string | null; onNewChat: () => void }) {
   const { surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
         <IconButton icon={ChevronLeft} label="Back" plain onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-        <T variant="heading" accessibilityRole="header" style={{ flex: 1 }}>
-          Assistant
-        </T>
+        <View style={{ flex: 1 }}>
+          <T variant="strong" accessibilityRole="header" style={{ fontSize: 17 }}>
+            Assistant
+          </T>
+          {model ? (
+            <T variant="caption" numberOfLines={1}>
+              {model}
+            </T>
+          ) : null}
+        </View>
         <IconButton icon={MessagesSquare} label="Chat history" onPress={() => router.push('/assistant/history')} />
         <IconButton icon={SquarePen} label="New chat" onPress={onNewChat} />
       </Row>
@@ -86,9 +95,11 @@ function ConnectModel() {
 
 function Conversation({ initialId }: { initialId?: string }) {
   const insets = useSafeAreaInsets();
-  const { state, loading, send, resolve } = useAssistantChat(initialId);
+  const { state, loading, send, resolve, stop } = useAssistantChat(initialId);
   const [text, setText] = useState('');
   const scroll = useRef<ScrollView>(null);
+  // Follows new text only while you are at the bottom, so scrolling up to read is never yanked back.
+  const pinned = useRef(true);
   const waiting = state.pending.length > 0;
 
   const submit = (value = text) => {
@@ -96,7 +107,13 @@ function Conversation({ initialId }: { initialId?: string }) {
     if (!message || state.busy || waiting) return;
     haptics.tap();
     setText('');
+    pinned.current = true;
     void send(message);
+  };
+
+  const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    pinned.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
   };
 
   if (loading) return <Loading />;
@@ -107,17 +124,21 @@ function Conversation({ initialId }: { initialId?: string }) {
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: GUTTER, paddingVertical: SPACE.lg, gap: SPACE.xl }}
+        keyboardDismissMode="interactive"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        // Not animated: streamed text grows every frame, and an animated scroll per frame stutters.
+        onContentSizeChange={() => pinned.current && scroll.current?.scrollToEnd({ animated: false })}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: GUTTER, paddingTop: SPACE.md, paddingBottom: SPACE.xl, gap: SPACE.xxl }}
       >
         {empty ? (
-          <View style={{ flex: 1, justifyContent: 'center', gap: SPACE.xl }}>
-            <View style={{ gap: SPACE.sm }}>
+          <View style={{ flex: 1, justifyContent: 'flex-end', gap: SPACE.xxl }}>
+            <View style={{ flex: 1, justifyContent: 'center', gap: SPACE.sm }}>
               <T variant="title" style={{ textAlign: 'center' }}>
-                Ask about your progress
+                What can I help with?
               </T>
               <T muted style={{ textAlign: 'center' }}>
-                It can read your data and suggest changes. Nothing is saved until you confirm.
+                I can read your data and suggest changes. Nothing is saved until you confirm.
               </T>
             </View>
             <Suggestions onPick={submit} />
@@ -136,12 +157,14 @@ function Conversation({ initialId }: { initialId?: string }) {
         ) : null}
       </ScrollView>
       <ErrorBanner message={state.error} />
-      <View style={{ paddingTop: SPACE.sm, paddingBottom: insets.bottom + SPACE.sm }}>
+      <View style={{ paddingTop: SPACE.xs, paddingBottom: insets.bottom + SPACE.sm }}>
         <Composer
           value={text}
           onChange={setText}
           onSend={() => submit()}
-          disabled={state.busy || waiting}
+          onStop={stop}
+          streaming={state.busy && !waiting}
+          locked={waiting}
           placeholder={waiting ? 'Confirm or cancel the changes above' : 'Message'}
         />
       </View>
