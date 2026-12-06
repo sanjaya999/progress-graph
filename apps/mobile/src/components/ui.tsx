@@ -1,7 +1,7 @@
 /** Shared primitives: flat hairline layout, Uber primary buttons, flat pills. Sizes come from tokens.ts. */
 import type { LucideIcon } from 'lucide-react-native';
 import { ChevronRight, X } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -19,10 +19,16 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import type { LayoutChangeEvent, StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
+import type { ColorValue, LayoutChangeEvent, StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, shouldDismissDrag, stepDrawer } from '../lib/drawer';
+import {
+  DRAWER_CLOSE_SPRING,
+  DRAWER_OPEN_SPRING,
+  shouldClaimDrawerDrag,
+  shouldDismissDrag,
+  stepDrawer,
+} from '../lib/drawer';
 import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
@@ -493,6 +499,7 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
   windowHeightRef.current = windowHeight;
   /** Null until the mounted sheet lays out; the slide-in waits for its height. */
   const sheetHeight = useRef<number | null>(null);
+  const dragging = useRef(false);
 
   const slide = useCallback(
     (motion: 'in' | 'out', done?: () => void) => {
@@ -528,10 +535,10 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
 
   const unmount = useCallback(() => {
     animation.current?.stop();
+    dragging.current = false;
     sheetHeight.current = null;
     opacity.setValue(0);
     translateY.setValue(windowHeightRef.current);
-    setClosing(false);
     setRendered(false);
   }, [opacity, translateY]);
 
@@ -540,6 +547,7 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
       const step = stepDrawer(phase.current, 'dismiss');
       phase.current = step.phase;
       if (!step.motion) return;
+      dragging.current = false;
       setClosing(true);
       slide('out', () => {
         phase.current = stepDrawer(phase.current, 'settled').phase;
@@ -586,6 +594,7 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
   const drag = useCallback(
     (dy: number) => {
       if (phase.current !== 'open') return;
+      dragging.current = true;
       animation.current?.stop();
       const y = Math.max(0, dy);
       translateY.setValue(y);
@@ -596,7 +605,9 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
 
   const endDrag = useCallback(
     (dy: number, vy: number, close: () => void) => {
-      if (phase.current !== 'open') return;
+      const wasDragging = dragging.current;
+      dragging.current = false;
+      if (phase.current !== 'open' || !wasDragging) return;
       if (shouldDismissDrag(Math.max(0, dy), vy, sheetHeight.current ?? windowHeightRef.current)) close();
       // A dismiss slides out from where the finger let go. `close` may only step back from an inner
       // page (`Sheet`'s `onBack`) and leave the drawer open, so spring back in that case too.
@@ -607,6 +618,87 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
 
   return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, isClosed, drag, endDrag };
 }
+
+/**
+ * Isolated from parent re-renders. On RN 0.76 Paper (`newArchEnabled: false`), every re-render of
+ * an `Animated.View` recreates `AnimatedProps` and runs `PropsAnimatedNode.restoreDefaultValues()`,
+ * resetting `opacity` to `null` (`BaseViewManager` default `1.0`) for one frame before the new node
+ * flushes on the next VSync, which flashes the dark scrim over a closing or cleared screen.
+ */
+export const DrawerScrim = memo(function DrawerScrim({
+  opacity,
+  onClose,
+  accessibilityLabel = 'Close',
+}: {
+  opacity: Animated.Value;
+  onClose: () => void;
+  accessibilityLabel?: string;
+}) {
+  const style = useMemo(() => [StyleSheet.absoluteFill, styles.scrim, { opacity }], [opacity]);
+  return (
+    <Animated.View style={style}>
+      <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={accessibilityLabel} onPress={onClose} />
+    </Animated.View>
+  );
+});
+
+interface DrawerSheetProps {
+  closing: boolean;
+  translateY: Animated.Value;
+  onSheetLayout: (event: LayoutChangeEvent) => void;
+  backgroundColor: ColorValue;
+  borderColor: string;
+  handleColor: string;
+  full?: boolean;
+  panHandlers: ReturnType<typeof PanResponder.create>['panHandlers'];
+  title: string;
+  headerAction?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** Frozen while closing so mid-close data or state updates never recreate `AnimatedProps` on Paper. */
+const DrawerSheet = memo(
+  function DrawerSheet({
+    translateY,
+    onSheetLayout,
+    backgroundColor,
+    borderColor,
+    handleColor,
+    full,
+    panHandlers,
+    title,
+    headerAction,
+    onClose,
+    children,
+  }: DrawerSheetProps) {
+    return (
+      <Animated.View
+        onLayout={onSheetLayout}
+        style={[
+          styles.sheet,
+          { backgroundColor, borderColor },
+          full ? { flex: 1 } : { maxHeight: '92%' },
+          { transform: [{ translateY }] },
+        ]}
+      >
+        <View {...panHandlers}>
+          <View style={[styles.handle, { backgroundColor: handleColor }]} />
+          <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.md }}>
+            <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
+              {title}
+            </T>
+            {headerAction}
+            <IconButton icon={X} label="Close" size={CONTROL.buttonSmall} onPress={onClose} />
+          </Row>
+        </View>
+        <Divider />
+        {children}
+      </Animated.View>
+    );
+  },
+  (_prev, next) => next.closing,
+);
 
 /** The dimmed backdrop and rounded sheet with a title bar, shared by `Sheet` and routed modals. */
 export function Drawer({
@@ -627,15 +719,22 @@ export function Drawer({
 }) {
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const { drag, endDrag } = motion;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const windowWidthRef = useRef(windowWidth);
+  windowWidthRef.current = windowWidth;
+  const closingRef = useRef(motion.closing);
+  closingRef.current = motion.closing;
+  const handleClose = useCallback(() => onCloseRef.current(), []);
   // Only the handle and title bar take the pull, so scrolling content is never intercepted.
   // Taps fall through to the close button and header action; only a downward move past 6px claims it.
   const [pan] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 6 && Math.abs(dy) > Math.abs(dx) * 1.2,
+      onMoveShouldSetPanResponder: (_, { dx, dy, moveX }) =>
+        !closingRef.current && shouldClaimDrawerDrag(dx, dy, moveX - dx, windowWidthRef.current),
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, { dy }) => drag(dy),
       onPanResponderRelease: (_, { dy, vy }) => endDrag(dy, vy, () => onCloseRef.current()),
@@ -648,31 +747,22 @@ export function Drawer({
       pointerEvents={motion.closing ? 'none' : 'auto'}
       style={[styles.drawerLayer, { paddingTop: insets.top + SPACE.sm }]}
     >
-      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: motion.opacity }]}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close" onPress={onClose} />
-      </Animated.View>
-      <Animated.View
-        onLayout={motion.onSheetLayout}
-        style={[
-          styles.sheet,
-          { backgroundColor: surfaces.sheet, borderColor: colors.hairline },
-          full ? { flex: 1 } : { maxHeight: '92%' },
-          { transform: [{ translateY: motion.translateY }] },
-        ]}
+      <DrawerScrim opacity={motion.opacity} onClose={handleClose} />
+      <DrawerSheet
+        closing={motion.closing}
+        translateY={motion.translateY}
+        onSheetLayout={motion.onSheetLayout}
+        backgroundColor={surfaces.sheet}
+        borderColor={colors.hairline}
+        handleColor={colors.strong}
+        full={full}
+        panHandlers={pan.panHandlers}
+        title={title}
+        headerAction={headerAction}
+        onClose={handleClose}
       >
-        <View {...pan.panHandlers}>
-          <View style={[styles.handle, { backgroundColor: colors.strong }]} />
-          <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.md }}>
-            <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
-              {title}
-            </T>
-            {headerAction}
-            <IconButton icon={X} label="Close" size={CONTROL.buttonSmall} onPress={onClose} />
-          </Row>
-        </View>
-        <Divider />
         {children}
-      </Animated.View>
+      </DrawerSheet>
     </View>
   );
 }

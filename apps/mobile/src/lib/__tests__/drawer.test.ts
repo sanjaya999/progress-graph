@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, shouldDismissDrag, stepDrawer } from '../drawer.ts';
+import {
+  DRAWER_CLOSE_SPRING,
+  DRAWER_EDGE_INSET,
+  DRAWER_OPEN_SPRING,
+  shouldClaimDrawerDrag,
+  shouldDismissDrag,
+  stepDrawer,
+} from '../drawer.ts';
 import type { DrawerEvent, DrawerPhase } from '../drawer.ts';
 
 function run(start: DrawerPhase, events: DrawerEvent[]) {
@@ -70,4 +77,21 @@ test('a downward flick dismisses once it has moved past the slop', () => {
 
 test('an upward cancel flick springs back even past the distance threshold', () => {
   assert.equal(shouldDismissDrag(150, -0.6, 900), false);
+});
+
+test('interior downward pulls claim the drawer drag; horizontal swipes do not', () => {
+  assert.equal(shouldClaimDrawerDrag(0, 12, 200, 400), true);
+  assert.equal(shouldClaimDrawerDrag(4, 12, 200, 400), true);
+  assert.equal(shouldClaimDrawerDrag(20, 12, 200, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, 6, 200, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, -12, 200, 400), false);
+});
+
+test('touches starting in Android edge back gesture zones never claim drawer drag', () => {
+  assert.equal(shouldClaimDrawerDrag(0, 20, 0, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, 20, DRAWER_EDGE_INSET - 1, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, 20, 400 - DRAWER_EDGE_INSET + 1, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, 20, 400, 400), false);
+  assert.equal(shouldClaimDrawerDrag(0, 20, DRAWER_EDGE_INSET, 400), true);
+  assert.equal(shouldClaimDrawerDrag(0, 20, 400 - DRAWER_EDGE_INSET, 400), true);
 });
