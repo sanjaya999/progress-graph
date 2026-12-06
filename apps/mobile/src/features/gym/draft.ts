@@ -3,9 +3,11 @@
  * It is kept in storage so Android reclaiming the app mid-session loses nothing.
  * Type-only imports keep this module loadable by the node test runner.
  */
-import type { EquipmentType, MuscleGroup, WeightUnit } from '@progress-graph/core';
+import type { EquipmentType, MuscleGroup, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
+// The extension lets the node test runner load it.
+import { splitKey } from './variations.ts';
 import type { WorkoutClock } from './workoutClock';
 
 export interface DraftSet {
@@ -36,6 +38,10 @@ export interface WorkoutDraft {
   blocks: DraftBlock[];
   /** Kept with the sets so the elapsed time survives Android reclaiming the app. */
   clock: WorkoutClock;
+  /** The variation it is trained as. Absent from drafts saved before variations. */
+  variationId?: string | null;
+  /** Set when continuing a saved workout: Finish replaces that workout instead of adding one. */
+  workoutId?: string;
 }
 
 /** What storage holds: only the account that typed a draft gets it back. */
@@ -71,8 +77,6 @@ export function parseDecimal(input: string): number | null {
   return input.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-
-const splitKey = (title: string) => title.trim().toLowerCase();
 
 /** The latest logged workout titled like the split, ignoring case and spacing. */
 export function findLastWorkoutForSplit(workouts: ServerWorkout[], splitLabel: string): ServerWorkout | null {
@@ -137,4 +141,54 @@ export function draftFromWorkout(workout: ServerWorkout, dateKey: string, unit: 
     block.sets.push(newSet(set.isWarmup));
   }
   return { ...emptyDraft(dateKey, unit), title: workout.title.trim(), blocks: [...blocks.values()] };
+}
+
+/** A fresh draft holding the variation's machines, each with its warm-up rows first. */
+export function draftFromVariation(variation: WorkoutVariation, dateKey: string, unit: WeightUnit): WorkoutDraft {
+  const blocks = variation.exercises.map((exercise) => ({
+    key: newKey(),
+    exerciseId: exercise.exerciseId,
+    name: exercise.exerciseName,
+    muscleGroup: exercise.muscleGroup,
+    equipment: exercise.equipment,
+    sets: [
+      ...Array.from({ length: exercise.warmupSets }, () => newSet(true)),
+      ...Array.from({ length: Math.max(1, exercise.sets) }, () => newSet()),
+    ],
+  }));
+  return { ...emptyDraft(dateKey, unit), title: variation.split.trim(), variationId: variation.id, blocks };
+}
+
+/**
+ * A saved workout reopened to carry on: every set ticked with what was saved,
+ * and the clock set back by its saved duration so the elapsed time continues.
+ */
+export function draftFromSaved(
+  workout: ServerWorkout,
+  unit: WeightUnit,
+  weightOf: (kg: number) => string,
+  now: number,
+): WorkoutDraft {
+  const filled = draftFromWorkout(workout, workout.dateKey, unit);
+  const sets = [...workout.sets].sort((a, b) => a.setNumber - b.setNumber);
+  // `draftFromWorkout` made one row per saved set, in the same order.
+  const blocks = filled.blocks.map((block) => {
+    const saved = sets.filter((set) => set.exerciseId === block.exerciseId);
+    return {
+      ...block,
+      sets: block.sets.map((row, index) => {
+        const set = saved[index];
+        if (!set) return row;
+        return { ...row, weight: weightOf(set.weightKg), reps: String(set.reps), rpe: set.rpe == null ? '' : String(set.rpe), done: true };
+      }),
+    };
+  });
+  return {
+    ...filled,
+    blocks,
+    notes: workout.notes ?? '',
+    variationId: workout.variationId ?? null,
+    workoutId: workout.id,
+    clock: { startedAt: workout.durationMin ? now - workout.durationMin * 60_000 : null, rest: null },
+  };
 }
