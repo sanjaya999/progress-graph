@@ -8,6 +8,9 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Photos in the assistant chat (Android & iOS)**: The photo button left of the message box opens **Photo library** or **Camera**. Attach up to 2 photos, such as a meal or a nutrition label, and send them with or without text. Each photo is resized so its longest side is at most 1280 px and re-encoded as JPEG at quality 0.7, which also drops EXIF data such as location. Photos wait as thumbnails above the box, each with a remove button, and show in your message once sent. For a meal, the assistant estimates portions and proposes `log_food` changes for you to confirm. Needs the matching `progress-graph-web` server.
 - `expo-image-picker` and `expo-image-manipulator`. The app asks for camera access only when you first take a photo, and never for the microphone.
 
+### Fixed
+- **Start a split brings back the whole day**: **Start Pull** (or any split) used to copy only the last workout titled exactly like the split. A gym visit saved one exercise at a time, as "Pull", "Workout", "Cable row" and so on, came back as one exercise. It now also brings every other workout saved that same day, in the order they were saved. A workout titled as a different split, such as a Push the same morning, is left out.
+
 ### Changed
 - **`runtimeVersion` 1.1.9**: New native modules need a new APK. Over-the-air updates for 1.1.9 do not reach APKs built with 1.1.8.
 - `packages/core`: new `assistantImageSchema`, `ASSISTANT_MAX_IMAGES`, `ASSISTANT_MAX_IMAGE_BYTES` and `AssistantImage`, an optional `images` field on `AssistantMessage` and on the send-message body, and photo support in the chat reducer's `local` event. The web repo has the same change.

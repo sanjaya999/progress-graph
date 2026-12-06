@@ -22,8 +22,8 @@ import {
   T,
 } from '../../src/components/ui';
 import { Progression } from '../../src/features/gym/Progression';
-import { findLastWorkoutForSplit } from '../../src/features/gym/draft';
-import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
+import { templateForSplit } from '../../src/features/gym/draft';
+import { MUSCLE_LABEL, SPLITS, compactTick, volumeText } from '../../src/features/gym/shared';
 import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
 import { WorkoutScheduleCard } from '../../src/features/gym/WorkoutScheduleCard';
 import { WorkoutSheet } from '../../src/features/gym/WorkoutSheet';
@@ -171,7 +171,7 @@ function Gym() {
         <WorkoutScheduleCard
           today={today}
           trainedToday={trainedToday}
-          onStart={(title) => setLogging({ title, template: findLastWorkoutForSplit(recent ?? [], title) })}
+          onStart={(title) => setLogging({ title, template: templateForSplit(recent ?? [], title, SPLITS.map((split) => split.value)) })}
         />
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
           <View style={{ width: 116 }}>

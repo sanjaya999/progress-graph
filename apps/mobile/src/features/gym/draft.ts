@@ -88,6 +88,31 @@ export function findLastWorkoutForSplit(workouts: ServerWorkout[], splitLabel: s
 }
 
 /**
+ * What starting a split fills in: the latest workout titled like the split, plus every other
+ * workout saved that same day, in the order they were saved. A gym visit saved one exercise
+ * at a time ("Workout", "Cable row", …) still comes back whole. Workouts titled as one of
+ * `otherSplits` are left out, so a Push and a Pull on the same day stay apart.
+ */
+export function templateForSplit(
+  workouts: ServerWorkout[],
+  splitLabel: string,
+  otherSplits: readonly string[] = [],
+): ServerWorkout | null {
+  const latest = findLastWorkoutForSplit(workouts, splitLabel);
+  if (!latest) return null;
+  const key = splitKey(splitLabel);
+  const others = new Set(otherSplits.map(splitKey).filter((other) => other !== key));
+  const day = workouts
+    .filter((workout) => workout.dateKey === latest.dateKey && workout.sets.length > 0 && !others.has(splitKey(workout.title)))
+    .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+  if (day.length <= 1) return latest;
+  const sets = day
+    .flatMap((workout) => [...workout.sets].sort((a, b) => a.setNumber - b.setNumber))
+    .map((set, index) => ({ ...set, setNumber: index + 1 }));
+  return { ...latest, sets, workingSetsCount: sets.filter((set) => !set.isWarmup).length };
+}
+
+/**
  * A fresh draft for `dateKey` holding the workout's exercises in the order they
  * were trained, each with as many empty rows as it had sets, warm-ups kept.
  */
