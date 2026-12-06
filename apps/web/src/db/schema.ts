@@ -97,6 +97,7 @@ export const dailyNotes = pgTable('daily_notes', {
   userId: userId(),
   dateKey: text('date_key').notNull(),
   content: text('content').notNull(),
+  gratitude: text('gratitude'),
   updatedAt: updatedAt(),
 }, (table) => [
   uniqueIndex('daily_notes_user_date_uidx').on(table.userId, table.dateKey),
@@ -287,4 +288,90 @@ export const workoutSets = pgTable('workout_sets', {
   check('workout_sets_nonnegative_weight', sql`${table.weightKg} >= 0`),
   check('workout_sets_positive_reps', sql`${table.reps} > 0`),
   check('workout_sets_valid_rpe', sql`${table.rpe} between 1 and 10`),
+]);
+
+// ---------------------------------------------------------------------------
+// AI assistant
+// ---------------------------------------------------------------------------
+
+/** One OpenAI-compatible endpoint per user. The key is AES-256-GCM ciphertext (see lib/assistant/secret.ts). */
+export const assistantSettings = pgTable('assistant_settings', {
+  userId: userId().primaryKey(),
+  baseUrl: text('base_url').notNull(),
+  model: text('model').notNull(),
+  apiKeyCiphertext: text('api_key_ciphertext'),
+  apiKeyHint: text('api_key_hint'),
+  updatedAt: updatedAt(),
+});
+
+export const assistantConversations = pgTable('assistant_conversations', {
+  id: id(),
+  userId: userId(),
+  title: text('title').notNull().default(''),
+  /** History before this message seq is no longer sent to the model. Moves rarely, in large steps. */
+  windowStartSeq: integer('window_start_seq').notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  unique('assistant_conversations_id_user_id_unique').on(table.id, table.userId),
+  index('assistant_conversations_user_updated_idx').on(table.userId, table.updatedAt),
+]);
+
+export const ASSISTANT_MESSAGE_ROLES = ['user', 'assistant', 'tool'] as const;
+
+export const assistantMessages = pgTable('assistant_messages', {
+  id: id(),
+  userId: userId(),
+  conversationId: text('conversation_id').notNull(),
+  seq: integer('seq').notNull(),
+  role: text('role', { enum: ASSISTANT_MESSAGE_ROLES }).notNull(),
+  /** The exact JSON sent to the provider. Text, not jsonb: jsonb would reorder keys and break prompt caching. */
+  wire: text('wire').notNull(),
+  promptTokens: integer('prompt_tokens'),
+  completionTokens: integer('completion_tokens'),
+  cachedTokens: integer('cached_tokens'),
+  createdAt: createdAt(),
+}, (table) => [
+  foreignKey({
+    name: 'assistant_messages_conversation_owner_fk',
+    columns: [table.conversationId, table.userId],
+    foreignColumns: [assistantConversations.id, assistantConversations.userId],
+  }).onDelete('cascade'),
+  uniqueIndex('assistant_messages_conversation_seq_uidx').on(table.conversationId, table.seq),
+  index('assistant_messages_user_idx').on(table.userId),
+  check('assistant_messages_valid_role', sql`${table.role} in ('user', 'assistant', 'tool')`),
+]);
+
+export const ASSISTANT_ACTION_STATUSES = ['pending', 'applying', 'applied', 'rejected', 'failed', 'expired'] as const;
+
+/** Every tool call the model made. Writes wait here as `pending` until the user decides. */
+export const assistantActions = pgTable('assistant_actions', {
+  id: id(),
+  userId: userId(),
+  conversationId: text('conversation_id').notNull(),
+  /** Seq of the assistant message that made the call. */
+  messageSeq: integer('message_seq').notNull(),
+  callIndex: integer('call_index').notNull(),
+  toolCallId: text('tool_call_id').notNull(),
+  name: text('name').notNull(),
+  effect: text('effect', { enum: ['read', 'write'] }).notNull(),
+  /** Validated, canonical arguments. Confirming runs exactly these. */
+  arguments: text('arguments').notNull(),
+  summary: text('summary').notNull(),
+  status: text('status', { enum: ASSISTANT_ACTION_STATUSES }).notNull(),
+  /** The tool message content sent back to the model. */
+  result: text('result'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  foreignKey({
+    name: 'assistant_actions_conversation_owner_fk',
+    columns: [table.conversationId, table.userId],
+    foreignColumns: [assistantConversations.id, assistantConversations.userId],
+  }).onDelete('cascade'),
+  uniqueIndex('assistant_actions_message_call_uidx').on(table.conversationId, table.messageSeq, table.callIndex),
+  index('assistant_actions_conversation_status_idx').on(table.conversationId, table.status),
+  check('assistant_actions_valid_effect', sql`${table.effect} in ('read', 'write')`),
+  check('assistant_actions_valid_status',
+    sql`${table.status} in ('pending', 'applying', 'applied', 'rejected', 'failed', 'expired')`),
 ]);

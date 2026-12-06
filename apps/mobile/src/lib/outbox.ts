@@ -5,7 +5,7 @@
  * UUID, deletes treat "already gone" as done, and the rest are upserts keyed by
  * date or goal period.
  */
-import type { EquipmentType, MealType, MuscleGroup, RecordedCheckInStatus } from '@progress-graph/core';
+import type { EquipmentType, MealType, MuscleGroup, NoteField, RecordedCheckInStatus } from '@progress-graph/core';
 
 import type { ApiClient } from './api';
 
@@ -45,7 +45,8 @@ export type OutboxOp =
   /** Deletes a food log, including one whose `nutrition.add` is still queued. */
   | { kind: 'nutrition.remove'; id: string; dateKey: string; name: string }
   | { kind: 'weight.save'; dateKey: string; weightKg: number }
-  | { kind: 'note.save'; dateKey: string; content: string }
+  /** `content` is the text; `field` says where it goes (the reflection when absent, as queued by older builds). */
+  | { kind: 'note.save'; dateKey: string; content: string; field?: NoteField }
   | {
       kind: 'workout.create';
       id: string;
@@ -120,7 +121,7 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
     case 'weight.save':
       return client.weight.save(op.dateKey, op.weightKg);
     case 'note.save':
-      return client.notes.save(op.dateKey, op.content);
+      return client.notes.save(op.dateKey, op.content, op.field);
     case 'workout.create': {
       const { kind, ...body } = op;
       return client.gym.createWorkout(body);
@@ -137,7 +138,7 @@ export function coalesceKey(op: OutboxOp): string | null {
     case 'weight.save':
       return `weight:${op.dateKey}`;
     case 'note.save':
-      return `note:${op.dateKey}`;
+      return `note:${op.dateKey}:${op.field ?? 'content'}`;
     default:
       return null;
   }

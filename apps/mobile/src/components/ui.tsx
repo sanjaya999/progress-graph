@@ -9,6 +9,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -21,7 +22,7 @@ import {
 import type { LayoutChangeEvent, StyleProp, TextInputProps, TextProps, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, stepDrawer } from '../lib/drawer';
+import { DRAWER_CLOSE_SPRING, DRAWER_OPEN_SPRING, shouldDismissDrag, stepDrawer } from '../lib/drawer';
 import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
@@ -464,6 +465,10 @@ export interface DrawerMotion {
   /** Slides out, unmounts, then runs `then`. Ignored while a close is already under way. */
   dismiss: (then?: () => void) => void;
   isClosed: () => boolean;
+  /** Follows a downward pull of `dy` px, stopping any slide under way. */
+  drag: (dy: number) => void;
+  /** Lets go of a pull: runs `close` past the dismiss threshold, else springs back open. */
+  endDrag: (dy: number, vy: number, close: () => void) => void;
 }
 
 /** Past the bottom edge, so the close can settle early while the sheet is already off screen. */
@@ -578,7 +583,29 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
 
   const isClosed = useCallback(() => phase.current === 'closed', []);
 
-  return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, isClosed };
+  const drag = useCallback(
+    (dy: number) => {
+      if (phase.current !== 'open') return;
+      animation.current?.stop();
+      const y = Math.max(0, dy);
+      translateY.setValue(y);
+      opacity.setValue(Math.max(0, 1 - y / (sheetHeight.current ?? windowHeightRef.current)));
+    },
+    [opacity, translateY],
+  );
+
+  const endDrag = useCallback(
+    (dy: number, vy: number, close: () => void) => {
+      if (phase.current !== 'open') return;
+      if (shouldDismissDrag(Math.max(0, dy), vy, sheetHeight.current ?? windowHeightRef.current)) close();
+      // A dismiss slides out from where the finger let go. `close` may only step back from an inner
+      // page (`Sheet`'s `onBack`) and leave the drawer open, so spring back in that case too.
+      if (phase.current === 'open') slide('in');
+    },
+    [slide],
+  );
+
+  return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, isClosed, drag, endDrag };
 }
 
 /** The dimmed backdrop and rounded sheet with a title bar, shared by `Sheet` and routed modals. */
@@ -600,6 +627,22 @@ export function Drawer({
 }) {
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
+  const { drag, endDrag } = motion;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  // Only the handle and title bar take the pull, so scrolling content is never intercepted.
+  // Taps fall through to the close button and header action; only a downward move past 6px claims it.
+  const [pan] = useState(() =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 6 && Math.abs(dy) > Math.abs(dx) * 1.2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, { dy }) => drag(dy),
+      onPanResponderRelease: (_, { dy, vy }) => endDrag(dy, vy, () => onCloseRef.current()),
+      // The system took the touch away: treat it as a cancelled pull.
+      onPanResponderTerminate: () => endDrag(0, 0, () => onCloseRef.current()),
+    }),
+  );
   return (
     <View
       pointerEvents={motion.closing ? 'none' : 'auto'}
@@ -617,13 +660,16 @@ export function Drawer({
           { transform: [{ translateY: motion.translateY }] },
         ]}
       >
-        <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
-          <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
-            {title}
-          </T>
-          {headerAction}
-          <IconButton icon={X} label="Close" size={CONTROL.buttonSmall} onPress={onClose} />
-        </Row>
+        <View {...pan.panHandlers}>
+          <View style={[styles.handle, { backgroundColor: colors.strong }]} />
+          <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.md }}>
+            <T variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>
+              {title}
+            </T>
+            {headerAction}
+            <IconButton icon={X} label="Close" size={CONTROL.buttonSmall} onPress={onClose} />
+          </Row>
+        </View>
         <Divider />
         {children}
       </Animated.View>
@@ -717,6 +763,7 @@ const styles = StyleSheet.create({
   listRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, paddingHorizontal: GUTTER, paddingVertical: SPACE.lg },
   drawerLayer: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: RADIUS.pill, marginTop: SPACE.sm },
   sheet: {
     borderTopLeftRadius: RADIUS.sheet,
     borderTopRightRadius: RADIUS.sheet,

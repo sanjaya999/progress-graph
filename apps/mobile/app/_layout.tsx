@@ -75,6 +75,9 @@ function Navigator() {
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
           <Stack.Screen name="profile" options={DRAWER_ROUTE} />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
+          <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}
