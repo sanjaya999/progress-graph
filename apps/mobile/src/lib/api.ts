@@ -47,6 +47,8 @@ import type {
   TrendSummary,
   CheckInStatus,
   UserPreferences,
+  VariationComparison,
+  VariationExercise,
   WaterLog,
   WeekdayPatternPoint,
   WeeklyVolumePoint,
@@ -54,6 +56,7 @@ import type {
   WeightPoint,
   WorkoutSessionWithSets,
   WorkoutSet,
+  WorkoutVariation,
 } from '@progress-graph/core';
 
 import { STORAGE_KEYS } from './storage';
@@ -188,8 +191,18 @@ export interface WorkoutInput {
   dateKey: string;
   durationMin?: number | null;
   notes?: string | null;
+  variationId?: string | null;
   sets?: WorkoutSetInput[];
 }
+
+export interface VariationInput {
+  split: string;
+  name: string;
+  exercises?: VariationExercise[];
+  isDefault?: boolean;
+}
+
+export type VariationPatch = Partial<Pick<VariationInput, 'name' | 'exercises' | 'isDefault'>>;
 
 export interface CustomExerciseInput {
   name: string;
@@ -602,7 +615,8 @@ export const api = {
     workout: (workoutId: string) => request<{ workout: ServerWorkout }>(`/api/gym/workouts/${id(workoutId)}`),
     createWorkout: (body: WorkoutInput) =>
       request<{ workout: ServerWorkout }>('/api/gym/workouts', { method: 'POST', body, timeoutMs: 30_000 }),
-    updateWorkout: (workoutId: string, body: Partial<Omit<WorkoutInput, 'sets'>>) =>
+    /** With `sets`, every set of the workout is replaced. */
+    updateWorkout: (workoutId: string, body: Partial<Omit<WorkoutInput, 'id'>>) =>
       request<{ workout: ServerWorkout }>(`/api/gym/workouts/${id(workoutId)}`, { method: 'PATCH', body }),
     removeWorkout: (workoutId: string) =>
       request<{ ok: true }>(`/api/gym/workouts/${id(workoutId)}`, { method: 'DELETE' }),
@@ -612,6 +626,18 @@ export const api = {
     updateSet: (setId: string, body: WorkoutSetPatch) =>
       request<{ set: ServerWorkoutSet }>(`/api/gym/sets/${id(setId)}`, { method: 'PATCH', body }),
     removeSet: (setId: string) => request<{ ok: true }>(`/api/gym/sets/${id(setId)}`, { method: 'DELETE' }),
+
+    variations: () => request<{ variations: WorkoutVariation[] }>('/api/gym/variations'),
+    createVariation: (body: VariationInput) =>
+      request<{ variation: WorkoutVariation }>('/api/gym/variations', { method: 'POST', body }),
+    updateVariation: (variationId: string, body: VariationPatch) =>
+      request<{ variation: WorkoutVariation }>(`/api/gym/variations/${id(variationId)}`, { method: 'PATCH', body }),
+    removeVariation: (variationId: string) =>
+      request<{ ok: true }>(`/api/gym/variations/${id(variationId)}`, { method: 'DELETE' }),
+    reorderVariations: (ids: string[]) =>
+      request<{ variations: WorkoutVariation[] }>('/api/gym/variations/order', { method: 'PUT', body: { ids } }),
+    compareVariations: (split: string) =>
+      request<{ comparison: VariationComparison }>('/api/gym/variations/compare', { query: { split } }),
 
     analytics: (options: { dateKey: string; range?: GymRange; exerciseId?: string }) =>
       request<GymAnalytics>('/api/gym/analytics', {

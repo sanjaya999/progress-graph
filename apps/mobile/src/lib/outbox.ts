@@ -2,8 +2,8 @@
  * Writes made on the device wait here until the server has them. The queue is
  * persisted before a tap counts as saved and drained strictly in order, one
  * request at a time. Every operation is safe to replay: creates carry a client
- * UUID, deletes treat "already gone" as done, and the rest are upserts keyed by
- * date or goal period.
+ * UUID, deletes treat "already gone" as done, workout updates replace the whole
+ * workout, and the rest are upserts keyed by date or goal period.
  */
 import type { EquipmentType, MealType, MuscleGroup, NoteField, RecordedCheckInStatus } from '@progress-graph/core';
 
@@ -20,6 +20,17 @@ export interface OutboxWorkoutSet {
   reps: number;
   rpe?: number | null;
   isWarmup: boolean;
+}
+
+export interface OutboxWorkout {
+  id: string;
+  title: string;
+  dateKey: string;
+  durationMin?: number | null;
+  notes?: string | null;
+  /** Left out by builds that predate variations, so older queued ops still replay. */
+  variationId?: string | null;
+  sets: OutboxWorkoutSet[];
 }
 
 /** Dates and periods are fixed when the user taps, not when the op is sent. */
@@ -47,15 +58,9 @@ export type OutboxOp =
   | { kind: 'weight.save'; dateKey: string; weightKg: number }
   /** `content` is the text; `field` says where it goes (the reflection when absent, as queued by older builds). */
   | { kind: 'note.save'; dateKey: string; content: string; field?: NoteField }
-  | {
-      kind: 'workout.create';
-      id: string;
-      title: string;
-      dateKey: string;
-      durationMin?: number | null;
-      notes?: string | null;
-      sets: OutboxWorkoutSet[];
-    };
+  | ({ kind: 'workout.create' } & OutboxWorkout)
+  /** Replaces a saved workout whole, as when it is continued. Folds into its own unsent `workout.create`. */
+  | ({ kind: 'workout.update' } & OutboxWorkout);
 
 export interface OutboxEntry {
   seq: number;
@@ -92,7 +97,7 @@ export type OutboxClient = {
   nutrition: Pick<ApiClient['nutrition'], 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
   weight: Pick<ApiClient['weight'], 'save'>;
   notes: Pick<ApiClient['notes'], 'save'>;
-  gym: Pick<ApiClient['gym'], 'createWorkout'>;
+  gym: Pick<ApiClient['gym'], 'createWorkout' | 'updateWorkout'>;
 };
 
 export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
@@ -126,6 +131,10 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
       const { kind, ...body } = op;
       return client.gym.createWorkout(body);
     }
+    case 'workout.update': {
+      const { kind, id, ...body } = op;
+      return client.gym.updateWorkout(id, body);
+    }
   }
 }
 
@@ -139,6 +148,8 @@ export function coalesceKey(op: OutboxOp): string | null {
       return `weight:${op.dateKey}`;
     case 'note.save':
       return `note:${op.dateKey}:${op.field ?? 'content'}`;
+    case 'workout.update':
+      return `workout:${op.id}`;
     default:
       return null;
   }
@@ -151,6 +162,17 @@ export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
       (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add')) &&
     queued.id === op.id
   );
+}
+
+/**
+ * `op` merged into a queued op that no request has carried yet, so one request
+ * sends both; null when they don't merge. A continued workout whose create is
+ * still waiting is created with its latest sets instead of patched after.
+ */
+export function foldInto(op: OutboxOp, queued: OutboxOp): OutboxOp | null {
+  if (op.kind !== 'workout.update' || queued.kind !== 'workout.create' || queued.id !== op.id) return null;
+  const { kind, ...workout } = op;
+  return { ...queued, ...workout };
 }
 
 export type FailureAction = 'retry' | 'pause' | 'block';
@@ -416,6 +438,13 @@ export function createOutbox(deps: OutboxDeps) {
       try {
         await commit((stored) => {
           if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
+          const folded = stored.entries.flatMap((entry) => {
+            const merged = unsent.has(entry.seq) ? foldInto(op, entry.op) : null;
+            return merged ? [{ ...entry, op: merged }] : [];
+          })[0];
+          if (folded) {
+            return { ...stored, entries: stored.entries.map((entry) => (entry.seq === folded.seq ? folded : entry)) };
+          }
           const undone = stored.entries.find((entry) => entry.seq !== sendingSeq && undoes(op, entry.op));
           const kept = stored.entries.filter(
             (entry) => entry !== undone && !(key && coalesceKey(entry.op) === key),

@@ -292,6 +292,112 @@ function gatedSetup(storage = memoryStorage()) {
   return { outbox, sent, storage, nextRequest };
 }
 
+function workoutOp(kind: 'workout.create' | 'workout.update', reps: number[], extra: Partial<OutboxOp> = {}): OutboxOp {
+  return {
+    kind,
+    id: 'w1',
+    title: 'Pull A',
+    dateKey: '2026-12-06',
+    durationMin: reps.length * 10,
+    notes: null,
+    variationId: 'v-a',
+    sets: reps.map((count, index) => ({
+      id: `set-${kind}-${index}-${count}`,
+      exerciseId: 'lat-pulldown',
+      exerciseName: 'Lat pulldown',
+      muscleGroup: 'back',
+      equipment: 'machine_pull',
+      setNumber: index + 1,
+      weightKg: 50,
+      reps: count,
+      isWarmup: false,
+    })),
+    ...extra,
+  } as OutboxOp;
+}
+
+const repsSent = (op: OutboxOp | undefined) => (op && 'sets' in op ? op.sets.map((set) => set.reps) : null);
+
+describe('outbox continued workouts', () => {
+  test('continuing a workout whose create never left the device creates it whole, once', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('first'));
+    const first = await nextRequest();
+    // The water add is in flight, so the create waits on the device while it is continued twice.
+    await outbox.enqueue(workoutOp('workout.create', [10]));
+    await outbox.enqueue(workoutOp('workout.update', [10, 8]));
+    await outbox.enqueue(workoutOp('workout.update', [10, 8, 6]));
+    assert.equal(outbox.getStatus().pending, 2);
+    first.release(200);
+    (await nextRequest()).release(200);
+    await outbox.drain();
+    assert.deepEqual(sent.map((op) => [op.kind, repsSent(op)]), [
+      ['water.add', null],
+      ['workout.create', [10, 8, 6]],
+    ]);
+    assert.equal(sent[1]?.kind === 'workout.create' && sent[1].durationMin, 30);
+  });
+
+  test('a create that may have reached the server is followed by one update with the latest sets', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(workoutOp('workout.create', [10]));
+    const create = await nextRequest();
+    // The create is in flight; two edits land while it is.
+    await outbox.enqueue(workoutOp('workout.update', [10, 8]));
+    await outbox.enqueue(workoutOp('workout.update', [10, 8, 6]));
+    create.release(200);
+    (await nextRequest()).release(200);
+    await outbox.drain();
+    assert.deepEqual(sent.map((op) => [op.kind, repsSent(op)]), [
+      ['workout.create', [10]],
+      ['workout.update', [10, 8, 6]],
+    ]);
+  });
+
+  test('after a restart a queued create is not changed, since it may have been sent before', async () => {
+    const storage = memoryStorage();
+    const first = setup(storage);
+    first.server.respond = () => 0;
+    await first.outbox.attach(ME);
+    await first.outbox.enqueue(workoutOp('workout.create', [10]));
+    await first.outbox.drain();
+
+    const second = setup(storage);
+    second.server.respond = () => 0;
+    await second.outbox.attach(ME);
+    await second.outbox.drain();
+    await second.outbox.enqueue(workoutOp('workout.update', [10, 8]));
+    second.server.respond = () => 200;
+    second.scheduler.fire();
+    await second.outbox.drain();
+    assert.deepEqual(second.server.received.map((op) => [op.kind, repsSent(op)]), [
+      ['workout.create', [10]],
+      ['workout.update', [10, 8]],
+    ]);
+  });
+
+  test('updates to different workouts stay apart', async () => {
+    const { outbox, server, scheduler } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(workoutOp('workout.update', [10], { id: 'w1' }));
+    await outbox.enqueue(workoutOp('workout.update', [8], { id: 'w2' }));
+    await outbox.enqueue(workoutOp('workout.create', [6], { id: 'w3' }));
+    await outbox.enqueue(workoutOp('workout.update', [12], { id: 'w1' }));
+    await outbox.drain();
+    server.respond = () => 200;
+    scheduler.fire();
+    await outbox.drain();
+    assert.deepEqual(server.received.map((op) => 'id' in op && [op.kind, op.id, repsSent(op)]), [
+      ['workout.update', 'w2', [8]],
+      ['workout.create', 'w3', [6]],
+      ['workout.update', 'w1', [12]],
+    ]);
+  });
+});
+
 describe('outbox food delete', () => {
   test('deleting a food log that was never sent cancels both: nothing reaches the server', async () => {
     const { outbox, server, storage } = setup();
@@ -647,7 +753,7 @@ describe('deliver', () => {
       },
       weight: { save: record('weight.save') },
       notes: { save: record('notes.save') },
-      gym: { createWorkout: record('gym.createWorkout') },
+      gym: { createWorkout: record('gym.createWorkout'), updateWorkout: record('gym.updateWorkout') },
     } as unknown as OutboxClient;
     return { client, calls };
   }
@@ -712,6 +818,18 @@ describe('deliver', () => {
       setIds,
     );
     assert.equal('kind' in workout, false);
+  });
+
+  test('a workout update patches the whole workout by its id', async () => {
+    const { client, calls } = recordingClient();
+    await deliver(workoutOp('workout.update', [10, 8]), client);
+    const [name, [id, body]] = calls[0] as [string, [string, Record<string, unknown>]];
+    assert.equal(name, 'gym.updateWorkout');
+    assert.equal(id, 'w1');
+    assert.equal('id' in body || 'kind' in body, false);
+    assert.equal(body.durationMin, 20);
+    assert.equal(body.variationId, 'v-a');
+    assert.deepEqual(repsSent(body as unknown as OutboxOp), [10, 8]);
   });
 
   test('check-in, weight and note ops call their upsert endpoints with the tapped keys', async () => {

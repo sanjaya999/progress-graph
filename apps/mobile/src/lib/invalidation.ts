@@ -11,6 +11,8 @@ const NUTRITION = ['nutrition:', 'overview-nutrition:', 'analytics:', 'streak:',
 // A nutrition day carries that day's weigh-in.
 const WEIGHT = ['weight:', 'overview-weight:', ...NUTRITION];
 
+const GYM = ['gym:', 'gym-workouts', 'gym-progress:', 'gym-compare:'];
+
 export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'checkin.upsert': CHECK_IN,
   'checkin.delete': CHECK_IN,
@@ -20,7 +22,8 @@ export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'nutrition.remove': NUTRITION,
   'weight.save': WEIGHT,
   'note.save': ['note:'],
-  'workout.create': ['gym:', 'gym-workouts', 'gym-progress:'],
+  'workout.create': GYM,
+  'workout.update': GYM,
 };
 
 export function invalidates(ops: readonly OutboxOp[], key: string): boolean {

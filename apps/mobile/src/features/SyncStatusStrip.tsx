@@ -40,6 +40,8 @@ function describe(op: OutboxOp): string {
       return `${op.field === 'gratitude' ? 'Gratitude' : 'Reflection'} for ${shortDate(op.dateKey)}`;
     case 'workout.create':
       return `${op.title} on ${shortDate(op.dateKey)}`;
+    case 'workout.update':
+      return `${op.title} on ${shortDate(op.dateKey)}, continued`;
   }
 }
 
