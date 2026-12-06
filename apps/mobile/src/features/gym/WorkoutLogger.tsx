@@ -1,13 +1,13 @@
-import { addDays, summarizeWorkoutSets } from '@progress-graph/core';
-import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
+import { addDays, getLastSessionSetsByExercise, summarizeWorkoutSets } from '@progress-graph/core';
+import type { PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 
 import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T } from '../../components/ui';
-import { errorMessage } from '../../lib/api';
+import { Button, Field, IconButton, ListRow, Loading, PillRow, Row, Segmented, Sheet, T } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { longDate, shortDate } from '../../lib/format';
@@ -21,7 +21,7 @@ import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
-import { draftFromWorkout, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
+import { draftFromSaved, draftFromVariation, draftFromWorkout, emptyDraft, newBlock, newSet, parseDecimal } from './draft';
 import type { DraftBlock, DraftSet, StoredDraft, WorkoutDraft } from './draft';
 import { convertDraft, draftSets } from './draftWeights';
 import { ExercisePicker } from './ExercisePicker';
@@ -30,6 +30,8 @@ import { SetHeader, SetRow } from './SetRow';
 import { SPLITS, weightNumber } from './shared';
 import { useExercises } from './useExercises';
 import { useLiveWorkout } from './useLiveWorkout';
+import { diffText, exercisesFromSets, nextVariationName, variationDiff, variationsOf } from './variations';
+import type { VariationDiff, WorkoutStart } from './variations';
 import {
   IDLE_CLOCK,
   REST_PRESETS,
@@ -46,12 +48,22 @@ import {
 import type { ClockEvent } from './workoutClock';
 
 type Previous = Record<string, PreviousExerciseSets>;
-type WorkoutOp = Extract<OutboxOp, { kind: 'workout.create' }>;
+type WorkoutOp = Extract<OutboxOp, { kind: 'workout.create' | 'workout.update' }>;
 
 /** The workout as the server will return it, for the list before it syncs. */
-function savedWorkout({ kind, sets, ...session }: WorkoutOp): ServerWorkout {
+function savedWorkout({ kind, sets, ...session }: WorkoutOp, createdAt?: string): ServerWorkout {
   const saved = sets.map((set) => ({ ...set, sessionId: session.id }));
-  return { ...session, sets: saved, ...summarizeWorkoutSets(saved) };
+  return { variationId: null, createdAt, ...session, sets: saved, ...summarizeWorkoutSets(saved) };
+}
+
+/** Finishing a variation with other machines than it lists: update it, save a new one, or neither. */
+interface Finishing {
+  variation: WorkoutVariation;
+  diff: VariationDiff;
+  /** What was trained, as a variation lists machines. */
+  trained: ReturnType<typeof exercisesFromSets>;
+  /** Set while naming a new variation. */
+  newName: string | null;
 }
 
 /** Where tapping the live notification leads: the Gym tab, which reopens this logger. */
@@ -68,21 +80,25 @@ function withNativeRest(draft: WorkoutDraft): WorkoutDraft {
 export function WorkoutLogger({
   today,
   unit,
-  initialTitle,
-  template,
+  start,
   previousByExercise,
+  workouts,
+  variations,
   onClose,
   onSaved,
+  onVariationsChanged,
 }: {
   today: string;
   unit: WeightUnit;
-  /** Names a fresh workout, or an untitled resumed draft, such as today's split. */
-  initialTitle?: string;
-  /** Last session of the same split; its machines fill a fresh draft. */
-  template?: ServerWorkout | null;
+  start: WorkoutStart;
+  /** Each machine's last sets from the server. */
   previousByExercise: Previous;
+  /** Recent workouts, for the last sets of the variation being trained. */
+  workouts: readonly ServerWorkout[];
+  variations: readonly WorkoutVariation[];
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
+  onVariationsChanged: () => void;
 }) {
   const { colors } = useTheme();
   const { user } = useAuth();
@@ -93,15 +109,24 @@ export function WorkoutLogger({
   const catalog = useExercises();
   const [draft, setDraft] = useState<WorkoutDraft | null>(null);
   const [picking, setPicking] = useState(false);
-  /** The session a fresh draft was filled from, until the user clears it. */
-  const [loadedFrom, setLoadedFrom] = useState<ServerWorkout | null>(null);
+  /** Where a fresh draft's machines came from, until the user clears them. */
+  const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState<Finishing | null>(null);
   const [busy, setBusy] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const scrollToNewest = useRef(false);
   /** Set once saved or discarded, so the draft isn't written back. */
   const finished = useRef(false);
-  const history = useRef(previousByExercise);
-  history.current = previousByExercise;
+  const variationId = draft?.variationId ?? null;
+  const workoutId = draft?.workoutId;
+  // A variation's own last sets come first; a continued workout never shows itself as last time.
+  const previous = useMemo<Previous>(() => {
+    if (!variationId && !workoutId) return previousByExercise;
+    const pool = variationId ? workouts.filter((workout) => workout.variationId === variationId) : workouts;
+    return { ...previousByExercise, ...getLastSessionSetsByExercise(pool, { excludeSessionId: workoutId }) };
+  }, [previousByExercise, workouts, variationId, workoutId]);
+  const history = useRef(previous);
+  history.current = previous;
 
   useEffect(() => {
     let active = true;
@@ -112,21 +137,29 @@ export function WorkoutLogger({
         stored?.userId === userId && stored.draft?.blocks
           ? withNativeRest(convertDraft({ ...stored.draft, clock: stored.draft.clock ?? IDLE_CLOCK }, unit))
           : null;
-      // Machines already in progress always win over last session's.
-      if (template && !mine?.blocks.length) {
-        const filled = draftFromWorkout(template, today, unit);
-        setDraft({
-          ...filled,
-          title: initialTitle || filled.title,
-          duration: mine?.duration ?? '',
-          notes: mine?.notes ?? '',
-          clock: mine?.clock ?? IDLE_CLOCK,
-        });
-        setLoadedFrom(template);
+      // Machines already in progress always win over a saved workout, a variation or last session's.
+      if (mine?.blocks.length || start.kind === 'draft') {
+        setDraft(mine ?? emptyDraft(today, unit));
+        return;
+      }
+      if (start.kind === 'continue') {
+        setDraft(draftFromSaved(start.workout, unit, (kg) => weightNumber(kg, unit), Date.now()));
+        return;
+      }
+      const kept = { duration: mine?.duration ?? '', notes: mine?.notes ?? '', clock: mine?.clock ?? IDLE_CLOCK };
+      if (start.kind === 'variation') {
+        setDraft({ ...draftFromVariation(start.variation, today, unit), ...kept });
+        setLoadedFrom(`From ${start.variation.name}`);
+        return;
+      }
+      if (start.template) {
+        const filled = draftFromWorkout(start.template, today, unit);
+        setDraft({ ...filled, title: start.title || filled.title, ...kept });
+        setLoadedFrom(`From last ${start.template.title.trim()} · ${shortDate(start.template.dateKey)}`);
         return;
       }
       const opened = mine ?? emptyDraft(today, unit);
-      setDraft(initialTitle && !opened.title ? { ...opened, title: initialTitle } : opened);
+      setDraft(opened.title ? opened : { ...opened, title: start.title });
     });
     return () => {
       active = false;
@@ -245,8 +278,8 @@ export function WorkoutLogger({
   const completed = draft ? doneCount(draft) : 0;
   const rest = draft?.clock.rest ?? null;
   const next = useMemo(
-    () => (draft && rest ? nextSet(draft, rest.setKey, previousByExercise, (kg) => weightNumber(kg, draft.unit)) : null),
-    [draft, rest, previousByExercise],
+    () => (draft && rest ? nextSet(draft, rest.setKey, previous, (kg) => weightNumber(kg, draft.unit)) : null),
+    [draft, rest, previous],
   );
   const live = useLiveWorkout(
     draft ? liveState(draft, draft.clock, next, LIVE_URL) : undefined,
@@ -256,22 +289,29 @@ export function WorkoutLogger({
   const liveRef = useRef(live);
   liveRef.current = live;
 
-  const discard = () =>
-    Alert.alert('Discard this workout?', 'Nothing from it will be saved.', [
-      { text: 'Keep', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          finished.current = true;
-          live.stop();
-          removeKeys(STORAGE_KEYS.workoutDraft).then(onClose);
+  const discard = () => {
+    const continuing = Boolean(draft?.workoutId);
+    Alert.alert(
+      continuing ? 'Discard these changes?' : 'Discard this workout?',
+      continuing ? 'The saved workout stays as it was.' : 'Nothing from it will be saved.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => {
+            finished.current = true;
+            live.stop();
+            removeKeys(STORAGE_KEYS.workoutDraft).then(onClose);
+          },
         },
-      },
-    ]);
+      ],
+    );
+  };
 
-  const save = async () => {
-    if (!draft) return;
+  /** The sets and duration to save, or null after telling the user what to fix. */
+  const prepare = () => {
+    if (!draft) return null;
     let sets;
     try {
       sets = draftSets(draft);
@@ -279,19 +319,33 @@ export function WorkoutLogger({
       if (sets.length > 200) throw new Error('A workout holds up to 200 sets.');
     } catch (error) {
       haptics.error();
-      return Alert.alert('Check your sets', errorMessage(error));
+      Alert.alert('Check your sets', errorMessage(error));
+      return null;
     }
     // An empty field takes the time since the first ticked set.
     const duration = parseDecimal(savedDuration(draft.duration, draft.clock, Date.now()));
-    if (duration !== null && duration > 1440) return Alert.alert('Check the duration', 'Enter minutes, up to 1440.');
+    if (duration !== null && duration > 1440) {
+      Alert.alert('Check the duration', 'Enter minutes, up to 1440.');
+      return null;
+    }
+    return { draft, sets, durationMin: duration === null ? null : Math.round(duration) };
+  };
+
+  /** Queues the workout: a continued one replaces itself, so a session is never saved twice. */
+  const commit = async (variation: string | null) => {
+    const prepared = prepare();
+    if (!prepared) return;
+    const { draft: current, sets, durationMin } = prepared;
     // Client UUIDs let the server recognise a replay after a lost response.
     const op: WorkoutOp = {
-      kind: 'workout.create',
-      id: generateUuid(),
-      title: draft.title.trim() || 'Workout',
-      dateKey: draft.dateKey,
-      durationMin: duration === null ? null : Math.round(duration),
-      notes: draft.notes.trim() || null,
+      kind: current.workoutId ? 'workout.update' : 'workout.create',
+      id: current.workoutId ?? generateUuid(),
+      title: current.title.trim() || 'Workout',
+      dateKey: current.dateKey,
+      durationMin,
+      notes: current.notes.trim() || null,
+      // Left out without one, so servers that predate variations still accept the save.
+      ...(variation ? { variationId: variation } : {}),
       sets: sets.map((set) => ({ ...set, id: generateUuid() })),
     };
     setBusy(true);
@@ -309,24 +363,93 @@ export function WorkoutLogger({
     await removeKeys(STORAGE_KEYS.workoutDraft);
     haptics.success();
     toast(savedLabel('Workout saved'));
-    onSaved(savedWorkout(op));
+    const before = start.kind === 'continue' && start.workout.id === op.id ? start.workout.createdAt : undefined;
+    onSaved(savedWorkout(op, before ?? new Date().toISOString()));
     onClose();
   };
+
+  const save = async () => {
+    const prepared = prepare();
+    if (!prepared) return;
+    const variation = variations.find((v) => v.id === prepared.draft.variationId);
+    const trained = exercisesFromSets(prepared.sets);
+    const diff = variation ? variationDiff(variation.exercises, trained) : null;
+    if (variation && diff) {
+      haptics.tap();
+      setFinishing({ variation, diff, trained, newName: null });
+      return;
+    }
+    await commit(variation?.id ?? null);
+  };
+
+  const updateVariation = async ({ variation, trained }: Finishing) => {
+    setBusy(true);
+    try {
+      await api.gym.updateVariation(variation.id, { exercises: trained });
+      toast(`${variation.name} updated`);
+      onVariationsChanged();
+    } catch (error) {
+      // The workout still saves; the plan can be fixed under Machines.
+      toast(`Couldn’t update ${variation.name}: ${errorMessage(error)}`, { alert: true });
+    } finally {
+      setBusy(false);
+    }
+    await commit(variation.id);
+  };
+
+  const saveNewVariation = async ({ variation, trained, newName }: Finishing) => {
+    const name = newName?.trim();
+    if (!name) return;
+    setBusy(true);
+    let created: WorkoutVariation;
+    try {
+      ({ variation: created } = await api.gym.createVariation({ split: variation.split, name, exercises: trained }));
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Couldn’t save the variation', errorMessage(error));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    toast(`Saved as ${created.name}`);
+    onVariationsChanged();
+    await commit(created.id);
+  };
+
+  const inner = picking ? 'pick' : finishing ? (finishing.newName === null ? 'finish' : 'name') : null;
 
   return (
     <Sheet
       visible
       full
       scroll={false}
-      title={picking ? 'Add machine' : 'Log workout'}
-      headerAction={!picking && draft?.clock.startedAt ? <ElapsedClock startedAt={draft.clock.startedAt} /> : undefined}
-      onBack={picking ? () => setPicking(false) : undefined}
+      title={
+        inner === 'pick'
+          ? 'Add machine'
+          : inner === 'finish'
+            ? 'Finish workout'
+            : inner === 'name'
+              ? 'New variation'
+              : draft?.workoutId
+                ? 'Continue workout'
+                : 'Log workout'
+      }
+      headerAction={!inner && draft?.clock.startedAt ? <ElapsedClock startedAt={draft.clock.startedAt} /> : undefined}
+      onBack={
+        inner === 'pick'
+          ? () => setPicking(false)
+          : inner === 'finish'
+            ? () => setFinishing(null)
+            : inner === 'name'
+              ? () => setFinishing((current) => current && { ...current, newName: null })
+              : undefined
+      }
       onClose={() => {
         if (draft?.blocks.length) toast('Draft kept. Log Workout resumes it.');
         onClose();
       }}
       footer={
-        picking ? undefined : (
+        inner ? undefined : (
           <>
             <RestBar
               rest={rest}
@@ -353,6 +476,16 @@ export function WorkoutLogger({
         <Loading />
       ) : picking ? (
         <ExercisePicker catalog={catalog} split={split} addedIds={addedIds} onPick={addExercise} />
+      ) : finishing ? (
+        <FinishChoice
+          finishing={finishing}
+          taken={variationsOf(variations, finishing.variation.split).map((v) => v.name)}
+          busy={busy}
+          onChange={setFinishing}
+          onUpdate={() => updateVariation(finishing)}
+          onSaveNew={() => saveNewVariation(finishing)}
+          onJustThisTime={() => commit(finishing.variation.id)}
+        />
       ) : (
         <ScrollView
           ref={scroll}
@@ -367,7 +500,7 @@ export function WorkoutLogger({
           {loadedFrom && draft.blocks.length > 0 ? (
             <Row style={{ paddingLeft: GUTTER, paddingRight: SPACE.sm, gap: SPACE.sm }}>
               <T variant="label" numberOfLines={1} style={{ flex: 1 }}>
-                {`From last ${loadedFrom.title.trim()} · ${shortDate(loadedFrom.dateKey)}`}
+                {loadedFrom}
               </T>
               <Button
                 small
@@ -376,7 +509,7 @@ export function WorkoutLogger({
                 onPress={() => {
                   haptics.tap();
                   setLoadedFrom(null);
-                  edit((current) => ({ ...current, blocks: [] }));
+                  edit((current) => ({ ...current, blocks: [], variationId: null }));
                 }}
               />
             </Row>
@@ -444,7 +577,7 @@ export function WorkoutLogger({
                 />
               </Row>
               <SetHeader unit={draft.unit} />
-              {matchPrevious(block, previousByExercise).map((row) => (
+              {matchPrevious(block, previous).map((row) => (
                 <SetRow
                   key={row.set.key}
                   blockKey={block.key}
@@ -501,5 +634,64 @@ export function WorkoutLogger({
         </ScrollView>
       )}
     </Sheet>
+  );
+}
+
+function FinishChoice({
+  finishing,
+  taken,
+  busy,
+  onChange,
+  onUpdate,
+  onSaveNew,
+  onJustThisTime,
+}: {
+  finishing: Finishing;
+  /** Names the split's variations already use. */
+  taken: string[];
+  busy: boolean;
+  onChange: (finishing: Finishing) => void;
+  onUpdate: () => void;
+  onSaveNew: () => void;
+  onJustThisTime: () => void;
+}) {
+  const { variation, diff, newName } = finishing;
+  if (newName !== null) {
+    return (
+      <View style={{ padding: GUTTER, gap: SPACE.lg }}>
+        <Field
+          label="Name"
+          value={newName}
+          onChangeText={(name) => onChange({ ...finishing, newName: name })}
+          maxLength={40}
+          autoFocus
+        />
+        <Button
+          label={`Save ${newName.trim() || 'variation'} and finish`}
+          loading={busy}
+          disabled={!newName.trim()}
+          onPress={onSaveNew}
+        />
+      </View>
+    );
+  }
+  return (
+    <View style={{ paddingVertical: SPACE.lg, gap: SPACE.sm }}>
+      <View style={{ paddingHorizontal: GUTTER, gap: SPACE.xs }}>
+        <T variant="strong">{`Different machines from ${variation.name}`}</T>
+        <T variant="label">{diffText(diff)}</T>
+      </View>
+      <ListRow
+        title={`Update ${variation.name}`}
+        detail="Plan these machines from now on"
+        onPress={busy ? undefined : onUpdate}
+      />
+      <ListRow
+        title="Save as new variation"
+        detail={`Keep ${variation.name} as it is`}
+        onPress={busy ? undefined : () => onChange({ ...finishing, newName: nextVariationName(variation.split, taken) })}
+      />
+      <ListRow title="Just this time" detail={`Save the workout as ${variation.name}`} onPress={busy ? undefined : onJustThisTime} />
+    </View>
   );
 }
