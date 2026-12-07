@@ -14,7 +14,8 @@ import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
 import { ExercisePicker } from './ExercisePicker';
 import { SPLITS } from './shared';
 import { useExercises } from './useExercises';
-import { nextVariationName, splitKey, variationsOf } from './variations';
+import { move } from './today';
+import { defaultVariation, nextVariationName, splitKey, variationsOf } from './variations';
 
 /** A variation being edited; no `id` until it is first saved. */
 interface Editing {
@@ -27,30 +28,43 @@ interface Editing {
 
 type Page = { kind: 'list' } | { kind: 'edit'; editing: Editing } | { kind: 'pick'; editing: Editing };
 
+/** A split to open straight at: the variation given, else its default, else a new first one. */
+export interface PlanFocus {
+  split: string;
+  variationId: string | null;
+}
+
 const MAX_SETS = 20;
 
-function move<T>(items: readonly T[], from: number, to: number): T[] {
-  const next = [...items];
-  const [item] = next.splice(from, 1);
-  if (item !== undefined) next.splice(to, 0, item);
-  return next;
+function firstPage(variations: readonly WorkoutVariation[], focus: PlanFocus | undefined): Page {
+  if (!focus) return { kind: 'list' };
+  const own = variationsOf(variations, focus.split);
+  const variation = own.find((v) => v.id === focus.variationId) ?? defaultVariation(own);
+  return {
+    kind: 'edit',
+    editing: variation
+      ? { ...variation, exercises: [...variation.exercises] }
+      : { split: focus.split, name: nextVariationName(focus.split, []), exercises: [], isDefault: true },
+  };
 }
 
 export function PlanSheet({
   splits,
   variations,
+  focus,
   onChanged,
   onClose,
 }: {
   /** The week's training splits, Monday first. */
   splits: readonly string[];
   variations: readonly WorkoutVariation[];
+  focus?: PlanFocus;
   onChanged: () => void;
   onClose: () => void;
 }) {
   const catalog = useExercises();
   const [items, setItems] = useState<readonly WorkoutVariation[]>(variations);
-  const [page, setPage] = useState<Page>({ kind: 'list' });
+  const [page, setPage] = useState<Page>(() => firstPage(variations, focus));
   const [busy, setBusy] = useState(false);
 
   useEffect(() => setItems(variations), [variations]);

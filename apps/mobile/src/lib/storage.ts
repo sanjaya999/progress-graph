@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   starterFavorites: 'pg.starterFavorites',
   preferences: 'pg.preferences',
   workoutDraft: 'pg.workoutDraft',
+  /** Today's typing and rest clock on the Gym tab; the sets themselves are saved as they are ticked. */
+  gymToday: 'pg.gymToday',
   outbox: 'pg.outbox',
   /** Suffixed with the account id; see useAccountValue. */
   workoutSchedule: 'pg.workoutSchedule',
