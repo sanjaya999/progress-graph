@@ -21,7 +21,7 @@ import { CollectionFilter } from '../../src/features/collections/CollectionFilte
 import { CollectionDot, SprintProgress } from '../../src/features/collections/shared';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalEditor } from '../../src/features/GoalEditor';
-import { WeightBadge } from '../../src/features/GoalCheckInRow';
+import { PriorityBadge } from '../../src/features/GoalCheckInRow';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
 import { patchGoals } from '../../src/lib/goalList';
@@ -56,7 +56,6 @@ export default function Plans() {
   const visible = active.filter((goal) => goal.cadence === cadence);
   const archived = scoped.filter((goal) => goal.archivedAt && goal.cadence === cadence);
   const count = (value: Cadence) => active.filter((goal) => goal.cadence === value).length;
-  const totalWeight = visible.reduce((sum, goal) => sum + goal.weight, 0);
 
   const row = (goal: ServerGoal) => {
     const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
@@ -70,7 +69,7 @@ export default function Plans() {
         android_ripple={{ color: colors.hairline }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: GUTTER, paddingVertical: 16 }}
       >
-        <WeightBadge weight={goal.weight} />
+        <PriorityBadge weight={goal.weight} />
         <View style={{ flex: 1 }}>
           <T variant="strong" muted={Boolean(goal.archivedAt)}>
             {goal.title}
@@ -142,7 +141,7 @@ export default function Plans() {
           onChange={setCadence}
         />
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
-          <T variant="label">{`${visible.length} active · total weight ${totalWeight}`}</T>
+          <T variant="label">{`${visible.length} active`}</T>
           <Button small icon={Plus} label="New goal" onPress={() => setEditing({})} disabled={!goals.data} />
         </Row>
         <ErrorBanner message={goals.error} onRetry={goals.reload} />
