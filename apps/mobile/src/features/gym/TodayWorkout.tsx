@@ -137,8 +137,11 @@ export function TodayWorkout({
   const saved = useMemo(() => (workouts ? savedToday(workouts, today, split, own) : null), [workouts, today, split, own]);
   const variation =
     own.find((v) => v.id === local.variationId) ?? own.find((v) => v.id === saved?.variationId) ?? defaultVariation(own);
-  const plan =
-    pendingPlan && pendingPlan.variationId === (variation?.id ?? null) ? pendingPlan.exercises : (variation?.exercises ?? []);
+  const plan = useMemo(
+    () =>
+      pendingPlan && pendingPlan.variationId === (variation?.id ?? null) ? pendingPlan.exercises : (variation?.exercises ?? []),
+    [pendingPlan, variation],
+  );
   const sets = useMemo(() => setsOf(saved), [saved]);
   const machines = useMemo(() => todayMachines(plan, sets), [plan, sets]);
   const weightOf = useCallback((kg: number) => weightNumber(kg, unit), [unit]);
