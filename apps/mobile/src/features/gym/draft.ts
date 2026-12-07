@@ -77,6 +77,35 @@ export function parseDecimal(input: string): number | null {
   return input.trim() && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+/** A row's typed values as the server stores them. */
+export interface SetValues {
+  weightKg: number;
+  reps: number;
+  rpe: number | null;
+}
+
+/**
+ * A row's typed values in kilograms, or what to fix, such as "enter the weight".
+ * Unloaded bodyweight movements may leave the weight empty.
+ */
+export function parseRow(
+  row: Pick<DraftSet, 'weight' | 'reps' | 'rpe'>,
+  bodyweight: boolean,
+  toKg: (typed: number) => number,
+): SetValues | { error: string } {
+  const reps = parseDecimal(row.reps);
+  if (reps === null || !Number.isInteger(reps) || reps < 1 || reps > 1000) return { error: 'enter whole reps from 1' };
+  const typed = !row.weight.trim() && bodyweight ? 0 : parseDecimal(row.weight);
+  if (typed === null) return { error: 'enter the weight' };
+  const weightKg = toKg(typed);
+  if (weightKg > 2000) return { error: 'that weight is too large' };
+  const rpe = parseDecimal(row.rpe);
+  if (row.rpe.trim() && (rpe === null || rpe < 1 || rpe > 10 || !Number.isInteger(rpe * 2))) {
+    return { error: 'RPE runs from 1 to 10 in half steps' };
+  }
+  return { weightKg, reps, rpe };
+}
+
 
 /** The latest logged workout titled like the split, ignoring case and spacing. */
 export function findLastWorkoutForSplit(workouts: ServerWorkout[], splitLabel: string): ServerWorkout | null {

@@ -3,7 +3,7 @@ import { toKg } from '@progress-graph/core';
 import type { WeightUnit } from '@progress-graph/core';
 
 import type { OutboxWorkoutSet } from '../../lib/outbox';
-import { parseDecimal } from './draft';
+import { parseDecimal, parseRow } from './draft';
 import type { WorkoutDraft } from './draft';
 import { weightNumber } from './shared';
 
@@ -33,29 +33,15 @@ export function draftSets(draft: WorkoutDraft): Array<Omit<OutboxWorkoutSet, 'id
   const rows = draft.blocks.flatMap((block) =>
     block.sets.flatMap((set, index) => {
       if (!set.done && !set.weight.trim() && !set.reps.trim() && !set.rpe.trim()) return [];
-      const where = `${block.name}, set ${index + 1}`;
-      const reps = parseDecimal(set.reps);
-      if (reps === null || !Number.isInteger(reps) || reps < 1 || reps > 1000) {
-        throw new Error(`${where}: enter whole reps from 1.`);
-      }
-      // Unloaded bodyweight movements may leave the weight empty.
-      const typed = !set.weight.trim() && block.equipment === 'bodyweight' ? 0 : parseDecimal(set.weight);
-      if (typed === null) throw new Error(`${where}: enter the weight.`);
-      const weightKg = toKg(typed, draft.unit);
-      if (weightKg > 2000) throw new Error(`${where}: that weight is too large.`);
-      const rpe = parseDecimal(set.rpe);
-      if (set.rpe.trim() && (rpe === null || rpe < 1 || rpe > 10 || !Number.isInteger(rpe * 2))) {
-        throw new Error(`${where}: RPE runs from 1 to 10 in half steps.`);
-      }
+      const parsed = parseRow(set, block.equipment === 'bodyweight', (typed) => toKg(typed, draft.unit));
+      if ('error' in parsed) throw new Error(`${block.name}, set ${index + 1}: ${parsed.error}.`);
       return [
         {
           exerciseId: block.exerciseId,
           exerciseName: block.name,
           muscleGroup: block.muscleGroup,
           equipment: block.equipment,
-          weightKg,
-          reps,
-          rpe,
+          ...parsed,
           isWarmup: set.warmup,
         },
       ];
