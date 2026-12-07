@@ -69,6 +69,7 @@ export const SetRow = memo(function SetRow({
   onChange,
   onToggle,
   onRemove,
+  onCommit,
 }: {
   blockKey: string;
   set: DraftSet;
@@ -79,28 +80,45 @@ export const SetRow = memo(function SetRow({
   unit: WeightUnit;
   onChange: (blockKey: string, setKey: string, patch: Partial<DraftSet>) => void;
   onToggle: (blockKey: string, setKey: string) => void;
-  onRemove: (blockKey: string, setKey: string) => void;
+  /** Absent where rows can't switch to warm-up or be deleted, as on today's machines. */
+  onRemove?: (blockKey: string, setKey: string) => void;
+  /** Called when a field loses focus, to save an edited set. */
+  onCommit?: (blockKey: string, setKey: string) => void;
 }) {
   const { colors, surfaces } = useTheme();
   const prevWeight = previous ? weightNumber(previous.weightKg, unit) : undefined;
+  const commit = onCommit ? () => onCommit(blockKey, set.key) : undefined;
+  const numberStyle = [
+    styles.number,
+    { backgroundColor: set.warmup ? surfaces.sunken : 'transparent', borderColor: colors.hairline },
+  ];
+  const number = (
+    <T variant="strong" muted={set.warmup}>
+      {label}
+    </T>
+  );
   return (
     <View style={styles.row}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={set.warmup ? 'Warm-up set' : `Working set ${label}`}
-        accessibilityHint="Tap to switch warm-up, long press to delete"
-        onPress={() => onChange(blockKey, set.key, { warmup: !set.warmup })}
-        onLongPress={() => onRemove(blockKey, set.key)}
-        hitSlop={4}
-        style={[
-          styles.number,
-          { backgroundColor: set.warmup ? surfaces.sunken : 'transparent', borderColor: colors.hairline },
-        ]}
-      >
-        <T variant="strong" muted={set.warmup}>
-          {label}
-        </T>
-      </Pressable>
+      {onRemove ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={set.warmup ? 'Warm-up set' : `Working set ${label}`}
+          accessibilityHint="Tap to switch warm-up, long press to delete"
+          onPress={() => onChange(blockKey, set.key, { warmup: !set.warmup })}
+          onLongPress={() => onRemove(blockKey, set.key)}
+          hitSlop={4}
+          style={numberStyle}
+        >
+          {number}
+        </Pressable>
+      ) : (
+        <View
+          accessibilityLabel={set.warmup ? 'Warm-up set' : `Working set ${label}`}
+          style={numberStyle}
+        >
+          {number}
+        </View>
+      )}
       <T variant="caption" numberOfLines={1} style={{ flex: 1 }}>
         {previous ? `${prevWeight} × ${previous.reps}` : '—'}
       </T>
@@ -112,6 +130,7 @@ export const SetRow = memo(function SetRow({
         placeholder={prevWeight}
         value={set.weight}
         onChangeText={(weight) => onChange(blockKey, set.key, { weight })}
+        onEndEditing={commit}
       />
       <Cell
         width={COLUMN.reps}
@@ -122,6 +141,7 @@ export const SetRow = memo(function SetRow({
         value={set.reps}
         // Some keyboards show a decimal point even on the number pad; reps are whole.
         onChangeText={(reps) => onChange(blockKey, set.key, { reps: reps.replace(/\D/g, '') })}
+        onEndEditing={commit}
       />
       <Cell
         width={COLUMN.rpe}
@@ -130,6 +150,7 @@ export const SetRow = memo(function SetRow({
         keyboardType="decimal-pad"
         value={set.rpe}
         onChangeText={(rpe) => onChange(blockKey, set.key, { rpe })}
+        onEndEditing={commit}
       />
       <Pressable
         accessibilityRole="checkbox"
