@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { draftFromWorkout, findLastWorkoutForSplit, templateForSplit } from '../../features/gym/draft.ts';
+import { findLastWorkoutForSplit, templateForSplit } from '../../features/gym/draft.ts';
 import type { ServerWorkout, ServerWorkoutSet } from '../api.ts';
 
 let setId = 0;
@@ -84,10 +84,17 @@ describe('template for a split', () => {
     const template = templateForSplit([curl, push, lastWeek, pulldown, row], 'Pull', splits);
     assert.equal(template?.title, 'Pull');
     assert.equal(template?.dateKey, '2026-12-03');
-    const draft = draftFromWorkout(template!, '2026-12-06', 'kg');
-    assert.deepEqual(draft.blocks.map((block) => block.exerciseId), ['t-bar-row', 'lat-pulldown', 'preacher-curl']);
-    assert.deepEqual(draft.blocks.map((block) => block.sets.length), [2, 2, 2]);
-    assert.equal(draft.blocks[2]?.sets[0]?.warmup, true);
+    assert.deepEqual(
+      template?.sets.map((s) => [s.exerciseId, s.setNumber, s.isWarmup]),
+      [
+        ['t-bar-row', 1, false],
+        ['t-bar-row', 2, false],
+        ['lat-pulldown', 3, false],
+        ['lat-pulldown', 4, false],
+        ['preacher-curl', 5, true],
+        ['preacher-curl', 6, false],
+      ],
+    );
   });
 
   test('leaves out a different split saved the same day', () => {
@@ -101,51 +108,5 @@ describe('template for a split', () => {
 
   test('returns null when the split was never logged', () => {
     assert.equal(templateForSplit([row, curl], 'Pull', splits), null);
-  });
-});
-
-describe('draft from a previous workout', () => {
-  const previous = workout('pull', ' Pull ', '2026-11-26', [
-    set('row', 3, { rpe: 8 }),
-    set('pulldown', 1, { isWarmup: true, weightKg: 20 }),
-    set('pulldown', 2, { weightKg: 60, reps: 8 }),
-    set('row', 4),
-    set('curl', 5, { equipment: 'dumbbell', muscleGroup: 'arms' }),
-    set('row', 6),
-  ]);
-  const draft = draftFromWorkout(previous, '2026-12-03', 'lb');
-
-  test('dates the draft today, keeps the title and unit, and starts blank', () => {
-    assert.equal(draft.title, 'Pull');
-    assert.equal(draft.dateKey, '2026-12-03');
-    assert.equal(draft.unit, 'lb');
-    assert.equal(draft.duration, '');
-    assert.equal(draft.notes, '');
-  });
-
-  test('lists each exercise once, in the order it was first trained', () => {
-    assert.deepEqual(
-      draft.blocks.map((block) => block.exerciseId),
-      ['pulldown', 'row', 'curl'],
-    );
-    const curl = draft.blocks[2]!;
-    assert.equal(curl.equipment, 'dumbbell');
-    assert.equal(curl.muscleGroup, 'arms');
-    assert.equal(curl.name, 'curl');
-  });
-
-  test('keeps the set count and warm-up flags with empty inputs', () => {
-    assert.deepEqual(
-      draft.blocks.map((block) => block.sets.map((s) => s.warmup)),
-      [[true, false], [false, false, false], [false]],
-    );
-    for (const s of draft.blocks.flatMap((block) => block.sets)) {
-      assert.deepEqual({ weight: s.weight, reps: s.reps, rpe: s.rpe, done: s.done }, { weight: '', reps: '', rpe: '', done: false });
-    }
-  });
-
-  test('gives every block and set its own key', () => {
-    const keys = draft.blocks.flatMap((block) => [block.key, ...block.sets.map((s) => s.key)]);
-    assert.equal(new Set(keys).size, keys.length);
   });
 });

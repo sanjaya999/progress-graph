@@ -14,16 +14,6 @@ export function splitKey(label: string): string {
   return label.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-/** What the logger opens with. */
-export type WorkoutStart =
-  /** Whatever draft is in progress, else an empty one. */
-  | { kind: 'draft' }
-  /** Today's saved workout, reopened to carry on. */
-  | { kind: 'continue'; workout: ServerWorkout }
-  | { kind: 'variation'; variation: WorkoutVariation }
-  /** A split without variations: the last session's machines, when there is one. */
-  | { kind: 'split'; title: string; template: ServerWorkout | null };
-
 /** Each training split of the week once, Monday first, named as the schedule first names it. */
 export function scheduleSplits(schedule: readonly WorkoutScheduleDay[]): string[] {
   const splits = new Map<string, string>();
@@ -48,7 +38,7 @@ export function defaultVariation(variations: readonly WorkoutVariation[]): Worko
 }
 
 /**
- * The workout already saved today for the split, which its button continues
+ * The workout already saved today for the split, which today's ticks add to
  * rather than starting another: one trained as any of the split's variations,
  * or titled like the split. The latest save wins.
  */
@@ -89,31 +79,6 @@ export function exercisesFromSets(sets: readonly SetShape[]): VariationExercise[
   }
   // A variation lists at least one working set per machine.
   return [...byId.values()].map((exercise) => ({ ...exercise, sets: Math.max(1, Math.min(20, exercise.sets)), warmupSets: Math.min(10, exercise.warmupSets) }));
-}
-
-export interface VariationDiff {
-  added: string[];
-  dropped: string[];
-}
-
-/**
- * Machines trained that the variation doesn't list, and listed ones skipped.
- * Null when the machines match, whatever their order or set counts.
- */
-export function variationDiff(planned: readonly VariationExercise[], trained: readonly VariationExercise[]): VariationDiff | null {
-  const plannedIds = new Set(planned.map((exercise) => exercise.exerciseId));
-  const trainedIds = new Set(trained.map((exercise) => exercise.exerciseId));
-  const added = trained.filter((exercise) => !plannedIds.has(exercise.exerciseId)).map((exercise) => exercise.exerciseName);
-  const dropped = planned.filter((exercise) => !trainedIds.has(exercise.exerciseId)).map((exercise) => exercise.exerciseName);
-  return added.length || dropped.length ? { added, dropped } : null;
-}
-
-/** "Added Cable row · Skipped Lat pulldown". */
-export function diffText(diff: VariationDiff): string {
-  return [
-    diff.added.length ? `Added ${diff.added.join(', ')}` : '',
-    diff.dropped.length ? `Skipped ${diff.dropped.join(', ')}` : '',
-  ].filter(Boolean).join(' · ');
 }
 
 /** "Pull A", then "Pull B" and on, skipping names the split already has. */
