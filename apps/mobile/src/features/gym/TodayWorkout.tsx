@@ -125,7 +125,6 @@ export function TodayWorkout({
   /** Opens the full plan editor for this split. */
   onPlan: (variationId: string | null) => void;
 }) {
-  const { colors } = useTheme();
   const { restSeconds } = usePreferences();
   const catalog = useExercises();
   const [open, setOpen] = useState<string | null | undefined>(undefined);
