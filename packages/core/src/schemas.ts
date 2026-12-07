@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getIsoWeekKey } from './periods';
+import { isTimeZone } from './reminders';
 import {
   EQUIPMENT_TYPES, MAX_VARIATION_EXERCISES, MAX_VARIATION_NAME, MAX_WORKOUT_SPLIT_LABEL, MUSCLE_GROUPS,
 } from './types';
@@ -172,6 +173,9 @@ export const createReminderSchema = z.strictObject({
   timeOfDay: timeOfDaySchema,
   daysOfWeek: daysOfWeekSchema.default([]),
   enabled: z.boolean().default(true),
+  email: z.boolean().default(false),
+  /** Set for a one-off reminder on that local date; omitted or `null` repeats on `daysOfWeek`. */
+  dateKey: dateKeySchema.nullable().optional(),
 });
 
 export const updateReminderSchema = z.strictObject({
@@ -183,6 +187,8 @@ export const updateReminderSchema = z.strictObject({
   daysOfWeek: daysOfWeekSchema.optional(),
   enabled: z.boolean().optional(),
   lastDismissedDate: dateKeySchema.nullable().optional(),
+  email: z.boolean().optional(),
+  dateKey: dateKeySchema.nullable().optional(),
 }).refine((r) => Object.values(r).some((v) => v !== undefined), {
   message: 'Provide at least one reminder field to update',
 });
@@ -209,6 +215,7 @@ export const updatePreferencesSchema = z.strictObject({
   nutritionEnabled: z.boolean().optional(),
   weightUnit: weightUnitSchema.optional(),
   workoutSchedule: workoutScheduleSchema.nullable().optional(),
+  timeZone: z.string().refine(isTimeZone, 'Time zone must be an IANA zone such as Asia/Kathmandu').optional(),
 }).refine((prefs) => Object.values(prefs).some((value) => value !== undefined), {
   message: 'Provide at least one preference to update',
 });

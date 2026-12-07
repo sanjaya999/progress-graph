@@ -35,6 +35,15 @@ interface PreferencesValue {
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
 
+/** The device's IANA zone, such as Asia/Kathmandu, or undefined where Intl cannot say. */
+function deviceTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
@@ -72,6 +81,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       confirmed.current = server;
       setSynced(true);
       publish();
+      // Email reminders run in this zone. Servers before them leave the field out and would refuse it.
+      const zone = deviceTimeZone();
+      if ('timeZone' in server && zone && server.timeZone !== zone) {
+        const reported = await api.preferences.update({ timeZone: zone });
+        if (started !== generation.current || pending.current.length > 0) return;
+        confirmed.current = reported.preferences;
+        publish();
+      }
     } catch {
       // Offline, or a server without this endpoint: the cached copy stands.
     }

@@ -288,6 +288,10 @@ export interface ReminderInput {
   timeOfDay: string;
   daysOfWeek: number[];
   enabled: boolean;
+  /** Also email it. Leave out for servers before email reminders. */
+  email?: boolean;
+  /** A one-off reminder's date; `null` repeats on `daysOfWeek`. */
+  dateKey?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -714,6 +718,12 @@ export const api = {
       request<{ reminder: ServerReminder }>(`/api/reminders/${id(reminderId)}`, { method: 'PATCH', body }),
     remove: (reminderId: string) =>
       request<{ ok: true }>(`/api/reminders/${id(reminderId)}`, { method: 'DELETE' }),
+    /** Emails the signed-in user from the server's Gmail account, to check the setup. */
+    testEmail: () =>
+      request<{ ok: true; to: string; timeZone: string | null }>('/api/reminders/test-email', {
+        method: 'POST',
+        timeoutMs: 30_000,
+      }),
   },
 
   assistant: {

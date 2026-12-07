@@ -288,6 +288,12 @@ export interface Reminder {
   daysOfWeek: number[];
   enabled: boolean;
   lastDismissedDate?: string | null;
+  /** Also send this reminder by email. Missing from servers before email reminders. */
+  email?: boolean;
+  /** A one-off reminder's local date (YYYY-MM-DD). `null` or missing repeats on `daysOfWeek`. */
+  dateKey?: string | null;
+  /** When the server last emailed this reminder. */
+  lastEmailedAt?: string | null;
   createdAt?: string;
 }
 
@@ -325,6 +331,8 @@ export interface UserPreferences {
   weightUnit: WeightUnit;
   /** `null` when none is set; absent from servers that predate schedule sync. */
   workoutSchedule?: WeeklyWorkoutSchedule | null;
+  /** IANA zone the user's reminders run in, such as Asia/Kathmandu. `null` until a client reports one. */
+  timeZone?: string | null;
 }
 
 export interface ExerciseDefinition {
