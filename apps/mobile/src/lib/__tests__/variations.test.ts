@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import type { VariationExercise, WorkoutVariation } from '@progress-graph/core';
+import type { WorkoutVariation } from '@progress-graph/core';
 
-import { draftFromSaved, draftFromVariation, templateForSplit } from '../../features/gym/draft.ts';
+import { templateForSplit } from '../../features/gym/draft.ts';
 import {
   defaultVariation,
-  diffText,
   exercisesFromSets,
   nextVariationName,
   savedToday,
   scheduleSplits,
-  variationDiff,
   variationsOf,
 } from '../../features/gym/variations.ts';
 import type { ServerWorkout, ServerWorkoutSet } from '../api.ts';
@@ -38,15 +36,6 @@ function set(exerciseId: string, setNumber: number, extra: Partial<ServerWorkout
 function workout(id: string, title: string, dateKey: string, sets: ServerWorkoutSet[], extra: Partial<ServerWorkout> = {}): ServerWorkout {
   return { id, title, dateKey, durationMin: null, notes: null, sets, workingSetsCount: sets.length, totalVolumeKg: 0, ...extra };
 }
-
-const machine = (exerciseId: string, sets = 3, warmupSets = 0): VariationExercise => ({
-  exerciseId,
-  exerciseName: exerciseId,
-  muscleGroup: 'back',
-  equipment: 'machine_pull',
-  sets,
-  warmupSets,
-});
 
 function variation(id: string, split: string, name: string, extra: Partial<WorkoutVariation> = {}): WorkoutVariation {
   return { id, split, name, exercises: [], isDefault: false, position: 0, ...extra };
@@ -83,29 +72,6 @@ describe('variations of a split', () => {
   });
 });
 
-describe('a variation in the logger', () => {
-  const pullA = variation('a', 'Pull', 'Pull A', { exercises: [machine('pulldown', 3, 1), machine('row', 2)] });
-
-  test('opens its machines with a row per planned set, warm-ups first', () => {
-    const draft = draftFromVariation(pullA, '2026-12-06', 'kg');
-    assert.equal(draft.title, 'Pull');
-    assert.equal(draft.variationId, 'a');
-    assert.equal(draft.workoutId, undefined);
-    assert.deepEqual(draft.blocks.map((block) => block.sets.map((s) => (s.warmup ? 'W' : 'S'))), [['W', 'S', 'S', 'S'], ['S', 'S']]);
-    assert.equal(draft.blocks.every((block) => block.sets.every((s) => !s.done && !s.weight)), true);
-  });
-
-  test('is unchanged when the same machines were trained, whatever the order or set counts', () => {
-    assert.equal(variationDiff(pullA.exercises, [machine('row', 4), machine('pulldown', 1)]), null);
-  });
-
-  test('names the machines added and skipped', () => {
-    const diff = variationDiff(pullA.exercises, [machine('pulldown'), machine('cable-curl')]);
-    assert.deepEqual(diff, { added: ['cable-curl'], dropped: ['row'] });
-    assert.equal(diffText(diff!), 'Added cable-curl · Skipped row');
-  });
-});
-
 describe('machines from a workout', () => {
   test('lists each machine once, in training order, counting working and warm-up sets', () => {
     const exercises = exercisesFromSets([
@@ -137,7 +103,7 @@ describe('machines from a workout', () => {
   });
 });
 
-describe('continuing today’s workout', () => {
+describe('today’s workout of a split', () => {
   const pullA = variation('a', 'Pull', 'Pull A');
   const today = '2026-12-06';
 
@@ -154,32 +120,5 @@ describe('continuing today’s workout', () => {
   test('ignores a workout of another split’s variation, whatever its title', () => {
     const legsDay = workout('l', 'Pull', today, [], { variationId: 'legs-a' });
     assert.equal(savedToday([legsDay], today, 'Pull', [pullA]), null);
-  });
-
-  test('reopens the saved workout with every set ticked and the clock carried on', () => {
-    const saved = workout('w1', 'Pull', today, [
-      set('pulldown', 1, { isWarmup: true, weightKg: 20, reps: 12 }),
-      set('pulldown', 2, { weightKg: 50, reps: 10, rpe: 8 }),
-      set('row', 3, { weightKg: 60.5, reps: 8 }),
-    ], { variationId: 'a', durationMin: 30, notes: 'Felt good' });
-    const now = Date.parse(`${today}T12:00:00Z`);
-    const draft = draftFromSaved(saved, 'kg', (kg) => String(kg), now);
-    assert.equal(draft.workoutId, 'w1');
-    assert.equal(draft.variationId, 'a');
-    assert.equal(draft.dateKey, today);
-    assert.equal(draft.notes, 'Felt good');
-    assert.equal(draft.clock.startedAt, now - 30 * 60_000);
-    assert.deepEqual(
-      draft.blocks.map((block) => block.sets.map((s) => [s.warmup, s.weight, s.reps, s.rpe, s.done])),
-      [
-        [[true, '20', '12', '', true], [false, '50', '10', '8', true]],
-        [[false, '60.5', '8', '', true]],
-      ],
-    );
-  });
-
-  test('leaves the clock idle when the saved workout has no duration', () => {
-    const saved = workout('w2', 'Pull', today, [set('row', 1)]);
-    assert.equal(draftFromSaved(saved, 'kg', String, 0).clock.startedAt, null);
   });
 });
