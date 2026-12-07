@@ -42,6 +42,8 @@ function describe(op: OutboxOp): string {
       return `${op.title} on ${shortDate(op.dateKey)}`;
     case 'workout.update':
       return `${op.title} on ${shortDate(op.dateKey)}, continued`;
+    case 'workout.delete':
+      return `Delete ${op.title} on ${shortDate(op.dateKey)}`;
   }
 }
 

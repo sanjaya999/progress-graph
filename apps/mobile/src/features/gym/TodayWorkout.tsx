@@ -202,6 +202,21 @@ export function TodayWorkout({
   const save = useCallback(
     (next: TodaySet[], ticked: boolean) => {
       const { saved: current, machines: order, variationId: trainedAs, local: day } = latest.current;
+      // Every set unticked: delete the workout rather than keep an empty one in the history.
+      if (next.length === 0) {
+        if (!current) return;
+        latest.current = { ...latest.current, saved: null, sets: next };
+        onSaved(current.id, null);
+        outbox
+          .enqueue({ kind: 'workout.delete', id: current.id, title: current.title.trim() || split, dateKey: today })
+          .catch((error: unknown) => {
+            latest.current = { ...latest.current, saved: current, sets: setsOf(current) };
+            onSaved(current.id, current);
+            haptics.error();
+            toast(`Couldn’t remove the set: ${errorMessage(error)}`, { alert: true });
+          });
+        return;
+      }
       const now = Date.now();
       const createdAt = current?.createdAt ?? new Date(now).toISOString();
       const startedAt = day.clock.startedAt ?? (current?.createdAt ? Date.parse(current.createdAt) : now);

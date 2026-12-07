@@ -24,6 +24,7 @@ export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'note.save': ['note:'],
   'workout.create': GYM,
   'workout.update': GYM,
+  'workout.delete': GYM,
 };
 
 export function invalidates(ops: readonly OutboxOp[], key: string): boolean {

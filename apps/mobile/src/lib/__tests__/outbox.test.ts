@@ -378,6 +378,34 @@ describe('outbox continued workouts', () => {
     ]);
   });
 
+  test('deleting a workout whose create never left the device sends nothing', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('first'));
+    const first = await nextRequest();
+    // The water add is in flight, so the create is still on the device when it is deleted.
+    await outbox.enqueue(workoutOp('workout.create', [10]));
+    await outbox.enqueue(workoutOp('workout.update', [10, 8]));
+    await outbox.enqueue({ kind: 'workout.delete', id: 'w1', title: 'Pull', dateKey: '2026-12-06' });
+    assert.equal(outbox.getStatus().pending, 1);
+    first.release(200);
+    await outbox.drain();
+    assert.deepEqual(sent.map((op) => op.kind), ['water.add']);
+  });
+
+  test('deleting a saved workout drops its queued update and sends only the delete', async () => {
+    const { outbox, server, scheduler } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(workoutOp('workout.update', [10, 8], { id: 'w9' }));
+    await outbox.enqueue({ kind: 'workout.delete', id: 'w9', title: 'Pull', dateKey: '2026-12-06' });
+    await outbox.drain();
+    server.respond = () => 200;
+    scheduler.fire();
+    await outbox.drain();
+    assert.deepEqual(server.received.map((op) => 'id' in op && [op.kind, op.id]), [['workout.delete', 'w9']]);
+  });
+
   test('updates to different workouts stay apart', async () => {
     const { outbox, server, scheduler } = setup();
     server.respond = () => 0;
@@ -753,7 +781,11 @@ describe('deliver', () => {
       },
       weight: { save: record('weight.save') },
       notes: { save: record('notes.save') },
-      gym: { createWorkout: record('gym.createWorkout'), updateWorkout: record('gym.updateWorkout') },
+      gym: {
+        createWorkout: record('gym.createWorkout'),
+        updateWorkout: record('gym.updateWorkout'),
+        removeWorkout: record('gym.removeWorkout'),
+      },
     } as unknown as OutboxClient;
     return { client, calls };
   }
