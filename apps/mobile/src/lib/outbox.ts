@@ -60,7 +60,9 @@ export type OutboxOp =
   | { kind: 'note.save'; dateKey: string; content: string; field?: NoteField }
   | ({ kind: 'workout.create' } & OutboxWorkout)
   /** Replaces a saved workout whole, as when it is continued. Folds into its own unsent `workout.create`. */
-  | ({ kind: 'workout.update' } & OutboxWorkout);
+  | ({ kind: 'workout.update' } & OutboxWorkout)
+  /** Deletes a workout, as when every set of today's is unticked. Drops its own unsent `workout.create`. */
+  | { kind: 'workout.delete'; id: string; title: string; dateKey: string };
 
 export interface OutboxEntry {
   seq: number;
@@ -97,7 +99,7 @@ export type OutboxClient = {
   nutrition: Pick<ApiClient['nutrition'], 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
   weight: Pick<ApiClient['weight'], 'save'>;
   notes: Pick<ApiClient['notes'], 'save'>;
-  gym: Pick<ApiClient['gym'], 'createWorkout' | 'updateWorkout'>;
+  gym: Pick<ApiClient['gym'], 'createWorkout' | 'updateWorkout' | 'removeWorkout'>;
 };
 
 export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
@@ -135,6 +137,11 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
       const { kind, id, ...body } = op;
       return client.gym.updateWorkout(id, body);
     }
+    case 'workout.delete':
+      // A replay after a lost response finds the workout already deleted.
+      return client.gym.removeWorkout(op.id).catch((error: unknown) => {
+        if (statusOf(error) !== 404) throw error;
+      });
   }
 }
 
@@ -149,6 +156,7 @@ export function coalesceKey(op: OutboxOp): string | null {
     case 'note.save':
       return `note:${op.dateKey}:${op.field ?? 'content'}`;
     case 'workout.update':
+    case 'workout.delete':
       return `workout:${op.id}`;
     default:
       return null;
@@ -159,7 +167,8 @@ export function coalesceKey(op: OutboxOp): string | null {
 export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
   return (
     ((op.kind === 'water.remove' && queued.kind === 'water.add') ||
-      (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add')) &&
+      (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add') ||
+      (op.kind === 'workout.delete' && queued.kind === 'workout.create')) &&
     queued.id === op.id
   );
 }
