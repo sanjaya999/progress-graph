@@ -240,11 +240,11 @@ describe('live notification state', () => {
   const next = nextSet(workout, 'b2', {}, kgText);
 
   test('stays hidden until the logger has an exercise', () => {
-    assert.equal(liveState(draft([]), IDLE_CLOCK, null, 'app://gym', REST), null);
+    assert.equal(liveState(draft([]), IDLE_CLOCK, null, 'app://gym', REST, true), null);
   });
 
   test('shows before the first tick, with no clock yet, so Rest is a tap away', () => {
-    const state = liveState(workout, IDLE_CLOCK, nextSet(workout, '', {}, kgText), 'app://gym', REST);
+    const state = liveState(workout, IDLE_CLOCK, nextSet(workout, '', {}, kgText), 'app://gym', REST, true);
     assert.equal(state?.startedAt, null);
     assert.equal(state?.rest, null);
     assert.equal(state?.restMs, REST);
@@ -253,13 +253,14 @@ describe('live notification state', () => {
 
   test('shows the rest, what is next, the exercises and the alert text while resting', () => {
     const clock = tick(IDLE_CLOCK, 'b2', T0);
-    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST), {
+    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST, true), {
       title: 'Workout',
       startedAt: T0,
       summary: '2 sets done',
       lines: ['▶ Bench press 2/3'],
       url: 'app://gym',
       restMs: REST,
+      restSound: true,
       next: {
         text: 'Next: Bench press · set 3 · 80 kg × 8',
         alertTitle: 'Rest over: Bench press set 3',
@@ -271,7 +272,7 @@ describe('live notification state', () => {
 
   test('sends a rest’s start unchanged after +15 s, so the notification matches it', () => {
     const clock = stepClock(tick(IDLE_CLOCK, 'b2', T0), { type: 'adjust', byMs: 15_000, at: T0 + 1_000 });
-    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST)?.rest, {
+    assert.deepEqual(liveState(workout, clock, next, 'app://gym', REST, true)?.rest, {
       setKey: 'b2',
       startedAt: T0,
       endsAt: T0 + REST + 15_000,
@@ -280,7 +281,12 @@ describe('live notification state', () => {
 
   test('has no rest once the rest is cancelled', () => {
     const clock = stepClock(tick(IDLE_CLOCK, 'b2', T0), { type: 'setUndone', setKey: 'b2' });
-    assert.equal(liveState(workout, clock, next, 'app://gym', REST)?.rest, null);
+    assert.equal(liveState(workout, clock, next, 'app://gym', REST, true)?.rest, null);
+  });
+
+  test('tells the phone to stay quiet at the end of a rest when the chime is off', () => {
+    const clock = tick(IDLE_CLOCK, 'b2', T0);
+    assert.equal(liveState(workout, clock, next, 'app://gym', REST, false)?.restSound, false);
   });
 });
 

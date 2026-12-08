@@ -1,7 +1,7 @@
 /**
  * Feature toggles and the weight unit. The cached copy renders first so tabs
  * never flicker; the server copy replaces it, and edits apply optimistically.
- * The rest timer length stays on the device: the server doesn't store it.
+ * The rest timer length and its chime stay on the device: the server doesn't store them.
  */
 import type { UserPreferences } from '@progress-graph/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +32,9 @@ interface PreferencesValue {
   /** Rest between sets, in seconds: one of REST_PRESETS. */
   restSeconds: number;
   setRestSeconds: (seconds: number) => void;
+  /** Whether a chime plays when a rest ends (Android). On unless turned off. */
+  restSound: boolean;
+  setRestSound: (on: boolean) => void;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
@@ -51,6 +54,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
   const [restSeconds, setRestState] = useState(DEFAULT_REST_SECONDS);
+  const [restSound, setRestSoundState] = useState(true);
 
   /** The last value the server (or its cache) confirmed. */
   const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
@@ -130,11 +134,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     readJson<unknown>(STORAGE_KEYS.restSeconds).then((raw) => setRestState(parseRestSeconds(raw)));
+    readJson<unknown>(STORAGE_KEYS.restSound).then((raw) => setRestSoundState(raw !== false));
   }, []);
 
   const setRestSeconds = useCallback((seconds: number) => {
     setRestState(seconds);
     writeJson(STORAGE_KEYS.restSeconds, seconds);
+  }, []);
+
+  const setRestSound = useCallback((on: boolean) => {
+    setRestSoundState(on);
+    writeJson(STORAGE_KEYS.restSound, on);
   }, []);
 
   const updatePreferences = useCallback(
@@ -164,8 +174,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds }),
-    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds],
+    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound }),
+    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

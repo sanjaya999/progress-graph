@@ -40,6 +40,8 @@ export interface LiveWorkoutState {
   url: string;
   /** The length of a rest that Rest or Reset starts. */
   restMs: number;
+  /** Whether the phone chimes when a rest ends, apart from the alert's own sound. */
+  restSound: boolean;
   /** The set after this rest. */
   next: LiveNext;
   rest: LiveRest | null;

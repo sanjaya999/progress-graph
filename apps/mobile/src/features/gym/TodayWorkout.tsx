@@ -116,7 +116,7 @@ export function TodayWorkout({
   /** Opens this split's exercise editor. */
   onPlan: (variationId: string | null) => void;
 }) {
-  const { restSeconds } = usePreferences();
+  const { restSeconds, restSound } = usePreferences();
   /** The machine shown open; null keeps all collapsed, undefined follows the next set to do. */
   const [open, setOpen] = useState<string | null | undefined>(null);
 
@@ -166,7 +166,7 @@ export function TodayWorkout({
   // Inactive: clear today's notification, including one left from an earlier day, but leave the logger's alone.
   const ownsLive = useMemo(() => !paused && !active && WorkoutLive.getState()?.url === TODAY_URL, [paused, active]);
   const live = useLiveWorkout(
-    paused ? undefined : active ? liveState(draft, local.clock, next, TODAY_URL, restSeconds * 1000) : ownsLive ? null : undefined,
+    paused ? undefined : active ? liveState(draft, local.clock, next, TODAY_URL, restSeconds * 1000, restSound) : ownsLive ? null : undefined,
     useCallback((native) => update((current) => ({ ...current, clock: stepClock(current.clock, { type: 'synced', rest: native }) })), [update]),
   );
   const refreshLive = live.refresh;
