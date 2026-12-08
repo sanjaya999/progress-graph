@@ -6,7 +6,6 @@ import { AppState, Appearance, Platform, PlatformColor } from 'react-native';
 import type { ColorValue } from 'react-native';
 
 import { WallpaperColors } from '../../modules/wallpaper-colors';
-import { refreshWidgets } from '../widgets/refreshWidgets';
 import { colorSource, seedFrom, themeTokens } from './palette';
 import type { HexColor, Palette, Paint, SurfaceRole, ThemeMode } from './palette';
 import { STORAGE_KEYS } from './storage';
@@ -75,9 +74,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback((next: ThemeMode) => {
     Appearance.setColorScheme(next);
     setModeState(next);
-    AsyncStorage.setItem(STORAGE_KEYS.theme, next)
-      .then(() => refreshWidgets())
-      .catch(() => {});
+    // Widgets take their theme from their own settings, not the app's.
+    AsyncStorage.setItem(STORAGE_KEYS.theme, next).catch(() => {});
   }, []);
 
   const setMaterialYou = useCallback((on: boolean) => {

@@ -60,6 +60,7 @@ import type {
   WeeklyVolumePoint,
   WeightLog,
   WeightPoint,
+  WidgetSummary,
   WorkoutSessionWithSets,
   WorkoutSet,
   WorkoutVariation,
@@ -253,6 +254,8 @@ export interface WidgetSummaryResponse {
   nutrition: DailyNutritionSummary | null;
   latestWeight: WeightPoint | null;
   topGoals: Array<{ id: string; title: string; weight: number; status: CheckInStatus }>;
+  /** The three collections climbing fastest. Absent from older servers. */
+  topCollections?: WidgetSummary['topCollections'];
 }
 
 export interface GoalInput {

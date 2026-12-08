@@ -61,14 +61,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   const session = useRef(0);
 
-  /** What the widgets were last drawn with; they only care about nutrition. */
-  const widgetNutrition = useRef<boolean | null>(null);
+  /** The preferences the widgets were last drawn with: the modules, the weight unit and the week's plan. */
+  const widgetPreferences = useRef<string | null>(null);
 
   const publish = useCallback(() => {
     const next = pending.current.reduce<UserPreferences>((all, patch) => ({ ...all, ...patch }), confirmed.current);
     setPreferences(next);
-    const redraw = widgetNutrition.current !== next.nutritionEnabled;
-    widgetNutrition.current = next.nutritionEnabled;
+    const drawn = JSON.stringify([next.nutritionEnabled, next.gymEnabled, next.weightUnit, next.workoutSchedule ?? null]);
+    const redraw = widgetPreferences.current !== drawn;
+    widgetPreferences.current = drawn;
     writeJson(STORAGE_KEYS.preferences, next).then(() => {
       if (redraw) scheduleWidgetRefresh();
     });

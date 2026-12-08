@@ -3,67 +3,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WithAndroidWidgetsParams } from 'react-native-android-widget';
 
-const widgets: WithAndroidWidgetsParams = {
-  widgets: [
-    {
-      // Names must match src/widgets/names.ts.
-      name: 'MomentumWidget',
-      label: 'Momentum',
-      description: 'Momentum Index, 7-day change and today’s score',
-      minWidth: '250dp',
-      minHeight: '110dp',
-      targetCellWidth: 4,
-      targetCellHeight: 2,
-      maxResizeWidth: '400dp',
-      maxResizeHeight: '220dp',
-      resizeMode: 'horizontal|vertical',
-      previewImage: './assets/widget-momentum-preview.png',
-      updatePeriodMillis: 1800000,
-    },
-    {
-      name: 'TodaySnapshotWidget',
-      label: 'Today Snapshot',
-      description: 'Today’s goals, calories left and protein',
-      minWidth: '250dp',
-      minHeight: '110dp',
-      targetCellWidth: 4,
-      targetCellHeight: 2,
-      maxResizeWidth: '400dp',
-      maxResizeHeight: '220dp',
-      resizeMode: 'horizontal|vertical',
-      previewImage: './assets/widget-today-preview.png',
-      updatePeriodMillis: 1800000,
-    },
-    {
-      name: 'StreakWidget',
-      label: 'Streak',
-      description: 'Day streak, today’s check-ins and Momentum Index',
-      minWidth: '110dp',
-      minHeight: '110dp',
-      targetCellWidth: 2,
-      targetCellHeight: 2,
-      maxResizeWidth: '220dp',
-      maxResizeHeight: '220dp',
-      resizeMode: 'horizontal|vertical',
-      previewImage: './assets/widget-streak-preview.png',
-      updatePeriodMillis: 1800000,
-    },
-    {
-      name: 'WaterWidget',
-      label: 'Hydration',
-      description: 'Water against today’s target, with calories and protein',
-      minWidth: '250dp',
-      minHeight: '110dp',
-      targetCellWidth: 4,
-      targetCellHeight: 2,
-      maxResizeWidth: '400dp',
-      maxResizeHeight: '220dp',
-      resizeMode: 'horizontal|vertical',
-      previewImage: './assets/widget-water-preview.png',
-      updatePeriodMillis: 1800000,
-    },
-  ],
-};
+// Generated from src/widgets/registry.ts; see scripts/widget-catalog.ts.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- JSON beside a config Expo evaluates without a bundler
+const widgets: WithAndroidWidgetsParams = { widgets: require('./src/widgets/catalog.json') };
 
 /**
  * Gradle and Xcode evaluate this file again to embed `Constants.expoConfig`.
@@ -106,7 +48,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.13',
+    runtimeVersion: '1.1.14',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,

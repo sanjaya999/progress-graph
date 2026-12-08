@@ -8,6 +8,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "assets": "node scripts/generate-assets.mjs",
+    "widgets": "node --experimental-strip-types scripts/widget-catalog.ts",
     "prebuild": "expo prebuild --platform android",
     "typecheck": "tsc --project tsconfig.typecheck.json",
     "lint": "eslint . --max-warnings 0",
