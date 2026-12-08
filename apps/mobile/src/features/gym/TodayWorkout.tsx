@@ -34,6 +34,7 @@ import { weightNumber, weightText } from './shared';
 import {
   bestSet,
   editSet,
+  isTodayLiveActive,
   numberedSets,
   restoreLocal,
   rowRef,
@@ -152,8 +153,8 @@ export function TodayWorkout({
   const latest = useRef({ saved, sets, machines, blocks, previous, variationId, local });
   latest.current = { saved, sets, machines, blocks, previous, variationId, local };
 
-  // With no Finish, the notification shows from the first tick until every set is done or the
-  // last tick is LIVE_IDLE_MS old. The timer re-renders the card when that time comes.
+  // The notification shows from the first tick until every set is done, the user taps End workout,
+  // or the last tick is LIVE_IDLE_MS old. The timer re-renders the card when that time comes.
   const lastActive = rest ? restStart(rest) : local.clock.startedAt;
   const [, wake] = useState(0);
   useEffect(() => {
@@ -162,13 +163,25 @@ export function TodayWorkout({
     const timer = setTimeout(() => wake((count) => count + 1), wait);
     return () => clearTimeout(timer);
   }, [lastActive]);
-  const active = done > 0 && next !== null && lastActive !== null && Date.now() - lastActive < LIVE_IDLE_MS;
+  const ended = local.endedAt != null;
+  const active = isTodayLiveActive(done, next !== null, lastActive, local.endedAt, Date.now(), LIVE_IDLE_MS);
   // Inactive: clear today's notification, including one left from an earlier day, but leave the logger's alone.
   const ownsLive = useMemo(() => !paused && !active && WorkoutLive.getState()?.url === TODAY_URL, [paused, active]);
+  const handleLiveEnded = useCallback(() => {
+    update((current) =>
+      current.endedAt != null ? current : { ...current, endedAt: Date.now(), clock: { ...current.clock, rest: null } },
+    );
+  }, [update]);
   const live = useLiveWorkout(
     paused ? undefined : active ? liveState(draft, local.clock, next, TODAY_URL, restSeconds * 1000, restSound) : ownsLive ? null : undefined,
     useCallback((native) => update((current) => ({ ...current, clock: stepClock(current.clock, { type: 'synced', rest: native }) })), [update]),
+    handleLiveEnded,
   );
+  const endWorkout = useCallback(() => {
+    haptics.tap();
+    update((current) => ({ ...current, endedAt: Date.now(), clock: { ...current.clock, rest: null } }));
+    WorkoutLive.stop();
+  }, [update]);
   const refreshLive = live.refresh;
   // The first tick brings up the notification: the moment to ask for permission to show it.
   useEffect(() => {
@@ -309,7 +322,12 @@ export function TodayWorkout({
       const at = Date.now();
       update((state) => {
         const { [setKey]: _, ...edits } = state.edits;
-        return { ...state, edits, clock: stepClock(state.clock, { type: 'setDone', setKey, at, restMs: restSeconds * 1000 }) };
+        return {
+          ...state,
+          endedAt: null,
+          edits,
+          clock: stepClock(state.clock, { type: 'setDone', setKey, at, restMs: restSeconds * 1000 }),
+        };
       });
       // The machine's last set moves on to the next unfinished one.
       if (block.sets.filter((set) => !set.done).length === 1) setOpen(undefined);
@@ -356,11 +374,14 @@ export function TodayWorkout({
         </View>
       ) : null}
 
-      <T variant="label">
-        {done > 0
-          ? `${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}`
-          : 'Tap a machine, then tick each set'}
-      </T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.sm }}>
+        <T variant="label" style={{ flex: 1 }}>
+          {done > 0
+            ? `${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}${ended ? ' · Ended' : ''}`
+            : 'Tap a machine, then tick each set'}
+        </T>
+        {active || live.showing ? <Button small variant="ghost" label="End workout" onPress={endWorkout} /> : null}
+      </View>
 
       <View style={{ marginHorizontal: -GUTTER }}>
         {blocks.map((block) => (
