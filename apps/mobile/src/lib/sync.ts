@@ -100,12 +100,14 @@ export function savedLabel(message: string): string {
   return snapshot.offline ? `${message} · Syncs when you’re online` : message;
 }
 
+/** The read cache's scope while a session is attached, so `reloadAllData` can empty and restore it. */
+let scope: string | null = null;
+
 /**
  * Points the cache and outbox at the signed-in account. Another account's or
  * server's cached data and unsent changes are deleted; the same account's
  * unsent changes resume.
  */
-let scope: string | null = null;
 
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();

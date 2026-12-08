@@ -84,7 +84,12 @@ function LeaveSheet({ onExport, onClose }: { onExport: () => Promise<void>; onCl
       onClose={onClose}
       footer={
         <>
-          <Button label="Leave and keep data" onPress={() => void leave(false)} loading={busy === 'keep'} disabled={busy !== null} />
+          <Button
+            label="Leave and keep data"
+            onPress={() => void leave(false)}
+            loading={busy === 'keep'}
+            disabled={busy !== null}
+          />
           <Button
             variant="danger"
             label="Leave and delete data"
@@ -98,7 +103,13 @@ function LeaveSheet({ onExport, onClose }: { onExport: () => Promise<void>; onCl
       <T muted>
         You go back to the sign-in screen. Your data stays on this phone and opens again when you continue offline.
       </T>
-      <Button variant="secondary" icon={FileDown} label="Export a backup first" onPress={() => void onExport()} disabled={busy !== null} />
+      <Button
+        variant="secondary"
+        icon={FileDown}
+        label="Export a backup first"
+        onPress={() => void onExport()}
+        disabled={busy !== null}
+      />
       <Button variant="ghost" label="Cancel" onPress={() => setOpen(false)} disabled={busy !== null} />
     </Sheet>
   );

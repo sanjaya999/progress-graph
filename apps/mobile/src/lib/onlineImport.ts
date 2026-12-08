@@ -90,7 +90,9 @@ export async function importIntoAccount({
   const source = ledgerSource(snapshot, accountId);
   const stored = await store.read();
   const ledger: ImportLedger =
-    stored?.source === source ? { source, completed: [...stored.completed], ids: { ...stored.ids } } : { source, completed: [], ids: {} };
+    stored?.source === source
+      ? { source, completed: [...stored.completed], ids: { ...stored.ids } }
+      : { source, completed: [], ids: {} };
   const completed = new Set(ledger.completed);
   const failures: ImportFailure[] = [];
 
