@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+
+## [1.4.0] - 2026-12-08
 ### Added
 - **Opening a document**: One loading screen from tap to first page. A page-shaped placeholder named after the file covers the viewer until the website's viewer reports the document on screen (or that it can't be shown), instead of a spinner on white, then a blank page, then the viewer's own placeholders. The viewer is told the file's kind up front, so it fetches the right renderer while it checks the ticket. The cover lifts by itself after 20 seconds.
 - **Documents (Android & iOS)**: Keep PDF, Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files in folders. Off until you turn on **Profile → Miscellaneous → Documents** (`documentsEnabled` in preferences, off by default); while it is off nothing about documents shows. Once on, **Open Documents** in Profile and a folder button in the tab header open the browser: breadcrumbs, folders, search across every folder, upload, rename, move and delete, with each folder cached like the other screens. **Upload** picks one file of the four types, checks its type and the 50 MB limit on the phone, then sends it straight to document storage with a progress bar and **Cancel**. Clear messages explain a file over 50 MB or a full account (400 MB per person), a file that isn't really one of the four types, the 50-uploads-a-day limit and full storage. Opening a document shows the website's viewer full screen, signed in with a one-time ticket, with **Reload** and **Download** (Android hands the file to another app; iOS opens it in the in-app browser). Needs the server with Documents (`progress-graph-web` `/api/docs`).
