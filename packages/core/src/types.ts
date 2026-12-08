@@ -333,6 +333,8 @@ export interface UserPreferences {
   workoutSchedule?: WeeklyWorkoutSchedule | null;
   /** IANA zone the user's reminders run in, such as Asia/Kathmandu. `null` until a client reports one. */
   timeZone?: string | null;
+  /** Documents (PDF, Word, Excel and PowerPoint files in folders). Off unless the user turns it on; absent from older servers. */
+  documentsEnabled?: boolean;
 }
 
 export interface ExerciseDefinition {
