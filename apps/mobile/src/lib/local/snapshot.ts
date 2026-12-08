@@ -47,7 +47,7 @@ export interface OfflineData {
   workouts: ServerWorkout[];
   variations: WorkoutVariation[];
   calorieLogs: ServerCalorieLog[];
-  /** Custom foods, plus starter foods the user marked favorite. */
+  /** Custom foods only; the starter catalog ships with the app and, as on the server, can't be favorited. */
   foods: ServerFood[];
   meals: ServerMeal[];
   waterLogs: ServerWaterLog[];
