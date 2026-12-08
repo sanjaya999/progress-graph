@@ -142,7 +142,7 @@ export default function Profile() {
         <ListRow
           icon={FileText}
           title="Documents"
-          detail="PDF, Word, Excel and PowerPoint files in folders"
+          detail="PDF, Word, Excel, PowerPoint and EPUB files in folders"
           right={moduleSwitch('Documents', preferences.documentsEnabled === true, (documentsEnabled) =>
             updatePreferences({ documentsEnabled }),
           )}
