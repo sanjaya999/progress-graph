@@ -6,7 +6,7 @@
 import { DOCUMENT_MIME, kindForFilename, MAX_DOCUMENT_BYTES } from '@progress-graph/core';
 import type { DocumentRecord, DocumentUpload } from '@progress-graph/core';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system/legacy';
+import * as FileSystem from 'expo-file-system';
 
 import { api, ApiError } from '../../lib/api';
 import { uploadFailureMessage } from '../../lib/documentFiles';

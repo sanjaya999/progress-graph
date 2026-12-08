@@ -36,7 +36,7 @@ jobs:
           pnpm --filter @progress-graph/core typecheck
           pnpm --filter @progress-graph/mobile typecheck
 
-      - name: Hoist node_modules for Expo SDK 54 CocoaPods
+      - name: Hoist node_modules for Expo SDK 52 iOS CocoaPods
         run: |
           rm -rf node_modules apps/*/node_modules packages/*/node_modules
           printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
@@ -49,7 +49,7 @@ jobs:
           APP_VARIANT: ${{ github.ref_name == 'staging' && 'staging' || 'production' }}
           APP_VERSION: 1.1.${{ github.run_number }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url || (github.ref_name == 'staging' && 'https://progress-graph-staging.vercel.app' || 'https://progress-graph.vercel.app') }}
-        run: npx expo prebuild --platform ios --clean --no-install
+        run: npx expo prebuild --platform ios --clean
 
       - name: Install CocoaPods
         working-directory: apps/mobile/ios

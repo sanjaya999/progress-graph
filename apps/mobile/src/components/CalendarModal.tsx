@@ -81,7 +81,7 @@ export function CalendarModal({
   };
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={[styles.backdrop, { paddingBottom: insets.bottom + 12 }]}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Close calendar" onPress={onClose} />
         <View

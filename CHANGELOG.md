@@ -7,9 +7,6 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Added
 - Upload and open EPUB books in Documents on Android and iOS.
 
-### Changed
-- **Android predictive back (planned for 1.5.0)**. Upgraded to Expo SDK 54 and React Native 0.81 with the New Architecture. Android now targets API 36 with predictive back and edge-to-edge layouts. Runtime `1.2.2` requires a new APK and keeps SDK 54 OTA updates isolated from older installations.
-
 ## [1.4.0] - 2026-12-08
 ### Added
 - **Opening a document**: One loading screen from tap to first page. A page-shaped placeholder named after the file covers the viewer until the website's viewer reports the document on screen (or that it can't be shown), instead of a spinner on white, then a blank page, then the viewer's own placeholders. The viewer is told the file's kind up front, so it fetches the right renderer while it checks the ticket. The cover lifts by itself after 20 seconds.
