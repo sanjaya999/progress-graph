@@ -120,9 +120,6 @@ const WorkoutRow = memo(function WorkoutRow({
   );
 });
 
-/** The recent workouts list, or one workout opened from it. Never two sheets at once. */
-type RecentSheet = { kind: 'closed' } | { kind: 'list' } | { kind: 'workout'; workout: ServerWorkout };
-
 function recentDetail(recent: readonly ServerWorkout[] | undefined, failed: boolean): string {
   if (!recent) return failed ? 'Couldn’t load' : 'Loading…';
   const [latest] = recent;
@@ -174,7 +171,8 @@ function Gym() {
   const [range, setRange] = useState<GymRange>('90d');
   /** Open while logging a workout outside today's plan, or another day's. */
   const [logging, setLogging] = useState(false);
-  const [recentSheet, setRecentSheet] = useState<RecentSheet>({ kind: 'closed' });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   // Stable, so a scrub never redraws the memoized bars.
   const volumeBar = useCallback(() => colors.ink, [colors]);
@@ -272,7 +270,7 @@ function Gym() {
           icon={History}
           title="Recent workouts"
           detail={recentDetail(recent, Boolean(workouts.error))}
-          onPress={() => setRecentSheet({ kind: 'list' })}
+          onPress={() => setHistoryOpen(true)}
         />
 
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
@@ -355,25 +353,19 @@ function Gym() {
           onSaved={(workout) => workoutSaved(workout.id, workout)}
         />
       ) : null}
-      {recentSheet.kind === 'list' ? (
+      {historyOpen ? (
         <RecentWorkoutsSheet
           recent={recent}
           unit={unit}
-          onOpen={(workout) => setRecentSheet({ kind: 'workout', workout })}
+          onOpen={setOpen}
           onLog={() => {
-            setRecentSheet({ kind: 'closed' });
+            setHistoryOpen(false);
             setLogging(true);
           }}
-          onClose={() => setRecentSheet({ kind: 'closed' })}
-        />
-      ) : recentSheet.kind === 'workout' ? (
-        <WorkoutSheet
-          workout={recentSheet.workout}
-          unit={unit}
-          onClose={() => setRecentSheet({ kind: 'list' })}
-          onChanged={changed}
+          onClose={() => setHistoryOpen(false)}
         />
       ) : null}
+      {open ? <WorkoutSheet workout={open} unit={unit} onClose={() => setOpen(null)} onChanged={changed} /> : null}
     </>
   );
 }

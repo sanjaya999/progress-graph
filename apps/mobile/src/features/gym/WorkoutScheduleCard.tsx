@@ -32,11 +32,6 @@ import type { PlanFocus } from './PlanSheet';
 import { TodayWorkout, useTodayLocal } from './TodayWorkout';
 import { defaultVariation, savedToday, scheduleSplits, variationsOf } from './variations';
 
-type ActiveSheet =
-  | { kind: 'closed' }
-  | { kind: 'schedule'; draftDays?: ScheduleDay[] }
-  | { kind: 'plan'; focus: PlanFocus; returnDays?: ScheduleDay[] };
-
 export function WorkoutScheduleCard({
   today,
   unit,
@@ -65,7 +60,8 @@ export function WorkoutScheduleCard({
   const { preferences, synced, updatePreferences } = usePreferences();
   const [local, saveLocal] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
   const [day, updateDay] = useTodayLocal(today, unit);
-  const [sheet, setSheet] = useState<ActiveSheet>({ kind: 'closed' });
+  const [editing, setEditing] = useState(false);
+  const [planning, setPlanning] = useState<PlanFocus | null>(null);
   /** The account whose device-only schedule has already been sent up. */
   const migratedFor = useRef<string | null>(null);
 
@@ -89,34 +85,34 @@ export function WorkoutScheduleCard({
   // Nothing until storage answers, so the row never flashes the setup prompt.
   if (schedule === undefined) return null;
 
-  const activeModal =
-    sheet.kind === 'schedule' ? (
-      <ScheduleEditor
-        initial={schedule}
-        draftDays={sheet.draftDays}
-        variations={variations}
-        onEditSplit={(split, currentDays) =>
-          setSheet({ kind: 'plan', focus: { split, variationId: null }, returnDays: currentDays })
-        }
-        onSave={(next) => {
-          saveLocal(next);
-          if (remote !== undefined) updatePreferences({ workoutSchedule: next });
-          haptics.success();
-          toast(next ? 'Schedule saved' : 'Schedule cleared');
-        }}
-        onClose={() => setSheet({ kind: 'closed' })}
-      />
-    ) : sheet.kind === 'plan' ? (
-      <PlanSheet
-        variations={variations ?? []}
-        focus={sheet.focus}
-        onSaved={onVariationSaved}
-        onChanged={onVariationsChanged}
-        onClose={() =>
-          setSheet(sheet.returnDays ? { kind: 'schedule', draftDays: sheet.returnDays } : { kind: 'closed' })
-        }
-      />
-    ) : null;
+  // PlanSheet renders over ScheduleEditor when opened from it, so the schedule stays in place underneath.
+  const modals = (
+    <>
+      {editing ? (
+        <ScheduleEditor
+          initial={schedule}
+          variations={variations}
+          onEditSplit={(split) => setPlanning({ split, variationId: null })}
+          onSave={(next) => {
+            saveLocal(next);
+            if (remote !== undefined) updatePreferences({ workoutSchedule: next });
+            haptics.success();
+            toast(next ? 'Schedule saved' : 'Schedule cleared');
+          }}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
+      {planning ? (
+        <PlanSheet
+          variations={variations ?? []}
+          focus={planning}
+          onSaved={onVariationSaved}
+          onChanged={onVariationsChanged}
+          onClose={() => setPlanning(null)}
+        />
+      ) : null}
+    </>
+  );
 
   if (!schedule) {
     return (
@@ -125,9 +121,9 @@ export function WorkoutScheduleCard({
           icon={CalendarDays}
           title="Set your weekly workout schedule"
           detail="Name each day, then add its exercises"
-          onPress={() => setSheet({ kind: 'schedule' })}
+          onPress={() => setEditing(true)}
         />
-        {activeModal}
+        {modals}
       </>
     );
   }
@@ -144,10 +140,10 @@ export function WorkoutScheduleCard({
       updateDay={updateDay}
       paused={paused}
       onWorkoutSaved={onWorkoutSaved}
-      onEditWeek={() => setSheet({ kind: 'schedule' })}
-      onPlan={(focus) => setSheet({ kind: 'plan', focus })}
+      onEditWeek={() => setEditing(true)}
+      onPlan={setPlanning}
     >
-      {activeModal}
+      {modals}
     </TodayCard>
   );
 }
@@ -294,23 +290,21 @@ function WeekStrip({
 
 function ScheduleEditor({
   initial,
-  draftDays,
   variations,
   onEditSplit,
   onSave,
   onClose,
 }: {
   initial: WeeklySchedule | null;
-  draftDays?: ScheduleDay[];
   /** Undefined until loaded, and from servers that predate variations. */
   variations: readonly WorkoutVariation[] | undefined;
-  onEditSplit: (split: string, currentDays: ScheduleDay[]) => void;
+  onEditSplit: (split: string) => void;
   /** Null clears the schedule. */
   onSave: (schedule: ScheduleDay[] | null) => void;
   onClose: () => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const [days, setDays] = useState<ScheduleDay[]>(() => draftDays ?? (initial ? [...initial] : emptySchedule()));
+  const [days, setDays] = useState<ScheduleDay[]>(() => (initial ? [...initial] : emptySchedule()));
   const template = matchTemplate(days);
 
   const finish = (schedule: ScheduleDay[] | null) => {
@@ -373,7 +367,7 @@ function ScheduleEditor({
                 <DayExercises
                   split={dayLabel(day)}
                   variations={variations}
-                  onPress={() => onEditSplit(dayLabel(day), days)}
+                  onPress={() => onEditSplit(dayLabel(day))}
                 />
               )}
             </View>
