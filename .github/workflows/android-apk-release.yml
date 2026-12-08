@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -239,3 +240,13 @@ jobs:
           make_latest: ${{ steps.ver.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The APK embeds a bundle stamped with its build time, and expo-updates ignores any
+      # update stamped earlier. An OTA published while this APK built would then never
+      # load, so publish the branch's JS again now that the APK is out.
+      - name: Republish OTA Update Newer Than This APK
+        working-directory: .
+        run: gh workflow run mobile-ota-update.yml --ref "$GITHUB_REF_NAME" -f api_url="$API_URL"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API_URL: ${{ inputs.api_url }}
