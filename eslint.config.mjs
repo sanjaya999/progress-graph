@@ -62,6 +62,18 @@ export default tseslint.config(
             'Animated.timing is quantized to 60fps on RN 0.76. Use a critically damped Animated.spring (useNativeDriver: true) for 120Hz (AGENTS.md §2.4).',
         },
       ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: ['Switch'],
+              message: "Use Toggle from src/components/ui.tsx; React Native's Switch overhangs its track (AGENTS.md §2.4).",
+            },
+          ],
+        },
+      ],
     },
   },
   {

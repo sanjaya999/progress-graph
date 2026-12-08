@@ -317,6 +317,68 @@ export function Segmented<Value extends string>({
   );
 }
 
+const TOGGLE = { width: 52, height: 32, inset: 4, thumb: 24, thumbOff: 16 } as const;
+/** Critically damped, so the thumb lands without a bounce. */
+const TOGGLE_SPRING = { stiffness: 500, damping: 2 * Math.sqrt(500), mass: 1 };
+/** In dark mode a full-strength primary track glares; on, it keeps this much over the surface. */
+const DARK_TRACK_OPACITY = 0.32;
+
+/**
+ * A Material 3 switch: the thumb sits inside the track and grows when on. Light mode puts a white
+ * thumb on a primary track; dark mode a primary thumb on a muted primary track, never a dark blob.
+ */
+export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+  const { colors, surfaces, mode } = useTheme();
+  const [progress] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    const animation = Animated.spring(progress, { ...TOGGLE_SPRING, toValue: value ? 1 : 0, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, value]);
+
+  const dark = mode === 'dark';
+  const between = (from: number, to: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      hitSlop={8}
+      onPress={() => {
+        haptics.select();
+        onChange(!value);
+      }}
+      style={({ pressed }) => [styles.toggle, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}
+    >
+      <Animated.View
+        style={[
+          styles.toggleLayer,
+          { backgroundColor: surfaces.sunken, borderColor: colors.strong, borderWidth: 2, opacity: between(1, 0) },
+        ]}
+      />
+      <Animated.View
+        style={[styles.toggleLayer, { backgroundColor: surfaces.primary, opacity: between(0, dark ? DARK_TRACK_OPACITY : 1) }]}
+      />
+      <Animated.View
+        style={[
+          styles.thumb,
+          {
+            transform: [
+              { translateX: between(0, TOGGLE.width - 2 * TOGGLE.inset - TOGGLE.thumb) },
+              { scale: between(TOGGLE.thumbOff / TOGGLE.thumb, 1) },
+            ],
+          },
+        ]}
+      >
+        <Animated.View style={[styles.toggleLayer, { backgroundColor: colors.ink2, opacity: between(1, 0) }]} />
+        <Animated.View
+          style={[styles.toggleLayer, { backgroundColor: dark ? surfaces.primary : colors.onPrimary, opacity: progress }]}
+        />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export function Field({ label, style, ...props }: TextInputProps & { label?: string }) {
   const { colors, mode } = useTheme();
   return (
@@ -849,6 +911,9 @@ const styles = StyleSheet.create({
   },
   dot: { width: 8, height: 8, borderRadius: RADIUS.pill },
   textSegment: { flex: 1, paddingHorizontal: SPACE.xs },
+  toggle: { width: TOGGLE.width, height: TOGGLE.height },
+  toggleLayer: { ...StyleSheet.absoluteFillObject, borderRadius: RADIUS.pill },
+  thumb: { position: 'absolute', left: TOGGLE.inset, top: TOGGLE.inset, width: TOGGLE.thumb, height: TOGGLE.thumb },
   input: { height: CONTROL.input, borderWidth: HAIRLINE, borderRadius: RADIUS.md, paddingHorizontal: SPACE.md, fontSize: 16 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, paddingHorizontal: GUTTER, paddingVertical: SPACE.lg },
   drawerLayer: { flex: 1, justifyContent: 'flex-end' },

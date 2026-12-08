@@ -21,12 +21,60 @@ export interface Palette {
   strong: HexColor;
   primary: HexColor;
   onPrimary: HexColor;
+  /** Status colors: done or climbing, semi or steady, missed or declining. Text-safe on every surface. */
   done: HexColor;
   semi: HexColor;
   miss: HexColor;
-  doneSoft: HexColor;
-  semiSoft: HexColor;
+  /** The wash behind an error message. */
   missSoft: HexColor;
+}
+
+// Status colors are tones of fixed hues, like the rest of the palette. Under Material You each
+// hue is harmonized toward the wallpaper's, so green, amber and red sit with an olive or a blue
+// theme instead of fighting it. Chroma stays low: these mark data, they are not decoration.
+
+type Status = 'done' | 'semi' | 'miss';
+
+const DEGREE = Math.PI / 180;
+
+/** OKLCH hue and chroma of each status before harmonizing. */
+const STATUS: Record<Status, { hue: number; chroma: number }> = {
+  done: { hue: 145 * DEGREE, chroma: 0.1 },
+  semi: { hue: 75 * DEGREE, chroma: 0.1 },
+  miss: { hue: 27 * DEGREE, chroma: 0.12 },
+};
+
+/**
+ * CIE L* of the status ink and the error wash. Ink 40 on light surfaces (tone 90 and up) and
+ * 80 on dark ones (tone 30 and below) keeps at least 4.5:1, whatever the hue.
+ */
+const STATUS_TONES: Record<ThemeMode, { ink: number; wash: number }> = {
+  light: { ink: 40, wash: 94 },
+  dark: { ink: 80, wash: 25 },
+};
+
+/** Material 3 turns a status hue toward the theme's by half the gap, never more than this. */
+const MAX_HARMONY = 15 * DEGREE;
+
+/** Material 3's harmonize step: `hue` turned toward `source` by half the gap, at most 15°. */
+export function harmonize(hue: number, source: number): number {
+  const gap = Math.atan2(Math.sin(source - hue), Math.cos(source - hue));
+  return hue + Math.sign(gap) * Math.min(Math.abs(gap) / 2, MAX_HARMONY);
+}
+
+/** The status tokens for a mode; `sourceHue` is the theme's primary OKLCH hue under Material You. */
+export function statusColors(mode: ThemeMode, sourceHue: number | null): Pick<Palette, Status | 'missSoft'> {
+  const { ink, wash } = STATUS_TONES[mode];
+  const pick = (status: Status, lstar: number, scale = 1) => {
+    const { hue, chroma } = STATUS[status];
+    return tone(sourceHue === null ? hue : harmonize(hue, sourceHue), chroma * scale, lstar);
+  };
+  return {
+    done: pick('done', ink),
+    semi: pick('semi', ink),
+    miss: pick('miss', ink),
+    missSoft: pick('miss', wash, 0.4),
+  };
 }
 
 export const PALETTES: Record<ThemeMode, Palette> = {
@@ -42,12 +90,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     strong: '#DDDDDD',
     primary: '#000000',
     onPrimary: '#FFFFFF',
-    done: '#008A05',
-    semi: '#D97706',
-    miss: '#C13515',
-    doneSoft: '#E8F5E9',
-    semiSoft: '#FEF3E2',
-    missSoft: '#FCEBE8',
+    ...statusColors('light', null),
   },
   dark: {
     canvas: '#000000',
@@ -61,12 +104,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     strong: '#3A3A3A',
     primary: '#FFFFFF',
     onPrimary: '#000000',
-    done: '#22C55E',
-    semi: '#F59E0B',
-    miss: '#EF4444',
-    doneSoft: '#0C2A17',
-    semiSoft: '#2E2008',
-    missSoft: '#30100F',
+    ...statusColors('dark', null),
   },
 };
 
@@ -89,6 +127,7 @@ export const MATERIAL_PALETTES: Record<ThemeMode, Palette> = {
     strong: '#C5C6D0',
     primary: '#3B5BA9',
     onPrimary: '#FFFFFF',
+    ...statusColors('light', hueOf('#3B5BA9')),
   },
   dark: {
     ...PALETTES.dark,
@@ -103,6 +142,7 @@ export const MATERIAL_PALETTES: Record<ThemeMode, Palette> = {
     strong: '#5D5F68',
     primary: '#ADC6FF',
     onPrimary: '#111111',
+    ...statusColors('dark', hueOf('#ADC6FF')),
   },
 };
 
@@ -245,13 +285,21 @@ export function paletteFromSeed(mode: ThemeMode, seed: HexColor): { colors: Pale
   const { indicator, ...roles } = Object.fromEntries(
     (Object.keys(tones) as SeededRole[]).map((role) => [role, pick(role)]),
   ) as Record<SeededRole, HexColor>;
-  return { colors: { ...PALETTES[mode], ...roles }, indicator };
+  // A gray wallpaper has no hue to harmonize toward.
+  const status = statusColors(mode, primary >= COLORFUL_CHROMA ? hue : null);
+  return { colors: { ...PALETTES[mode], ...roles, ...status }, indicator };
 }
 
 /** The first colorful wallpaper swatch, else the main one; null without a valid `#RRGGBB`. */
 export function seedFrom(swatches: readonly (string | null | undefined)[]): HexColor | null {
   const valid = swatches.filter((value): value is HexColor => !!value && HEX.test(value));
   return valid.find((value) => chromaOf(value) >= COLORFUL_CHROMA) ?? valid[0] ?? null;
+}
+
+/** OKLCH hue in radians. */
+export function hueOf(hex: HexColor): number {
+  const [, a, b] = oklab(hex);
+  return Math.atan2(b, a);
 }
 
 function chromaOf(hex: HexColor): number {

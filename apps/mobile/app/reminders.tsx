@@ -2,7 +2,7 @@ import type { ReminderChannel } from '@progress-graph/core';
 import { Redirect } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking, Pressable, Switch, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, View } from 'react-native';
 
 import { ModalScreen } from '../src/components/ModalScreen';
 import {
@@ -16,6 +16,7 @@ import {
   Row,
   Sheet,
   T,
+  Toggle,
 } from '../src/components/ui';
 import { ScheduleFields, describeSchedule } from '../src/features/ScheduleFields';
 import { api, errorMessage } from '../src/lib/api';
@@ -70,7 +71,6 @@ function ReminderEditor({
   // Save and delete hide the sheet so it slides out; `Sheet` calls `onClose` once it is gone.
   const [open, setOpen] = useState(true);
   const suggested = CHANNELS.find((c) => c.value === channel)!.title;
-  const { colors, surfaces } = useTheme();
 
   const run = async (action: () => Promise<unknown>, prompt: boolean, done: string) => {
     setBusy(true);
@@ -142,16 +142,7 @@ function ReminderEditor({
             <T variant="strong">Also email me</T>
             <T variant="caption">Sends the title and message to your account email at this time.</T>
           </View>
-          <Switch
-            accessibilityLabel="Also email me"
-            value={email}
-            onValueChange={(value) => {
-              haptics.tap();
-              setEmail(value);
-            }}
-            trackColor={{ true: surfaces.primary, false: colors.strong }}
-            thumbColor={email ? colors.onPrimary : '#FFFFFF'}
-          />
+          <Toggle label="Also email me" value={email} onChange={setEmail} />
         </Row>
       ) : null}
       {reminder ? (
@@ -230,7 +221,6 @@ export default function Reminders() {
   };
 
   const toggle = async (reminder: ServerReminder, enabled: boolean) => {
-    haptics.tap();
     const apply = (value: boolean) =>
       reminders.mutate((data) => ({
         reminders: data.reminders.map((r) => (r.id === reminder.id ? { ...r, enabled: value } : r)),
@@ -315,12 +305,10 @@ export default function Reminders() {
                     {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeSchedule(reminder)}${canEmail && reminder.email ? ' · Email' : ''}`}
                   </T>
                 </Pressable>
-                <Switch
-                  accessibilityLabel={`${reminder.title} enabled`}
+                <Toggle
+                  label={`${reminder.title} enabled`}
                   value={reminder.enabled}
-                  onValueChange={(value) => toggle(reminder, value)}
-                  trackColor={{ true: surfaces.primary, false: colors.strong }}
-                  thumbColor={reminder.enabled ? colors.onPrimary : '#FFFFFF'}
+                  onChange={(value) => toggle(reminder, value)}
                 />
               </Row>
               <Divider inset={GUTTER} />

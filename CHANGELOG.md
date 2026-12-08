@@ -4,6 +4,9 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **Calmer progress colors that follow Material You (Android & iOS)**: The green, amber and red that mark done, steady and missed (trend pills, check-ins, chart dots, analytics and widgets) are now low-chroma tones instead of neon (`#22C55E` becomes `#9AD59B` in dark mode, `#008A05` becomes `#336A36` in light). With Material You on, each one turns up to 15° toward the wallpaper's hue, as Material 3's harmonize does, so on an olive wallpaper the green leans olive (`#496725` light, `#AFD18C` dark) instead of clashing. Every status color keeps at least 4.5:1 contrast on the surface it sits on. The trend pill on Overview and Analytics (**↑ +22.0 Climbing**) drops its mint or dark-green fill: the arrow and number take the status color, the word is secondary ink, on a hairline pill like the streak. JavaScript only, so it ships over the air.
+- **One switch, with the thumb inside the track (Android & iOS)**: Every on/off setting (Profile's trackers, Documents, Dark mode and Material You, reminders, a goal's **Remind me**, **Warm-up set**, **Sound when rest ends** and rest days) uses a new Material 3 style `Toggle` instead of React Native's `Switch`, whose thumb overhung its track. Off, a small thumb in secondary ink sits in an outlined track; on, the thumb grows and slides over on a critically damped spring on the native driver. Light mode puts a white thumb on the primary track; dark mode a bright primary thumb on a muted track, so no dark circle sits on a yellow bar. Each flip gives a selection haptic, and screen readers hear a switch with its label and state. ESLint now rejects `Switch` from `react-native` in the app. JavaScript only, so it ships over the air.
 
 ## [1.5.0] - 2026-12-08
 ### Added
