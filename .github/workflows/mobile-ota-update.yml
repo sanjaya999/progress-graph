@@ -4,6 +4,9 @@ on:
   push:
     branches: [staging, main]
     paths:
+      - 'apps/mobile/app.config.ts'
+      - 'apps/mobile/package.json'
+      - 'pnpm-lock.yaml'
       - 'apps/mobile/app/**'
       - 'apps/mobile/src/**'
       - 'packages/core/src/**'

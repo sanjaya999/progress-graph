@@ -1,6 +1,6 @@
+import { usePreventRemove } from '@react-navigation/native';
 import { router, useNavigation } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
 import { ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,18 +29,9 @@ export function ModalScreen({
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const motion = useDrawerMotion(true);
-  const { dismiss, isClosed } = motion;
-
-  // Every way out (close button, backdrop, Android back, redirects) removes the route; slide out first.
-  useEffect(
-    () =>
-      navigation.addListener('beforeRemove', (event) => {
-        if (isClosed()) return;
-        event.preventDefault();
-        dismiss(() => navigation.dispatch(event.data.action));
-      }),
-    [navigation, dismiss, isClosed],
-  );
+  usePreventRemove(motion.rendered, ({ data }) => {
+    motion.dismiss(() => navigation.dispatch(data.action));
+  });
 
   if (!motion.rendered) return null;
 
