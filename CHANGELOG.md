@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **Calmer progress colors that follow Material You (Android & iOS)**: The green, amber and red that mark done, steady and missed (trend pills, check-ins, chart dots, analytics and widgets) are now low-chroma tones instead of neon (`#22C55E` becomes `#9AD59B` in dark mode, `#008A05` becomes `#336A36` in light). With Material You on, each one turns up to 15° toward the wallpaper's hue, as Material 3's harmonize does, so on an olive wallpaper the green leans olive (`#496725` light, `#AFD18C` dark) instead of clashing. Every status color keeps at least 4.5:1 contrast on the surface it sits on. The trend pill on Overview and Analytics (**↑ +22.0 Climbing**) drops its mint or dark-green fill: the arrow and number take the status color, the word is secondary ink, on a hairline pill like the streak. JavaScript only, so it ships over the air.
 
 ## [1.5.0] - 2026-12-08
 ### Added

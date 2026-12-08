@@ -19,7 +19,7 @@ import { useResource } from '../lib/hooks';
 import { scoreColor } from '../lib/palette';
 import { STORAGE_KEYS, readJson, writeJson } from '../lib/storage';
 import { useTheme } from '../lib/theme';
-import { GUTTER, RADIUS, SPACE } from '../lib/tokens';
+import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 import { StreakCounter } from './StreakCounter';
 
 type Metric = 'momentum' | 'score';
@@ -87,18 +87,28 @@ function useGhostPreference(): [boolean, (on: boolean) => void] {
   return [on, set];
 }
 
+/** "↑ +22.0 Climbing": the change in its status color, the word in secondary ink, on a hairline pill. */
 export function TrendBadge({ delta, unit = '' }: { delta: number; unit?: string }) {
   const { colors } = useTheme();
   const trend = trendOf(delta);
   const ink = { climbing: colors.done, steady: colors.semi, declining: colors.miss }[trend];
-  const wash = { climbing: colors.doneSoft, steady: colors.semiSoft, declining: colors.missSoft }[trend];
   const Icon = { climbing: ArrowUp, steady: Minus, declining: ArrowDown }[trend];
   return (
-    <Row style={{ gap: SPACE.xs, height: 30, paddingHorizontal: SPACE.md, borderRadius: RADIUS.pill, backgroundColor: wash }}>
-      <Icon size={14} color={ink} strokeWidth={2.8} />
-      <T variant="label" color={ink} style={{ fontWeight: '700' }}>
-        {`${signedDelta(delta)}${unit} ${TREND_LABEL[trend]}`}
+    <Row
+      style={{
+        gap: SPACE.xs,
+        height: CONTROL.buttonSmall,
+        paddingHorizontal: SPACE.md,
+        borderRadius: RADIUS.pill,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
+      }}
+    >
+      <Icon size={14} color={ink} strokeWidth={2.5} />
+      <T variant="strong" color={ink} style={{ fontVariant: ['tabular-nums'] }}>
+        {`${signedDelta(delta)}${unit}`}
       </T>
+      <T variant="label">{TREND_LABEL[trend]}</T>
     </Row>
   );
 }
