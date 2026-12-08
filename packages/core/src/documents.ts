@@ -20,7 +20,7 @@ export const DOCUMENT_ACCEPT = [...DOCUMENT_KINDS.map((kind) => `.${kind}`), ...
 export const DOCUMENT_TYPES_HINT = 'PDF, Word, Excel and PowerPoint up to 50 MB';
 
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
-export const DOCUMENT_QUOTA_BYTES = 1024 * 1024 * 1024;
+export const DOCUMENT_QUOTA_BYTES = 400 * 1024 * 1024;
 export const MAX_DOCUMENTS_PER_USER = 500;
 /** Uploads started per user in any rolling 24 hours. */
 export const MAX_DAILY_DOCUMENT_UPLOADS = 50;
