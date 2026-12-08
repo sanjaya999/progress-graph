@@ -61,6 +61,8 @@ data class LiveWorkout(
   val url: String,
   /** The length of a rest that Rest or Reset starts. */
   val restMs: Long,
+  /** Whether the chime plays when a rest ends. */
+  val restSound: Boolean,
   val next: LiveNext,
   val rest: LiveRest?,
 ) {
@@ -76,6 +78,7 @@ data class LiveWorkout(
     "lines" to lines,
     "url" to url,
     "restMs" to restMs.toDouble(),
+    "restSound" to restSound,
     "next" to next.toMap(),
     "rest" to rest?.toMap(),
   )
@@ -91,6 +94,8 @@ data class LiveWorkout(
       lines = json.optJSONArray("lines")?.let { array -> List(array.length()) { array.optString(it) } }.orEmpty(),
       url = json.optString("url"),
       restMs = json.optLong("restMs"),
+      // States stored by builds before the chime have no key: on.
+      restSound = json.optBoolean("restSound", true),
       next = LiveNext.fromJson(json.optJSONObject("next")),
       rest = json.optJSONObject("rest")?.let(LiveRest::fromJson),
     )
@@ -178,14 +183,19 @@ object WorkoutLive {
     return state.copy(rest = next)
   }
 
-  /** The alarm fired: alert once, then show the elapsed time again. */
-  fun restOver(context: Context) {
-    val state = read(context) ?: return
-    val rest = state.rest ?: return
+  /** The alarm fired: alert and chime once, then show the elapsed time again. Calls `done` when the chime has finished. */
+  fun restOver(context: Context, done: () -> Unit) {
+    val state = read(context)
+    val rest = state?.rest
+    if (state == null || rest == null) {
+      done()
+      return
+    }
     val now = System.currentTimeMillis()
     // The rest moved after this alarm was set: redraw, which sets the right one.
     if (rest.endsAt > now + 1_000) {
       apply(context, state)
+      done()
       return
     }
     val manager = context.getSystemService(NotificationManager::class.java)
@@ -194,6 +204,7 @@ object WorkoutLive {
       manager.notify(ALERT_ID, buildAlert(context, state))
     }
     apply(context, state)
+    if (state.restSound) RestChime.play(context, done) else done()
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

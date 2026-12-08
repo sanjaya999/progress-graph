@@ -2,7 +2,7 @@ import { addDays, getLastSessionSetsByExercise } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, View } from 'react-native';
+import { Alert, Platform, ScrollView, Switch, View } from 'react-native';
 
 import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
@@ -79,10 +79,10 @@ export function WorkoutLogger({
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const { account } = useAuth();
   const userId = account?.id ?? '';
-  const { restSeconds, setRestSeconds } = usePreferences();
+  const { restSeconds, setRestSeconds, restSound, setRestSound } = usePreferences();
   const restMs = useRef(restSeconds * 1000);
   restMs.current = restSeconds * 1000;
   const catalog = useExercises();
@@ -236,7 +236,7 @@ export function WorkoutLogger({
     [draft, rest, previous],
   );
   const live = useLiveWorkout(
-    draft ? liveState(draft, draft.clock, next, LIVE_URL, restSeconds * 1000) : undefined,
+    draft ? liveState(draft, draft.clock, next, LIVE_URL, restSeconds * 1000, restSound) : undefined,
     useCallback((native) => stepRest({ type: 'synced', rest: native }), [stepRest]),
   );
   const refreshLive = live.refresh;
@@ -480,6 +480,19 @@ export function WorkoutLogger({
                 value={String(restSeconds)}
                 onChange={(seconds) => setRestSeconds(Number(seconds))}
               />
+              <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
+                <T style={{ flexShrink: 1 }}>Sound when rest ends</T>
+                <Switch
+                  accessibilityLabel="Sound when rest ends"
+                  value={restSound}
+                  onValueChange={(on) => {
+                    haptics.select();
+                    setRestSound(on);
+                  }}
+                  trackColor={{ true: surfaces.primary, false: colors.strong }}
+                  thumbColor={restSound ? colors.onPrimary : '#FFFFFF'}
+                />
+              </Row>
             </View>
             <Field
               label="Duration in minutes (optional)"

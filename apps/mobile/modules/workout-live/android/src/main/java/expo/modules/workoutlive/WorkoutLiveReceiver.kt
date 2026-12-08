@@ -8,7 +8,9 @@ import android.content.Intent
 class WorkoutLiveReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == WorkoutLive.ACTION_REST_OVER) {
-      WorkoutLive.restOver(context)
+      // Keeps the process alive while the chime plays.
+      val pending = goAsync()
+      WorkoutLive.restOver(context) { pending.finish() }
       return
     }
     val state = WorkoutLive.read(context) ?: return
