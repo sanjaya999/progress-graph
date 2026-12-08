@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- Upload and open EPUB books in Documents on Android and iOS.
 
 ## [1.4.0] - 2026-12-08
 ### Added

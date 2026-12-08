@@ -1,5 +1,5 @@
 /**
- * Documents: PDF, Word, Excel and PowerPoint files in folders. Off until the
+ * Documents: PDF, Word, Excel, PowerPoint and EPUB files in folders. Off until the
  * person turns it on in Profile → Miscellaneous. Each folder is one cached
  * request that also carries the whole folder tree, so breadcrumbs and moves
  * need nothing more.
