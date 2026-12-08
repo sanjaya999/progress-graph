@@ -48,7 +48,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.14',
+    runtimeVersion: '1.1.15',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,
@@ -77,6 +77,23 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       ),
       // Lets the in-app updater hand a downloaded APK to Android's installer.
       permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      // "Open in app" in reminder emails links to the site's /open, which Android
+      // hands to this app once it checks the site's assetlinks.json. Only /open:
+      // every other page of the site still opens in the browser.
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          category: ['BROWSABLE', 'DEFAULT'],
+          data: [
+            {
+              scheme: 'https',
+              host: isStaging ? 'progress-graph-staging.vercel.app' : 'progress-graph.vercel.app',
+              pathPrefix: '/open',
+            },
+          ],
+        },
+      ],
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
         monochromeImage: './assets/adaptive-icon.png',
