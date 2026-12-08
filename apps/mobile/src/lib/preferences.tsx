@@ -19,6 +19,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   gymEnabled: true,
   nutritionEnabled: true,
   weightUnit: 'kg',
+  documentsEnabled: false,
 };
 
 interface PreferencesValue {
