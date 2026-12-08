@@ -3,7 +3,8 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, MessagesSquare, SquarePen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { ASSISTANT_MAX_IMAGES } from '@progress-graph/core';
+import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,9 +13,12 @@ import {
   Composer,
   ConfirmationCard,
   MessageItem,
+  PhotoSourceSheet,
   StreamingReply,
   Suggestions,
 } from '../../src/features/assistant/ChatParts';
+import { pickPhotos, PhotoError } from '../../src/features/assistant/photos';
+import type { ChatPhoto, PhotoSource } from '../../src/features/assistant/photos';
 import { useAssistantChat } from '../../src/features/assistant/useAssistantChat';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
@@ -97,6 +101,8 @@ function Conversation({ initialId }: { initialId?: string }) {
   const insets = useSafeAreaInsets();
   const { state, loading, send, resolve, stop } = useAssistantChat(initialId);
   const [text, setText] = useState('');
+  const [photos, setPhotos] = useState<ChatPhoto[]>([]);
+  const [choosing, setChoosing] = useState(false);
   const scroll = useRef<ScrollView>(null);
   // Follows new text only while you are at the bottom, so scrolling up to read is never yanked back.
   const pinned = useRef(true);
@@ -104,11 +110,24 @@ function Conversation({ initialId }: { initialId?: string }) {
 
   const submit = (value = text) => {
     const message = value.trim();
-    if (!message || state.busy || waiting) return;
+    if ((!message && photos.length === 0) || state.busy || waiting) return;
     haptics.tap();
     setText('');
+    setPhotos([]);
     pinned.current = true;
-    void send(message);
+    void send(message, photos);
+  };
+
+  const addPhotos = async (source: PhotoSource) => {
+    try {
+      const picked = await pickPhotos(source, ASSISTANT_MAX_IMAGES - photos.length);
+      if (picked.length === 0) return;
+      haptics.tap();
+      setPhotos((current) => [...current, ...picked].slice(0, ASSISTANT_MAX_IMAGES));
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Couldn’t add the photo', error instanceof PhotoError ? error.message : 'Try again.');
+    }
   };
 
   const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -163,11 +182,21 @@ function Conversation({ initialId }: { initialId?: string }) {
           onChange={setText}
           onSend={() => submit()}
           onStop={stop}
+          photos={photos}
+          onAddPhoto={() => {
+            haptics.tap();
+            setChoosing(true);
+          }}
+          onRemovePhoto={(index) => {
+            haptics.select();
+            setPhotos((current) => current.filter((_, at) => at !== index));
+          }}
           streaming={state.busy && !waiting}
           locked={waiting}
-          placeholder={waiting ? 'Confirm or cancel the changes above' : 'Message'}
+          placeholder={waiting ? 'Confirm or cancel the changes above' : photos.length ? 'Add a note' : 'Message'}
         />
       </View>
+      <PhotoSourceSheet visible={choosing} onClose={() => setChoosing(false)} onPick={(source) => void addPhotos(source)} />
     </KeyboardAvoidingView>
   );
 }

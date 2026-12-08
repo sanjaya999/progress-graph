@@ -268,6 +268,8 @@ interface LineChartProps extends ChartProps, GhostProps {
   compare?: number[];
   /** Dashed reference such as the 100 start of period. */
   baseline?: number;
+  /** A marker shape per point on the ink line (see `MarkGlyph`); null draws none. */
+  marks?: Array<number | null>;
 }
 
 interface BarChartProps extends ChartProps, GhostProps {
@@ -282,8 +284,33 @@ interface BarChartProps extends ChartProps, GhostProps {
 const finite = (values: ReadonlyArray<number | null | undefined>) =>
   values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
 
+/**
+ * Three marker shapes that read in both themes without color: a filled dot, a
+ * ring, and a square. Further kinds repeat them.
+ */
+export function MarkGlyph({ kind, x, y }: { kind: number; x: number; y: number }) {
+  const { colors } = useTheme();
+  switch (kind % 3) {
+    case 0:
+      return <Circle cx={x} cy={y} r={3.5} fill={colors.ink} stroke={colors.canvas} strokeWidth={1.5} />;
+    case 1:
+      return <Circle cx={x} cy={y} r={3.5} fill={colors.canvas} stroke={colors.ink} strokeWidth={1.5} />;
+    default:
+      return <Rect x={x - 3.5} y={y - 3.5} width={7} height={7} fill={colors.ink2} stroke={colors.canvas} strokeWidth={1} />;
+  }
+}
+
+/** One marker sized for a legend row. */
+export function MarkSwatch({ kind }: { kind: number }) {
+  return (
+    <Svg width={10} height={10}>
+      <MarkGlyph kind={kind} x={5} y={5} />
+    </Svg>
+  );
+}
+
 const LineBase = memo(function LineBase({
-  width, height, count, min, max, ticks, labels, formatTick, values, dots, compare, baseline,
+  width, height, count, min, max, ticks, labels, formatTick, values, dots, compare, baseline, marks,
 }: Plot & {
   ticks: number[];
   labels: string[];
@@ -292,6 +319,7 @@ const LineBase = memo(function LineBase({
   dots?: number[];
   compare?: number[];
   baseline?: number;
+  marks?: Array<number | null>;
 }) {
   const { colors } = useTheme();
   const plot = { width, height, count, min, max };
@@ -311,6 +339,9 @@ const LineBase = memo(function LineBase({
         <Path d={linePath(compare, x, y)} stroke={colors.ink2} strokeWidth={1.5} strokeDasharray="5 4" fill="none" strokeLinejoin="round" />
       ) : null}
       <Path d={line} stroke={colors.ink} strokeWidth={2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+      {marks?.map((kind, i) =>
+        kind === null || values[i] === undefined ? null : <MarkGlyph key={i} kind={kind} x={x(i)} y={y(values[i])} />,
+      )}
     </Layer>
   );
 }, sameChartProps);
@@ -334,7 +365,7 @@ const LineGhost = memo(function LineGhost({ ghost, ...plot }: Plot & { ghost: Ar
 }, sameChartProps);
 
 export const LineChart = memo(function LineChart({
-  values, dots, compare, baseline, ghost, showGhost = false, restIndex, selected, labels,
+  values, dots, compare, baseline, marks, ghost, showGhost = false, restIndex, selected, labels,
   height = DEFAULT_HEIGHT, onSelect, accessibilityLabel, formatTick = defaultTick,
 }: LineChartProps) {
   const { colors } = useTheme();
@@ -364,6 +395,7 @@ export const LineChart = memo(function LineChart({
               dots={dots}
               compare={compare}
               baseline={baseline}
+              marks={marks}
             />
             {ghost ? (
               <GhostFade visible={showGhost}>

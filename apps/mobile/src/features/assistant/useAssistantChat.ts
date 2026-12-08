@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../lib/api';
 import { haptics } from '../../lib/haptics';
 import { syncReminders } from '../../lib/notifications';
 import { refreshWidgets } from '../../widgets/refreshWidgets';
+import type { ChatPhoto } from './photos';
 
 type Action = ChatEvent | { type: 'load'; state: ChatState };
 
@@ -82,9 +83,9 @@ export function useAssistantChat(initialId: string | undefined) {
     }
   }, [flushText]);
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, photos: ChatPhoto[] = []) => {
     // On screen before any network call, so sending feels instant.
-    dispatch({ type: 'local', text, at: new Date().toISOString() });
+    dispatch({ type: 'local', text, at: new Date().toISOString(), images: photos.map(({ uri }) => ({ url: uri })) });
     let id = conversationId;
     if (!id) {
       dispatch({ type: 'start' });
@@ -97,7 +98,8 @@ export function useAssistantChat(initialId: string | undefined) {
       }
       setConversationId(id);
     }
-    await stream((target, onEvent, signal) => api.assistant.send(target, text, onEvent, signal), id);
+    const images = photos.map(({ image }) => image);
+    await stream((target, onEvent, signal) => api.assistant.send(target, { text, images }, onEvent, signal), id);
     return id;
   }, [conversationId, stream]);
 

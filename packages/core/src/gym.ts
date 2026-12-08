@@ -1,7 +1,8 @@
 import { addDays, getIsoWeekKey, getPeriodEndDateKey } from './periods';
 import type {
   DatedWorkoutSet, ExercisePersonalRecords, ExerciseProgress, ExerciseProgressPoint, MuscleDistributionPoint,
-  MuscleGroup, PreviousExerciseSets, WeeklyVolumePoint, WeightUnit, WorkoutSessionWithSets, WorkoutSet,
+  MuscleGroup, PreviousExerciseSets, VariationComparison, VariationStats, WeeklyVolumePoint, WeightUnit,
+  WorkoutSessionWithSets, WorkoutSet, WorkoutVariation,
 } from './types';
 
 /** Exact international avoirdupois pound conversion factor. */
@@ -66,6 +67,7 @@ export function flattenSessionSets(sessions: readonly WorkoutSessionWithSets[]):
     ...set,
     sessionId: set.sessionId ?? session.id,
     dateKey: session.dateKey,
+    ...(session.variationId !== undefined && { variationId: session.variationId }),
   })));
 }
 
@@ -93,6 +95,7 @@ export function computeExerciseProgress(sets: readonly DatedWorkoutSet[], exerci
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([dateKey, daySets]) => ({
       dateKey,
+      ...variationOfBestSet(daySets),
       topWeightKg: round(Math.max(...daySets.map((set) => set.weightKg))),
       estimated1RMKg: Math.max(...daySets.map((set) => estimate1RM(set.weightKg, set.reps))),
       totalVolumeKg: round(daySets.reduce((total, set) => total + setVolumeKg(set), 0)),
@@ -108,6 +111,11 @@ export function computeExerciseProgress(sets: readonly DatedWorkoutSet[], exerci
   }), EMPTY_RECORDS);
 
   return { points, personalRecords };
+}
+
+function variationOfBestSet(sets: readonly DatedWorkoutSet[]): { variationId?: string | null } {
+  const best = sets.reduce((top, set) => (estimate1RM(set.weightKg, set.reps) > estimate1RM(top.weightKg, top.reps) ? set : top));
+  return best.variationId === undefined ? {} : { variationId: best.variationId };
 }
 
 function isoWeekStart(dateKey: string): string {
@@ -292,4 +300,63 @@ export function computeLoggedExercises(sets: readonly DatedWorkoutSet[]): Logged
   }
   return [...byExercise.values()].sort((a, b) => b.lastDateKey.localeCompare(a.lastDateKey)
     || a.exerciseName.localeCompare(b.exerciseName));
+}
+
+/** How split labels match: ignoring case, surrounding spaces and repeated inner spaces. */
+export function splitKey(label: string): string {
+  return label.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Per-variation volume for one split. A session counts for its variation, or for
+ * "no variation" (`variationId: null`) when it has none and is titled like the
+ * split. Sessions of one variation on the same date are one training day.
+ * Variations come in their saved order; "no variation" is last and only listed
+ * when it has days.
+ */
+export function computeVariationComparison(
+  sessions: readonly WorkoutSessionWithSets[],
+  variations: ReadonlyArray<Pick<WorkoutVariation, 'id' | 'split' | 'name' | 'position'>>,
+  split: string,
+): VariationComparison {
+  const key = splitKey(split);
+  const own = variations.filter((variation) => splitKey(variation.split) === key)
+    .sort((a, b) => a.position - b.position);
+  const days = new Map<string | null, Map<string, number>>(own.map((variation) => [variation.id, new Map()]));
+  for (const session of sessions) {
+    const id = session.variationId ?? null;
+    if (id === null ? splitKey(session.title) !== key : !days.has(id)) continue;
+    const { totalVolumeKg, workingSetsCount } = summarizeWorkoutSets(session.sets);
+    if (workingSetsCount === 0) continue;
+    const bucket = days.get(id) ?? new Map<string, number>();
+    bucket.set(session.dateKey, round((bucket.get(session.dateKey) ?? 0) + totalVolumeKg));
+    days.set(id, bucket);
+  }
+
+  const stats = (variationId: string | null, name: string | null): VariationStats => {
+    const series = [...(days.get(variationId) ?? new Map<string, number>()).entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, volumeKg]) => ({ dateKey, volumeKg }));
+    const first = series[0];
+    const last = series.at(-1);
+    return {
+      variationId,
+      name,
+      sessionCount: series.length,
+      lastDateKey: last?.dateKey ?? null,
+      averageVolumeKg: series.length ? round(series.reduce((total, point) => total + point.volumeKg, 0) / series.length) : 0,
+      changePercent: first && last && series.length > 1 && first.volumeKg > 0
+        ? round(((last.volumeKg - first.volumeKg) / first.volumeKg) * 100, 1)
+        : null,
+      series,
+    };
+  };
+
+  return {
+    split,
+    variations: [
+      ...own.map((variation) => stats(variation.id, variation.name)),
+      ...(days.has(null) ? [stats(null, null)] : []),
+    ],
+  };
 }

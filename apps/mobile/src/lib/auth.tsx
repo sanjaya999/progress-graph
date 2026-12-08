@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { WorkoutLive } from '../../modules/workout-live';
 import { refreshWidgets } from '../widgets/refreshWidgets';
 import {
   ApiError,
@@ -63,6 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setStatus('signedOut');
     await cancelAllReminders().catch(() => {});
+    // The workout draft belongs to the account that just left.
+    WorkoutLive.stop();
     await refreshWidgets();
   }, []);
 

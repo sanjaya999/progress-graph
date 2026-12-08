@@ -1,6 +1,7 @@
-import type { Cadence, Collection } from '@progress-graph/core';
+import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, weightForPriority } from '@progress-graph/core';
+import type { Cadence, Collection, GoalPriority } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, Switch, View } from 'react-native';
+import { Alert, Switch, View } from 'react-native';
 
 import { Button, Field, PillRow, Row, Segmented, Sheet, T } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -11,7 +12,6 @@ import { haptics, toast } from '../lib/haptics';
 import { syncReminders } from '../lib/notifications';
 import { parseTime } from '../lib/reminderPlan';
 import { useTheme } from '../lib/theme';
-import { RADIUS } from '../lib/tokens';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { collectionColor } from './collections/shared';
 import { ScheduleFields } from './ScheduleFields';
@@ -22,46 +22,7 @@ const CADENCES = [
   { value: 'monthly', label: 'Monthly' },
 ] as const;
 
-function WeightPicker({ value, onChange }: { value: number; onChange: (weight: number) => void }) {
-  const { colors, surfaces } = useTheme();
-  return (
-    <View style={{ gap: 8 }}>
-      <T variant="label">{`Weight ${value} of 10. Heavier goals move the index more.`}</T>
-      {[0, 5].map((offset) => (
-        <Row key={offset} style={{ gap: 8 }}>
-          {[1, 2, 3, 4, 5].map((n) => {
-            const weight = n + offset;
-            const selected = weight === value;
-            return (
-              <Pressable
-                key={weight}
-                accessibilityRole="radio"
-                accessibilityLabel={`Weight ${weight}`}
-                accessibilityState={{ checked: selected }}
-                onPress={() => {
-                  haptics.select();
-                  onChange(weight);
-                }}
-                style={{
-                  flex: 1,
-                  height: 44,
-                  borderRadius: RADIUS.md,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: selected ? surfaces.primary : surfaces.sunken,
-                }}
-              >
-                <T variant="strong" color={selected ? colors.onPrimary : colors.ink}>
-                  {weight}
-                </T>
-              </Pressable>
-            );
-          })}
-        </Row>
-      ))}
-    </View>
-  );
-}
+const PRIORITIES = GOAL_PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }));
 
 /**
  * Create or edit a goal and its optional reminder. Mount it only while open so
@@ -93,7 +54,7 @@ export function GoalEditor({
   const [category, setCategory] = useState(goal?.category ?? 'General');
   const [description, setDescription] = useState(goal?.description ?? '');
   const [cadence, setCadence] = useState<Cadence>(goal?.cadence ?? defaultCadence);
-  const [weight, setWeight] = useState(goal?.weight ?? 5);
+  const [priority, setPriority] = useState<GoalPriority>(goal ? priorityOfWeight(goal.weight) : 'medium');
   const [remind, setRemind] = useState(reminder?.enabled ?? false);
   const [time, setTime] = useState(reminder?.timeOfDay ?? '08:00');
   const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
@@ -141,7 +102,7 @@ export function GoalEditor({
         title: title.trim(),
         category: category.trim() || 'General',
         cadence,
-        weight,
+        weight: weightForPriority(priority, goal?.weight),
         ...(moved ? { collectionId } : {}),
       };
       const { goal: stored } = goal
@@ -236,7 +197,11 @@ export function GoalEditor({
           <T variant="caption">Past check-ins were logged for the old cadence and won’t carry over.</T>
         ) : null}
       </View>
-      <WeightPicker value={weight} onChange={setWeight} />
+      <View style={{ gap: 8 }}>
+        <T variant="label">Priority</T>
+        <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
+        <T variant="caption">High goals count more toward your score.</T>
+      </View>
       {collections.length > 0 ? (
         <View>
           <T variant="label">Collection</T>

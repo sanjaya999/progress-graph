@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { Bell, MessageCircle } from 'lucide-react-native';
+import { Bell, FolderOpen, MessageCircle } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
+import { usePreferences } from '../lib/preferences';
 import { useTheme } from '../lib/theme';
 import { GUTTER } from '../lib/tokens';
 import { Avatar, IconButton, Row, T } from './ui';
@@ -14,6 +15,7 @@ import { Avatar, IconButton, Row, T } from './ui';
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
  * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
  * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
+ * The Documents shortcut shows only while Documents is on in preferences.
  */
 export function Screen({
   title,
@@ -32,6 +34,7 @@ export function Screen({
 }) {
   const { colors, surfaces } = useTheme();
   const { user } = useAuth();
+  const { preferences } = usePreferences();
   // Plain padding from the provider's metrics lays out with the right insets on the first frame.
   const insets = useSafeAreaInsets();
   return (
@@ -73,6 +76,9 @@ export function Screen({
             </View>
             {assistant ? (
               <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
+            ) : null}
+            {preferences.documentsEnabled ? (
+              <IconButton icon={FolderOpen} label="Documents" onPress={() => router.push('/documents')} />
             ) : null}
             <IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />
             <Pressable

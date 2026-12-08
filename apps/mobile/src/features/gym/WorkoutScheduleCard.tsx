@@ -1,15 +1,18 @@
-/** "Today · Push": the weekly split, today's place in it, and its editor. */
-import { CalendarDays, Check, Play } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+/** "Monday · Pull": the weekly split, today's machines, and the week's editors. */
+import type { PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
+import { CalendarDays } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 
 import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T } from '../../components/ui';
+import type { ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { haptics, toast } from '../../lib/haptics';
 import { usePreferences } from '../../lib/preferences';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { useTheme } from '../../lib/theme';
-import { RADIUS } from '../../lib/tokens';
+import { RADIUS, SPACE } from '../../lib/tokens';
 import { useAccountValue } from '../../lib/useAccountValue';
 import {
   MAX_SPLIT_LABEL,
@@ -24,22 +27,43 @@ import {
   todaySplit,
 } from '../../lib/workoutSchedule';
 import type { ScheduleDay, ScheduleTemplateId, WeeklySchedule } from '../../lib/workoutSchedule';
+import { templateForSplit } from './draft';
+import { PlanSheet } from './PlanSheet';
+import type { PlanFocus } from './PlanSheet';
+import { SPLITS } from './shared';
+import { TodayWorkout, useTodayLocal } from './TodayWorkout';
+import { defaultVariation, savedToday, scheduleSplits, variationsOf } from './variations';
 
 export function WorkoutScheduleCard({
   today,
-  trainedToday,
-  onStart,
+  unit,
+  variations,
+  workouts,
+  previousByExercise,
+  paused,
+  onWorkoutSaved,
+  onVariationSaved,
+  onVariationsChanged,
 }: {
   today: string;
-  /** A workout is already logged for today. */
-  trainedToday: boolean;
-  /** Opens the logger titled with today's split. */
-  onStart: (title: string) => void;
+  unit: WeightUnit;
+  /** Undefined until loaded, and from servers that predate variations. */
+  variations: readonly WorkoutVariation[] | undefined;
+  /** Recent workouts: today's is the one being trained, and a split's last one can seed its machines. */
+  workouts: readonly ServerWorkout[] | undefined;
+  previousByExercise: Record<string, PreviousExerciseSets>;
+  /** The logger is open. */
+  paused: boolean;
+  onWorkoutSaved: (id: string, workout: ServerWorkout | null) => void;
+  onVariationSaved: (variation: WorkoutVariation) => void;
+  onVariationsChanged: () => void;
 }) {
   const { user } = useAuth();
   const { preferences, synced, updatePreferences } = usePreferences();
   const [local, saveLocal] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
+  const [day, updateDay] = useTodayLocal(today, unit);
   const [editing, setEditing] = useState(false);
+  const [planning, setPlanning] = useState<PlanFocus | null>(null);
   /** The account whose device-only schedule has already been sent up. */
   const migratedFor = useRef<string | null>(null);
 
@@ -66,6 +90,8 @@ export function WorkoutScheduleCard({
   const editor = editing ? (
     <ScheduleEditor
       initial={schedule}
+      variations={variations}
+      onVariationsChanged={onVariationsChanged}
       onSave={(next) => {
         saveLocal(next);
         if (remote !== undefined) updatePreferences({ workoutSchedule: next });
@@ -82,7 +108,7 @@ export function WorkoutScheduleCard({
         <ListRow
           icon={CalendarDays}
           title="Set your weekly workout schedule"
-          detail="See today’s split every time you open Gym"
+          detail="Name each day, then add its machines"
           onPress={() => setEditing(true)}
         />
         {editor}
@@ -90,37 +116,132 @@ export function WorkoutScheduleCard({
     );
   }
 
-  const split = todaySplit(schedule, today);
   return (
-    <View style={{ paddingHorizontal: GUTTER, paddingTop: 16, gap: 12 }}>
-      <Row style={{ gap: 12 }}>
-        <View style={{ flex: 1 }}>
-          <T variant="caption">{`Today · ${WEEKDAY_NAMES[split.weekday]}`}</T>
-          <T variant="heading" numberOfLines={1}>
-            {split.label}
-          </T>
-        </View>
-        {trainedToday ? <DoneBadge /> : null}
-        <Button small variant="ghost" label="Edit" onPress={() => setEditing(true)} />
-      </Row>
-      <WeekStrip schedule={schedule} todayWeekday={split.weekday} onPress={() => setEditing(true)} />
-      {!split.isRest && !trainedToday ? (
-        <Button icon={Play} label={`Start ${split.label}`} onPress={() => onStart(split.label)} />
-      ) : null}
+    <TodayCard
+      today={today}
+      unit={unit}
+      schedule={schedule}
+      variations={variations}
+      workouts={workouts}
+      previousByExercise={previousByExercise}
+      day={day}
+      updateDay={updateDay}
+      paused={paused}
+      onWorkoutSaved={onWorkoutSaved}
+      onVariationSaved={onVariationSaved}
+      onEditWeek={() => setEditing(true)}
+      onPlan={setPlanning}
+    >
       {editor}
-    </View>
+      {planning ? (
+        <PlanSheet
+          splits={scheduleSplits(schedule)}
+          variations={variations ?? []}
+          focus={planning}
+          onChanged={onVariationsChanged}
+          onClose={() => setPlanning(null)}
+        />
+      ) : null}
+    </TodayCard>
   );
 }
 
-function DoneBadge() {
-  const { colors } = useTheme();
+function TodayCard({
+  today,
+  unit,
+  schedule,
+  variations,
+  workouts,
+  previousByExercise,
+  day,
+  updateDay,
+  paused,
+  onWorkoutSaved,
+  onVariationSaved,
+  onEditWeek,
+  onPlan,
+  children,
+}: {
+  today: string;
+  unit: WeightUnit;
+  schedule: WeeklySchedule;
+  variations: readonly WorkoutVariation[] | undefined;
+  workouts: readonly ServerWorkout[] | undefined;
+  previousByExercise: Record<string, PreviousExerciseSets>;
+  day: ReturnType<typeof useTodayLocal>[0];
+  updateDay: ReturnType<typeof useTodayLocal>[1];
+  paused: boolean;
+  onWorkoutSaved: (id: string, workout: ServerWorkout | null) => void;
+  onVariationSaved: (variation: WorkoutVariation) => void;
+  onEditWeek: () => void;
+  onPlan: (focus: PlanFocus) => void;
+  children: ReactNode;
+}) {
+  const scheduled = todaySplit(schedule, today);
+  const splits = useMemo(() => scheduleSplits(schedule), [schedule]);
+  // On a rest day: the split picked to train anyway, else one already trained today.
+  const restDayPick = scheduled.isRest
+    ? (day?.split ??
+      splits.find((split) => workouts && variations && savedToday(workouts, today, split, variationsOf(variations, split))) ??
+      null)
+    : null;
+  const split = scheduled.isRest ? restDayPick : scheduled.label;
+  const template = useMemo(
+    () =>
+      split
+        ? templateForSplit(
+            (workouts ?? []).filter((workout) => workout.dateKey !== today),
+            split,
+            SPLITS.map((s) => s.value),
+          )
+        : null,
+    [workouts, today, split],
+  );
+
   return (
-    <Row style={{ gap: 4 }}>
-      <Check size={16} color={colors.done} strokeWidth={2.6} />
-      <T variant="label" color={colors.done}>
-        Done
-      </T>
-    </Row>
+    <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.md }}>
+      <Row style={{ gap: SPACE.sm }}>
+        <View style={{ flex: 1 }}>
+          <T variant="caption">{`Today · ${WEEKDAY_NAMES[scheduled.weekday]}${scheduled.isRest && split ? ' · Rest day' : ''}`}</T>
+          <T variant="heading" numberOfLines={1}>
+            {split ?? 'Rest day'}
+          </T>
+        </View>
+        <Button small variant="ghost" label="Week" onPress={onEditWeek} />
+      </Row>
+      <WeekStrip schedule={schedule} todayWeekday={scheduled.weekday} onPress={onEditWeek} />
+      {scheduled.isRest && splits.length > 0 ? (
+        <View style={{ gap: SPACE.xs }}>
+          <T variant="label">{split ? 'Training anyway' : 'Train anyway?'}</T>
+          <View style={{ marginHorizontal: -GUTTER, marginVertical: -SPACE.sm }}>
+            <PillRow
+              options={splits.map((label) => ({ value: label, label }))}
+              value={split}
+              onChange={(picked) => updateDay((current) => ({ ...current, split: picked === split ? null : picked, variationId: null }))}
+            />
+          </View>
+        </View>
+      ) : null}
+      {split && day ? (
+        <TodayWorkout
+          key={split}
+          today={today}
+          unit={unit}
+          split={split}
+          variations={variations}
+          workouts={workouts}
+          template={template}
+          previousByExercise={previousByExercise}
+          local={day}
+          update={updateDay}
+          paused={paused}
+          onSaved={onWorkoutSaved}
+          onVariationSaved={onVariationSaved}
+          onPlan={(variationId) => onPlan({ split, variationId })}
+        />
+      ) : null}
+      {children}
+    </View>
   );
 }
 
@@ -182,16 +303,22 @@ function WeekStrip({
 
 function ScheduleEditor({
   initial,
+  variations,
+  onVariationsChanged,
   onSave,
   onClose,
 }: {
   initial: WeeklySchedule | null;
+  /** Undefined until loaded, and from servers that predate variations. */
+  variations: readonly WorkoutVariation[] | undefined;
+  onVariationsChanged: () => void;
   /** Null clears the schedule. */
   onSave: (schedule: ScheduleDay[] | null) => void;
   onClose: () => void;
 }) {
   const { colors, surfaces } = useTheme();
   const [days, setDays] = useState<ScheduleDay[]>(() => (initial ? [...initial] : emptySchedule()));
+  const [planning, setPlanning] = useState<PlanFocus | null>(null);
   const template = matchTemplate(days);
 
   const finish = (schedule: ScheduleDay[] | null) => {
@@ -232,7 +359,7 @@ function ScheduleEditor({
           onChange={applyTemplate}
         />
       </View>
-      <T variant="label">Name each day, like “Chest & Triceps” or “Cardio”.</T>
+      <T variant="label">Name each day, like “Pull” or “Chest & Triceps”, then add the machines you train that day.</T>
       {WEEK_ORDER.map((weekday) => {
         const day = days[weekday];
         return (
@@ -240,7 +367,7 @@ function ScheduleEditor({
             <T variant="strong" style={{ width: 40 }}>
               {WEEKDAY_NAMES[weekday].slice(0, 3)}
             </T>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: SPACE.xs }}>
               <Field
                 accessibilityLabel={`${WEEKDAY_NAMES[weekday]} workout`}
                 value={day.isRest ? '' : day.label}
@@ -250,6 +377,13 @@ function ScheduleEditor({
                 onChangeText={(label) => setDay(weekday, { label })}
                 style={day.isRest && { backgroundColor: surfaces.sunken, borderColor: colors.hairline }}
               />
+              {day.isRest || !variations ? null : (
+                <DayMachines
+                  split={dayLabel(day)}
+                  variations={variations}
+                  onPress={() => setPlanning({ split: dayLabel(day), variationId: null })}
+                />
+              )}
             </View>
             <View style={{ alignItems: 'center', gap: 2 }}>
               <Switch
@@ -267,6 +401,50 @@ function ScheduleEditor({
           </Row>
         );
       })}
+      {planning ? (
+        <PlanSheet
+          splits={scheduleSplits(days)}
+          variations={variations ?? []}
+          focus={planning}
+          onChanged={onVariationsChanged}
+          onClose={() => setPlanning(null)}
+        />
+      ) : null}
     </Sheet>
+  );
+}
+
+/** "Pull A · 5 machines", tapped to edit them. */
+function DayMachines({
+  split,
+  variations,
+  onPress,
+}: {
+  split: string;
+  variations: readonly WorkoutVariation[];
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const planned = defaultVariation(variationsOf(variations, split));
+  const count = planned?.exercises.length ?? 0;
+  const summary = planned && count ? `${planned.name} · ${count} ${count === 1 ? 'machine' : 'machines'}` : 'No machines yet';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${split} machines: ${summary}`}
+      onPress={() => {
+        haptics.tap();
+        onPress();
+      }}
+      hitSlop={4}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.xs, paddingHorizontal: SPACE.xs }}
+    >
+      <T variant="caption" numberOfLines={1} style={{ flex: 1 }}>
+        {summary}
+      </T>
+      <T variant="label" color={colors.ink}>
+        {count ? 'Edit machines' : 'Add machines'}
+      </T>
+    </Pressable>
   );
 }

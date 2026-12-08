@@ -98,6 +98,13 @@ describe('planReminders', () => {
     assert.equal(planned.data.url, '/nutrition');
   });
 
+  it('fires a one-off once, on its date only', () => {
+    const once = reminder({ dateKey: '2026-12-08', daysOfWeek: [6] });
+    assert.deepEqual(days(planReminders({ reminders: [once], goals: [goal({ periodEnd: '2026-12-08' })], now })), ['2026-12-08']);
+    assert.deepEqual(planReminders({ reminders: [reminder({ dateKey: '2026-12-05', timeOfDay: '08:00' })], goals: [goal()], now }), []);
+    assert.deepEqual(planReminders({ reminders: [reminder({ dateKey: '2027-03-01' })], goals: [goal()], now }), []);
+  });
+
   it('ignores disabled reminders and malformed times', () => {
     const reminders = [reminder({ enabled: false }), reminder({ id: 'bad', timeOfDay: '9pm' })];
     assert.deepEqual(planReminders({ reminders, goals: [goal()], now }), []);
