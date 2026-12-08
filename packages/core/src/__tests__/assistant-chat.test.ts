@@ -119,3 +119,22 @@ test('stopping keeps the words that already streamed, and the next send keeps th
   const next = run([{ type: 'local', text: 'Again', at: 'c' }, { type: 'user', message: message(7, 'user', 'Again') }], stopped);
   expect(next.messages.map((m) => [m.role, m.text])).toEqual([['user', 'Hi'], ['assistant', 'Hello the'], ['user', 'Again']]);
 });
+
+test('a photo message shows its local photos at once and keeps them when the stored copy arrives', () => {
+  const photo = { url: 'file:///cache/meal.jpg' };
+  const sent = run([{ type: 'local', text: '', at: 'a', images: [photo] }, { type: 'start' }]);
+  expect(sent.messages).toEqual([{ seq: -1, role: 'user', text: '', createdAt: 'a', actions: [], images: [photo] }]);
+
+  const server = { ...message(3, 'user', ''), images: [{ url: '/api/assistant/conversations/c1/images/3/0' }] };
+  const stored = run([{ type: 'user', message: server }], sent);
+  expect(stored.messages).toEqual([{ ...server, images: [photo] }]);
+});
+
+test('a stored message only replaces the local one with the same text and photo count', () => {
+  const sent = run([
+    { type: 'local', text: 'Lunch', at: 'a', images: [{ url: 'file:///one.jpg' }, { url: 'file:///two.jpg' }] },
+    { type: 'local', text: 'Lunch', at: 'b' },
+  ]);
+  const stored = run([{ type: 'user', message: message(5, 'user', 'Lunch') }], sent);
+  expect(stored.messages.map((m) => [m.seq, m.images?.length ?? 0])).toEqual([[-1, 2], [5, 0]]);
+});

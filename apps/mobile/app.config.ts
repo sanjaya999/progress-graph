@@ -106,7 +106,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.8',
+    runtimeVersion: '1.1.12',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,
@@ -158,6 +158,15 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
         { icon: './assets/notification-icon.png', color: '#111111', defaultChannel: 'checkin' },
       ],
       ['./plugins/withNotificationLargeIcon', { icon: './assets/notification-large-icon.png' }],
+      [
+        'expo-image-picker',
+        {
+          photosPermission: 'Progress Graph opens your photos when you attach one to an assistant message.',
+          cameraPermission: 'Progress Graph uses the camera when you photograph a meal or a nutrition label for the assistant.',
+          // Photos only: no video, so no microphone.
+          microphonePermission: false,
+        },
+      ],
       ['react-native-android-widget', widgets],
       './plugins/withHighRefreshRate',
     ],

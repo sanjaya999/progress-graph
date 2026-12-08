@@ -1,10 +1,10 @@
 /** Estimated 1RM and top weight for one machine over time, with all-time records. */
-import type { WeightUnit } from '@progress-graph/core';
+import type { ExerciseProgressPoint, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 import { displayWeight } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { LineChart } from '../../components/charts';
+import { LineChart, MarkSwatch } from '../../components/charts';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
 import { EmptyState, ErrorBanner, Loading, PillRow, Row, T } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -26,17 +26,39 @@ function Record({ label, value }: { label: string; value: string }) {
   );
 }
 
+/**
+ * A marker per point naming the variation it was trained as, numbered by first
+ * appearance. Empty when no point in view came from a variation.
+ */
+function variationMarks(points: readonly ExerciseProgressPoint[], variations: readonly WorkoutVariation[]) {
+  const names = new Map(variations.map((variation) => [variation.id, variation.name]));
+  const kinds = new Map<string, number>();
+  for (const point of points) {
+    if (point.variationId && names.has(point.variationId) && !kinds.has(point.variationId)) {
+      kinds.set(point.variationId, kinds.size);
+    }
+  }
+  return {
+    marks: kinds.size ? points.map((point) => (point.variationId ? (kinds.get(point.variationId) ?? null) : null)) : undefined,
+    legend: [...kinds].map(([id, kind]) => ({ kind, name: names.get(id) ?? '' })),
+    nameOf: (point: ExerciseProgressPoint) => (point.variationId ? names.get(point.variationId) : undefined),
+  };
+}
+
 export function Progression({
   today,
   range,
   unit,
   exercises,
+  variations,
   version,
 }: {
   today: string;
   range: GymRange;
   unit: WeightUnit;
   exercises: GymAnalytics['loggedExercises'];
+  /** Names the variation behind each point. */
+  variations: readonly WorkoutVariation[];
   /** Changes after a workout is edited, to reload the chart. */
   version: number;
 }) {
@@ -64,6 +86,8 @@ export function Progression({
   const points = progress?.points ?? [];
   const records = progress?.personalRecords;
   const point = index === null ? points.at(-1) : (points[index] ?? points.at(-1));
+  const { marks, legend, nameOf } = variationMarks(points, variations);
+  const pointVariation = point && nameOf(point);
 
   return (
     <View style={{ gap: 8 }}>
@@ -87,18 +111,26 @@ export function Progression({
         ) : (
           <>
             <T variant="label">
-              {`${shortDate(point.dateKey)} · 1RM ${weightText(point.estimated1RMKg, unit)} · top ${weightText(point.topWeightKg, unit)}`}
+              {[
+                shortDate(point.dateKey),
+                pointVariation,
+                `1RM ${weightText(point.estimated1RMKg, unit)}`,
+                `top ${weightText(point.topWeightKg, unit)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </T>
             <LineChart
               values={points.map((p) => displayWeight(p.estimated1RMKg, unit))}
               compare={points.map((p) => displayWeight(p.topWeightKg, unit))}
               labels={points.map((p) => shortDate(p.dateKey))}
               formatTick={compactTick}
+              marks={marks}
               selected={index}
               onSelect={setIndex}
               accessibilityLabel={`${exercise.exerciseName} estimated one rep max and top weight, latest ${weightText(point.estimated1RMKg, unit)}`}
             />
-            <Row style={{ gap: 16 }}>
+            <Row style={{ gap: 16, flexWrap: 'wrap' }}>
               <Row style={{ gap: 6 }}>
                 <View style={{ width: 16, height: 2, backgroundColor: colors.ink }} />
                 <T variant="caption">Estimated 1RM</T>
@@ -110,6 +142,12 @@ export function Progression({
                   Top weight
                 </T>
               </Row>
+              {legend.map(({ kind, name }) => (
+                <Row key={kind} style={{ gap: 6 }}>
+                  <MarkSwatch kind={kind} />
+                  <T variant="caption">{name}</T>
+                </Row>
+              ))}
             </Row>
           </>
         )}

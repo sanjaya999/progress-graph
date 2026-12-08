@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The end-of-rest alert must ring on time with the screen off. USE_EXACT_ALARM is granted
+       on install from Android 13; older versions grant SCHEDULE_EXACT_ALARM on install. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <!-- Android 16 Live Updates: lets the ongoing workout notification become a status-bar chip. -->
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
+  <application>
+    <receiver android:name=".WorkoutLiveReceiver" android:exported="false" />
+  </application>
+</manifest>

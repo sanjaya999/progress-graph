@@ -1,15 +1,18 @@
 /** Pieces of the Assistant screen: messages, action captions, confirmation cards and the composer. */
 import { chatBlocks } from '@progress-graph/core';
-import type { AssistantAction, AssistantDecision, AssistantMessage, ChatSpan } from '@progress-graph/core';
-import { ArrowUp, Check, CircleAlert, Square, X } from 'lucide-react-native';
+import { ASSISTANT_MAX_IMAGES } from '@progress-graph/core';
+import type { AssistantAction, AssistantDecision, AssistantImage, AssistantMessage, ChatSpan } from '@progress-graph/core';
+import { ArrowUp, Camera, Check, CircleAlert, ImagePlus, Images, Square, X } from 'lucide-react-native';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, Text, TextInput, View } from 'react-native';
-import type { TextStyle } from 'react-native';
+import { Animated, Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import type { ImageURISource, TextStyle } from 'react-native';
 
-import { Button, Row, T } from '../../components/ui';
+import { Button, ListRow, Row, Sheet, T } from '../../components/ui';
+import { photoSource } from '../../lib/api';
 import { haptics } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
+import type { ChatPhoto, PhotoSource } from './photos';
 
 export const SUGGESTIONS = [
   { title: 'How am I doing', detail: 'this week?', prompt: 'How am I doing this week?' },
@@ -128,25 +131,51 @@ export const ReplyText = memo(function ReplyText({ text, streaming = false }: { 
   );
 });
 
+/** A sent photo, from the phone while sending and from the server once stored. */
+function SentPhoto({ image, index }: { image: AssistantImage; index: number }) {
+  const { surfaces } = useTheme();
+  const [source, setSource] = useState<ImageURISource | null>(null);
+  useEffect(() => {
+    let active = true;
+    photoSource(image.url).then((next) => active && setSource(next), () => {});
+    return () => {
+      active = false;
+    };
+  }, [image.url]);
+  return (
+    <View style={{ width: 148, height: 148, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: surfaces.sunken }}>
+      {source ? (
+        <Image source={source} accessibilityLabel={`Photo ${index + 1}`} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
+      ) : null}
+    </View>
+  );
+}
+
 /** Memoized so a streaming reply re-renders only itself, not the whole history. */
 export const MessageItem = memo(function MessageItem({ message }: { message: AssistantMessage }) {
   const { colors, surfaces } = useTheme();
   if (message.role === 'user') {
     return (
-      <View style={{ alignItems: 'flex-end', paddingLeft: 56 }}>
-        <View
-          style={{
-            backgroundColor: surfaces.sunken,
-            borderRadius: RADIUS.sheet,
-            paddingHorizontal: SPACE.lg,
-            paddingVertical: SPACE.sm + 2,
-            opacity: message.seq < 0 ? 0.75 : 1,
-          }}
-        >
-          <Text selectable {...BREAKS} style={{ ...READING, color: colors.ink }}>
-            {message.text}
-          </Text>
-        </View>
+      <View style={{ alignItems: 'flex-end', paddingLeft: 56, gap: SPACE.xs, opacity: message.seq < 0 ? 0.75 : 1 }}>
+        {message.images?.length ? (
+          <Row style={{ gap: SPACE.xs }}>
+            {message.images.map((image, index) => <SentPhoto key={image.url} image={image} index={index} />)}
+          </Row>
+        ) : null}
+        {message.text ? (
+          <View
+            style={{
+              backgroundColor: surfaces.sunken,
+              borderRadius: RADIUS.sheet,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.sm + 2,
+            }}
+          >
+            <Text selectable {...BREAKS} style={{ ...READING, color: colors.ink }}>
+              {message.text}
+            </Text>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -330,15 +359,94 @@ export function Suggestions({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
+/** Asks where a photo comes from. The picker opens once the sheet has slid away. */
+export function PhotoSourceSheet({
+  visible,
+  onClose,
+  onPick,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onPick: (source: PhotoSource) => void;
+}) {
+  const chosen = useRef<PhotoSource | null>(null);
+  const choose = (source: PhotoSource) => {
+    haptics.select();
+    chosen.current = source;
+    onClose();
+  };
+  return (
+    <Sheet
+      visible={visible}
+      title="Add a photo"
+      onClose={() => {
+        onClose();
+        const source = chosen.current;
+        chosen.current = null;
+        if (source) onPick(source);
+      }}
+    >
+      <View style={{ marginHorizontal: -GUTTER, marginTop: -SPACE.sm }}>
+        <ListRow icon={Images} title="Photo library" detail="A meal or a nutrition label" onPress={() => choose('library')} />
+        <ListRow icon={Camera} title="Camera" detail="Take a photo now" onPress={() => choose('camera')} />
+      </View>
+    </Sheet>
+  );
+}
+
+/** A photo waiting to be sent. It springs in when added. */
+function PendingPhoto({ photo, index, onRemove }: { photo: ChatPhoto; index: number; onRemove: () => void }) {
+  const { colors, surfaces } = useTheme();
+  const scale = useRef(new Animated.Value(0.6)).current;
+  useEffect(() => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 0 }).start();
+  }, [scale]);
+  return (
+    <Animated.View style={{ width: 64, height: 64, transform: [{ scale }] }}>
+      <Image
+        source={{ uri: photo.uri }}
+        accessibilityLabel={`Photo ${index + 1}`}
+        resizeMode="cover"
+        style={{ width: 64, height: 64, borderRadius: RADIUS.md, backgroundColor: surfaces.raised }}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Remove photo ${index + 1}`}
+        onPress={onRemove}
+        hitSlop={8}
+        style={({ pressed }) => ({
+          position: 'absolute',
+          top: -SPACE.xs - 2,
+          right: -SPACE.xs - 2,
+          width: 22,
+          height: 22,
+          borderRadius: RADIUS.pill,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: surfaces.primary,
+          borderWidth: HAIRLINE + 1,
+          borderColor: surfaces.sunken,
+          transform: [{ scale: pressed ? 0.9 : 1 }],
+        })}
+      >
+        <X size={12} color={colors.onPrimary} strokeWidth={3} />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 /**
  * The message box. You can type while a reply streams; the button then stops
- * the reply, and sends once it is done.
+ * the reply, and sends once it is done. Photos wait in a strip above the text.
  */
 export function Composer({
   value,
   onChange,
   onSend,
   onStop,
+  photos,
+  onAddPhoto,
+  onRemovePhoto,
   streaming,
   locked,
   placeholder,
@@ -347,6 +455,9 @@ export function Composer({
   onChange: (text: string) => void;
   onSend: () => void;
   onStop: () => void;
+  photos: ChatPhoto[];
+  onAddPhoto: () => void;
+  onRemovePhoto: (index: number) => void;
   /** A reply is streaming: the button stops it. */
   streaming: boolean;
   /** Waiting on a confirmation card: nothing can be sent. */
@@ -354,61 +465,87 @@ export function Composer({
   placeholder: string;
 }) {
   const { colors, surfaces, mode } = useTheme();
-  const canSend = !streaming && !locked && value.trim().length > 0;
+  const canSend = !streaming && !locked && (value.trim().length > 0 || photos.length > 0);
   const active = streaming || canSend;
+  const canAttach = !locked && photos.length < ASSISTANT_MAX_IMAGES;
   return (
     <View
       style={{
-        flexDirection: 'row',
-        alignItems: 'flex-end',
         marginHorizontal: GUTTER - SPACE.xs,
-        paddingLeft: SPACE.lg + 2,
-        paddingRight: SPACE.xs + 2,
+        paddingHorizontal: SPACE.xs + 2,
         paddingVertical: SPACE.xs + 2,
-        minHeight: 52,
         borderRadius: RADIUS.sheet,
         backgroundColor: surfaces.sunken,
       }}
     >
-      <TextInput
-        accessibilityLabel="Message"
-        value={value}
-        onChangeText={onChange}
-        editable={!locked}
-        placeholder={placeholder}
-        placeholderTextColor={colors.ink3}
-        selectionColor={mode === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(17,17,17,0.18)'}
-        cursorColor={colors.ink}
-        keyboardAppearance={mode}
-        multiline
-        maxLength={4000}
-        textAlignVertical="center"
-        style={{ flex: 1, color: colors.ink, fontSize: 16, lineHeight: 22, maxHeight: 150, paddingTop: 9, paddingBottom: 9 }}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={streaming ? 'Stop reply' : 'Send'}
-        accessibilityState={{ disabled: !active }}
-        disabled={!active}
-        onPress={streaming ? onStop : onSend}
-        hitSlop={8}
-        style={({ pressed }) => ({
-          width: 40,
-          height: 40,
-          marginLeft: SPACE.sm,
-          borderRadius: RADIUS.pill,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: active ? surfaces.primary : colors.hairline,
-          transform: [{ scale: pressed ? 0.92 : 1 }],
-        })}
-      >
-        {streaming ? (
-          <Square size={14} color={colors.onPrimary} fill={colors.onPrimary} strokeWidth={0} />
-        ) : (
-          <ArrowUp size={20} color={active ? colors.onPrimary : colors.ink3} strokeWidth={2.6} />
-        )}
-      </Pressable>
+      {photos.length ? (
+        <Row style={{ gap: SPACE.md, paddingHorizontal: SPACE.sm, paddingTop: SPACE.md, paddingBottom: SPACE.xs }}>
+          {photos.map((photo, index) => (
+            <PendingPhoto key={photo.uri} photo={photo} index={index} onRemove={() => onRemovePhoto(index)} />
+          ))}
+        </Row>
+      ) : null}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 40 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add a photo"
+          accessibilityState={{ disabled: !canAttach }}
+          disabled={!canAttach}
+          onPress={onAddPhoto}
+          hitSlop={8}
+          style={({ pressed }) => ({
+            width: 40,
+            height: 40,
+            marginRight: SPACE.xs,
+            borderRadius: RADIUS.pill,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: canAttach ? 1 : 0.4,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          })}
+        >
+          <ImagePlus size={21} color={colors.ink2} strokeWidth={2} />
+        </Pressable>
+        <TextInput
+          accessibilityLabel="Message"
+          value={value}
+          onChangeText={onChange}
+          editable={!locked}
+          placeholder={placeholder}
+          placeholderTextColor={colors.ink3}
+          selectionColor={mode === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(17,17,17,0.18)'}
+          cursorColor={colors.ink}
+          keyboardAppearance={mode}
+          multiline
+          maxLength={4000}
+          textAlignVertical="center"
+          style={{ flex: 1, color: colors.ink, fontSize: 16, lineHeight: 22, maxHeight: 150, paddingTop: 9, paddingBottom: 9 }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={streaming ? 'Stop reply' : 'Send'}
+          accessibilityState={{ disabled: !active }}
+          disabled={!active}
+          onPress={streaming ? onStop : onSend}
+          hitSlop={8}
+          style={({ pressed }) => ({
+            width: 40,
+            height: 40,
+            marginLeft: SPACE.sm,
+            borderRadius: RADIUS.pill,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: active ? surfaces.primary : colors.hairline,
+            transform: [{ scale: pressed ? 0.92 : 1 }],
+          })}
+        >
+          {streaming ? (
+            <Square size={14} color={colors.onPrimary} fill={colors.onPrimary} strokeWidth={0} />
+          ) : (
+            <ArrowUp size={20} color={active ? colors.onPrimary : colors.ink3} strokeWidth={2.6} />
+          )}
+        </Pressable>
+      </View>
     </View>
   );
 }

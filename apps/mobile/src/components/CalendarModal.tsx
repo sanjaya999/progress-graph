@@ -1,4 +1,4 @@
-/** Month grid for jumping to any day, or (optionally) any Mon–Sun week, up to today. */
+/** Month grid for jumping to any day, or (optionally) any Mon–Sun week, up to today, or from today on with `future`. */
 import { addDays, getIsoWeekKey, parseDateKey } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
@@ -31,6 +31,7 @@ export function CalendarModal({
   today,
   allowWeek = false,
   initialMode = 'day',
+  future = false,
   onSelect,
   onClose,
 }: {
@@ -39,6 +40,8 @@ export function CalendarModal({
   /** Shows the Day / Week picker. */
   allowWeek?: boolean;
   initialMode?: CalendarMode;
+  /** Offers today and later instead of today and earlier. */
+  future?: boolean;
   onSelect: (dateKey: string, mode: CalendarMode) => void;
   onClose: () => void;
 }) {
@@ -58,7 +61,8 @@ export function CalendarModal({
     Array.from({ length: 7 }, (_, day) => addDays(gridStart, week * 7 + day)),
   );
   const pickedWeek = getIsoWeekKey(picked);
-  const atLatestMonth = month >= monthStartOf(today);
+  const atLatestMonth = !future && month >= monthStartOf(today);
+  const atEarliestMonth = future && month <= monthStartOf(today);
 
   const showMonth = (next: string) => {
     haptics.select();
@@ -85,7 +89,15 @@ export function CalendarModal({
           style={[styles.sheet, { backgroundColor: surfaces.canvas, borderColor: colors.hairline }]}
         >
           <Row style={{ justifyContent: 'space-between' }}>
-            <IconButton icon={ChevronLeft} label="Previous month" size={38} onPress={() => showMonth(addDays(month, -1))} />
+            <IconButton
+              icon={ChevronLeft}
+              label="Previous month"
+              size={38}
+              color={atEarliestMonth ? colors.strong : colors.ink}
+              onPress={() => {
+                if (!atEarliestMonth) showMonth(addDays(month, -1));
+              }}
+            />
             <T variant="heading" accessibilityRole="header" accessibilityLiveRegion="polite">
               {`${MONTHS[first.getMonth()]} ${first.getFullYear()}`}
             </T>
@@ -117,16 +129,16 @@ export function CalendarModal({
                 <Row key={days[0]} style={[styles.week, highlighted && { backgroundColor: surfaces.sunken }]}>
                   {days.map((dateKey) => {
                     const isSelected = dateKey === picked;
-                    const future = dateKey > today;
+                    const unavailable = future ? dateKey < today : dateKey > today;
                     const outside = dateKey.slice(0, 7) !== month.slice(0, 7);
-                    const ink = isSelected ? onFill : future ? colors.strong : outside ? colors.ink3 : colors.ink;
+                    const ink = isSelected ? onFill : unavailable ? colors.strong : outside ? colors.ink3 : colors.ink;
                     return (
                       <Pressable
                         key={dateKey}
                         accessibilityRole="button"
                         accessibilityLabel={`${longDate(dateKey)}, ${dateKey.slice(0, 4)}${dateKey === today ? ', today' : ''}`}
-                        accessibilityState={{ selected: isSelected || highlighted, disabled: future }}
-                        disabled={future}
+                        accessibilityState={{ selected: isSelected || highlighted, disabled: unavailable }}
+                        disabled={unavailable}
                         onPress={() => tap(dateKey)}
                         style={({ pressed }) => [styles.cell, { transform: [{ scale: pressed ? 0.92 : 1 }] }]}
                       >

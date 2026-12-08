@@ -1,3 +1,4 @@
+import { PRIORITY_LABEL, priorityOfWeight } from '@progress-graph/core';
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
 import { Check, Contrast, X } from 'lucide-react-native';
 import { memo } from 'react';
@@ -16,17 +17,19 @@ const OPTIONS = [
   { value: 'not_done', label: 'Miss', icon: X },
 ] as const;
 
-/** A flat sunken chip; heavy goals (8 and up) fill with primary, so they stand out without color. */
-export function WeightBadge({ weight }: { weight: number }) {
+/** High fills with primary and Low is a flat sunken chip, so they stand out without color. Medium shows nothing. */
+export function PriorityBadge({ weight }: { weight: number }) {
   const { colors, surfaces } = useTheme();
-  const heavy = weight >= 8;
+  const priority = priorityOfWeight(weight);
+  if (priority === 'medium') return null;
+  const high = priority === 'high';
   return (
     <View
-      accessibilityLabel={`Weight ${weight} of 10`}
-      style={[styles.badge, { backgroundColor: heavy ? surfaces.primary : surfaces.sunken }]}
+      accessibilityLabel={`${PRIORITY_LABEL[priority]} priority`}
+      style={[styles.badge, { backgroundColor: high ? surfaces.primary : surfaces.sunken }]}
     >
-      <T variant="caption" color={heavy ? colors.onPrimary : colors.ink} style={{ fontWeight: '700' }}>
-        {`W${weight}`}
+      <T variant="caption" color={high ? colors.onPrimary : colors.ink2} style={{ fontWeight: '700' }}>
+        {PRIORITY_LABEL[priority]}
       </T>
     </View>
   );
@@ -59,7 +62,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
         onPress={() => onEdit?.(goal)}
         style={({ pressed }) => [styles.identity, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <WeightBadge weight={goal.weight} />
+        <PriorityBadge weight={goal.weight} />
         <View style={{ flex: 1 }}>
           <T variant="strong" numberOfLines={2}>
             {goal.title}

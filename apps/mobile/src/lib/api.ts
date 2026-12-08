@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clientContext, NdjsonParser } from '@progress-graph/core';
 import { fetch as streamingFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
+import type { ImageURISource } from 'react-native';
 
 import type {
   AnalyticsRange,
@@ -10,6 +11,7 @@ import type {
   AssistantConversation,
   AssistantConversationDetail,
   AssistantDecision,
+  AssistantImageInput,
   AssistantSettings,
   AssistantSettingsInput,
   AssistantStreamEvent,
@@ -20,6 +22,11 @@ import type {
   CollectionSummary,
   DailyNote,
   DailyNutritionSummary,
+  DocFolder,
+  DocumentListing,
+  DocumentRecord,
+  DocumentUpload,
+  DocumentViewTicket,
   EquipmentType,
   ExerciseDefinition,
   ExerciseProgress,
@@ -45,6 +52,8 @@ import type {
   TrendSummary,
   CheckInStatus,
   UserPreferences,
+  VariationComparison,
+  VariationExercise,
   WaterLog,
   WeekdayPatternPoint,
   WeeklyVolumePoint,
@@ -52,6 +61,7 @@ import type {
   WeightPoint,
   WorkoutSessionWithSets,
   WorkoutSet,
+  WorkoutVariation,
 } from '@progress-graph/core';
 
 import { STORAGE_KEYS } from './storage';
@@ -186,8 +196,18 @@ export interface WorkoutInput {
   dateKey: string;
   durationMin?: number | null;
   notes?: string | null;
+  variationId?: string | null;
   sets?: WorkoutSetInput[];
 }
+
+export interface VariationInput {
+  split: string;
+  name: string;
+  exercises?: VariationExercise[];
+  isDefault?: boolean;
+}
+
+export type VariationPatch = Partial<Pick<VariationInput, 'name' | 'exercises' | 'isDefault'>>;
 
 export interface CustomExerciseInput {
   name: string;
@@ -273,6 +293,10 @@ export interface ReminderInput {
   timeOfDay: string;
   daysOfWeek: number[];
   enabled: boolean;
+  /** Also email it. Leave out for servers before email reminders. */
+  email?: boolean;
+  /** A one-off reminder's date; `null` repeats on `daysOfWeek`. */
+  dateKey?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -327,6 +351,13 @@ export function getToken(): Promise<string | null> {
   // A restored backup can leave a value the device key cannot decrypt.
   token ??= SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
   return token;
+}
+
+/** Where to load a chat photo from: a local URI as it is, a server path with the session's token. */
+export async function photoSource(url: string): Promise<ImageURISource> {
+  if (!url.startsWith('/')) return { uri: url };
+  const [baseUrl, bearer] = await Promise.all([getApiUrl(), getToken()]);
+  return { uri: `${baseUrl}${url}`, ...(bearer ? { headers: { Authorization: `Bearer ${bearer}` } } : {}) };
 }
 
 export function setToken(value: string): Promise<void> {
@@ -593,7 +624,8 @@ export const api = {
     workout: (workoutId: string) => request<{ workout: ServerWorkout }>(`/api/gym/workouts/${id(workoutId)}`),
     createWorkout: (body: WorkoutInput) =>
       request<{ workout: ServerWorkout }>('/api/gym/workouts', { method: 'POST', body, timeoutMs: 30_000 }),
-    updateWorkout: (workoutId: string, body: Partial<Omit<WorkoutInput, 'sets'>>) =>
+    /** With `sets`, every set of the workout is replaced. */
+    updateWorkout: (workoutId: string, body: Partial<Omit<WorkoutInput, 'id'>>) =>
       request<{ workout: ServerWorkout }>(`/api/gym/workouts/${id(workoutId)}`, { method: 'PATCH', body }),
     removeWorkout: (workoutId: string) =>
       request<{ ok: true }>(`/api/gym/workouts/${id(workoutId)}`, { method: 'DELETE' }),
@@ -603,6 +635,18 @@ export const api = {
     updateSet: (setId: string, body: WorkoutSetPatch) =>
       request<{ set: ServerWorkoutSet }>(`/api/gym/sets/${id(setId)}`, { method: 'PATCH', body }),
     removeSet: (setId: string) => request<{ ok: true }>(`/api/gym/sets/${id(setId)}`, { method: 'DELETE' }),
+
+    variations: () => request<{ variations: WorkoutVariation[] }>('/api/gym/variations'),
+    createVariation: (body: VariationInput) =>
+      request<{ variation: WorkoutVariation }>('/api/gym/variations', { method: 'POST', body }),
+    updateVariation: (variationId: string, body: VariationPatch) =>
+      request<{ variation: WorkoutVariation }>(`/api/gym/variations/${id(variationId)}`, { method: 'PATCH', body }),
+    removeVariation: (variationId: string) =>
+      request<{ ok: true }>(`/api/gym/variations/${id(variationId)}`, { method: 'DELETE' }),
+    reorderVariations: (ids: string[]) =>
+      request<{ variations: WorkoutVariation[] }>('/api/gym/variations/order', { method: 'PUT', body: { ids } }),
+    compareVariations: (split: string) =>
+      request<{ comparison: VariationComparison }>('/api/gym/variations/compare', { query: { split } }),
 
     analytics: (options: { dateKey: string; range?: GymRange; exerciseId?: string }) =>
       request<GymAnalytics>('/api/gym/analytics', {
@@ -679,6 +723,12 @@ export const api = {
       request<{ reminder: ServerReminder }>(`/api/reminders/${id(reminderId)}`, { method: 'PATCH', body }),
     remove: (reminderId: string) =>
       request<{ ok: true }>(`/api/reminders/${id(reminderId)}`, { method: 'DELETE' }),
+    /** Emails the signed-in user from the server's Gmail account, to check the setup. */
+    testEmail: () =>
+      request<{ ok: true; to: string; timeZone: string | null }>('/api/reminders/test-email', {
+        method: 'POST',
+        timeoutMs: 30_000,
+      }),
   },
 
   assistant: {
@@ -695,10 +745,15 @@ export const api = {
       request<AssistantConversationDetail>(`/api/assistant/conversations/${id(conversationId)}`),
     removeConversation: (conversationId: string) =>
       request<{ ok: true }>(`/api/assistant/conversations/${id(conversationId)}`, { method: 'DELETE' }),
-    send: (conversationId: string, text: string, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+    send: (
+      conversationId: string,
+      { text, images }: { text: string; images: AssistantImageInput[] },
+      onEvent: (event: AssistantStreamEvent) => void,
+      signal?: AbortSignal,
+    ) =>
       streamEvents(
         `/api/assistant/conversations/${id(conversationId)}/messages`,
-        { text, context: clientContext() },
+        { text, context: clientContext(), ...(images.length ? { images } : {}) },
         onEvent,
         signal,
       ),
@@ -708,6 +763,37 @@ export const api = {
       onEvent: (event: AssistantStreamEvent) => void,
       signal?: AbortSignal,
     ) => streamEvents(`/api/assistant/conversations/${id(conversationId)}/actions`, { decisions }, onEvent, signal),
+  },
+
+  /** Every route answers 403 while Documents is off in preferences. */
+  docs: {
+    list: (query: { folderId?: string; q?: string }) => request<DocumentListing>('/api/docs', { query }),
+    createFolder: (body: { name: string; parentId?: string | null }) =>
+      request<{ folder: DocFolder }>('/api/docs/folders', { method: 'POST', body }),
+    updateFolder: (folderId: string, body: { name?: string; parentId?: string | null }) =>
+      request<{ folder: DocFolder }>(`/api/docs/folders/${id(folderId)}`, { method: 'PATCH', body }),
+    removeFolder: (folderId: string, recursive = false) =>
+      request<{ ok: true }>(`/api/docs/folders/${id(folderId)}`, {
+        method: 'DELETE',
+        query: { recursive: recursive ? '1' : undefined },
+        timeoutMs: 60_000,
+      }),
+    startUpload: (body: { name: string; mime: string; sizeBytes: number; folderId?: string | null }) =>
+      request<DocumentUpload>('/api/docs/uploads', { method: 'POST', body }),
+    completeUpload: (documentId: string) =>
+      request<{ document: DocumentRecord }>(`/api/docs/${id(documentId)}/complete`, {
+        method: 'POST',
+        body: {},
+        timeoutMs: 30_000,
+      }),
+    update: (documentId: string, body: { name?: string; folderId?: string | null }) =>
+      request<{ document: DocumentRecord }>(`/api/docs/${id(documentId)}`, { method: 'PATCH', body }),
+    remove: (documentId: string) =>
+      request<{ ok: true }>(`/api/docs/${id(documentId)}`, { method: 'DELETE', timeoutMs: 30_000 }),
+    url: (documentId: string, disp: 'inline' | 'attachment') =>
+      request<{ url: string; expiresAt: string }>(`/api/docs/${id(documentId)}/url`, { query: { disp } }),
+    ticket: (documentId: string) =>
+      request<DocumentViewTicket>(`/api/docs/${id(documentId)}/ticket`, { method: 'POST', body: {} }),
   },
 
   widgetSummary: (dateKey: string, timeoutMs?: number) =>

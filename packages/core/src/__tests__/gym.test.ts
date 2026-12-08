@@ -4,11 +4,13 @@ import {
   computeGymSummary,
   computeLoggedExercises,
   computeMuscleDistribution,
+  computeVariationComparison,
   computeWeeklyVolume,
   computeWorkoutStreakWeeks,
   createCustomExerciseSchema,
   createWorkoutSessionSchema,
   createWorkoutSetSchema,
+  createWorkoutVariationSchema,
   displayWeight,
   EQUIPMENT_TYPES,
   estimate1RM,
@@ -22,12 +24,15 @@ import {
   kgToLb,
   lbToKg,
   MUSCLE_GROUPS,
+  reorderWorkoutVariationsSchema,
+  splitKey,
   STARTER_EXERCISES,
   summarizeWorkoutSets,
   toKg,
   updatePreferencesSchema,
   updateWorkoutSessionSchema,
   updateWorkoutSetSchema,
+  updateWorkoutVariationSchema,
   workoutListQuerySchema,
 } from '../index';
 import type { MuscleGroup, WorkoutSessionWithSets, WorkoutSet } from '../index';
@@ -297,6 +302,9 @@ describe('gym & preference schemas', () => {
     expect(createWorkoutSessionSchema.safeParse({ dateKey: '2026-12-03', durationMin: 2000 }).success).toBe(false);
     expect(updateWorkoutSessionSchema.safeParse({}).success).toBe(false);
     expect(updateWorkoutSessionSchema.parse({ notes: null })).toEqual({ notes: null });
+    const sets = updateWorkoutSessionSchema.parse({ sets: [{ exerciseId: 'lat-pulldown-machine', weightKg: 40, reps: 10 }] }).sets;
+    expect(sets).toEqual([{ exerciseId: 'lat-pulldown-machine', weightKg: 40, reps: 10, isWarmup: false }]);
+    expect(updateWorkoutSessionSchema.parse({ sets: [] })).toEqual({ sets: [] });
   });
 
   it('accepts optional UUIDs for sessions and sets', () => {
@@ -333,5 +341,103 @@ describe('gym & preference schemas', () => {
     expect(workoutListQuerySchema.safeParse({ limit: 'abc' }).success).toBe(false);
     expect(gymAnalyticsQuerySchema.parse({})).toEqual({ range: '90d' });
     expect(gymAnalyticsQuerySchema.safeParse({ range: '7d' }).success).toBe(false);
+  });
+});
+
+describe('workout variations', () => {
+  const A = '0f3f8a8e-0000-4000-8000-00000000000a';
+  const B = '0f3f8a8e-0000-4000-8000-00000000000b';
+  const variations = [
+    { id: B, split: 'Pull', name: 'Pull B', position: 1 },
+    { id: A, split: ' pull ', name: 'Pull A', position: 0 },
+    { id: 'push-a', split: 'Push', name: 'Push A', position: 0 },
+  ];
+  const pulldown = (weightKg: number, reps: number, extra: Partial<WorkoutSet> = {}) =>
+    set('lat-pulldown-machine', 1, weightKg, reps, extra);
+  const tagged = (id: string, dateKey: string, variationId: string | null, sets: WorkoutSet[], title = 'Pull') =>
+    ({ ...session(id, dateKey, sets), title, variationId });
+
+  it('matches split labels ignoring case and spacing', () => {
+    expect(splitKey('  Upper   Body ')).toBe('upper body');
+    expect(splitKey('PULL')).toBe(splitKey('pull'));
+  });
+
+  it('compares volume per variation, counting each training day once', () => {
+    const comparison = computeVariationComparison([
+      tagged('a1', '2026-11-02', A, [pulldown(50, 10), pulldown(20, 10, { isWarmup: true })]),
+      tagged('a2', '2026-11-16', A, [pulldown(50, 10)]),
+      // Two saves on one day are one session of 600 + 200.
+      tagged('a3', '2026-11-30', A, [pulldown(60, 10)], 'Workout'),
+      tagged('a4', '2026-11-30', A, [pulldown(20, 10)], 'Cable row'),
+      tagged('b1', '2026-11-09', B, [pulldown(40, 10)]),
+      tagged('n1', '2026-10-26', null, [pulldown(45, 10)], ' pull '),
+      tagged('other', '2026-11-03', null, [pulldown(45, 10)], 'Push'),
+      tagged('empty', '2026-11-20', B, [pulldown(20, 10, { isWarmup: true })]),
+    ], variations, 'Pull');
+
+    expect(comparison.split).toBe('Pull');
+    expect(comparison.variations.map((v) => v.variationId)).toEqual([A, B, null]);
+    const [a, b, none] = comparison.variations;
+    expect(a).toEqual({
+      variationId: A,
+      name: 'Pull A',
+      sessionCount: 3,
+      lastDateKey: '2026-11-30',
+      averageVolumeKg: 600,
+      changePercent: 60,
+      series: [
+        { dateKey: '2026-11-02', volumeKg: 500 },
+        { dateKey: '2026-11-16', volumeKg: 500 },
+        { dateKey: '2026-11-30', volumeKg: 800 },
+      ],
+    });
+    expect(b).toMatchObject({ sessionCount: 1, averageVolumeKg: 400, changePercent: null, lastDateKey: '2026-11-09' });
+    expect(none).toMatchObject({ name: null, sessionCount: 1, averageVolumeKg: 450 });
+  });
+
+  it('lists every variation of the split, even before its first session', () => {
+    const { variations: stats } = computeVariationComparison([], variations, 'pull');
+    expect(stats).toEqual([
+      { variationId: A, name: 'Pull A', sessionCount: 0, lastDateKey: null, averageVolumeKg: 0, changePercent: null, series: [] },
+      { variationId: B, name: 'Pull B', sessionCount: 0, lastDateKey: null, averageVolumeKg: 0, changePercent: null, series: [] },
+    ]);
+  });
+
+  it('reports a drop as a negative change', () => {
+    const { variations: [a] } = computeVariationComparison([
+      tagged('a1', '2026-11-02', A, [pulldown(50, 10)]),
+      tagged('a2', '2026-11-09', A, [pulldown(40, 10)]),
+    ], variations, 'Pull');
+    expect(a?.changePercent).toBe(-20);
+  });
+
+  it('tags strength points with the variation of the day’s best set', () => {
+    const { points } = computeExerciseProgress(flattenSessionSets([
+      tagged('a1', '2026-11-02', A, [pulldown(50, 10)]),
+      tagged('b1', '2026-11-02', B, [pulldown(60, 10)]),
+      tagged('n1', '2026-11-09', null, [pulldown(55, 10)]),
+    ]), 'lat-pulldown-machine');
+    expect(points.map((point) => point.variationId)).toEqual([B, null]);
+  });
+
+  it('validates variations', () => {
+    const machine = { exerciseId: 'lat-pulldown-machine', exerciseName: 'Lat pulldown', muscleGroup: 'back', equipment: 'machine_pull', sets: 3 };
+    expect(createWorkoutVariationSchema.parse({ split: ' Pull ', name: ' Pull A ', exercises: [machine] })).toEqual({
+      split: 'Pull', name: 'Pull A', exercises: [{ ...machine, warmupSets: 0 }],
+    });
+    expect(createWorkoutVariationSchema.parse({ split: 'Pull', name: 'Pull A' }).exercises).toEqual([]);
+    expect(createWorkoutVariationSchema.safeParse({ split: 'Pull', name: 'Pull A', exercises: [machine, machine] }).success).toBe(false);
+    expect(createWorkoutVariationSchema.safeParse({ split: '', name: 'Pull A' }).success).toBe(false);
+    expect(createWorkoutVariationSchema.safeParse({ split: 'Pull', name: 'Pull A', exercises: [{ ...machine, sets: 0 }] }).success).toBe(false);
+    expect(updateWorkoutVariationSchema.safeParse({}).success).toBe(false);
+    expect(updateWorkoutVariationSchema.parse({ isDefault: true })).toEqual({ isDefault: true });
+    expect(reorderWorkoutVariationsSchema.safeParse({ ids: [A, A] }).success).toBe(false);
+  });
+
+  it('accepts a variation on workouts and keeps old bodies valid', () => {
+    expect(createWorkoutSessionSchema.parse({ dateKey: '2026-12-03', variationId: A }).variationId).toBe(A);
+    expect(createWorkoutSessionSchema.parse({ dateKey: '2026-12-03' })).not.toHaveProperty('variationId');
+    expect(updateWorkoutSessionSchema.parse({ variationId: null })).toEqual({ variationId: null });
+    expect(createWorkoutSessionSchema.safeParse({ dateKey: '2026-12-03', variationId: 'pull-a' }).success).toBe(false);
   });
 });

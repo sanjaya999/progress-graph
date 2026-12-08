@@ -17,10 +17,11 @@ import {
   Sheet,
   T,
 } from '../src/components/ui';
-import { ScheduleFields, describeDays } from '../src/features/ScheduleFields';
+import { ScheduleFields, describeSchedule } from '../src/features/ScheduleFields';
 import { api, errorMessage } from '../src/lib/api';
 import type { ServerReminder } from '../src/lib/api';
 import { useAuth } from '../src/lib/auth';
+import { todayKey } from '../src/lib/format';
 import { haptics, toast } from '../src/lib/haptics';
 import { useResource } from '../src/lib/hooks';
 import { hasNotificationPermission, requestNotificationPermission, syncReminders } from '../src/lib/notifications';
@@ -60,10 +61,13 @@ function ReminderEditor({
   const [message, setMessage] = useState(reminder?.message ?? '');
   const [time, setTime] = useState(reminder?.timeOfDay ?? '21:00');
   const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
+  const [dateKey, setDateKey] = useState<string | null>(reminder?.dateKey ?? null);
+  const [email, setEmail] = useState(reminder?.email ?? false);
   const [busy, setBusy] = useState(false);
   // Save and delete hide the sheet so it slides out; `Sheet` calls `onClose` once it is gone.
   const [open, setOpen] = useState(true);
   const suggested = CHANNELS.find((c) => c.value === channel)!.title;
+  const { colors, surfaces } = useTheme();
 
   const run = async (action: () => Promise<unknown>, prompt: boolean, done: string) => {
     setBusy(true);
@@ -82,7 +86,15 @@ function ReminderEditor({
   };
 
   const save = () => {
-    if (!parseTime(time)) return Alert.alert('Check the time', 'Use 24-hour HH:MM, for example 21:00.');
+    const parsed = parseTime(time);
+    if (!parsed) return Alert.alert('Check the time', 'Use 24-hour HH:MM, for example 21:00.');
+    const now = new Date();
+    // A one-time reminder that moved needs a time still ahead; an unchanged one keeps its state.
+    const rescheduled = reminder?.dateKey !== dateKey || reminder?.timeOfDay !== time;
+    const passed = dateKey === todayKey() && parsed.hour * 60 + parsed.minute <= now.getHours() * 60 + now.getMinutes();
+    if (dateKey !== null && rescheduled && (dateKey < todayKey() || passed)) {
+      return Alert.alert('Pick a later time', 'A one-time reminder needs a time that hasn’t passed yet.');
+    }
     const body = {
       channel,
       title: title.trim() || suggested,
@@ -90,6 +102,9 @@ function ReminderEditor({
       timeOfDay: time,
       daysOfWeek: days,
       enabled: true,
+      // Sent only when used, so a server from before email reminders still accepts the rest.
+      ...(email || reminder?.email !== undefined ? { email } : {}),
+      ...(dateKey !== null || reminder?.dateKey !== undefined ? { dateKey } : {}),
     };
     run(
       () => (reminder ? api.reminders.update(reminder.id, body) : api.reminders.create(body)),
@@ -111,7 +126,29 @@ function ReminderEditor({
       </View>
       <Field label="Title" value={title} onChangeText={setTitle} placeholder={suggested} maxLength={120} />
       <Field label="Message (optional)" value={message} onChangeText={setMessage} maxLength={2000} />
-      <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} />
+      <ScheduleFields
+        time={time}
+        onTimeChange={setTime}
+        days={days}
+        onDaysChange={setDays}
+        once={{ dateKey, onDateKeyChange: setDateKey }}
+      />
+      <Row style={{ gap: SPACE.md }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T variant="strong">Also email me</T>
+          <T variant="caption">Sends the title and message to your account email at this time.</T>
+        </View>
+        <Switch
+          accessibilityLabel="Also email me"
+          value={email}
+          onValueChange={(value) => {
+            haptics.tap();
+            setEmail(value);
+          }}
+          trackColor={{ true: surfaces.primary, false: colors.strong }}
+          thumbColor={email ? colors.onPrimary : '#FFFFFF'}
+        />
+      </Row>
       {reminder ? (
         <Button
           variant="danger"
@@ -138,6 +175,7 @@ export default function Reminders() {
   const { colors, surfaces } = useTheme();
   const [editing, setEditing] = useState<{ reminder?: ServerReminder } | null>(null);
   const [permitted, setPermitted] = useState<boolean | null>(null);
+  const [testing, setTesting] = useState(false);
   const reminders = useResource('reminders', () => api.reminders.list());
   const list = reminders.data?.reminders;
 
@@ -168,6 +206,21 @@ export default function Reminders() {
       await Linking.openSettings();
     }
     checkPermission();
+  };
+
+  const sendTestEmail = async () => {
+    haptics.tap();
+    setTesting(true);
+    try {
+      const { to } = await api.reminders.testEmail();
+      haptics.success();
+      toast(`Test email sent to ${to}`);
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Couldn’t send the test email', errorMessage(error));
+    } finally {
+      setTesting(false);
+    }
   };
 
   const toggle = async (reminder: ServerReminder, enabled: boolean) => {
@@ -211,6 +264,14 @@ export default function Reminders() {
           </View>
         ) : null}
         <ErrorBanner message={reminders.error} onRetry={reminders.reload} />
+        <Row style={{ marginHorizontal: GUTTER, marginTop: 8, marginBottom: 8, gap: SPACE.md }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="strong">Email reminders</T>
+            <T variant="label">Reminders with “Also email me” on arrive in your inbox, even with the app closed.</T>
+          </View>
+          <Button small variant="secondary" label="Send test email" loading={testing} onPress={sendTestEmail} />
+        </Row>
+        <Divider inset={GUTTER} />
         {!list ? (
           reminders.error ? null : (
             <Loading />
@@ -241,7 +302,7 @@ export default function Reminders() {
                     {reminder.title}
                   </T>
                   <T variant="caption">
-                    {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeDays(reminder.daysOfWeek)}`}
+                    {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeSchedule(reminder)}${reminder.email ? ' · Email' : ''}`}
                   </T>
                 </Pressable>
                 <Switch

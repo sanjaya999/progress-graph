@@ -1,12 +1,14 @@
 /**
  * Feature toggles and the weight unit. The cached copy renders first so tabs
  * never flicker; the server copy replaces it, and edits apply optimistically.
+ * The rest timer length stays on the device: the server doesn't store it.
  */
 import type { UserPreferences } from '@progress-graph/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 
+import { DEFAULT_REST_SECONDS, parseRestSeconds } from '../features/gym/workoutClock';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, errorMessage } from './api';
 import { useAuth } from './auth';
@@ -17,6 +19,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   gymEnabled: true,
   nutritionEnabled: true,
   weightUnit: 'kg',
+  documentsEnabled: false,
 };
 
 interface PreferencesValue {
@@ -26,15 +29,28 @@ interface PreferencesValue {
   /** True once the server has answered this session, so `preferences` is live rather than cached. */
   synced: boolean;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
+  /** Rest between sets, in seconds: one of REST_PRESETS. */
+  restSeconds: number;
+  setRestSeconds: (seconds: number) => void;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
+
+/** The device's IANA zone, such as Asia/Kathmandu, or undefined where Intl cannot say. */
+function deviceTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
+  const [restSeconds, setRestState] = useState(DEFAULT_REST_SECONDS);
 
   /** The last value the server (or its cache) confirmed. */
   const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
@@ -66,6 +82,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       confirmed.current = server;
       setSynced(true);
       publish();
+      // Email reminders run in this zone. Servers before them leave the field out and would refuse it.
+      const zone = deviceTimeZone();
+      if ('timeZone' in server && zone && server.timeZone !== zone) {
+        const reported = await api.preferences.update({ timeZone: zone });
+        if (started !== generation.current || pending.current.length > 0) return;
+        confirmed.current = reported.preferences;
+        publish();
+      }
     } catch {
       // Offline, or a server without this endpoint: the cached copy stands.
     }
@@ -103,6 +127,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     };
   }, [status, fetchLatest]);
 
+  useEffect(() => {
+    readJson<unknown>(STORAGE_KEYS.restSeconds).then((raw) => setRestState(parseRestSeconds(raw)));
+  }, []);
+
+  const setRestSeconds = useCallback((seconds: number) => {
+    setRestState(seconds);
+    writeJson(STORAGE_KEYS.restSeconds, seconds);
+  }, []);
+
   const updatePreferences = useCallback(
     (patch: Partial<UserPreferences>) => {
       generation.current++;
@@ -130,8 +163,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preferences, ready, synced, updatePreferences }),
-    [preferences, ready, synced, updatePreferences],
+    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds }),
+    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

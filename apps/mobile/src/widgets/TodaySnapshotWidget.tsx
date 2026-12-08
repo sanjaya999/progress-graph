@@ -1,3 +1,4 @@
+import { PRIORITY_LABEL, priorityOfWeight } from '@progress-graph/core';
 import type { CheckInStatus } from '@progress-graph/core';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
@@ -79,6 +80,7 @@ export function TodaySnapshotWidget({ mode, summary, offline, outdated, height, 
         ) : (
           goals.map((goal) => {
             const mark = statusMark(colors, outdated ? 'pending' : goal.status);
+            const priority = priorityOfWeight(goal.weight);
             return (
               <FlexWidget
                 key={goal.id}
@@ -96,7 +98,10 @@ export function TodaySnapshotWidget({ mode, summary, offline, outdated, height, 
                     style={{ fontSize: 12, color: colors.ink }}
                   />
                 </FlexWidget>
-                <TextWidget text={`W${goal.weight}`} style={{ fontSize: 11, color: colors.ink2, marginLeft: 8 }} />
+                <TextWidget
+                  text={priority === 'medium' ? '' : PRIORITY_LABEL[priority]}
+                  style={{ fontSize: 11, color: colors.ink2, marginLeft: 8 }}
+                />
               </FlexWidget>
             );
           })

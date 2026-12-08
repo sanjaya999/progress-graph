@@ -288,6 +288,12 @@ export interface Reminder {
   daysOfWeek: number[];
   enabled: boolean;
   lastDismissedDate?: string | null;
+  /** Also send this reminder by email. Missing from servers before email reminders. */
+  email?: boolean;
+  /** A one-off reminder's local date (YYYY-MM-DD). `null` or missing repeats on `daysOfWeek`. */
+  dateKey?: string | null;
+  /** When the server last emailed this reminder. */
+  lastEmailedAt?: string | null;
   createdAt?: string;
 }
 
@@ -325,6 +331,10 @@ export interface UserPreferences {
   weightUnit: WeightUnit;
   /** `null` when none is set; absent from servers that predate schedule sync. */
   workoutSchedule?: WeeklyWorkoutSchedule | null;
+  /** IANA zone the user's reminders run in, such as Asia/Kathmandu. `null` until a client reports one. */
+  timeZone?: string | null;
+  /** Documents (PDF, Word, Excel and PowerPoint files in folders). Off unless the user turns it on; absent from older servers. */
+  documentsEnabled?: boolean;
 }
 
 export interface ExerciseDefinition {
@@ -357,6 +367,8 @@ export interface WorkoutSession {
   dateKey: string;
   durationMin?: number | null;
   notes?: string | null;
+  /** The variation it was trained as; null for none, absent from servers that predate variations. */
+  variationId?: string | null;
   createdAt?: string;
 }
 
@@ -367,10 +379,14 @@ export interface WorkoutSessionWithSets extends WorkoutSession {
 /** A set tagged with the date of the session that contains it. */
 export interface DatedWorkoutSet extends WorkoutSet {
   dateKey: string;
+  /** The session's variation, when the session carries one. */
+  variationId?: string | null;
 }
 
 export interface ExerciseProgressPoint {
   dateKey: string;
+  /** The variation of the session holding the day's best set; absent when sessions carry none. */
+  variationId?: string | null;
   topWeightKg: number;
   estimated1RMKg: number;
   totalVolumeKg: number;
@@ -411,4 +427,61 @@ export interface PreviousExerciseSets {
   dateKey: string;
   sessionId?: string;
   sets: Array<{ weightKg: number; reps: number }>;
+}
+
+/** Longest name a workout variation can carry, such as "Pull A". */
+export const MAX_VARIATION_NAME = 40;
+/** Most machines one variation can list. */
+export const MAX_VARIATION_EXERCISES = 30;
+
+/** One machine of a variation, with how many rows the logger opens for it. */
+export interface VariationExercise {
+  exerciseId: string;
+  exerciseName: string;
+  muscleGroup: MuscleGroup;
+  equipment: EquipmentType;
+  /** Working sets. */
+  sets: number;
+  warmupSets: number;
+}
+
+/**
+ * One way to train a split, such as "Pull A" and "Pull B" for Pull. `split` is
+ * the schedule label as typed; splits match ignoring case and spacing.
+ */
+export interface WorkoutVariation {
+  id: string;
+  split: string;
+  name: string;
+  exercises: VariationExercise[];
+  /** At most one per split. */
+  isDefault: boolean;
+  position: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface VariationVolumePoint {
+  dateKey: string;
+  volumeKg: number;
+}
+
+/** How one variation of a split has gone. Volume is comparable across variations; raw weight is not. */
+export interface VariationStats {
+  /** Null for sessions titled like the split without a variation. */
+  variationId: string | null;
+  name: string | null;
+  /** Training days: sessions of the variation on one date count once. */
+  sessionCount: number;
+  lastDateKey: string | null;
+  averageVolumeKg: number;
+  /** Latest day against the first, in percent; null until there are two days or when the first had no volume. */
+  changePercent: number | null;
+  /** Oldest first. */
+  series: VariationVolumePoint[];
+}
+
+export interface VariationComparison {
+  split: string;
+  variations: VariationStats[];
 }

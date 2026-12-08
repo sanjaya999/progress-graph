@@ -153,8 +153,11 @@ export function planReminders({
 
     for (let offset = 0; offset < days; offset++) {
       const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, time.hour, time.minute);
-      if (date <= now || (weekdays.length > 0 && !weekdays.includes(date.getDay()))) continue;
+      if (date <= now) continue;
       const dateKey = dateKeyOf(date);
+      // A one-off fires on its date only; a later one is scheduled once it enters the window.
+      const occurs = reminder.dateKey ? dateKey === reminder.dateKey : weekdays.length === 0 || weekdays.includes(date.getDay());
+      if (!occurs) continue;
       const content = contentFor(reminder, dateKey, goals);
       if (!content) continue;
       planned.push({

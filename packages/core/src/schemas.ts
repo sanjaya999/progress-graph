@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { getIsoWeekKey } from './periods';
-import { EQUIPMENT_TYPES, MAX_WORKOUT_SPLIT_LABEL, MUSCLE_GROUPS } from './types';
+import { isTimeZone } from './reminders';
+import {
+  EQUIPMENT_TYPES, MAX_VARIATION_EXERCISES, MAX_VARIATION_NAME, MAX_WORKOUT_SPLIT_LABEL, MUSCLE_GROUPS,
+} from './types';
 import type { WorkoutScheduleDay } from './types';
 
 const dateKeySchema = z.iso.date();
@@ -170,6 +173,9 @@ export const createReminderSchema = z.strictObject({
   timeOfDay: timeOfDaySchema,
   daysOfWeek: daysOfWeekSchema.default([]),
   enabled: z.boolean().default(true),
+  email: z.boolean().default(false),
+  /** Set for a one-off reminder on that local date; omitted or `null` repeats on `daysOfWeek`. */
+  dateKey: dateKeySchema.nullable().optional(),
 });
 
 export const updateReminderSchema = z.strictObject({
@@ -181,6 +187,8 @@ export const updateReminderSchema = z.strictObject({
   daysOfWeek: daysOfWeekSchema.optional(),
   enabled: z.boolean().optional(),
   lastDismissedDate: dateKeySchema.nullable().optional(),
+  email: z.boolean().optional(),
+  dateKey: dateKeySchema.nullable().optional(),
 }).refine((r) => Object.values(r).some((v) => v !== undefined), {
   message: 'Provide at least one reminder field to update',
 });
@@ -207,6 +215,8 @@ export const updatePreferencesSchema = z.strictObject({
   nutritionEnabled: z.boolean().optional(),
   weightUnit: weightUnitSchema.optional(),
   workoutSchedule: workoutScheduleSchema.nullable().optional(),
+  timeZone: z.string().refine(isTimeZone, 'Time zone must be an IANA zone such as Asia/Kathmandu').optional(),
+  documentsEnabled: z.boolean().optional(),
 }).refine((prefs) => Object.values(prefs).some((value) => value !== undefined), {
   message: 'Provide at least one preference to update',
 });
@@ -264,6 +274,8 @@ export const createWorkoutSessionSchema = z.strictObject({
   dateKey: dateKeySchema,
   durationMin: durationMinSchema.nullable().optional(),
   notes: noteSchema.nullable().optional(),
+  /** Omitted by apps that predate variations. */
+  variationId: z.uuid().nullable().optional(),
   sets: z.array(createWorkoutSetSchema).max(200).default([]),
 });
 
@@ -272,8 +284,61 @@ export const updateWorkoutSessionSchema = z.strictObject({
   dateKey: dateKeySchema.optional(),
   durationMin: durationMinSchema.nullable().optional(),
   notes: noteSchema.nullable().optional(),
+  variationId: z.uuid().nullable().optional(),
+  /** Replaces every set of the workout, as when a saved workout is reopened and finished again. */
+  sets: z.array(createWorkoutSetSchema).max(200).optional(),
 }).refine((session) => Object.values(session).some((value) => value !== undefined), {
   message: 'Provide at least one workout field to update',
+});
+
+const splitLabelSchema = z.string().trim().min(1).max(MAX_WORKOUT_SPLIT_LABEL);
+const variationNameSchema = z.string().trim().min(1).max(MAX_VARIATION_NAME);
+
+export const variationExerciseSchema = z.strictObject({
+  exerciseId: idSchema,
+  exerciseName: nameSchema,
+  muscleGroup: muscleGroupSchema,
+  equipment: equipmentTypeSchema,
+  sets: z.int().min(1).max(20),
+  warmupSets: z.int().min(0).max(10).default(0),
+});
+
+/** Each machine once, in the order the logger lists them. */
+const variationExercisesSchema = z.array(variationExerciseSchema).max(MAX_VARIATION_EXERCISES).refine(
+  (exercises) => new Set(exercises.map((exercise) => exercise.exerciseId)).size === exercises.length,
+  { message: 'List each machine once' },
+);
+
+export const createWorkoutVariationSchema = z.strictObject({
+  split: splitLabelSchema,
+  name: variationNameSchema,
+  exercises: variationExercisesSchema.default([]),
+  /** The first variation of a split becomes its default either way. */
+  isDefault: z.boolean().optional(),
+});
+
+export const updateWorkoutVariationSchema = z.strictObject({
+  name: variationNameSchema.optional(),
+  exercises: variationExercisesSchema.optional(),
+  /** True makes it the split's default and clears the others; false leaves the split without one. */
+  isDefault: z.boolean().optional(),
+}).refine((variation) => Object.values(variation).some((value) => value !== undefined), {
+  message: 'Provide at least one variation field to update',
+});
+
+/** The full order of one split's variations, first to last. */
+export const reorderWorkoutVariationsSchema = z.strictObject({
+  ids: z.array(z.uuid()).min(1).max(100).refine((ids) => new Set(ids).size === ids.length, {
+    message: 'List each variation once',
+  }),
+});
+
+export const variationListQuerySchema = z.strictObject({
+  split: splitLabelSchema.optional(),
+});
+
+export const variationComparisonQuerySchema = z.strictObject({
+  split: splitLabelSchema,
 });
 
 export const workoutListQuerySchema = z.strictObject({
