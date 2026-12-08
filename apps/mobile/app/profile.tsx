@@ -24,12 +24,11 @@ import { AppUpdateSection } from '../src/features/AppUpdate';
 import { ServerUrlForm } from '../src/features/ServerUrlForm';
 import { api } from '../src/lib/api';
 import { useAuth } from '../src/lib/auth';
-import { haptics, toast } from '../src/lib/haptics';
+import { haptics } from '../src/lib/haptics';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
 import { RADIUS } from '../src/lib/tokens';
-import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const UNITS = [
   { value: 'kg', label: 'kg' },
@@ -45,11 +44,6 @@ export default function Profile() {
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
   if (status !== 'signedIn') return <Redirect href="/login" />;
-
-  const refresh = async () => {
-    const count = await refreshWidgets();
-    toast(count ? `Refreshed ${count} ${count === 1 ? 'widget' : 'widgets'}` : 'No widgets on your home screen yet');
-  };
 
   const moduleSwitch = (label: string, value: boolean, onChange: (value: boolean) => void) => (
     <Switch
@@ -214,9 +208,9 @@ export default function Profile() {
           <Divider inset={GUTTER} />
           <ListRow
             icon={LayoutGrid}
-            title="Refresh Widgets"
-            detail="Add them by long-pressing your home screen, then Widgets"
-            onPress={refresh}
+            title="Home Screen Widgets"
+            detail="Theme, background and refresh for each widget"
+            onPress={() => router.push('/widgets')}
           />
         </>
       ) : null}

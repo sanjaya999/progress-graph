@@ -169,42 +169,60 @@ function widgetPreview(name, draw, width = 640, height = 300) {
   canvas.save(name);
 }
 
+const INK = '#222222';
+const INK2 = '#717171';
+const TRACK = '#F2F2F2';
+const DONE = '#008A05';
+const SEMI = '#D97706';
+
+/**
+ * A 2×2 tile as src/widgets/kit.tsx lays it out: a label on top, then a big
+ * number with its unit, one supporting line and an optional bar.
+ */
+function tilePreview(name, { label = 110, dot, hero, heroColor = INK, unit = 0, support, supportColor = INK2, progress }) {
+  widgetPreview(name, (canvas) => {
+    const x = 36;
+    if (dot) canvas.circle(x + 8, 49, 8, dot);
+    canvas.roundRect(dot ? x + 26 : x, 40, label, 18, 9, INK2);
+    const shift = progress ? 0 : 32;
+    canvas.roundRect(x, 150 + shift, hero, 64, 14, heroColor);
+    if (unit) canvas.roundRect(x + hero + 12, 190 + shift, unit, 22, 11, INK2);
+    canvas.roundRect(x, 228 + shift, support, 16, 8, supportColor);
+    if (progress) {
+      canvas.roundRect(x, 262, 228, 12, 6, TRACK);
+      canvas.roundRect(x, 262, Math.max(12, Math.round(228 * progress.fill)), 12, 6, progress.color);
+    }
+  }, 300, 300);
+}
+
+tilePreview('widget-streak-preview.png', { label: 90, hero: 76, unit: 64, support: 150, supportColor: DONE });
+tilePreview('widget-momentum-small-preview.png', { label: 130, hero: 150, support: 170, supportColor: DONE });
+tilePreview('widget-goals-preview.png', { label: 80, hero: 44, unit: 110, support: 120, supportColor: SEMI, progress: { fill: 0.6, color: INK } });
+tilePreview('widget-calories-preview.png', { label: 110, hero: 130, unit: 84, support: 170, progress: { fill: 0.45, color: INK } });
+tilePreview('widget-protein-preview.png', { label: 100, hero: 84, unit: 24, support: 150, progress: { fill: 0.7, color: INK } });
+tilePreview('widget-water-preview.png', { label: 80, hero: 130, unit: 40, support: 140, progress: { fill: 0.55, color: INK } });
+tilePreview('widget-weight-preview.png', { label: 100, hero: 120, unit: 40, support: 170 });
+tilePreview('widget-collection-preview.png', { label: 120, dot: '#3B82F6', hero: 104, unit: 64, support: 180, supportColor: DONE, progress: { fill: 0.82, color: DONE } });
+tilePreview('widget-gym-preview.png', { label: 120, hero: 120, support: 150 });
+
 widgetPreview('widget-momentum-preview.png', (canvas) => {
-  canvas.roundRect(40, 44, 150, 18, 9, '#717171');
-  canvas.roundRect(40, 90, 210, 74, 14, '#222222');
-  canvas.roundRect(40, 196, 180, 44, 22, '#E6F3E6');
-  canvas.roundRect(64, 211, 130, 14, 7, '#008A05');
+  canvas.roundRect(40, 40, 150, 18, 9, INK2);
+  canvas.roundRect(40, 150, 200, 72, 14, INK);
+  canvas.roundRect(40, 240, 190, 16, 8, DONE);
   [70, 96, 58, 120, 104, 140, 168].forEach((height, i) => {
-    canvas.roundRect(330 + i * 39, 240 - height, 26, height, 8, height > 90 ? '#008A05' : '#D97706');
+    canvas.roundRect(340 + i * 38, 236 - height, 24, height, 8, height > 90 ? DONE : SEMI);
+    canvas.roundRect(344 + i * 38, 248, 16, 12, 6, INK2);
   });
 });
 
 widgetPreview('widget-today-preview.png', (canvas) => {
-  canvas.roundRect(40, 36, 200, 20, 10, '#222222');
-  ['#008A05', '#D97706', '#DDDDDD'].forEach((color, i) => {
-    canvas.circle(56, 98 + i * 46, 15, color);
-    canvas.roundRect(90, 90 + i * 46, 300 - i * 50, 16, 8, '#222222');
-    canvas.roundRect(550, 90 + i * 46, 50, 16, 8, '#717171');
+  canvas.roundRect(40, 40, 220, 18, 9, INK2);
+  [DONE, SEMI, '#DDDDDD'].forEach((color, i) => {
+    canvas.circle(52, 100 + i * 44, 12, color);
+    canvas.roundRect(80, 92 + i * 44, 300 - i * 50, 16, 8, INK);
+    if (i === 0) canvas.roundRect(550, 92, 50, 16, 8, INK2);
   });
-  canvas.roundRect(40, 224, 560, 2, 1, '#EBEBEB');
-  canvas.roundRect(40, 250, 170, 20, 10, '#222222');
-  canvas.roundRect(440, 252, 160, 16, 8, '#717171');
-});
-
-widgetPreview('widget-streak-preview.png', (canvas) => {
-  canvas.roundRect(36, 40, 120, 18, 9, '#717171');
-  canvas.roundRect(36, 86, 110, 84, 14, '#222222');
-  canvas.roundRect(158, 140, 70, 22, 11, '#717171');
-  canvas.roundRect(36, 214, 150, 16, 8, '#008A05');
-  canvas.roundRect(36, 246, 120, 14, 7, '#717171');
-}, 300, 300);
-
-widgetPreview('widget-water-preview.png', (canvas) => {
-  canvas.roundRect(40, 40, 140, 18, 9, '#717171');
-  canvas.roundRect(530, 40, 70, 18, 9, '#222222');
-  canvas.roundRect(40, 86, 300, 56, 14, '#222222');
-  canvas.roundRect(40, 172, 560, 14, 7, '#F2F2F2');
-  canvas.roundRect(40, 172, 340, 14, 7, '#222222');
-  canvas.roundRect(40, 236, 200, 18, 9, '#222222');
-  canvas.roundRect(420, 236, 180, 18, 9, '#717171');
+  canvas.roundRect(40, 226, 560, 2, 1, '#EBEBEB');
+  canvas.roundRect(40, 248, 170, 18, 9, INK);
+  canvas.roundRect(450, 248, 150, 18, 9, INK2);
 });
