@@ -14,6 +14,7 @@ import type { AuthField, AuthMode, AuthProblem } from '../lib/authErrors';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
 import { CONTROL, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
+import { OfflineStartSheet } from './offline/OfflineStartSheet';
 import { ServerUrlForm } from './ServerUrlForm';
 
 const COPY: Record<AuthMode, { title: string; subtitle: string; submit: string; switchPrompt: string; switchAction: string }> = {
@@ -206,6 +207,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [busy, setBusy] = useState<'email' | 'google' | null>(null);
   const [problem, setProblem] = useState<AuthProblem | null>(null);
   const [showServer, setShowServer] = useState(false);
+  const [offlineOpen, setOfflineOpen] = useState(false);
   // State updates land a frame late, so a quick double tap would otherwise send twice.
   const inFlight = useRef(false);
   const emailRef = useRef<TextInput>(null);
@@ -389,6 +391,16 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               disabled={busy === 'google'}
               style={{ height: CONTROL.buttonTall, marginTop: SPACE.xxl }}
             />
+            <Button
+              variant="ghost"
+              label="Continue offline"
+              onPress={() => {
+                haptics.tap();
+                setOfflineOpen(true);
+              }}
+              disabled={busy !== null}
+              style={{ height: CONTROL.buttonTall, marginTop: SPACE.sm }}
+            />
 
             <View style={{ flexGrow: 1, minHeight: SPACE.xxl * 2 }} />
 
@@ -434,6 +446,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <OfflineStartSheet visible={offlineOpen} onClose={() => setOfflineOpen(false)} />
     </View>
   );
 }

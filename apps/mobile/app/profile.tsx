@@ -21,9 +21,11 @@ import { Alert, Platform, Switch, View } from 'react-native';
 import { ModalScreen } from '../src/components/ModalScreen';
 import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T } from '../src/components/ui';
 import { AppUpdateSection } from '../src/features/AppUpdate';
+import { OfflineDataSection } from '../src/features/offline/OfflineDataSection';
+import { OnlineImportRows } from '../src/features/offline/OnlineImport';
 import { ServerUrlForm } from '../src/features/ServerUrlForm';
 import { api } from '../src/lib/api';
-import { useAuth } from '../src/lib/auth';
+import { inSession, useAuth } from '../src/lib/auth';
 import { haptics } from '../src/lib/haptics';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
@@ -36,14 +38,17 @@ const UNITS = [
 ] as const;
 
 export default function Profile() {
-  const { status, user, logout } = useAuth();
+  const auth = useAuth();
+  const { account, logout } = auth;
   const { colors, surfaces, mode, setMode, materialYou, setMaterialYou } = useTheme();
   const today = useToday();
   const { preferences, updatePreferences } = usePreferences();
   const [showServer, setShowServer] = useState(false);
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
-  if (status !== 'signedIn') return <Redirect href="/login" />;
+  if (!inSession(auth.status)) return <Redirect href="/login" />;
+  // Offline mode has no server: no assistant, Documents, server address or account to sign out of.
+  const offline = auth.status === 'offline' ? auth.profile : null;
 
   const moduleSwitch = (label: string, value: boolean, onChange: (value: boolean) => void) => (
     <Switch
@@ -65,13 +70,13 @@ export default function Profile() {
     >
       <View style={{ paddingHorizontal: GUTTER, paddingTop: GUTTER, paddingBottom: 20, gap: 24 }}>
         <Row style={{ gap: 16 }}>
-          <Avatar name={user?.name} uri={user?.avatarUrl} size={72} />
+          <Avatar name={account?.name} uri={account?.avatarUrl} size={72} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <T variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-              {user?.name ?? 'Your account'}
+              {account?.name ?? 'Your account'}
             </T>
             <T variant="label" numberOfLines={1}>
-              {user?.email ?? ''}
+              {auth.status === 'signedIn' ? (auth.user?.email ?? '') : 'Offline · on this phone only'}
             </T>
           </View>
         </Row>
@@ -97,6 +102,12 @@ export default function Profile() {
         </Row>
       </View>
 
+      {offline ? (
+        <>
+          <Divider />
+          <OfflineDataSection profile={offline} />
+        </>
+      ) : null}
       <Divider />
       <Section title="Modules & Units">
         <ListRow
@@ -132,23 +143,27 @@ export default function Profile() {
       </Section>
       <Divider />
 
-      <Section title="Miscellaneous">
-        <ListRow
-          icon={FileText}
-          title="Documents"
-          detail="PDF, Word, Excel, PowerPoint and EPUB files in folders"
-          right={moduleSwitch('Documents', preferences.documentsEnabled === true, (documentsEnabled) =>
-            updatePreferences({ documentsEnabled }),
-          )}
-        />
-        {preferences.documentsEnabled ? (
-          <>
-            <Divider inset={GUTTER} />
-            <ListRow icon={FolderOpen} title="Open Documents" onPress={() => router.push('/documents')} />
-          </>
-        ) : null}
-      </Section>
-      <Divider />
+      {offline ? null : (
+        <>
+          <Section title="Miscellaneous">
+            <ListRow
+              icon={FileText}
+              title="Documents"
+              detail="PDF, Word, Excel, PowerPoint and EPUB files in folders"
+              right={moduleSwitch('Documents', preferences.documentsEnabled === true, (documentsEnabled) =>
+                updatePreferences({ documentsEnabled }),
+              )}
+            />
+            {preferences.documentsEnabled ? (
+              <>
+                <Divider inset={GUTTER} />
+                <ListRow icon={FolderOpen} title="Open Documents" onPress={() => router.push('/documents')} />
+              </>
+            ) : null}
+          </Section>
+          <Divider />
+        </>
+      )}
 
       <ListRow
         icon={Moon}
@@ -187,22 +202,26 @@ export default function Profile() {
       ) : null}
       <Divider inset={GUTTER} />
       <ListRow icon={Bell} title="Reminders" detail="Notifications on this phone" onPress={() => router.push('/reminders')} />
-      <Divider inset={GUTTER} />
-      <ListRow icon={MessageCircle} title="Chat with assistant" onPress={() => router.push('/assistant')} />
-      <Divider inset={GUTTER} />
-      <ListRow
-        icon={SlidersHorizontal}
-        title="AI assistant settings"
-        detail="Your model, key and prompt cache"
-        onPress={() => router.push('/assistant-settings')}
-      />
-      <Divider inset={GUTTER} />
-      <ListRow icon={Server} title="Server URL" onPress={() => setShowServer((value) => !value)} />
-      {showServer ? (
-        <View style={{ paddingHorizontal: GUTTER, paddingBottom: 16 }}>
-          <ServerUrlForm />
-        </View>
-      ) : null}
+      {offline ? null : (
+        <>
+          <Divider inset={GUTTER} />
+          <ListRow icon={MessageCircle} title="Chat with assistant" onPress={() => router.push('/assistant')} />
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={SlidersHorizontal}
+            title="AI assistant settings"
+            detail="Your model, key and prompt cache"
+            onPress={() => router.push('/assistant-settings')}
+          />
+          <Divider inset={GUTTER} />
+          <ListRow icon={Server} title="Server URL" onPress={() => setShowServer((value) => !value)} />
+          {showServer ? (
+            <View style={{ paddingHorizontal: GUTTER, paddingBottom: 16 }}>
+              <ServerUrlForm />
+            </View>
+          ) : null}
+        </>
+      )}
       {Platform.OS === 'android' ? (
         <>
           <Divider inset={GUTTER} />
@@ -216,17 +235,23 @@ export default function Profile() {
       ) : null}
       <Divider inset={GUTTER} />
       <AppUpdateSection />
-      <Divider inset={GUTTER} />
-      <ListRow
-        icon={LogOut}
-        title="Sign Out"
-        onPress={() =>
-          Alert.alert('Sign out?', 'Reminders on this phone stop until you sign in again.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
-          ])
-        }
-      />
+      {offline ? null : (
+        <>
+          <Divider inset={GUTTER} />
+          <OnlineImportRows />
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={LogOut}
+            title="Sign Out"
+            onPress={() =>
+              Alert.alert('Sign out?', 'Reminders on this phone stop until you sign in again.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
+              ])
+            }
+          />
+        </>
+      )}
     </ModalScreen>
   );
 }

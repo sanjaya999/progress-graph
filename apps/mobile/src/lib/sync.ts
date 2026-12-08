@@ -24,12 +24,12 @@ export function subscribeInvalidation(listener: (ops: readonly OutboxOp[]) => vo
   return () => invalidationListeners.delete(listener);
 }
 
-const replacedListeners = new Set<() => void>();
+const reloadAllListeners = new Set<() => void>();
 
-/** Called when all of the account's data was replaced at once, so every resource reloads. */
-export function subscribeDataReplaced(listener: () => void): () => void {
-  replacedListeners.add(listener);
-  return () => replacedListeners.delete(listener);
+/** Called when an import changed the account's data wholesale, so every resource reloads. */
+export function subscribeReloadAll(listener: () => void): () => void {
+  reloadAllListeners.add(listener);
+  return () => reloadAllListeners.delete(listener);
 }
 
 export const outbox = createOutbox({
@@ -123,14 +123,14 @@ export async function detachSession(): Promise<void> {
 }
 
 /**
- * After an import replaced every record: drops the cached reads, reloads the
- * screens, redraws the widgets and reschedules reminders from the new data.
+ * After an import changed records wholesale: drops the cached reads, reloads
+ * the screens, redraws the widgets and reschedules reminders from the new data.
  */
-export async function dataReplaced(): Promise<void> {
+export async function reloadAllData(): Promise<void> {
   const current = scope;
   await readCache.setScope(null);
   await readCache.setScope(current);
-  replacedListeners.forEach((listener) => listener());
+  reloadAllListeners.forEach((listener) => listener());
   await refreshWidgets();
   await syncReminders().catch(() => {});
 }
