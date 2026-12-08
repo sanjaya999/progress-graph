@@ -6,9 +6,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 ### Added
 - Upload and open EPUB books in Documents on Android and iOS.
+- `apps/mobile/modules/wallpaper-colors`, a local Expo module (Kotlin) that reads the home screen wallpaper's main colors from `WallpaperManager` (Android 8.1+, no permission). It is native, so `runtimeVersion` is now `1.1.13`: OTA updates with it reach only APKs built from this change.
 
 ### Changed
 - **A cleaner Gym tab (Android & iOS)**: Today's card shows only the exercises saved for today's split, each collapsed until you tap it to open its sets. Variation chips show only when the split has two or more variations. A split with no exercises yet shows one prompt, **Add Pull exercises**, that opens its editor. **Add machine**, **Edit** (reorder and delete arrows), **Sets, warm-ups and variations** and **Use last session's machines** are gone from the card. Exercises are added and edited from **Schedule**: each day's **Add exercises** / **Edit exercises** opens that split's list, and **Save exercises** goes straight back to the schedule, with unsaved day names kept and the saved exercises counted on that day. The schedule and the exercise list never stack one sheet on another, and no **Machines by split** list opens on Back or Save. **Recent workouts** is one row under **Log Workout** showing the latest workout; tapping it opens the list in a sheet, and a workout opens in place of the list, returning to it when closed.
+
+### Fixed
+- **Material You follows your wallpaper (Android, Experimental)**: With **Profile → Material You** on, the app's colors now come from the wallpaper itself, so HyperOS and MIUI phones, whose system accent stays on the default blue, get the wallpaper's hue too. The app builds a Material 3 palette from the wallpaper's main color (or its first colorful one), with text and buttons at 4.5:1 contrast or more, and paints every view, button, icon, chart and the tab indicator with it. Change the wallpaper and come back to the app, and the colors follow without a restart. A gray, black or white wallpaper gives a gray theme. Without a wallpaper color (some live wallpapers, or an APK from before this change) it keeps the system colors as before.
 
 ### Removed
 - Filling a split from last session's workouts (**Start a split brings back the whole day** in 1.4.0), along with `templateForSplit` and `findLastWorkoutForSplit`. A split's exercises now come from its saved list in **Schedule**.

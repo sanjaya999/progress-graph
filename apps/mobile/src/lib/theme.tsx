@@ -2,12 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SystemUI from 'expo-system-ui';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Appearance, Platform, PlatformColor } from 'react-native';
+import { AppState, Appearance, Platform, PlatformColor } from 'react-native';
 import type { ColorValue } from 'react-native';
 
+import { WallpaperColors } from '../../modules/wallpaper-colors';
 import { refreshWidgets } from '../widgets/refreshWidgets';
-import { colorSource, themeTokens } from './palette';
-import type { Palette, Paint, SurfaceRole, ThemeMode } from './palette';
+import { colorSource, seedFrom, themeTokens } from './palette';
+import type { HexColor, Palette, Paint, SurfaceRole, ThemeMode } from './palette';
 import { STORAGE_KEYS } from './storage';
 
 interface ThemeValue {
@@ -16,8 +17,8 @@ interface ThemeValue {
   colors: Palette;
   /**
    * Backgrounds for plain React Native views. With Material You on Android 12+
-   * they are live wallpaper colors, which SVG cannot paint, so never pass them
-   * to an icon or chart.
+   * and no wallpaper seed they are system colors, which SVG cannot paint, so
+   * never pass them to an icon or chart.
    */
   surfaces: Record<SurfaceRole, ColorValue>;
   setMode: (mode: ThemeMode) => void;
@@ -36,9 +37,15 @@ function paint(value: Paint): ColorValue {
   return value.startsWith('@android:') ? PlatformColor(value) : value;
 }
 
+function readSeed(): HexColor | null {
+  const swatches = WallpaperColors.getColors();
+  return swatches ? seedFrom([swatches.primary, swatches.secondary, swatches.tertiary]) : null;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode | null>(null);
   const [materialYou, setMaterialYouState] = useState(false);
+  const [seed, setSeed] = useState<HexColor | null>(null);
 
   useEffect(() => {
     AsyncStorage.multiGet([STORAGE_KEYS.theme, STORAGE_KEYS.materialYou])
@@ -47,10 +54,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const stored = new Map(entries);
         const initial: ThemeMode = stored.get(STORAGE_KEYS.theme) === 'dark' ? 'dark' : 'light';
         Appearance.setColorScheme(initial);
-        setMaterialYouState(stored.get(STORAGE_KEYS.materialYou) === 'true');
+        const materialYouOn = stored.get(STORAGE_KEYS.materialYou) === 'true';
+        // Seeded in the same render as the first frame, so it never flashes the fallback palette.
+        if (materialYouOn && Platform.OS === 'android') setSeed(readSeed());
+        setMaterialYouState(materialYouOn);
         setModeState(initial);
       });
   }, []);
+
+  // The wallpaper may change while the app is in the background, so read it again on return.
+  useEffect(() => {
+    if (!materialYou || Platform.OS !== 'android') return;
+    setSeed(readSeed());
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setSeed(readSeed());
+    });
+    return () => subscription.remove();
+  }, [materialYou]);
 
   const setMode = useCallback((next: ThemeMode) => {
     Appearance.setColorScheme(next);
@@ -68,7 +88,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ThemeValue | null>(() => {
     if (!mode) return null;
     const source = colorSource(materialYou, SOURCE_PLATFORM.os, SOURCE_PLATFORM.apiLevel);
-    const { colors, surfaces } = themeTokens(mode, source);
+    const { colors, surfaces } = themeTokens(mode, source, seed);
     return {
       mode,
       setMode,
@@ -80,7 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         Object.entries(surfaces).map(([role, value]) => [role, paint(value)]),
       ) as Record<SurfaceRole, ColorValue>,
     };
-  }, [mode, setMode, materialYou, setMaterialYou]);
+  }, [mode, setMode, materialYou, setMaterialYou, seed]);
 
   const canvas = value?.colors.canvas;
   useEffect(() => {
