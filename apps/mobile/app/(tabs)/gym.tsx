@@ -1,7 +1,7 @@
 import { displayWeight } from '@progress-graph/core';
 import type { MuscleDistributionPoint, PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, Plus } from 'lucide-react-native';
+import { ChevronRight, History, Plus } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -13,12 +13,14 @@ import {
   Divider,
   EmptyState,
   ErrorBanner,
+  ListRow,
   Loading,
   PillRow,
   ProgressBar,
   Row,
   Section,
   Segmented,
+  Sheet,
   T,
 } from '../../src/components/ui';
 import { Progression } from '../../src/features/gym/Progression';
@@ -118,6 +120,43 @@ const WorkoutRow = memo(function WorkoutRow({
   );
 });
 
+function recentDetail(recent: readonly ServerWorkout[] | undefined, failed: boolean): string {
+  if (!recent) return failed ? 'Couldn’t load' : 'Loading…';
+  const [latest] = recent;
+  if (!latest) return 'No workouts yet';
+  return `Last: ${latest.title.trim() || 'Workout'} · ${longDate(latest.dateKey)}`;
+}
+
+function RecentWorkoutsSheet({
+  recent,
+  unit,
+  onOpen,
+  onLog,
+  onClose,
+}: {
+  recent: readonly ServerWorkout[] | undefined;
+  unit: WeightUnit;
+  onOpen: (workout: ServerWorkout) => void;
+  onLog: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet visible full title="Recent workouts" onClose={onClose}>
+      {!recent ? (
+        <Loading />
+      ) : recent.length === 0 ? (
+        <EmptyState text="No workouts yet." action={<Button small label="Log your first" onPress={onLog} />} />
+      ) : (
+        <View style={{ marginHorizontal: -GUTTER, marginTop: -GUTTER }}>
+          {recent.map((workout) => (
+            <WorkoutRow key={workout.id} workout={workout} unit={unit} onOpen={onOpen} />
+          ))}
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
 export default function GymTab() {
   const { preferences } = usePreferences();
   // Reachable by a deep link even while switched off.
@@ -132,6 +171,7 @@ function Gym() {
   const [range, setRange] = useState<GymRange>('90d');
   /** Open while logging a workout outside today's plan, or another day's. */
   const [logging, setLogging] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [open, setOpen] = useState<ServerWorkout | null>(null);
   const [weekIndex, setWeekIndex] = useState<number | null>(null);
   // Stable, so a scrub never redraws the memoized bars.
@@ -226,6 +266,12 @@ function Gym() {
           </View>
           <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging(true)} />
         </Row>
+        <ListRow
+          icon={History}
+          title="Recent workouts"
+          detail={recentDetail(recent, Boolean(workouts.error))}
+          onPress={() => setHistoryOpen(true)}
+        />
 
         <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
           <Kpi label="Workouts" value={summary ? String(summary.totalWorkouts) : '—'} />
@@ -295,22 +341,6 @@ function Gym() {
             </Section>
           </>
         )}
-
-        <Divider />
-        <Section title="Recent workouts">
-          {!recent ? (
-            workouts.error ? null : (
-              <Loading />
-            )
-          ) : recent.length === 0 ? (
-            <EmptyState
-              text="No workouts yet."
-              action={<Button small label="Log your first" onPress={() => setLogging(true)} />}
-            />
-          ) : (
-            recent.map((workout) => <WorkoutRow key={workout.id} workout={workout} unit={unit} onOpen={setOpen} />)
-          )}
-        </Section>
       </Screen>
 
       {logging ? (
@@ -321,6 +351,18 @@ function Gym() {
           workouts={recent ?? []}
           onClose={() => setLogging(false)}
           onSaved={(workout) => workoutSaved(workout.id, workout)}
+        />
+      ) : null}
+      {historyOpen ? (
+        <RecentWorkoutsSheet
+          recent={recent}
+          unit={unit}
+          onOpen={setOpen}
+          onLog={() => {
+            setHistoryOpen(false);
+            setLogging(true);
+          }}
+          onClose={() => setHistoryOpen(false)}
         />
       ) : null}
       {open ? <WorkoutSheet workout={open} unit={unit} onClose={() => setOpen(null)} onChanged={changed} /> : null}

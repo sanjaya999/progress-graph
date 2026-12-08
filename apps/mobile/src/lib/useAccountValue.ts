@@ -1,5 +1,5 @@
 /**
- * A small value kept on the device for the signed-in account only. Each
+ * A small value kept on the device for the current account only (the offline profile counts as one). Each
  * account gets its own key, so switching accounts never shows another's value
  * and signing back in finds it again.
  */
@@ -13,8 +13,8 @@ export function useAccountValue<T>(
   baseKey: string,
   parse: (raw: unknown) => T | null,
 ): [T | null | undefined, (value: T | null) => void] {
-  const { user } = useAuth();
-  const key = user ? `${baseKey}:${user.id}` : null;
+  const { account } = useAuth();
+  const key = account ? `${baseKey}:${account.id}` : null;
   const [state, setState] = useState<{ key: string | null; value: T | null | undefined }>({ key, value: undefined });
 
   useEffect(() => {

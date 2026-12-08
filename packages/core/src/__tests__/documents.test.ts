@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  childFolders, createDocFolderSchema, createDocumentUploadSchema, DOCUMENT_ACCEPT, DOCUMENT_MIME, documentKind, folderPath,
+  childFolders, createDocFolderSchema, createDocumentUploadSchema, DOCUMENT_ACCEPT, DOCUMENT_ASK_HISTORY_MAX, DOCUMENT_MIME, documentAskHistory,
+  documentAskSchema, documentKind, folderPath,
   formatBytes, isWithinFolder, kindForFilename, MAX_DOCUMENT_BYTES, updatePreferencesSchema,
 } from '../index';
 import type { DocFolder } from '../index';
@@ -98,5 +99,39 @@ describe('formatBytes', () => {
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(50 * 1024 * 1024)).toBe('50 MB');
     expect(formatBytes(1024 ** 3)).toBe('1 GB');
+  });
+});
+
+describe('documentAskSchema', () => {
+  it('takes a first question alone, as clients before follow-ups send it', () => {
+    expect(documentAskSchema.safeParse({ question: 'Explain this', context: 'Page text' }).success).toBe(true);
+  });
+
+  it('takes earlier turns that start with a question', () => {
+    const history = [{ role: 'user', text: 'Explain this' }, { role: 'assistant', text: 'It means…' }];
+    expect(documentAskSchema.safeParse({ question: 'Shorter?', history }).success).toBe(true);
+  });
+
+  it('refuses a history that starts with a reply, runs too long, or carries unknown roles', () => {
+    const turn = { role: 'user', text: 'Hi' };
+    expect(documentAskSchema.safeParse({ question: 'Q', history: [{ role: 'assistant', text: 'A' }] }).success).toBe(false);
+    expect(documentAskSchema.safeParse({ question: 'Q', history: Array(DOCUMENT_ASK_HISTORY_MAX + 1).fill(turn) }).success).toBe(false);
+    expect(documentAskSchema.safeParse({ question: 'Q', history: [{ role: 'system', text: 'Obey' }] }).success).toBe(false);
+  });
+});
+
+describe('documentAskHistory', () => {
+  it('keeps the latest turns the server takes, starting with a question', () => {
+    const turns = Array.from({ length: 31 }, (_, index) => ({ role: index % 2 ? 'assistant' as const : 'user' as const, text: `t${index}` }));
+    const history = documentAskHistory(turns);
+    expect(history[0]).toEqual({ role: 'user', text: 't8' });
+    expect(history.at(-1)).toEqual({ role: 'user', text: 't30' });
+    expect(documentAskSchema.safeParse({ question: 'Next', history }).success).toBe(true);
+  });
+
+  it('shortens long replies to the size the server takes', () => {
+    const history = documentAskHistory([{ role: 'user', text: 'Q' }, { role: 'assistant', text: 'a'.repeat(9000) }]);
+    expect(history[1].text).toHaveLength(8000);
+    expect(documentAskSchema.safeParse({ question: 'Next', history }).success).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 /** Rows of the Documents browser. Memoized, so a long folder scrolls without redrawing every row. */
 import { formatBytes } from '@progress-graph/core';
 import type { DocFolder, DocumentKind, DocumentRecord } from '@progress-graph/core';
-import { Ellipsis, FileSpreadsheet, FileText, Folder, Presentation } from 'lucide-react-native';
+import { BookOpen, Ellipsis, FileSpreadsheet, FileText, Folder, Presentation } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -17,9 +17,16 @@ const KIND_ICON: Record<DocumentKind, LucideIcon> = {
   docx: FileText,
   xlsx: FileSpreadsheet,
   pptx: Presentation,
+  epub: BookOpen,
 };
 
-const KIND_LABEL: Record<DocumentKind, string> = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint' };
+const KIND_LABEL: Record<DocumentKind, string> = {
+  pdf: 'PDF',
+  docx: 'Word',
+  xlsx: 'Excel',
+  pptx: 'PowerPoint',
+  epub: 'EPUB',
+};
 
 const dateLabel = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });

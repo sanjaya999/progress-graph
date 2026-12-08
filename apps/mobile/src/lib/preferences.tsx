@@ -1,7 +1,7 @@
 /**
  * Feature toggles and the weight unit. The cached copy renders first so tabs
  * never flicker; the server copy replaces it, and edits apply optimistically.
- * The rest timer length stays on the device: the server doesn't store it.
+ * The rest timer length and its chime stay on the device: the server doesn't store them.
  */
 import type { UserPreferences } from '@progress-graph/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +11,7 @@ import { AppState } from 'react-native';
 import { DEFAULT_REST_SECONDS, parseRestSeconds } from '../features/gym/workoutClock';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, errorMessage } from './api';
-import { useAuth } from './auth';
+import { inSession, useAuth } from './auth';
 import { haptics, toast } from './haptics';
 import { STORAGE_KEYS, readJson, writeJson } from './storage';
 
@@ -32,6 +32,9 @@ interface PreferencesValue {
   /** Rest between sets, in seconds: one of REST_PRESETS. */
   restSeconds: number;
   setRestSeconds: (seconds: number) => void;
+  /** Whether a chime plays when a rest ends (Android). On unless turned off. */
+  restSound: boolean;
+  setRestSound: (on: boolean) => void;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
@@ -51,6 +54,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
   const [restSeconds, setRestState] = useState(DEFAULT_REST_SECONDS);
+  const [restSound, setRestSoundState] = useState(true);
 
   /** The last value the server (or its cache) confirmed. */
   const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
@@ -61,14 +65,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   const session = useRef(0);
 
-  /** What the widgets were last drawn with; they only care about nutrition. */
-  const widgetNutrition = useRef<boolean | null>(null);
+  /** The preferences the widgets were last drawn with: the modules, the weight unit and the week's plan. */
+  const widgetPreferences = useRef<string | null>(null);
 
   const publish = useCallback(() => {
     const next = pending.current.reduce<UserPreferences>((all, patch) => ({ ...all, ...patch }), confirmed.current);
     setPreferences(next);
-    const redraw = widgetNutrition.current !== next.nutritionEnabled;
-    widgetNutrition.current = next.nutritionEnabled;
+    const drawn = JSON.stringify([next.nutritionEnabled, next.gymEnabled, next.weightUnit, next.workoutSchedule ?? null]);
+    const redraw = widgetPreferences.current !== drawn;
+    widgetPreferences.current = drawn;
     writeJson(STORAGE_KEYS.preferences, next).then(() => {
       if (redraw) scheduleWidgetRefresh();
     });
@@ -101,7 +106,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     pending.current = [];
     confirmed.current = DEFAULT_PREFERENCES;
     setSynced(false);
-    if (status !== 'signedIn') {
+    if (!inSession(status)) {
       setPreferences(DEFAULT_PREFERENCES);
       setReady(false);
       return;
@@ -129,11 +134,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     readJson<unknown>(STORAGE_KEYS.restSeconds).then((raw) => setRestState(parseRestSeconds(raw)));
+    readJson<unknown>(STORAGE_KEYS.restSound).then((raw) => setRestSoundState(raw !== false));
   }, []);
 
   const setRestSeconds = useCallback((seconds: number) => {
     setRestState(seconds);
     writeJson(STORAGE_KEYS.restSeconds, seconds);
+  }, []);
+
+  const setRestSound = useCallback((on: boolean) => {
+    setRestSoundState(on);
+    writeJson(STORAGE_KEYS.restSound, on);
   }, []);
 
   const updatePreferences = useCallback(
@@ -163,8 +174,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds }),
-    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds],
+    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound }),
+    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

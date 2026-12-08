@@ -5,9 +5,7 @@
  */
 import type { EquipmentType, MuscleGroup, WeightUnit } from '@progress-graph/core';
 
-import type { ServerExercise, ServerWorkout } from '../../lib/api';
-// The extension lets the node test runner load it.
-import { splitKey } from './variations.ts';
+import type { ServerExercise } from '../../lib/api';
 import type { WorkoutClock } from './workoutClock';
 
 export interface DraftSet {
@@ -104,46 +102,4 @@ export function parseRow(
     return { error: 'RPE runs from 1 to 10 in half steps' };
   }
   return { weightKg, reps, rpe };
-}
-
-
-/** The latest logged workout titled like the split, ignoring case and spacing. */
-export function findLastWorkoutForSplit(workouts: ServerWorkout[], splitLabel: string): ServerWorkout | null {
-  const key = splitKey(splitLabel);
-  if (!key) return null;
-  let latest: ServerWorkout | null = null;
-  for (const workout of workouts) {
-    if (workout.sets.length === 0 || splitKey(workout.title) !== key) continue;
-    const newer =
-      !latest ||
-      workout.dateKey > latest.dateKey ||
-      (workout.dateKey === latest.dateKey && (workout.createdAt ?? '') > (latest.createdAt ?? ''));
-    if (newer) latest = workout;
-  }
-  return latest;
-}
-
-/**
- * What starting a split fills in: the latest workout titled like the split, plus every other
- * workout saved that same day, in the order they were saved. A gym visit saved one exercise
- * at a time ("Workout", "Cable row", …) still comes back whole. Workouts titled as one of
- * `otherSplits` are left out, so a Push and a Pull on the same day stay apart.
- */
-export function templateForSplit(
-  workouts: ServerWorkout[],
-  splitLabel: string,
-  otherSplits: readonly string[] = [],
-): ServerWorkout | null {
-  const latest = findLastWorkoutForSplit(workouts, splitLabel);
-  if (!latest) return null;
-  const key = splitKey(splitLabel);
-  const others = new Set(otherSplits.map(splitKey).filter((other) => other !== key));
-  const day = workouts
-    .filter((workout) => workout.dateKey === latest.dateKey && workout.sets.length > 0 && !others.has(splitKey(workout.title)))
-    .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
-  if (day.length <= 1) return latest;
-  const sets = day
-    .flatMap((workout) => [...workout.sets].sort((a, b) => a.setNumber - b.setNumber))
-    .map((set, index) => ({ ...set, setNumber: index + 1 }));
-  return { ...latest, sets, workingSetsCount: sets.filter((set) => !set.isWarmup).length };
 }

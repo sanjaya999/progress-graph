@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { Loading } from '../../src/components/ui';
-import { useAuth } from '../../src/lib/auth';
+import { inSession, useAuth } from '../../src/lib/auth';
 
 export default function AuthCallback() {
   const { status } = useAuth();
@@ -17,7 +17,7 @@ export default function AuthCallback() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (status === 'signedIn') return <Redirect href="/" />;
+  if (inSession(status)) return <Redirect href="/" />;
   if (timedOut) return <Redirect href="/login" />;
   return (
     <View style={{ flex: 1, justifyContent: 'center' }}>

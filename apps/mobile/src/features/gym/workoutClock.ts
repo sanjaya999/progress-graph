@@ -238,6 +238,7 @@ export function liveState(
   next: NextSet | null,
   url: string,
   restMs: number,
+  restSound: boolean,
 ): LiveWorkoutState | null {
   if (draft.blocks.length === 0) return null;
   const done = doneCount(draft);
@@ -249,6 +250,7 @@ export function liveState(
     lines: liveLines(draft, next?.blockKey ?? null),
     url,
     restMs,
+    restSound,
     next: {
       text: nextText(next, draft.unit),
       alertTitle: next ? `Rest over: ${next.exercise} ${next.label}` : 'Rest over',

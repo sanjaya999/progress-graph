@@ -444,25 +444,28 @@ export function Composer({
   onChange,
   onSend,
   onStop,
-  photos,
+  photos = [],
   onAddPhoto,
-  onRemovePhoto,
+  onRemovePhoto = () => {},
   streaming,
   locked,
   placeholder,
+  maxLength = 4000,
 }: {
   value: string;
   onChange: (text: string) => void;
   onSend: () => void;
   onStop: () => void;
-  photos: ChatPhoto[];
-  onAddPhoto: () => void;
-  onRemovePhoto: (index: number) => void;
+  photos?: ChatPhoto[];
+  /** Without it the composer takes text only. */
+  onAddPhoto?: () => void;
+  onRemovePhoto?: (index: number) => void;
   /** A reply is streaming: the button stops it. */
   streaming: boolean;
   /** Waiting on a confirmation card: nothing can be sent. */
   locked: boolean;
   placeholder: string;
+  maxLength?: number;
 }) {
   const { colors, surfaces, mode } = useTheme();
   const canSend = !streaming && !locked && (value.trim().length > 0 || photos.length > 0);
@@ -485,27 +488,29 @@ export function Composer({
           ))}
         </Row>
       ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 40 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add a photo"
-          accessibilityState={{ disabled: !canAttach }}
-          disabled={!canAttach}
-          onPress={onAddPhoto}
-          hitSlop={8}
-          style={({ pressed }) => ({
-            width: 40,
-            height: 40,
-            marginRight: SPACE.xs,
-            borderRadius: RADIUS.pill,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: canAttach ? 1 : 0.4,
-            transform: [{ scale: pressed ? 0.92 : 1 }],
-          })}
-        >
-          <ImagePlus size={21} color={colors.ink2} strokeWidth={2} />
-        </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 40, paddingLeft: onAddPhoto ? 0 : SPACE.md }}>
+        {onAddPhoto ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add a photo"
+            accessibilityState={{ disabled: !canAttach }}
+            disabled={!canAttach}
+            onPress={onAddPhoto}
+            hitSlop={8}
+            style={({ pressed }) => ({
+              width: 40,
+              height: 40,
+              marginRight: SPACE.xs,
+              borderRadius: RADIUS.pill,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: canAttach ? 1 : 0.4,
+              transform: [{ scale: pressed ? 0.92 : 1 }],
+            })}
+          >
+            <ImagePlus size={21} color={colors.ink2} strokeWidth={2} />
+          </Pressable>
+        ) : null}
         <TextInput
           accessibilityLabel="Message"
           value={value}
@@ -517,7 +522,7 @@ export function Composer({
           cursorColor={colors.ink}
           keyboardAppearance={mode}
           multiline
-          maxLength={4000}
+          maxLength={maxLength}
           textAlignVertical="center"
           style={{ flex: 1, color: colors.ink, fontSize: 16, lineHeight: 22, maxHeight: 150, paddingTop: 9, paddingBottom: 9 }}
         />

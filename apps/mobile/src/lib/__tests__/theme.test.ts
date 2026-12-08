@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MATERIAL_PALETTES, PALETTES, colorSource, themeTokens } from '../palette.ts';
+import { MATERIAL_PALETTES, PALETTES, colorSource, paletteFromSeed, seedFrom, themeTokens } from '../palette.ts';
 import type { ColorSource, HexColor, ThemeMode } from '../palette.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
@@ -106,4 +106,91 @@ test('Material 3 ink and buttons stay readable', () => {
     assert.ok(contrast(colors.ink2, colors.raised) >= 4.5, `${mode} secondary ink on cards`);
     assert.ok(contrast(colors.onPrimary, colors.primary) >= 4.5, `${mode} button label`);
   }
+});
+
+const SEEDS: Record<string, HexColor> = {
+  red: '#E53935',
+  green: '#2E7D32',
+  purple: '#7B1FA2',
+  'neon yellow': '#FFFF00',
+  black: '#000000',
+  white: '#FFFFFF',
+  gray: '#808080',
+  'HyperOS teal': '#00897B',
+};
+const HEX = /^#[0-9A-F]{6}$/;
+
+test('a wallpaper seed gives a full palette of literal colors in both modes', () => {
+  for (const [name, seed] of Object.entries(SEEDS)) {
+    for (const mode of MODES) {
+      const { colors, indicator } = paletteFromSeed(mode, seed);
+      assert.deepEqual(Object.keys(colors).sort(), Object.keys(PALETTES[mode]).sort());
+      for (const [token, value] of Object.entries({ ...colors, indicator })) {
+        assert.match(value, HEX, `${name}/${mode}/${token}`);
+      }
+    }
+  }
+});
+
+test('every wallpaper palette meets WCAG AA for text and buttons', () => {
+  for (const [name, seed] of Object.entries(SEEDS)) {
+    for (const mode of MODES) {
+      const c = paletteFromSeed(mode, seed).colors;
+      const pairs: [string, HexColor, HexColor][] = [
+        ['button label', c.onPrimary, c.primary],
+        ['ink on canvas', c.ink, c.canvas],
+        ['ink on sheets', c.ink, c.sheet],
+        ['ink on inputs', c.ink, c.sunken],
+        ['secondary ink on canvas', c.ink2, c.canvas],
+        ['secondary ink on sheets', c.ink2, c.sheet],
+      ];
+      for (const [what, fg, bg] of pairs) {
+        assert.ok(contrast(fg, bg) >= 4.5, `${name}/${mode} ${what}: ${fg} on ${bg} is ${contrast(fg, bg).toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('the wallpaper sets the hue: a red seed gives a red primary, a gray one a gray primary', () => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(paletteFromSeed('light', SEEDS.red).colors.primary.slice(i, i + 2), 16));
+  assert.ok(r > g + 40 && r > b + 40, 'red primary');
+  for (const seed of [SEEDS.gray, SEEDS.black, SEEDS.white]) {
+    const { primary } = paletteFromSeed('light', seed).colors;
+    assert.equal(primary.slice(1, 3), primary.slice(3, 5), primary);
+    assert.equal(primary.slice(3, 5), primary.slice(5, 7), primary);
+  }
+});
+
+test('status colors keep their meaning under a wallpaper palette', () => {
+  for (const mode of MODES) {
+    const { colors } = paletteFromSeed(mode, SEEDS.purple);
+    for (const token of ['done', 'semi', 'miss', 'doneSoft', 'semiSoft', 'missSoft'] as const) {
+      assert.equal(colors[token], PALETTES[mode][token]);
+    }
+  }
+});
+
+test('with a wallpaper seed every surface is a literal color, on any Android version', () => {
+  for (const source of ['material', 'wallpaper'] as const) {
+    for (const mode of MODES) {
+      const { colors, surfaces } = themeTokens(mode, source, SEEDS.green);
+      assert.deepEqual(colors, paletteFromSeed(mode, SEEDS.green).colors);
+      assert.equal(surfaces.primary, colors.primary);
+      assert.equal(surfaces.canvas, colors.canvas);
+      assert.equal(surfaces.indicator, paletteFromSeed(mode, SEEDS.green).indicator);
+      for (const value of Object.values(surfaces)) assert.match(value, HEX);
+    }
+  }
+});
+
+test('a wallpaper seed is ignored while Material You is off', () => {
+  for (const mode of MODES) assert.deepEqual(themeTokens(mode, 'mono', SEEDS.red), themeTokens(mode, 'mono'));
+});
+
+test('the seed is the first colorful wallpaper swatch, else the main one', () => {
+  assert.equal(seedFrom(['#777777', '#E53935', null]), '#E53935');
+  assert.equal(seedFrom(['#2E7D32', '#E53935', null]), '#2E7D32');
+  assert.equal(seedFrom(['#777777', null, null]), '#777777');
+  assert.equal(seedFrom(['not a color', undefined, '#7B1FA2']), '#7B1FA2');
+  assert.equal(seedFrom([]), null);
 });

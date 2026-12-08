@@ -15,7 +15,7 @@ import { Avatar, IconButton, Row, T } from './ui';
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
  * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
  * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
- * The Documents shortcut shows only while Documents is on in preferences.
+ * The Documents shortcut shows only while Documents is on in preferences. Offline mode shows neither.
  */
 export function Screen({
   title,
@@ -33,7 +33,8 @@ export function Screen({
   onRefresh: () => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const { user } = useAuth();
+  const { status, account } = useAuth();
+  const online = status === 'signedIn';
   const { preferences } = usePreferences();
   // Plain padding from the provider's metrics lays out with the right insets on the first frame.
   const insets = useSafeAreaInsets();
@@ -74,10 +75,10 @@ export function Screen({
                 {title}
               </T>
             </View>
-            {assistant ? (
+            {assistant && online ? (
               <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
             ) : null}
-            {preferences.documentsEnabled ? (
+            {online && preferences.documentsEnabled ? (
               <IconButton icon={FolderOpen} label="Documents" onPress={() => router.push('/documents')} />
             ) : null}
             <IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />
@@ -87,7 +88,7 @@ export function Screen({
               onPress={() => router.push('/profile')}
               hitSlop={8}
             >
-              <Avatar name={user?.name} uri={user?.avatarUrl} />
+              <Avatar name={account?.name} uri={account?.avatarUrl} />
             </Pressable>
           </Row>
           {children}

@@ -188,14 +188,6 @@ export function bestSet(previous: PreviousExerciseSets | undefined): { weightKg:
   return best;
 }
 
-/** A machine added to a plan: last session's set count, else three, and no warm-ups. */
-export function planEntry(
-  exercise: Pick<VariationExercise, 'exerciseId' | 'exerciseName' | 'muscleGroup' | 'equipment'>,
-  previousSets: number | undefined,
-): VariationExercise {
-  return { ...exercise, sets: Math.min(20, Math.max(1, previousSets ?? 3)), warmupSets: 0 };
-}
-
 export function move<T>(items: readonly T[], from: number, to: number): T[] {
   const next = [...items];
   const [item] = next.splice(from, 1);

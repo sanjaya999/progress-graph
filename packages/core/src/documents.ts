@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Documents: PDF, Word, Excel and PowerPoint files in folders, stored in Cloudflare R2.
 // ---------------------------------------------------------------------------
 
-export const DOCUMENT_KINDS = ['pdf', 'docx', 'xlsx', 'pptx'] as const;
+export const DOCUMENT_KINDS = ['pdf', 'docx', 'xlsx', 'pptx', 'epub'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** The one MIME type each kind is uploaded, stored and served with. Legacy .doc, .xls and .ppt are not accepted. */
@@ -12,12 +12,13 @@ export const DOCUMENT_MIME: Record<DocumentKind, string> = {
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  epub: 'application/epub+zip',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 /** For file inputs' `accept` and pickers' type filters. */
 export const DOCUMENT_ACCEPT = [...DOCUMENT_KINDS.map((kind) => `.${kind}`), ...Object.values(DOCUMENT_MIME)].join(',');
-export const DOCUMENT_TYPES_HINT = 'PDF, Word, Excel and PowerPoint up to 50 MB';
+export const DOCUMENT_TYPES_HINT = 'PDF, Word, Excel, PowerPoint and EPUB up to 50 MB';
 
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
 export const DOCUMENT_QUOTA_BYTES = 400 * 1024 * 1024;
@@ -194,7 +195,7 @@ export const createDocumentUploadSchema = z.strictObject({
   sizeBytes: z.int().min(1).max(MAX_DOCUMENT_BYTES),
   folderId: docIdSchema.nullable().optional(),
 }).refine((input) => documentKind(input.name, input.mime) !== null, {
-  message: 'Only PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files are supported',
+  message: 'Only PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and EPUB files are supported',
   path: ['name'],
 });
 
@@ -214,3 +215,87 @@ export const documentViewSchema = z.strictObject({
   ticket: z.string().min(16).max(200).optional(),
   grant: z.string().min(16).max(2_000).optional(),
 });
+
+export const EPUB_MAGIC_LENGTH = 58;
+
+/** EPUB's first local ZIP entry must be the uncompressed, unencrypted mimetype. */
+export function hasEpubMagicBytes(head: Uint8Array): boolean {
+  if (head.length < EPUB_MAGIC_LENGTH) return false;
+  const header = new DataView(head.buffer, head.byteOffset, EPUB_MAGIC_LENGTH);
+  const flags = header.getUint16(6, true);
+  return header.getUint32(0, true) === 0x04034b50
+    && (flags & 1) === 0
+    && header.getUint16(8, true) === 0
+    && ((flags & 8) !== 0 || (header.getUint32(18, true) === 20 && header.getUint32(22, true) === 20))
+    && header.getUint16(26, true) === 8
+    && header.getUint16(28, true) === 0
+    && 'mimetypeapplication/epub+zip'.split('').every((char, index) => head[30 + index] === char.charCodeAt(0));
+}
+
+export const HIGHLIGHT_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
+export const MAX_DOC_HIGHLIGHTS = 2000;
+const color = z.enum(HIGHLIGHT_COLORS);
+const quote = z.string().min(1).max(2000);
+const note = z.string().max(2000).nullable();
+const nearby = { prefix: z.string().max(128), suffix: z.string().max(128) };
+const fraction = z.number().min(0).max(1);
+const rect = z.strictObject({ x: fraction, y: fraction, w: fraction.positive(), h: fraction.positive() })
+  .refine(({ x, y, w, h }) => x + w <= 1.000001 && y + h <= 1.000001);
+export const highlightAnchorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('pdf'), page: z.int().positive(), rects: z.array(rect).min(1).max(250), quote, ...nearby }),
+  z.strictObject({ kind: z.literal('epub'), cfi: z.string().max(2000).regex(/^epubcfi\(.+\)$/), quote }),
+  z.strictObject({ kind: z.literal('docx'), quote, ...nearby, index: z.int().nonnegative() }),
+]);
+export const createDocHighlightSchema = z.strictObject({
+  color, anchor: highlightAnchorSchema, note: note.optional(),
+});
+export const updateDocHighlightSchema = z.strictObject({ color: color.optional(), note: note.optional() })
+  .refine((value) => value.color !== undefined || value.note !== undefined);
+const askTurn = z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().max(8000) });
+export const DOCUMENT_ASK_HISTORY_MAX = 24;
+export const documentAskSchema = z.strictObject({
+  question: z.string().trim().min(1).max(2000),
+  selection: z.string().max(2000).optional(),
+  context: z.string().max(12000).optional(),
+  /** Earlier turns of the chat, oldest first. Absent on a first question and from clients before follow-ups. */
+  history: z.array(askTurn).max(DOCUMENT_ASK_HISTORY_MAX)
+    .refine((turns) => turns[0]?.role !== 'assistant', 'The history starts with a question.').optional(),
+});
+export type DocumentAskInput = z.infer<typeof documentAskSchema>;
+export type DocumentAskTurn = z.infer<typeof askTurn>;
+
+/** The earlier turns sent with a follow-up: the latest that fit the schema, starting with a question. */
+export function documentAskHistory(turns: readonly DocumentAskTurn[]): DocumentAskTurn[] {
+  const recent = turns.slice(-DOCUMENT_ASK_HISTORY_MAX).map((turn) => ({ role: turn.role, text: turn.text.slice(0, 8000) }));
+  const first = recent.findIndex((turn) => turn.role === 'user');
+  return first === -1 ? [] : recent.slice(first);
+}
+
+export type HighlightAnchor = z.infer<typeof highlightAnchorSchema>;
+export type HighlightColor = z.infer<typeof color>;
+export interface DocHighlight {
+  id: string;
+  color: HighlightColor;
+  anchor: HighlightAnchor;
+  quote: string;
+  note: string | null;
+  position: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function highlightPosition(anchor: HighlightAnchor): string {
+  const sortable = (value: number) => String(value).padStart(16, '0');
+  switch (anchor.kind) {
+    case 'pdf': {
+      const first = anchor.rects[0];
+      return [anchor.page, Math.round(first.y * 100000), Math.round(first.x * 100000)].map(sortable).join('.');
+    }
+    case 'docx': return sortable(anchor.index);
+    case 'epub': {
+      const [base, start] = anchor.cfi.split(',');
+      return ((base + (start ?? '')).replace(/\[[^\]]*\]/g, '').match(/\d+/g) ?? [])
+        .map((value) => sortable(Number(value))).join('.');
+    }
+  }
+}

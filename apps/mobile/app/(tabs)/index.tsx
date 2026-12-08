@@ -63,7 +63,7 @@ function greeting(): string {
 
 export default function Overview() {
   const today = useToday();
-  const { user } = useAuth();
+  const { account } = useAuth();
   const { colors } = useTheme();
   const { preferences } = usePreferences();
   const showNutrition = preferences.nutritionEnabled;
@@ -158,7 +158,7 @@ export default function Overview() {
 
   const day = nutrition.data;
   const latestWeight = weight.data?.series.at(-1);
-  const firstName = user?.name.trim().split(/\s+/)[0];
+  const firstName = account?.name.trim().split(/\s+/)[0];
 
   return (
     <>

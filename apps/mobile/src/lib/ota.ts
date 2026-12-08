@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 
 import { haptics } from './haptics';
+import { loadAppMode } from './offline';
 import { otaPhaseOf, otaProgressFor } from './otaProgress';
 import type { OtaPhase } from './otaProgress';
 
@@ -39,6 +40,12 @@ export function checkForOtaUpdateNow(): Promise<OtaCheckResult> {
   return inFlight;
 }
 
+/** Offline mode makes no request it wasn't asked for; Profile's button still checks. */
+async function checkAutomatically(): Promise<void> {
+  if ((await loadAppMode()) === 'offline') return;
+  await checkForOtaUpdateNow();
+}
+
 export function useCheckForOtaUpdates() {
   const { isChecking, isDownloading, isUpdatePending, lastCheckForUpdateTimeSinceRestart } = Updates.useUpdates();
   const checkedOnLaunch = useRef(false);
@@ -49,11 +56,11 @@ export function useCheckForOtaUpdates() {
     // Offline checks fail quietly and retry the next time the app comes to the foreground.
     if (!checkedOnLaunch.current) {
       checkedOnLaunch.current = true;
-      if (!lastCheckForUpdateTimeSinceRestart) void checkForOtaUpdateNow();
+      if (!lastCheckForUpdateTimeSinceRestart) void checkAutomatically();
     }
 
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void checkForOtaUpdateNow();
+      if (state === 'active') void checkAutomatically();
     });
     return () => subscription.remove();
   }, [isChecking, isDownloading, isUpdatePending, lastCheckForUpdateTimeSinceRestart]);
