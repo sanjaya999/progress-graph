@@ -5,24 +5,26 @@
  */
 import { documentKind } from '@progress-graph/core';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { BotMessageSquare, ChevronLeft, Download, RotateCw } from 'lucide-react-native';
+import type { HighlightColor } from '@progress-graph/core';
+import { ChevronLeft, Download, RotateCw } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ActivityIndicator, Animated, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import { ErrorBanner, IconButton, Row, T } from '../../src/components/ui';
 import { DocumentChatSheet } from '../../src/features/documents/DocumentChat';
 import { openDocumentElsewhere } from '../../src/features/documents/download';
+import { ReaderIsland } from '../../src/features/documents/ReaderIsland';
 import { api, errorMessage, getApiUrl } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
-import { parseViewerMessage, sameAskSource } from '../../src/lib/documentAsk';
-import type { DocumentAskSource } from '../../src/lib/documentAsk';
+import { parseViewerMessage, sameAskSource, viewerCommandScript } from '../../src/lib/documentAsk';
+import type { DocumentAskSource, ViewerCommand, ViewerZoom, ZoomStep } from '../../src/lib/documentAsk';
 import { haptics, toast } from '../../src/lib/haptics';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
-import { CONTROL, GUTTER, RADIUS, SPACE } from '../../src/lib/tokens';
+import { GUTTER, RADIUS, SPACE } from '../../src/lib/tokens';
 
 type LoadRequest = Parameters<NonNullable<ComponentProps<typeof WebView>['onShouldStartLoadWithRequest']>>[0];
 
@@ -33,9 +35,6 @@ const back = () => (router.canGoBack() ? router.back() : router.replace('/docume
 
 /** The cover lifts by itself after this long, so a viewer that never reports back can't hide forever. */
 const COVER_TIMEOUT_MS = 20_000;
-
-/** Critically damped: the pill settles without overshoot, stepped on every display frame. */
-const PILL_SPRING = { stiffness: 420, damping: 41, mass: 1 };
 
 /** Clears the viewer's selection, which also dismisses Android's Copy bar over it. EPUB pages sit in an iframe. */
 const CLEAR_SELECTION = `(function () {
@@ -77,56 +76,6 @@ function LoadingCover({ name }: { name: string }) {
   );
 }
 
-/**
- * Ask AI for the selected text, at the bottom of the screen. Android draws its own
- * Copy and Share bar over a selection, so the viewer leaves the selection alone in
- * the app and this pill takes the ask, clear of that bar.
- */
-function SelectionAskPill({ visible, bottom, onPress }: { visible: boolean; bottom: number; onPress: () => void }) {
-  const { colors, surfaces } = useTheme();
-  const [enter] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    Animated.spring(enter, { ...PILL_SPRING, toValue: visible ? 1 : 0, useNativeDriver: true }).start();
-  }, [enter, visible]);
-  return (
-    <Animated.View
-      pointerEvents={visible ? 'box-none' : 'none'}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom,
-        alignItems: 'center',
-        opacity: enter,
-        transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [SPACE.xxl, 0] }) }],
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Ask AI about selection"
-        accessibilityElementsHidden={!visible}
-        importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-        onPress={onPress}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: SPACE.sm,
-          minHeight: CONTROL.button,
-          paddingHorizontal: SPACE.xl,
-          borderRadius: RADIUS.pill,
-          backgroundColor: surfaces.primary,
-          transform: [{ scale: pressed ? 0.98 : 1 }],
-        })}
-      >
-        <BotMessageSquare size={18} color={colors.onPrimary} />
-        <T variant="strong" color={colors.onPrimary}>
-          Ask AI about selection
-        </T>
-      </Pressable>
-    </Animated.View>
-  );
-}
-
 export default function DocumentViewer() {
   const { status } = useAuth();
   const { preferences } = usePreferences();
@@ -148,8 +97,10 @@ export default function DocumentViewer() {
   const [shown, setShown] = useState(false);
   /** The chat over the page. It stays mounted while closed, so reopening on the same text picks up where you left off. */
   const [ask, setAsk] = useState<{ key: number; source: DocumentAskSource; open: boolean } | null>(null);
-  /** The text selected in the viewer, which the bottom pill asks about. */
-  const [selection, setSelection] = useState<DocumentAskSource | null>(null);
+  /** The text selected in the viewer, which the island asks about or highlights. */
+  const [selection, setSelection] = useState<{ source: DocumentAskSource; canHighlight: boolean } | null>(null);
+  /** The viewer's zoom; `null` until it says the document can zoom. */
+  const [zoom, setZoom] = useState<ViewerZoom | null>(null);
   const web = useRef<WebView>(null);
 
   useEffect(() => {
@@ -159,6 +110,7 @@ export default function DocumentViewer() {
     setError(null);
     setShown(false);
     setSelection(null);
+    setZoom(null);
     // Told up front, the viewer starts loading its renderer while it exchanges the ticket.
     const kind = documentKind(name, mime);
     (async () => {
@@ -199,16 +151,32 @@ export default function DocumentViewer() {
       const message = parseViewerMessage(event.nativeEvent.data);
       if (message?.type === 'shown') setShown(true);
       else if (message?.type === 'askAi') openAsk(message.source);
-      else if (message?.type === 'selection') setSelection(message.source);
+      else if (message?.type === 'selection') setSelection(message.source && { source: message.source, canHighlight: message.canHighlight });
+      else if (message?.type === 'zoom') setZoom(message.zoom);
     },
     [openAsk],
   );
 
+  const tellViewer = (command: ViewerCommand) => web.current?.injectJavaScript(viewerCommandScript(command));
+
   const askAboutSelection = () => {
     if (!selection) return;
-    openAsk(selection);
-    // The viewer then reports the selection cleared, which hides the pill.
+    openAsk(selection.source);
+    // The viewer then reports the selection cleared, which folds the island.
     web.current?.injectJavaScript(CLEAR_SELECTION);
+  };
+
+  const highlightSelection = (color: HighlightColor) => {
+    const passage = selection?.source.passage;
+    if (!passage) return;
+    haptics.tap();
+    tellViewer({ type: 'highlight', color, passage });
+    setSelection(null);
+  };
+
+  const zoomViewer = (step: ZoomStep) => {
+    haptics.select();
+    tellViewer({ type: 'zoom', step });
   };
 
   // Only the viewer itself loads in the web view; any other page opens in the browser.
@@ -286,10 +254,15 @@ export default function DocumentViewer() {
           </>
         )}
       </View>
-      <SelectionAskPill
-        visible={selection !== null && shown && !error && !ask?.open}
-        bottom={insets.bottom + SPACE.lg}
-        onPress={askAboutSelection}
+      <ReaderIsland
+        visible={shown && !error && !ask?.open}
+        selected={selection !== null}
+        canHighlight={selection?.canHighlight ?? false}
+        zoom={zoom}
+        bottom={insets.bottom + SPACE.sm}
+        onAsk={askAboutSelection}
+        onHighlight={highlightSelection}
+        onZoom={zoomViewer}
       />
       {ask && id ? (
         <DocumentChatSheet
