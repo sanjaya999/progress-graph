@@ -1,17 +1,16 @@
 /**
- * The reader's controls, at the bottom of the document. At rest it is the zoom
- * pill. Selecting text folds zoom into an icon circle beside Ask AI and
- * Highlight, and the highlight colors rise in a second island below; the Zoom
- * and Highlight circles switch that island between colors and zoom. Android's
- * Copy bar stays over the selection, clear of all of it.
+ * The reader's controls, one row at the bottom of the document. At rest it is
+ * the zoom pill. Selecting text springs a Highlight circle out on its left and
+ * Ask AI on its right. The left circle and the center pill trade places: tap
+ * Highlight and the colors take the center while zoom folds into the circle,
+ * tap Zoom and they trade back. Android's Copy bar stays over the selection.
  */
 import { HIGHLIGHT_COLORS } from '@progress-graph/core';
 import type { HighlightColor } from '@progress-graph/core';
 import { BotMessageSquare, Highlighter, Minus, Plus, ZoomIn } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Animated, Pressable, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 
 import { T } from '../../components/ui';
@@ -23,17 +22,22 @@ import { HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
 /** Critically damped (damping = 2√stiffness): every morph settles without overshoot, stepped on each display frame. */
 const SPRING = { stiffness: 420, damping: 41, mass: 1 };
 
+/** Height of the row, and the width of its circles. */
 const CIRCLE = 44;
-const INSET = SPACE.xs;
-const ISLAND = CIRCLE + 2 * (INSET + HAIRLINE);
-/** How far the circles rise to make room for the island below them. */
-const LIFT = ISLAND + SPACE.sm;
-const SUB_WIDTH = HIGHLIGHT_COLORS.length * CIRCLE + (HIGHLIGHT_COLORS.length + 1) * INSET + 2 * HAIRLINE;
+const GAP = SPACE.sm;
+/** One button inside the center pill. */
+const KEY = 40;
+/** Four color keys, or zoom's −, level and +, with a hairline and a little air on each side: 170. */
+const PILL = HIGHLIGHT_COLORS.length * KEY + 2 * (SPACE.xs + HAIRLINE);
+/** How far a face slides as it trades places with its neighbor. */
+const SLIDE = { circle: SPACE.lg, pill: SPACE.xxl };
 
 /** The web viewer's highlight fills, so a dot shows the color the text gets. */
 const FILL: Record<HighlightColor, string> = { yellow: '#facc15', green: '#4ade80', blue: '#60a5fa', pink: '#f472b6' };
 
-type Tab = 'highlight' | 'zoom';
+type Tab = 'zoom' | 'highlight';
+
+const to = (value: Animated.Value, from: number, end: number) => value.interpolate({ inputRange: [0, 1], outputRange: [from, end] });
 
 /** An animated value that springs to `target` whenever it changes. */
 function useSpring(target: number) {
@@ -44,28 +48,101 @@ function useSpring(target: number) {
   return value;
 }
 
-function Circle({ label, onPress, disabled, selected, fill, children }: {
+/**
+ * Centers of the row's islands, from the screen's center, for widths left to
+ * right. A missing island (width 0) waits behind its nearest neighbor, so it
+ * springs out from there.
+ */
+function place(widths: readonly number[]) {
+  const shown = widths.filter((width) => width > 0);
+  let edge = -(shown.reduce((sum, width) => sum + width, 0) + GAP * Math.max(0, shown.length - 1)) / 2;
+  const xs = widths.map((width) => {
+    if (!width) return null;
+    const x = edge + width / 2;
+    edge += width + GAP;
+    return x;
+  });
+  const nearest = (i: number) => [i - 1, i + 1, i - 2, i + 2].map((j) => xs[j]).find((x) => typeof x === 'number') ?? 0;
+  return xs.map((x, i) => x ?? nearest(i));
+}
+
+/** One island of the row. It slides to `x` and swells in or shrinks away behind its neighbor with `on`. */
+function Island({ on, x, width, fill, border, children }: {
+  on: boolean;
+  x: number;
+  width: number;
+  fill: ColorValue;
+  border: ColorValue;
+  children: ReactNode;
+}) {
+  const shown = useSpring(on ? 1 : 0);
+  const shift = useSpring(x);
+  return (
+    <Animated.View
+      pointerEvents={on ? 'box-none' : 'none'}
+      accessibilityElementsHidden={!on}
+      importantForAccessibility={on ? 'auto' : 'no-hide-descendants'}
+      style={{
+        position: 'absolute',
+        width,
+        height: CIRCLE,
+        borderRadius: RADIUS.pill,
+        borderWidth: HAIRLINE,
+        borderColor: border,
+        backgroundColor: fill,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: shown,
+        transform: [{ translateX: shift }, { scale: to(shown, 0.6, 1) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/** One of an island's two faces. It crossfades with a slide from `from` and a slight swell as `active` changes. */
+function Face({ active, from, children }: { active: boolean; from: number; children: ReactNode }) {
+  const shown = useSpring(active ? 1 : 0);
+  return (
+    <Animated.View
+      pointerEvents={active ? 'box-none' : 'none'}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={{
+        ...StyleSheet.absoluteFillObject,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: shown,
+        transform: [{ translateX: to(shown, from, 0) }, { scale: to(shown, 0.8, 1) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function Key({ label, width = KEY, onPress, disabled, children }: {
   label: string;
+  width?: number;
   onPress: () => void;
   disabled?: boolean;
-  selected?: boolean;
-  fill?: ColorValue;
   children: ReactNode;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled, selected }}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        width: CIRCLE,
-        height: CIRCLE,
-        borderRadius: RADIUS.pill,
+        width,
+        height: CIRCLE - 2 * HAIRLINE,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: fill,
         opacity: disabled ? 0.35 : 1,
         transform: [{ scale: pressed ? 0.92 : 1 }],
       })}
@@ -78,28 +155,17 @@ function Circle({ label, onPress, disabled, selected, fill, children }: {
 function ZoomControls({ zoom, onZoom }: { zoom: ViewerZoom; onZoom: (step: ZoomStep) => void }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <Circle label="Zoom out" disabled={!zoom.canZoomOut} onPress={() => onZoom('out')}>
+    <>
+      <Key label="Zoom out" disabled={!zoom.canZoomOut} onPress={() => onZoom('out')}>
         <Minus size={20} color={colors.ink} />
-      </Circle>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Zoom ${zoom.percent}%. Reset zoom`}
-        onPress={() => onZoom('reset')}
-        style={({ pressed }) => ({
-          minWidth: 64,
-          height: CIRCLE,
-          alignItems: 'center',
-          justifyContent: 'center',
-          transform: [{ scale: pressed ? 0.94 : 1 }],
-        })}
-      >
+      </Key>
+      <Key label={`Zoom ${zoom.percent}%. Reset zoom`} width={PILL - 2 * (SPACE.xs + HAIRLINE) - 2 * KEY} onPress={() => onZoom('reset')}>
         <T variant="strong">{`${zoom.percent}%`}</T>
-      </Pressable>
-      <Circle label="Zoom in" disabled={!zoom.canZoomIn} onPress={() => onZoom('in')}>
+      </Key>
+      <Key label="Zoom in" disabled={!zoom.canZoomIn} onPress={() => onZoom('in')}>
         <Plus size={20} color={colors.ink} />
-      </Circle>
-    </View>
+      </Key>
+    </>
   );
 }
 
@@ -117,43 +183,21 @@ export function ReaderIsland({ visible, selected, canHighlight, zoom, bottom, on
   onZoom: (step: ZoomStep) => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const [tab, setTab] = useState<Tab | null>(null);
-  // Each new selection opens on its colors.
+  /** The tab the reader moved into the center for this selection. */
+  const [pick, setPick] = useState<Tab | null>(null);
   useEffect(() => {
-    if (selected) setTab(canHighlight ? 'highlight' : null);
-  }, [selected, canHighlight]);
+    if (!selected) setPick(null);
+  }, [selected]);
 
-  const circles: { tab: Tab | null; icon: LucideIcon; label: string }[] = [
-    { tab: null, icon: BotMessageSquare, label: 'Ask AI about selection' },
-    ...(canHighlight ? [{ tab: 'highlight' as const, icon: Highlighter, label: 'Highlight colors' }] : []),
-    ...(zoom ? [{ tab: 'zoom' as const, icon: ZoomIn, label: 'Zoom' }] : []),
-  ];
-  const open = selected ? circles.find((circle) => circle.tab !== null && circle.tab === tab)?.tab ?? null : null;
+  const available = (tab: Tab) => (tab === 'zoom' ? zoom !== null : selected && canHighlight);
+  const center: Tab | null = selected && pick && available(pick) ? pick : zoom ? 'zoom' : null;
+  const other: Tab = center === 'highlight' ? 'zoom' : 'highlight';
+  const left: Tab | null = selected && available(other) ? other : null;
   const present = visible && (selected || zoom !== null);
+  const [leftX, centerX, askX] = place([left ? CIRCLE : 0, center ? PILL : 0, selected ? CIRCLE : 0]);
 
   const shown = useSpring(present ? 1 : 0);
-  const folded = useSpring(selected ? 1 : 0);
-  const below = useSpring(open ? 1 : 0);
-  const panel = useSpring(open === 'zoom' ? 1 : 0);
-  const slot = circles.findIndex((circle) => circle.tab !== null && circle.tab === open);
-  const marker = useSpring(Math.max(0, slot) * (CIRCLE + INSET));
-
-  const switchTo = (next: Tab) => {
-    haptics.select();
-    setTab((current) => (current === next ? null : next));
-  };
-  const island = {
-    height: ISLAND,
-    padding: INSET,
-    gap: INSET,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    borderRadius: RADIUS.pill,
-    borderWidth: HAIRLINE,
-    borderColor: colors.strong,
-    backgroundColor: surfaces.raised,
-  };
-  const to = (value: Animated.Value, from: number, end: number) => value.interpolate({ inputRange: [0, 1], outputRange: [from, end] });
+  const island = { fill: surfaces.sheet, border: colors.strong };
 
   return (
     <Animated.View
@@ -165,46 +209,39 @@ export function ReaderIsland({ visible, selected, canHighlight, zoom, bottom, on
         left: 0,
         right: 0,
         bottom,
-        height: ISLAND + LIFT,
+        height: CIRCLE,
         alignItems: 'center',
+        justifyContent: 'center',
         opacity: shown,
         transform: [{ translateY: to(shown, SPACE.xxl, 0) }],
       }}
     >
-      <Animated.View
-        pointerEvents={open ? 'box-none' : 'none'}
-        importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-        style={[
-          island,
-          {
-            position: 'absolute',
-            bottom: 0,
-            width: SUB_WIDTH,
-            opacity: below,
-            transform: [
-              { translateY: to(below, -SPACE.lg, 0) },
-              { scale: to(below, 0.9, 1) },
-            ],
-          },
-        ]}
-      >
-        <Animated.View
-          pointerEvents={open === 'highlight' ? 'box-none' : 'none'}
-          importantForAccessibility={open === 'highlight' ? 'auto' : 'no-hide-descendants'}
-          style={{
-            position: 'absolute',
-            top: INSET,
-            left: INSET,
-            right: INSET,
-            flexDirection: 'row',
-            justifyContent: 'center',
-            gap: INSET,
-            opacity: to(panel, 1, 0),
-            transform: [{ translateX: to(panel, 0, -SPACE.xxl) }],
+      <Island on={left !== null} x={leftX} width={CIRCLE} {...island}>
+        <Key
+          label={left === 'zoom' ? 'Zoom' : 'Highlight colors'}
+          width={CIRCLE - 2 * HAIRLINE}
+          onPress={() => {
+            if (!left) return;
+            haptics.select();
+            setPick(left);
           }}
         >
+          <Face active={left !== 'zoom'} from={SLIDE.circle}>
+            <Highlighter size={20} color={colors.ink} />
+          </Face>
+          <Face active={left === 'zoom'} from={SLIDE.circle}>
+            <ZoomIn size={20} color={colors.ink} />
+          </Face>
+        </Key>
+      </Island>
+
+      <Island on={center !== null} x={centerX} width={PILL} {...island}>
+        <Face active={center === 'zoom'} from={-SLIDE.pill}>
+          {zoom ? <ZoomControls zoom={zoom} onZoom={onZoom} /> : null}
+        </Face>
+        <Face active={center !== 'zoom'} from={-SLIDE.pill}>
           {HIGHLIGHT_COLORS.map((color) => (
-            <Circle key={color} label={`Highlight in ${color}`} onPress={() => onHighlight(color)}>
+            <Key key={color} label={`Highlight in ${color}`} onPress={() => onHighlight(color)}>
               <View
                 style={{
                   width: SPACE.xxl,
@@ -215,79 +252,16 @@ export function ReaderIsland({ visible, selected, canHighlight, zoom, bottom, on
                   borderColor: colors.strong,
                 }}
               />
-            </Circle>
+            </Key>
           ))}
-        </Animated.View>
-        <Animated.View
-          pointerEvents={open === 'zoom' ? 'box-none' : 'none'}
-          importantForAccessibility={open === 'zoom' ? 'auto' : 'no-hide-descendants'}
-          style={{
-            position: 'absolute',
-            top: INSET,
-            left: INSET,
-            right: INSET,
-            alignItems: 'center',
-            opacity: panel,
-            transform: [{ translateX: to(panel, SPACE.xxl, 0) }],
-          }}
-        >
-          {zoom ? <ZoomControls zoom={zoom} onZoom={onZoom} /> : null}
-        </Animated.View>
-      </Animated.View>
+        </Face>
+      </Island>
 
-      <Animated.View
-        pointerEvents="box-none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: ISLAND,
-          alignItems: 'center',
-          justifyContent: 'center',
-          transform: [{ translateY: to(below, 0, -LIFT) }],
-        }}
-      >
-        {zoom ? (
-          <Animated.View
-            pointerEvents={selected ? 'none' : 'auto'}
-            importantForAccessibility={selected ? 'no-hide-descendants' : 'auto'}
-            style={[island, { position: 'absolute', opacity: to(folded, 1, 0), transform: [{ scale: to(folded, 1, 0.8) }] }]}
-          >
-            <ZoomControls zoom={zoom} onZoom={onZoom} />
-          </Animated.View>
-        ) : null}
-        <Animated.View
-          pointerEvents={selected ? 'auto' : 'none'}
-          importantForAccessibility={selected ? 'auto' : 'no-hide-descendants'}
-          style={[island, { position: 'absolute', opacity: folded, transform: [{ scale: to(folded, 0.8, 1) }] }]}
-        >
-          <Animated.View
-            style={{
-              position: 'absolute',
-              top: INSET,
-              left: INSET,
-              width: CIRCLE,
-              height: CIRCLE,
-              borderRadius: RADIUS.pill,
-              backgroundColor: surfaces.sunken,
-              opacity: below,
-              transform: [{ translateX: marker }],
-            }}
-          />
-          {circles.map(({ tab: target, icon: Icon, label }) =>
-            target === null ? (
-              <Circle key={label} label={label} fill={surfaces.primary} onPress={onAsk}>
-                <Icon size={20} color={colors.onPrimary} />
-              </Circle>
-            ) : (
-              <Circle key={label} label={label} selected={open === target} onPress={() => switchTo(target)}>
-                <Icon size={20} color={colors.ink} />
-              </Circle>
-            ),
-          )}
-        </Animated.View>
-      </Animated.View>
+      <Island on={selected} x={askX} width={CIRCLE} fill={surfaces.primary} border={surfaces.primary}>
+        <Key label="Ask AI about selection" width={CIRCLE - 2 * HAIRLINE} onPress={onAsk}>
+          <BotMessageSquare size={20} color={colors.onPrimary} />
+        </Key>
+      </Island>
     </Animated.View>
   );
 }
