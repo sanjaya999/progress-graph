@@ -99,14 +99,14 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       process.env.APP_VERSION ||
       prebuilt(projectRoot, /versionName "([^"]+)"/) ||
       prebuiltIosVersion(projectRoot) ||
-      '1.0.0',
+      '1.5.0',
     scheme: isStaging ? 'progressgraph-staging' : 'progressgraph',
     orientation: 'portrait',
     icon: './assets/icon.png',
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.12',
+    runtimeVersion: '1.2.2',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,
@@ -114,7 +114,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       fallbackToCacheTimeout: 0,
       requestHeaders: { 'expo-channel-name': isStaging ? 'staging' : 'production' },
     },
-    newArchEnabled: false,
+    newArchEnabled: true,
     platforms: ['android', 'ios'],
     extra: {
       ...config.extra,
@@ -135,6 +135,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       ),
       // Lets the in-app updater hand a downloaded APK to Android's installer.
       permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      predictiveBackGestureEnabled: true,
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
         monochromeImage: './assets/adaptive-icon.png',

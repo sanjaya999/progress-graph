@@ -5,7 +5,7 @@
  * the in-app browser, which has its own share button.
  */
 import type { DocumentRecord } from '@progress-graph/core';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
