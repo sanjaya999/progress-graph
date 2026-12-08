@@ -251,11 +251,25 @@ export const createDocHighlightSchema = z.strictObject({
 });
 export const updateDocHighlightSchema = z.strictObject({ color: color.optional(), note: note.optional() })
   .refine((value) => value.color !== undefined || value.note !== undefined);
+const askTurn = z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().max(8000) });
+export const DOCUMENT_ASK_HISTORY_MAX = 24;
 export const documentAskSchema = z.strictObject({
   question: z.string().trim().min(1).max(2000),
   selection: z.string().max(2000).optional(),
   context: z.string().max(12000).optional(),
+  /** Earlier turns of the chat, oldest first. Absent on a first question and from clients before follow-ups. */
+  history: z.array(askTurn).max(DOCUMENT_ASK_HISTORY_MAX)
+    .refine((turns) => turns[0]?.role !== 'assistant', 'The history starts with a question.').optional(),
 });
+export type DocumentAskInput = z.infer<typeof documentAskSchema>;
+export type DocumentAskTurn = z.infer<typeof askTurn>;
+
+/** The earlier turns sent with a follow-up: the latest that fit the schema, starting with a question. */
+export function documentAskHistory(turns: readonly DocumentAskTurn[]): DocumentAskTurn[] {
+  const recent = turns.slice(-DOCUMENT_ASK_HISTORY_MAX).map((turn) => ({ role: turn.role, text: turn.text.slice(0, 8000) }));
+  const first = recent.findIndex((turn) => turn.role === 'user');
+  return first === -1 ? [] : recent.slice(first);
+}
 
 export type HighlightAnchor = z.infer<typeof highlightAnchorSchema>;
 export type HighlightColor = z.infer<typeof color>;

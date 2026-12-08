@@ -6,16 +6,19 @@
 import { documentKind } from '@progress-graph/core';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, Download, RotateCw } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import { ErrorBanner, IconButton, Row, T } from '../../src/components/ui';
+import { DocumentChatSheet } from '../../src/features/documents/DocumentChat';
 import { openDocumentElsewhere } from '../../src/features/documents/download';
 import { api, errorMessage, getApiUrl } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
+import { parseAskMessage, sameAskSource } from '../../src/lib/documentAsk';
+import type { DocumentAskSource } from '../../src/lib/documentAsk';
 import { haptics, toast } from '../../src/lib/haptics';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
@@ -67,8 +70,11 @@ function LoadingCover({ name }: { name: string }) {
 export default function DocumentViewer() {
   const { status } = useAuth();
   const { preferences } = usePreferences();
-  const { colors, surfaces } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
+  // Read when the viewer opens, so switching the theme doesn't reload the document.
+  const theme = useRef(mode);
+  theme.current = mode;
   const { id, name = 'Document', mime = 'application/octet-stream' } = useLocalSearchParams<{
     id: string;
     name?: string;
@@ -80,6 +86,8 @@ export default function DocumentViewer() {
   const [downloading, setDownloading] = useState(false);
   /** True once the viewer reports the document on screen (or failed to show it). */
   const [shown, setShown] = useState(false);
+  /** The chat over the page. It stays mounted while closed, so reopening on the same text picks up where you left off. */
+  const [ask, setAsk] = useState<{ key: number; source: DocumentAskSource; open: boolean } | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -94,7 +102,8 @@ export default function DocumentViewer() {
         const [baseUrl, ticket] = await Promise.all([getApiUrl(), api.docs.ticket(id)]);
         if (!active) return;
         setViewer({
-          uri: `${baseUrl}${ticket.viewerPath}&embed=app${kind ? `&kind=${kind}` : ''}`,
+          // `nativeAsk=1` tells the viewer this app opens Ask AI natively; older installs keep its web panel.
+          uri: `${baseUrl}${ticket.viewerPath}&embed=app&theme=${theme.current}&nativeAsk=1${kind ? `&kind=${kind}` : ''}`,
           origin: originOf(baseUrl),
         });
       } catch (failure) {
@@ -113,6 +122,16 @@ export default function DocumentViewer() {
   }, [viewer, shown]);
 
   const onMessage = useCallback((event: { nativeEvent: { data: string } }) => {
+    const source = parseAskMessage(event.nativeEvent.data);
+    if (source) {
+      haptics.tap();
+      setAsk((current) =>
+        current && sameAskSource(current.source, source)
+          ? { ...current, open: true }
+          : { key: (current?.key ?? 0) + 1, source, open: true },
+      );
+      return;
+    }
     try {
       if ((JSON.parse(event.nativeEvent.data) as { type?: unknown }).type === 'shown') setShown(true);
     } catch {
@@ -194,6 +213,15 @@ export default function DocumentViewer() {
           </>
         )}
       </View>
+      {ask && id ? (
+        <DocumentChatSheet
+          key={ask.key}
+          visible={ask.open}
+          onClose={() => setAsk((current) => current && { ...current, open: false })}
+          documentId={id}
+          source={{ ...ask.source, documentName: ask.source.documentName ?? name }}
+        />
+      ) : null}
     </View>
   );
 }

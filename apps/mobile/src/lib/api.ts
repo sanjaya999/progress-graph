@@ -23,6 +23,7 @@ import type {
   DailyNote,
   DailyNutritionSummary,
   DocFolder,
+  DocumentAskInput,
   DocumentListing,
   DocumentRecord,
   DocumentUpload,
@@ -794,6 +795,9 @@ export const api = {
       request<{ url: string; expiresAt: string }>(`/api/docs/${id(documentId)}/url`, { query: { disp } }),
     ticket: (documentId: string) =>
       request<DocumentViewTicket>(`/api/docs/${id(documentId)}/ticket`, { method: 'POST', body: {} }),
+    /** Streams an answer about the text being read. Servers before follow-ups refuse `history`, so send it only when there is some. */
+    ask: (documentId: string, body: DocumentAskInput, onEvent: (event: AssistantStreamEvent) => void, signal?: AbortSignal) =>
+      streamEvents(`/api/docs/${id(documentId)}/ask`, body, onEvent, signal),
   },
 
   widgetSummary: (dateKey: string, timeoutMs?: number) =>

@@ -5,6 +5,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Added
+- **Ask AI in documents is a real chat (Android & iOS)**: The sparkle in the document viewer, and **Ask** on a selection, now open a native chat sheet over the page instead of the website's white panel. It follows the app's light or dark theme and Material You, shows a one-line pill for where you are (`Page 1 of 51 · IELTS Complete Course.pdf`, or the selected passage), offers **Explain**, **Summarize**, **Simplify** and **Key terms** until the first message, then keeps a scrolling conversation with streamed Markdown replies, follow-ups, **Stop**, **Retry** and **New chat**. Closing it leaves you on the same page, and asking again about the same text reopens that chat. The viewer itself also opens in the app's theme (`&theme=`). Follow-up questions need the `progress-graph-web` server with chat history on `/api/docs/{id}/ask`; a first question works on any server with Ask AI. The app adds `nativeAsk=1` to the viewer address, so APKs from before this change keep the web panel.
+- `packages/core`: `documentAskSchema` takes an optional `history` of earlier turns, with `documentAskHistory` to trim it, the same as in `progress-graph-web`.
 - Upload and open EPUB books in Documents on Android and iOS.
 - `apps/mobile/modules/wallpaper-colors`, a local Expo module (Kotlin) that reads the home screen wallpaper's main colors from `WallpaperManager` (Android 8.1+, no permission). It is native, so `runtimeVersion` is now `1.1.13`: OTA updates with it reach only APKs built from this change.
 
