@@ -1,6 +1,20 @@
 /** Profile and settings, laid out after design/references/airbnb-profile.jpg. */
 import { Redirect, router } from 'expo-router';
-import { Bell, Dumbbell, LayoutGrid, LogOut, MessageCircle, Moon, Palette, Scale, Server, SlidersHorizontal, Utensils } from 'lucide-react-native';
+import {
+  Bell,
+  Dumbbell,
+  FileText,
+  FolderOpen,
+  LayoutGrid,
+  LogOut,
+  MessageCircle,
+  Moon,
+  Palette,
+  Scale,
+  Server,
+  SlidersHorizontal,
+  Utensils,
+} from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Platform, Switch, View } from 'react-native';
 
@@ -121,6 +135,24 @@ export default function Profile() {
             </View>
           }
         />
+      </Section>
+      <Divider />
+
+      <Section title="Miscellaneous">
+        <ListRow
+          icon={FileText}
+          title="Documents"
+          detail="PDF, Word, Excel and PowerPoint files in folders"
+          right={moduleSwitch('Documents', preferences.documentsEnabled === true, (documentsEnabled) =>
+            updatePreferences({ documentsEnabled }),
+          )}
+        />
+        {preferences.documentsEnabled ? (
+          <>
+            <Divider inset={GUTTER} />
+            <ListRow icon={FolderOpen} title="Open Documents" onPress={() => router.push('/documents')} />
+          </>
+        ) : null}
       </Section>
       <Divider />
 
