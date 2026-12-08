@@ -292,7 +292,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
   const meta = updateMeta(update);
 
   return (
-    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
+    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <View style={[styles.layer, { paddingTop: insets.top + SPACE.xxl }]}>
         <DrawerScrim opacity={motion.opacity} onClose={close} accessibilityLabel="Close changelog" />
         <Animated.View

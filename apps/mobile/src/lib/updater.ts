@@ -1,7 +1,7 @@
 /** Self-update for the sideloaded APK: check the server, download, hand over to Android. Android only. */
 import { applicationId, nativeApplicationVersion } from 'expo-application';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import * as FileSystem from 'expo-file-system/legacy';
+import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 

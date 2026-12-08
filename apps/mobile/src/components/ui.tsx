@@ -470,6 +470,7 @@ export interface DrawerMotion {
   onSheetLayout: (event: LayoutChangeEvent) => void;
   /** Slides out, unmounts, then runs `then`. Ignored while a close is already under way. */
   dismiss: (then?: () => void) => void;
+  isClosed: () => boolean;
   /** Follows a downward pull of `dy` px, stopping any slide under way. */
   drag: (dy: number) => void;
   /** Lets go of a pull: runs `close` past the dismiss threshold, else springs back open. */
@@ -588,6 +589,7 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
     [slide, translateY],
   );
 
+  const isClosed = useCallback(() => phase.current === 'closed', []);
 
   const drag = useCallback(
     (dy: number) => {
@@ -614,7 +616,7 @@ export function useDrawerMotion(visible: boolean, onHidden?: () => void): Drawer
     [slide],
   );
 
-  return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, drag, endDrag };
+  return { rendered, closing, opacity, translateY, onSheetLayout, dismiss, isClosed, drag, endDrag };
 }
 
 /**
@@ -794,7 +796,7 @@ export function Sheet({
   const motion = useDrawerMotion(visible, onClose);
   const close = onBack ?? (() => motion.dismiss(onClose));
   return (
-    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
+    <Modal visible={motion.rendered} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={StyleSheet.absoluteFill}>
         <Drawer motion={motion} title={title} headerAction={headerAction} onClose={close} full={full}>
           {scroll ? (
