@@ -1,74 +1,49 @@
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
-import type { WidgetSummaryResponse } from '../lib/api';
-import { TREND_LABEL, shortDate, signedDelta, trendOf, weekdayInitial } from '../lib/format';
-import { PALETTES, scoreColor } from '../lib/palette';
-import type { ThemeMode } from '../lib/palette';
-import { APP_URI, cardStyle } from './shared';
+import { weekdayInitial } from '../lib/format';
+import { Card, Header, Hero, TYPE, toneColor } from './kit';
+import type { Look } from './look';
+import { momentumView, scoreTone } from './views';
+import type { Facts } from './views';
 
-interface Props {
-  mode: ThemeMode;
-  summary: WidgetSummaryResponse;
-  offline: boolean;
-  outdated: boolean;
-  /** Widget size in dp. */
-  width: number;
-  height: number;
-}
+const PADDING = 16;
 
-export function MomentumWidget({ mode, summary, offline, outdated, width, height }: Props) {
-  const colors = PALETTES[mode];
-  const trend = trendOf(summary.delta7d);
-  const trendInk = { climbing: colors.done, steady: colors.semi, declining: colors.miss }[trend];
-  const trendWash = { climbing: colors.doneSoft, steady: colors.semiSoft, declining: colors.missSoft }[trend];
-  const showBars = width >= 220;
-  // The streak line takes 16dp from the bars.
-  const barMax = Math.max(28, Math.min(96, height - 90));
-  // Snapshots cached before 1.1 carry no best streak.
-  const streak =
-    summary.bestStreakDays === undefined
-      ? `🔥 ${summary.streakDays}d`
-      : `🔥 ${summary.streakDays}d · Best ${summary.bestStreakDays}d`;
-  const today = summary.todayCompletionRate;
-  const footer = outdated
-    ? `Synced ${shortDate(summary.dateKey)}`
-    : `Today ${today === null ? '—' : `${Math.round(today)}%`}${offline ? ' · offline' : ''}`;
+/** The 4×2 Momentum: the 2×2 tile's number and change, with the last seven days beside them. */
+export function MomentumWidget({ look, facts, width, height }: { look: Look; facts: Facts; width: number; height: number }) {
+  const { colors } = look;
+  const { summary } = facts;
+  const tile = momentumView(facts);
+  const h = height > 0 ? height : 150;
+  const showBars = width === 0 || width >= 220;
+  const showToday = h >= 150;
+  // Label and weekday initials take about 70dp of the height.
+  const barMax = Math.max(24, Math.min(88, h - 2 * PADDING - 52));
+  const rate = summary.todayCompletionRate;
+  // An older snapshot's day is in the note; its score isn't today's.
+  const today = summary.dateKey !== facts.today ? null : rate === null ? 'Today —' : `Today ${Math.round(rate)}%`;
 
   return (
-    <FlexWidget
-      clickAction="OPEN_URI"
-      clickActionData={{ uri: APP_URI }}
-      style={{ ...cardStyle(colors), flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 12 }}
-    >
-      <FlexWidget style={{ flex: 1, height: 'match_parent', justifyContent: 'space-between' }}>
-        <TextWidget text="Momentum" style={{ fontSize: 12, fontWeight: '600', color: colors.ink2 }} />
-        <TextWidget
-          text={summary.momentumIndex.toFixed(1)}
-          maxLines={1}
-          style={{ fontSize: 32, fontWeight: '700', color: colors.ink }}
-        />
-        <FlexWidget
-          style={{ backgroundColor: trendWash, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3 }}
-        >
+    <Card look={look} route="" padding={PADDING} style={{ justifyContent: 'space-between' }}>
+      <Header look={look} label={tile.label} note={tile.note} />
+      <FlexWidget style={{ flexDirection: 'row', width: 'match_parent', alignItems: 'flex-end' }}>
+        <FlexWidget style={{ flex: 1 }}>
+          <Hero look={look} value={tile.hero} unit={null} tone="ink" size={h < 130 ? 30 : 38} />
           <TextWidget
-            text={`${signedDelta(summary.delta7d)} ${TREND_LABEL[trend]}`}
+            text={tile.support ?? ''}
             maxLines={1}
-            style={{ fontSize: 12, fontWeight: '700', color: trendInk }}
+            style={{ ...TYPE.support, color: toneColor(colors, tile.supportTone) }}
           />
-        </FlexWidget>
-      </FlexWidget>
-
-      <FlexWidget style={{ height: 'match_parent', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-        <FlexWidget style={{ alignItems: 'flex-end' }}>
-          <TextWidget text={footer} maxLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.ink }} />
-          <TextWidget
-            text={streak}
-            maxLines={1}
-            style={{ fontSize: 11, fontWeight: '700', color: colors.ink2, marginTop: 2 }}
-          />
+          {showToday && today ? (
+            <TextWidget
+              text={`${today} · ${summary.streakDays}-day streak`}
+              maxLines={1}
+              truncate="END"
+              style={{ ...TYPE.body, color: colors.ink2, marginTop: 2 }}
+            />
+          ) : null}
         </FlexWidget>
         {showBars ? (
-          <FlexWidget style={{ flexDirection: 'row', alignItems: 'flex-end', flexGap: 5 }}>
+          <FlexWidget style={{ flexDirection: 'row', alignItems: 'flex-end', flexGap: 6 }}>
             {summary.sparkline7d.map((point) => (
               <FlexWidget key={point.dateKey} style={{ width: 12, alignItems: 'center' }}>
                 <FlexWidget
@@ -81,18 +56,18 @@ export function MomentumWidget({ mode, summary, offline, outdated, width, height
                         : Math.max(6, Math.round((point.completionRate / 100) * barMax)),
                     borderRadius: 3,
                     backgroundColor:
-                      point.completionRate === null ? colors.strong : scoreColor(colors, point.completionRate),
+                      point.completionRate === null ? colors.strong : toneColor(colors, scoreTone(point.completionRate)),
                   }}
                 />
                 <TextWidget
                   text={weekdayInitial(point.dateKey)}
-                  style={{ fontSize: 9, color: colors.ink2, marginTop: 3 }}
+                  style={{ fontSize: 9, fontWeight: '600', color: colors.ink3, marginTop: 4 }}
                 />
               </FlexWidget>
             ))}
           </FlexWidget>
         ) : null}
       </FlexWidget>
-    </FlexWidget>
+    </Card>
   );
 }

@@ -6,9 +6,14 @@ import { Platform } from 'react-native';
 // including while the app itself is closed. Required here so iOS never loads it.
 if (Platform.OS === 'android') {
   /* eslint-disable @typescript-eslint/no-require-imports -- platform-gated lazy load */
-  const { registerWidgetTaskHandler } = require('react-native-android-widget') as typeof import('react-native-android-widget');
+  const { registerWidgetConfigurationScreen, registerWidgetTaskHandler } =
+    require('react-native-android-widget') as typeof import('react-native-android-widget');
   const { widgetTaskHandler } =
     require('./src/widgets/widget-task-handler') as typeof import('./src/widgets/widget-task-handler');
+  const { WidgetConfigurationScreen } =
+    require('./src/widgets/WidgetConfigurationScreen') as typeof import('./src/widgets/WidgetConfigurationScreen');
   /* eslint-enable @typescript-eslint/no-require-imports */
   registerWidgetTaskHandler(widgetTaskHandler);
+  // The settings screen a widget's long-press menu opens.
+  registerWidgetConfigurationScreen(WidgetConfigurationScreen);
 }

@@ -1,13 +1,13 @@
 /**
  * Mirrors the user's /api/reminders as native Android local notifications.
- * The server is the source of truth: every sync cancels the schedule and
+ * The server (or, offline, the store on this phone) is the source of truth: every sync cancels the schedule and
  * rebuilds it from the reminders and today's check-ins, so edits made on the
  * web are picked up too.
  */
 import { getPeriodEndDateKey, getPeriodKeyForCadence } from '@progress-graph/core';
 import * as Notifications from 'expo-notifications';
 
-import { api, getToken } from './api';
+import { api, getSessionKey } from './api';
 import { todayKey } from './format';
 import { planReminders } from './reminderPlan';
 import type { AndroidChannelId, GoalState } from './reminderPlan';
@@ -87,7 +87,7 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncResult> {
   const startedAt = generation;
   return enqueue(async () => {
-    if (!(await getToken())) return { permitted: false, scheduled: 0 };
+    if (!(await getSessionKey())) return { permitted: false, scheduled: 0 };
     // Fetch before cancelling: an offline sync keeps the existing schedule.
     const today = todayKey();
     const [{ reminders }, { goals, checkIns = [] }] = await Promise.all([

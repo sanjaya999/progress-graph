@@ -9,7 +9,6 @@ import {
   editSet,
   freshLocal,
   numberedSets,
-  planEntry,
   restoreLocal,
   rowKey,
   rowRef,
@@ -173,16 +172,9 @@ describe('today on the device', () => {
 });
 
 describe('planning a day’s machines', () => {
-  test('last session’s machines seed a variation', () => {
+  test('machines trained today list once each, with their set counts', () => {
     const sets = [done('pulldown', 20, 12, true), done('pulldown', 40, 10), done('pulldown', 40, 9), done('row', 50, 8)];
     assert.deepEqual(exercisesFromSets(sets), [machine('pulldown', 2, 1), machine('row', 1)]);
-  });
-
-  test('an added machine takes last session’s set count, else three', () => {
-    const exercise = { exerciseId: 'curl', exerciseName: 'Curl', muscleGroup: 'arms', equipment: 'dumbbell' } as const;
-    assert.equal(planEntry(exercise, undefined).sets, 3);
-    assert.equal(planEntry(exercise, 5).sets, 5);
-    assert.equal(planEntry(exercise, 40).sets, 20);
   });
 
   test('last time’s best is the heaviest set, more reps breaking a tie', () => {

@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Divider, DrawerScrim, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
+import { loadAppMode } from '../lib/offline';
 import { checkForOtaUpdateNow, restartForOtaUpdate, useOtaState } from '../lib/ota';
 import { apkProgressStatus, clampPercent } from '../lib/otaProgress';
 import type { Palette } from '../lib/palette';
@@ -71,6 +72,8 @@ function useUpdateState(): UpdateState {
 /** A silent check leaves no spinner or error behind. */
 async function check({ silent = false } = {}) {
   if (state.phase !== 'idle') return;
+  // Offline mode makes no request it wasn't asked for; Profile's button still checks.
+  if (silent && (await loadAppMode()) === 'offline') return;
   if (!silent) set({ phase: 'checking', error: null, needsPermission: false, upToDate: false });
   try {
     const { hasUpdate, latest } = await checkForAppUpdate(await getApiUrl());
@@ -117,7 +120,7 @@ const UPDATE_NOUN = isStagingBuild ? 'Staging update' : 'Update';
 const VERSION_CHANNEL = isStagingBuild ? ' · Staging' : '';
 
 /** Critically damped (ζ ≈ 1): the fill rises without overshooting past the real percent. */
-const FILL_SPRING = { stiffness: 180, damping: 27, mass: 1 };
+const FILL_SPRING = { stiffness: 320, damping: 36, mass: 1 };
 
 /**
  * A 48dp track that fills left to right. The label is drawn twice: ink on the empty track, and
@@ -128,14 +131,25 @@ function FillProgressBar({ percent, status }: { percent: number; status: string 
   const { colors, surfaces, isMaterialYou } = useTheme();
   const value = clampPercent(percent);
   const [width, setWidth] = useState(0);
-  const fill = useRef(new Animated.Value(0)).current;
+  const fill = useRef(new Animated.Value(value / 100)).current;
 
   useEffect(() => {
+    if (value <= 0 || value >= 100) {
+      fill.stopAnimation();
+      fill.setValue(value / 100);
+      return;
+    }
     Animated.spring(fill, { toValue: value / 100, useNativeDriver: true, ...FILL_SPRING }).start();
   }, [fill, value]);
 
-  const fillX = useMemo(() => fill.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }), [fill, width]);
-  const labelX = useMemo(() => fill.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }), [fill, width]);
+  const fillX = useMemo(
+    () => fill.interpolate({ inputRange: [0, 1], outputRange: [-width, 0], extrapolate: 'clamp' }),
+    [fill, width],
+  );
+  const labelX = useMemo(
+    () => fill.interpolate({ inputRange: [0, 1], outputRange: [width, 0], extrapolate: 'clamp' }),
+    [fill, width],
+  );
 
   const label = (ink: string) => (
     <Row style={[styles.fillLabel, width > 0 && { width }]}>

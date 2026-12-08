@@ -80,16 +80,3 @@ export function exercisesFromSets(sets: readonly SetShape[]): VariationExercise[
   // A variation lists at least one working set per machine.
   return [...byId.values()].map((exercise) => ({ ...exercise, sets: Math.max(1, Math.min(20, exercise.sets)), warmupSets: Math.min(10, exercise.warmupSets) }));
 }
-
-/** "Pull A", then "Pull B" and on, skipping names the split already has. */
-export function nextVariationName(split: string, taken: readonly string[]): string {
-  const label = split.trim().replace(/\s+/g, ' ');
-  const used = new Set(taken.map((name) => name.trim().toLowerCase()));
-  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  for (let index = 0; ; index++) {
-    const suffix = index < letters.length ? letters[index] : String(index + 1);
-    // Within MAX_VARIATION_NAME (40) from core.
-    const name = `${label.slice(0, 39 - suffix.length).trimEnd()} ${suffix}`;
-    if (!used.has(name.toLowerCase())) return name;
-  }
-}

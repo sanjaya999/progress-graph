@@ -161,21 +161,169 @@ export interface ThemeTokens {
   surfaces: Record<SurfaceRole, Paint>;
 }
 
-export function themeTokens(mode: ThemeMode, source: ColorSource): ThemeTokens {
+/**
+ * `seed` is the wallpaper's main color, when Android reports one. It wins over the
+ * system_accent resources, which some skins (HyperOS, MIUI) leave on the AOSP blue.
+ */
+export function themeTokens(mode: ThemeMode, source: ColorSource, seed: HexColor | null = null): ThemeTokens {
+  if (source !== 'mono' && seed) {
+    const { colors, indicator } = paletteFromSeed(mode, seed);
+    return { colors, surfaces: literalSurfaces(colors, colors.sheet, indicator) };
+  }
   const colors = source === 'mono' ? PALETTES[mode] : MATERIAL_PALETTES[mode];
   if (source === 'wallpaper') return { colors, surfaces: WALLPAPER[mode] };
-  return {
-    colors,
-    surfaces: {
-      canvas: colors.canvas,
-      sheet: colors.sheet,
-      raised: colors.raised,
-      sunken: colors.sunken,
-      primary: colors.primary,
-      bar: source === 'mono' ? colors.canvas : colors.sheet,
-      indicator: source === 'mono' ? colors.sunken : MATERIAL_INDICATOR[mode],
-    },
+  return source === 'mono'
+    ? { colors, surfaces: literalSurfaces(colors, colors.canvas, colors.sunken) }
+    : { colors, surfaces: literalSurfaces(colors, colors.sheet, MATERIAL_INDICATOR[mode]) };
+}
+
+function literalSurfaces(colors: Palette, bar: HexColor, indicator: HexColor): Record<SurfaceRole, HexColor> {
+  const { canvas, sheet, raised, sunken, primary } = colors;
+  return { canvas, sheet, raised, sunken, primary, bar, indicator };
+}
+
+// Material 3 tonal palettes from one seed color. Hue and chroma come from OKLCH; each
+// tone is a CIE L* (0 black … 100 white), as in Material's HCT, solved to an exact
+// relative luminance. WCAG contrast depends on luminance alone, so a pair of tones
+// has the same contrast for every seed: tone 40 on 100 is 6.5:1, 80 on 20 is 7.7:1.
+
+type Rgb = [number, number, number];
+
+/** Which tonal palette and tone each token takes, per mode. */
+type Tonal = 'p' | 's' | 'n' | 'nv';
+type ToneSpec = readonly [Tonal, number];
+type SeededRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'ink' | 'ink2' | 'ink3' | 'hairline' | 'strong' | 'primary' | 'onPrimary' | 'indicator';
+
+const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
+  light: {
+    canvas: ['n', 99],
+    sheet: ['n', 95],
+    raised: ['n', 95],
+    sunken: ['nv', 90],
+    ink: ['n', 10],
+    ink2: ['nv', 30],
+    ink3: ['nv', 50],
+    hairline: ['n', 90],
+    strong: ['nv', 80],
+    primary: ['p', 40],
+    onPrimary: ['p', 100],
+    indicator: ['s', 90],
+  },
+  dark: {
+    canvas: ['n', 10],
+    sheet: ['n', 20],
+    raised: ['n', 20],
+    sunken: ['nv', 30],
+    ink: ['n', 90],
+    ink2: ['nv', 80],
+    ink3: ['nv', 60],
+    hairline: ['n', 25],
+    strong: ['nv', 40],
+    primary: ['p', 80],
+    onPrimary: ['p', 20],
+    indicator: ['s', 30],
+  },
+};
+
+/** The strongest primary chroma; more turns tone 40 garish. A muted seed is doubled up to it. */
+const MAX_CHROMA = 0.14;
+/** Below this OKLCH chroma a wallpaper swatch reads as gray. */
+const COLORFUL_CHROMA = 0.04;
+const HEX = /^#[0-9A-F]{6}$/i;
+
+/** The full Material You palette for a `#RRGGBB` seed, plus the active-tab indicator. */
+export function paletteFromSeed(mode: ThemeMode, seed: HexColor): { colors: Palette; indicator: HexColor } {
+  const [, a, b] = oklab(seed);
+  const hue = Math.atan2(b, a);
+  const primary = Math.min(MAX_CHROMA, 2 * Math.hypot(a, b));
+  const chroma: Record<Tonal, number> = { p: primary, s: primary / 4, n: primary / 13, nv: primary / 9 };
+  const tones = SEED_TONES[mode];
+  const pick = (role: SeededRole) => {
+    const [palette, t] = tones[role];
+    return tone(hue, chroma[palette], t);
   };
+  const { indicator, ...roles } = Object.fromEntries(
+    (Object.keys(tones) as SeededRole[]).map((role) => [role, pick(role)]),
+  ) as Record<SeededRole, HexColor>;
+  return { colors: { ...PALETTES[mode], ...roles }, indicator };
+}
+
+/** The first colorful wallpaper swatch, else the main one; null without a valid `#RRGGBB`. */
+export function seedFrom(swatches: readonly (string | null | undefined)[]): HexColor | null {
+  const valid = swatches.filter((value): value is HexColor => !!value && HEX.test(value));
+  return valid.find((value) => chromaOf(value) >= COLORFUL_CHROMA) ?? valid[0] ?? null;
+}
+
+function chromaOf(hex: HexColor): number {
+  const [, a, b] = oklab(hex);
+  return Math.hypot(a, b);
+}
+
+function toLinear(channel: number): number {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function fromLinear(c: number): number {
+  const v = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(1, Math.max(0, v)) * 255);
+}
+
+function oklab(hex: HexColor): Rgb {
+  const [r, g, b] = [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16)));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** Linear sRGB of an OKLCH color; channels outside 0…1 are out of gamut. */
+function linearRgb(lightness: number, chroma: number, hue: number): Rgb {
+  const a = chroma * Math.cos(hue);
+  const b = chroma * Math.sin(hue);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+function inGamut(rgb: Rgb): boolean {
+  return rgb.every((c) => c >= -1e-4 && c <= 1 + 1e-4);
+}
+
+/** The most chroma, up to `chroma`, that sRGB can show at this lightness and hue. */
+function gamutChroma(lightness: number, chroma: number, hue: number): number {
+  if (inGamut(linearRgb(lightness, chroma, hue))) return chroma;
+  let [lo, hi] = [0, chroma];
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (inGamut(linearRgb(lightness, mid, hue))) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The sRGB color of this hue and chroma (reduced to fit) whose CIE L* is `lstar`. */
+function tone(hue: number, chroma: number, lstar: number): HexColor {
+  const target = lstar > 8 ? ((lstar + 16) / 116) ** 3 : lstar / 903.2963;
+  let [lo, hi] = [0, 1];
+  let rgb: Rgb = [0, 0, 0];
+  for (let i = 0; i < 32; i++) {
+    const mid = (lo + hi) / 2;
+    rgb = linearRgb(mid, gamutChroma(mid, chroma, hue), hue);
+    const y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    if (y < target) lo = mid;
+    else hi = mid;
+  }
+  return `#${rgb.map((c) => fromLinear(c).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
 /** Score thresholds shared by every chart: ≥80 done, 50–79 semi, below that miss. */

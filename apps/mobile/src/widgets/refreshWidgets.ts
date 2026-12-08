@@ -1,25 +1,23 @@
 import { Platform } from 'react-native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 
-import { loadWidgetState } from './data';
-import { WIDGET_NAMES } from './names';
-import { renderWidgetByName } from './renderWidget';
+import { WIDGET_NAMES } from './registry';
+import { drawWidget, widgetSource } from './renderWidget';
 
 /** Redraws every placed widget. Resolves with how many were found; never rejects. */
 export async function refreshWidgets(): Promise<number> {
   if (Platform.OS !== 'android') return 0;
   try {
     // One request serves every widget on the home screen.
-    let state: ReturnType<typeof loadWidgetState> | undefined;
+    const source = widgetSource(true);
     let count = 0;
     await Promise.all(
       WIDGET_NAMES.map((name) =>
         requestWidgetUpdate({
           widgetName: name,
-          renderWidget: async (info) => {
+          renderWidget: (info) => {
             count++;
-            state ??= loadWidgetState();
-            return renderWidgetByName(name, await state, info);
+            return drawWidget(name, info, source);
           },
         }),
       ),

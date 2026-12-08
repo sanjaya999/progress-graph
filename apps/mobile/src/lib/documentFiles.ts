@@ -17,7 +17,7 @@ export function uploadFailureMessage(status: number, serverMessage?: string): st
         ? serverMessage
         : 'This file is over 50 MB, the largest a document can be.';
     case 415:
-      return 'This isn’t a real PDF, Word, Excel or PowerPoint file.';
+      return 'This isn’t a real PDF, Word, Excel, PowerPoint or EPUB file.';
     case 429:
       return 'You can upload 50 files a day. Try again tomorrow.';
     case 507:

@@ -28,6 +28,8 @@ export const RADIUS = {
 /** Heights of interactive controls. */
 export const CONTROL = {
   button: 48,
+  /** Sign-in and sign-up buttons, at the height of Google's sign-in button. */
+  buttonTall: 52,
   buttonSmall: 36,
   /** One segment of a segmented track; the track adds `trackInset` on each side. */
   segmented: 36,

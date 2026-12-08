@@ -28,7 +28,7 @@ export interface PickedDocument {
 
 const LEGACY = new Set(['doc', 'xls', 'ppt']);
 
-/** Opens the system picker for the four supported types. Null when cancelled. */
+/** Opens the system picker for supported document types. Null when cancelled. */
 export async function pickDocument(): Promise<PickedDocument | null> {
   const result = await DocumentPicker.getDocumentAsync({
     type: Object.values(DOCUMENT_MIME),
@@ -44,7 +44,7 @@ export async function pickDocument(): Promise<PickedDocument | null> {
     throw new UploadError(
       LEGACY.has(extension)
         ? `Old .${extension} files aren’t supported. Save it as .${extension}x first.`
-        : 'Only PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files can be uploaded.',
+        : 'Only PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and EPUB (.epub) files can be uploaded.',
     );
   }
   let sizeBytes = asset.size ?? 0;

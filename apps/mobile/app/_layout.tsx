@@ -6,7 +6,8 @@ import { AppState, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../src/components/ui';
-import { AuthProvider, useAuth } from '../src/lib/auth';
+import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
+import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
 import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox } from '../src/lib/sync';
@@ -55,9 +56,9 @@ function useForegroundSync(signedIn: boolean) {
 }
 
 function Navigator() {
-  const { status } = useAuth();
+  const { status, account } = useAuth();
   const { surfaces, mode } = useTheme();
-  const signedIn = status === 'signedIn';
+  const signedIn = inSession(status);
   useReminderLinks(signedIn);
   useForegroundSync(signedIn);
 
@@ -74,6 +75,7 @@ function Navigator() {
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
           <Stack.Screen name="profile" options={DRAWER_ROUTE} />
+          <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
@@ -83,6 +85,8 @@ function Navigator() {
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}
+      {/* Data moved from offline mode is offered to the account signed in next. */}
+      {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
     </View>
   );
 }

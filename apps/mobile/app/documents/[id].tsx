@@ -5,17 +5,22 @@
  */
 import { documentKind } from '@progress-graph/core';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import type { HighlightColor } from '@progress-graph/core';
 import { ChevronLeft, Download, RotateCw } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import { ErrorBanner, IconButton, Row, T } from '../../src/components/ui';
+import { DocumentChatSheet } from '../../src/features/documents/DocumentChat';
 import { openDocumentElsewhere } from '../../src/features/documents/download';
+import { ReaderIsland } from '../../src/features/documents/ReaderIsland';
 import { api, errorMessage, getApiUrl } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
+import { parseViewerMessage, sameAskSource, viewerCommandScript } from '../../src/lib/documentAsk';
+import type { DocumentAskSource, ViewerCommand, ViewerZoom, ZoomStep } from '../../src/lib/documentAsk';
 import { haptics, toast } from '../../src/lib/haptics';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
@@ -30,6 +35,13 @@ const back = () => (router.canGoBack() ? router.back() : router.replace('/docume
 
 /** The cover lifts by itself after this long, so a viewer that never reports back can't hide forever. */
 const COVER_TIMEOUT_MS = 20_000;
+
+/** Clears the viewer's selection, which also dismisses Android's Copy bar over it. EPUB pages sit in an iframe. */
+const CLEAR_SELECTION = `(function () {
+  [window].concat(Array.from(document.querySelectorAll('iframe'), (frame) => frame.contentWindow)).forEach((view) => {
+    try { view && view.getSelection() && view.getSelection().removeAllRanges(); } catch (e) {}
+  });
+})(); true;`;
 
 /**
  * One loading screen from tap to first page: a page-shaped placeholder over the
@@ -67,8 +79,11 @@ function LoadingCover({ name }: { name: string }) {
 export default function DocumentViewer() {
   const { status } = useAuth();
   const { preferences } = usePreferences();
-  const { colors, surfaces } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
+  // Read when the viewer opens, so switching the theme doesn't reload the document.
+  const theme = useRef(mode);
+  theme.current = mode;
   const { id, name = 'Document', mime = 'application/octet-stream' } = useLocalSearchParams<{
     id: string;
     name?: string;
@@ -80,6 +95,13 @@ export default function DocumentViewer() {
   const [downloading, setDownloading] = useState(false);
   /** True once the viewer reports the document on screen (or failed to show it). */
   const [shown, setShown] = useState(false);
+  /** The chat over the page. It stays mounted while closed, so reopening on the same text picks up where you left off. */
+  const [ask, setAsk] = useState<{ key: number; source: DocumentAskSource; open: boolean } | null>(null);
+  /** The text selected in the viewer, which the island asks about or highlights. */
+  const [selection, setSelection] = useState<{ source: DocumentAskSource; canHighlight: boolean } | null>(null);
+  /** The viewer's zoom; `null` until it says the document can zoom. */
+  const [zoom, setZoom] = useState<ViewerZoom | null>(null);
+  const web = useRef<WebView>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -87,6 +109,8 @@ export default function DocumentViewer() {
     setViewer(null);
     setError(null);
     setShown(false);
+    setSelection(null);
+    setZoom(null);
     // Told up front, the viewer starts loading its renderer while it exchanges the ticket.
     const kind = documentKind(name, mime);
     (async () => {
@@ -94,7 +118,8 @@ export default function DocumentViewer() {
         const [baseUrl, ticket] = await Promise.all([getApiUrl(), api.docs.ticket(id)]);
         if (!active) return;
         setViewer({
-          uri: `${baseUrl}${ticket.viewerPath}&embed=app${kind ? `&kind=${kind}` : ''}`,
+          // `nativeAsk=1` tells the viewer this app opens Ask AI natively; older installs keep its web panel.
+          uri: `${baseUrl}${ticket.viewerPath}&embed=app&theme=${theme.current}&nativeAsk=1${kind ? `&kind=${kind}` : ''}`,
           origin: originOf(baseUrl),
         });
       } catch (failure) {
@@ -112,13 +137,47 @@ export default function DocumentViewer() {
     return () => clearTimeout(timer);
   }, [viewer, shown]);
 
-  const onMessage = useCallback((event: { nativeEvent: { data: string } }) => {
-    try {
-      if ((JSON.parse(event.nativeEvent.data) as { type?: unknown }).type === 'shown') setShown(true);
-    } catch {
-      // Not one of the viewer's messages.
-    }
+  const openAsk = useCallback((source: DocumentAskSource) => {
+    haptics.tap();
+    setAsk((current) =>
+      current && sameAskSource(current.source, source)
+        ? { ...current, open: true }
+        : { key: (current?.key ?? 0) + 1, source, open: true },
+    );
   }, []);
+
+  const onMessage = useCallback(
+    (event: { nativeEvent: { data: string } }) => {
+      const message = parseViewerMessage(event.nativeEvent.data);
+      if (message?.type === 'shown') setShown(true);
+      else if (message?.type === 'askAi') openAsk(message.source);
+      else if (message?.type === 'selection') setSelection(message.source && { source: message.source, canHighlight: message.canHighlight });
+      else if (message?.type === 'zoom') setZoom(message.zoom);
+    },
+    [openAsk],
+  );
+
+  const tellViewer = (command: ViewerCommand) => web.current?.injectJavaScript(viewerCommandScript(command));
+
+  const askAboutSelection = () => {
+    if (!selection) return;
+    openAsk(selection.source);
+    // The viewer then reports the selection cleared, which folds the island.
+    web.current?.injectJavaScript(CLEAR_SELECTION);
+  };
+
+  const highlightSelection = (color: HighlightColor) => {
+    const passage = selection?.source.passage;
+    if (!passage) return;
+    haptics.tap();
+    tellViewer({ type: 'highlight', color, passage });
+    setSelection(null);
+  };
+
+  const zoomViewer = (step: ZoomStep) => {
+    haptics.select();
+    tellViewer({ type: 'zoom', step });
+  };
 
   // Only the viewer itself loads in the web view; any other page opens in the browser.
   const allowNavigation = useCallback(
@@ -145,6 +204,8 @@ export default function DocumentViewer() {
     }
   };
 
+  // The assistant and Documents live on the server; offline mode has neither.
+  if (status === 'offline') return <Redirect href="/" />;
   if (status !== 'signedIn') return <Redirect href="/login" />;
   if (preferences.documentsEnabled !== true) return <Redirect href="/" />;
 
@@ -173,6 +234,7 @@ export default function DocumentViewer() {
           <>
             {viewer ? (
               <WebView
+                ref={web}
                 key={viewer.uri}
                 source={{ uri: viewer.uri }}
                 style={{ flex: 1, backgroundColor: surfaces.canvas }}
@@ -194,6 +256,25 @@ export default function DocumentViewer() {
           </>
         )}
       </View>
+      <ReaderIsland
+        visible={shown && !error && !ask?.open}
+        selected={selection !== null}
+        canHighlight={selection?.canHighlight ?? false}
+        zoom={zoom}
+        bottom={insets.bottom + SPACE.sm}
+        onAsk={askAboutSelection}
+        onHighlight={highlightSelection}
+        onZoom={zoomViewer}
+      />
+      {ask && id ? (
+        <DocumentChatSheet
+          key={ask.key}
+          visible={ask.open}
+          onClose={() => setAsk((current) => current && { ...current, open: false })}
+          documentId={id}
+          source={{ ...ask.source, documentName: ask.source.documentName ?? name }}
+        />
+      ) : null}
     </View>
   );
 }

@@ -1,19 +1,19 @@
 /**
- * Today's machines on the Gym tab. Tap a machine to open its sets, tick each
- * set as it is done. Every tick saves today's workout through the outbox, so
+ * Today's machines on the Gym tab: the split's saved exercises, collapsed until
+ * tapped. Tap a machine to open its sets, tick each set as it is done. Every tick saves today's workout through the outbox, so
  * there is nothing to finish and the day can be picked up any time.
  */
 import { getLastSessionSetsByExercise, toKg } from '@progress-graph/core';
-import type { PreviousExerciseSets, VariationExercise, WeightUnit, WorkoutVariation } from '@progress-graph/core';
-import { Check, ChevronDown, ChevronRight, ChevronUp, Plus, Trash2 } from 'lucide-react-native';
+import type { PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
+import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, IconButton, PillRow, Row, Sheet, T } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
-import type { ServerExercise, ServerWorkout } from '../../lib/api';
+import { Button, PillRow, T } from '../../components/ui';
+import { errorMessage } from '../../lib/api';
+import type { ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { haptics, toast } from '../../lib/haptics';
 import { requestNotificationPermission } from '../../lib/notifications';
@@ -22,22 +22,19 @@ import { APP_SCHEME } from '../../lib/scheme';
 import { STORAGE_KEYS, readJson, writeJson } from '../../lib/storage';
 import { outbox } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
-import { CONTROL, GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
+import { GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { emptyDraft, parseRow } from './draft';
 import type { DraftBlock, DraftSet, WorkoutDraft } from './draft';
-import { ExercisePicker } from './ExercisePicker';
 import { RestBar } from './RestBar';
 import { savedWorkout } from './savedWorkout';
 import type { WorkoutOp } from './savedWorkout';
 import { SetHeader, SetRow } from './SetRow';
-import { SPLITS, weightNumber, weightText } from './shared';
+import { weightNumber, weightText } from './shared';
 import {
   bestSet,
   editSet,
-  move,
   numberedSets,
-  planEntry,
   restoreLocal,
   rowRef,
   setsOf,
@@ -48,9 +45,8 @@ import {
   untickSet,
 } from './today';
 import type { RowEdit, TodayLocal, TodaySet } from './today';
-import { useExercises } from './useExercises';
 import { useLiveWorkout } from './useLiveWorkout';
-import { defaultVariation, exercisesFromSets, nextVariationName, savedToday, splitKey, variationsOf } from './variations';
+import { defaultVariation, savedToday, variationsOf } from './variations';
 import { doneCount, liveState, matchPrevious, nextSet, nextText, prefill, restStart, stepClock } from './workoutClock';
 import type { ClockEvent } from './workoutClock';
 
@@ -63,8 +59,8 @@ const LIVE_IDLE_MS = 2 * 60 * 60_000;
 
 /** Today's typing, extra rows, picks and rest clock, kept on the device for the signed-in account. Undefined while it loads. */
 export function useTodayLocal(today: string, unit: WeightUnit) {
-  const { user } = useAuth();
-  const userId = user?.id ?? '';
+  const { account } = useAuth();
+  const userId = account?.id ?? '';
   const [local, setLocal] = useState<TodayLocal | undefined>(undefined);
 
   useEffect(() => {
@@ -96,13 +92,11 @@ export function TodayWorkout({
   split,
   variations,
   workouts,
-  template,
   previousByExercise,
   local,
   update,
   paused,
   onSaved,
-  onVariationSaved,
   onPlan,
 }: {
   today: string;
@@ -112,8 +106,6 @@ export function TodayWorkout({
   variations: readonly WorkoutVariation[] | undefined;
   /** Recent workouts, holding today's. Undefined until loaded. */
   workouts: readonly ServerWorkout[] | undefined;
-  /** The split's last session, offered as the machines of a split with none planned. */
-  template: ServerWorkout | null;
   previousByExercise: Previous;
   local: TodayLocal;
   update: (change: (current: TodayLocal) => TodayLocal) => void;
@@ -121,27 +113,18 @@ export function TodayWorkout({
   paused: boolean;
   /** Today's workout as queued; null removes it again after a failed save. */
   onSaved: (id: string, workout: ServerWorkout | null) => void;
-  onVariationSaved: (variation: WorkoutVariation) => void;
-  /** Opens the full plan editor for this split. */
+  /** Opens this split's exercise editor. */
   onPlan: (variationId: string | null) => void;
 }) {
-  const { restSeconds } = usePreferences();
-  const catalog = useExercises();
-  const [open, setOpen] = useState<string | null | undefined>(undefined);
-  const [editing, setEditing] = useState(false);
-  const [picking, setPicking] = useState(false);
-  /** Machines being saved to the plan, shown before the server answers. */
-  const [pendingPlan, setPendingPlan] = useState<{ variationId: string | null; exercises: VariationExercise[] } | null>(null);
+  const { restSeconds, restSound } = usePreferences();
+  /** The machine shown open; null keeps all collapsed, undefined follows the next set to do. */
+  const [open, setOpen] = useState<string | null | undefined>(null);
 
   const own = useMemo(() => (variations ? variationsOf(variations, split) : []), [variations, split]);
   const saved = useMemo(() => (workouts ? savedToday(workouts, today, split, own) : null), [workouts, today, split, own]);
   const variation =
     own.find((v) => v.id === local.variationId) ?? own.find((v) => v.id === saved?.variationId) ?? defaultVariation(own);
-  const plan = useMemo(
-    () =>
-      pendingPlan && pendingPlan.variationId === (variation?.id ?? null) ? pendingPlan.exercises : (variation?.exercises ?? []),
-    [pendingPlan, variation],
-  );
+  const plan = useMemo(() => variation?.exercises ?? [], [variation]);
   const sets = useMemo(() => setsOf(saved), [saved]);
   const machines = useMemo(() => todayMachines(plan, sets), [plan, sets]);
   const weightOf = useCallback((kg: number) => weightNumber(kg, unit), [unit]);
@@ -183,7 +166,7 @@ export function TodayWorkout({
   // Inactive: clear today's notification, including one left from an earlier day, but leave the logger's alone.
   const ownsLive = useMemo(() => !paused && !active && WorkoutLive.getState()?.url === TODAY_URL, [paused, active]);
   const live = useLiveWorkout(
-    paused ? undefined : active ? liveState(draft, local.clock, next, TODAY_URL, restSeconds * 1000) : ownsLive ? null : undefined,
+    paused ? undefined : active ? liveState(draft, local.clock, next, TODAY_URL, restSeconds * 1000, restSound) : ownsLive ? null : undefined,
     useCallback((native) => update((current) => ({ ...current, clock: stepClock(current.clock, { type: 'synced', rest: native }) })), [update]),
   );
   const refreshLive = live.refresh;
@@ -343,91 +326,41 @@ export function TodayWorkout({
     [update],
   );
 
-  /** Saves the plan's machines, creating the split's first variation when it has none. */
-  const savePlan = async (exercises: VariationExercise[]) => {
-    const target = variation;
-    setPendingPlan({ variationId: target?.id ?? null, exercises });
-    try {
-      const { variation: savedVariation } = target
-        ? await api.gym.updateVariation(target.id, { exercises })
-        : await api.gym.createVariation({ split, name: nextVariationName(split, []), exercises });
-      onVariationSaved(savedVariation);
-      if (!target) update((state) => ({ ...state, variationId: savedVariation.id }));
-    } catch (error) {
-      haptics.error();
-      toast(`Couldn’t change ${target?.name ?? split}: ${errorMessage(error)}`, { alert: true });
-    } finally {
-      setPendingPlan(null);
-    }
-  };
-
-  const addMachine = (exercise: ServerExercise) => {
-    haptics.tap();
-    setPicking(false);
-    setEditing(false);
-    setOpen(exercise.id);
-    const entry = planEntry(
-      { exerciseId: exercise.id, exerciseName: exercise.name, muscleGroup: exercise.muscleGroup, equipment: exercise.equipment },
-      previous[exercise.id]?.sets.length,
-    );
-    void savePlan([...plan, entry]);
-  };
-
-  const planIndex = (exerciseId: string) => plan.findIndex((m) => m.exerciseId === exerciseId);
-  const moveMachine = (exerciseId: string, by: -1 | 1) => {
-    const from = planIndex(exerciseId);
-    if (from < 0 || from + by < 0 || from + by >= plan.length) return;
-    haptics.tap();
-    void savePlan(move(plan, from, from + by));
-  };
-  const removeMachine = (exerciseId: string) => {
-    haptics.tap();
-    void savePlan(plan.filter((m) => m.exerciseId !== exerciseId));
-  };
-
-  const addedIds = useMemo(() => new Set(machines.map((m) => m.exerciseId)), [machines]);
-  const splitMuscles = SPLITS.find((s) => splitKey(s.value) === splitKey(split));
   const canPlan = variations !== undefined;
 
   if (!workouts) return null;
 
+  if (machines.length === 0) {
+    return (
+      <View style={{ gap: SPACE.md, paddingVertical: SPACE.sm }}>
+        <T variant="label">{`No exercises saved for ${split} yet.`}</T>
+        {canPlan ? (
+          <Button variant="secondary" icon={Plus} label={`Add ${split} exercises`} onPress={() => onPlan(variation?.id ?? null)} />
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <View style={{ gap: SPACE.sm }}>
-      {own.length > 0 ? (
+      {own.length > 1 ? (
         <View style={{ marginHorizontal: -GUTTER }}>
           <PillRow
             options={own.map((v) => ({ value: v.id, label: v.isDefault ? `★ ${v.name}` : v.name }))}
             value={variation?.id ?? null}
             onChange={(id) => {
-              setOpen(undefined);
+              setOpen(null);
               update((state) => ({ ...state, variationId: id }));
             }}
           />
         </View>
       ) : null}
 
-      {machines.length > 0 ? (
-        <Row style={{ gap: SPACE.sm }}>
-          <T variant="label" style={{ flex: 1 }}>
-            {done > 0
-              ? `${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}`
-              : 'Tap a machine, then tick each set'}
-          </T>
-          {canPlan ? (
-            <Button
-              small
-              variant="ghost"
-              label={editing ? 'Done' : 'Edit'}
-              onPress={() => {
-                haptics.tap();
-                setEditing((value) => !value);
-              }}
-            />
-          ) : null}
-        </Row>
-      ) : canPlan ? (
-        <T variant="label">{`Add the machines you train on ${split} days. They come back every ${split} day.`}</T>
-      ) : null}
+      <T variant="label">
+        {done > 0
+          ? `${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}`
+          : 'Tap a machine, then tick each set'}
+      </T>
 
       <View style={{ marginHorizontal: -GUTTER }}>
         {blocks.map((block) => (
@@ -436,23 +369,17 @@ export function TodayWorkout({
             block={block}
             unit={unit}
             previous={previous}
-            open={!editing && shown === block.key}
-            planned={planIndex(block.key)}
-            planLength={plan.length}
-            editing={editing}
+            open={shown === block.key}
             rest={shown === block.key ? rest : null}
             nextLabel={nextText(next, unit)}
             onOpen={() => {
               haptics.tap();
               setOpen(shown === block.key ? null : block.key);
             }}
-            onLongPress={canPlan ? () => setEditing(true) : undefined}
             onChange={editRow}
             onToggle={toggle}
             onCommit={commitRow}
             onAddRow={addRow}
-            onMove={moveMachine}
-            onRemove={removeMachine}
             onAdjust={(byMs) => stepRest({ type: 'adjust', byMs, at: Date.now() })}
             onSkip={() => stepRest({ type: 'skip', at: Date.now() })}
             onRunOut={() => {
@@ -473,31 +400,6 @@ export function TodayWorkout({
           }}
         />
       ) : null}
-
-      {canPlan ? (
-        <>
-          {template && plan.length === 0 && !pendingPlan ? (
-            <Button
-              variant="secondary"
-              label={`Use last ${template.title.trim()} session’s machines`}
-              onPress={() => {
-                haptics.tap();
-                void savePlan(exercisesFromSets(template.sets));
-              }}
-            />
-          ) : null}
-          <Button variant={machines.length ? 'ghost' : 'secondary'} icon={Plus} label="Add machine" onPress={() => setPicking(true)} />
-          {editing ? (
-            <Button small variant="ghost" label="Sets, warm-ups and variations" onPress={() => onPlan(variation?.id ?? null)} />
-          ) : null}
-        </>
-      ) : null}
-
-      {picking ? (
-        <Sheet visible full scroll={false} title={`Add to ${variation?.name ?? split}`} onClose={() => setPicking(false)}>
-          <ExercisePicker catalog={catalog} split={splitMuscles} addedIds={addedIds} onPick={addMachine} />
-        </Sheet>
-      ) : null}
     </View>
   );
 }
@@ -507,19 +409,13 @@ function Machine({
   unit,
   previous,
   open,
-  planned,
-  planLength,
-  editing,
   rest,
   nextLabel,
   onOpen,
-  onLongPress,
   onChange,
   onToggle,
   onCommit,
   onAddRow,
-  onMove,
-  onRemove,
   onAdjust,
   onSkip,
   onRunOut,
@@ -528,21 +424,14 @@ function Machine({
   unit: WeightUnit;
   previous: Previous;
   open: boolean;
-  /** Its place in the plan; -1 for a machine only trained today. */
-  planned: number;
-  planLength: number;
-  editing: boolean;
   /** The rest, shown under the open machine. */
   rest: TodayLocal['clock']['rest'];
   nextLabel: string;
   onOpen: () => void;
-  onLongPress: (() => void) | undefined;
   onChange: (blockKey: string, setKey: string, patch: Partial<DraftSet>) => void;
   onToggle: (blockKey: string, setKey: string) => void;
   onCommit: (blockKey: string, setKey: string) => void;
   onAddRow: (exerciseId: string) => void;
-  onMove: (exerciseId: string, by: -1 | 1) => void;
-  onRemove: (exerciseId: string) => void;
   onAdjust: (byMs: number) => void;
   onSkip: () => void;
   onRunOut: () => void;
@@ -552,17 +441,13 @@ function Machine({
   const complete = done > 0 && done === block.sets.length;
   const best = bestSet(previous[block.exerciseId]);
   const detail = best ? `Last ${weightText(best.weightKg, unit)} × ${best.reps}` : 'First time';
-  const first = planned <= 0;
-  const last = planned < 0 || planned === planLength - 1;
   return (
     <View style={{ borderTopWidth: HAIRLINE, borderTopColor: colors.hairline }}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${block.name}, ${done} of ${block.sets.length} sets done, ${detail}`}
-        disabled={editing}
         onPress={onOpen}
-        onLongPress={onLongPress}
         android_ripple={{ color: colors.hairline }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}
       >
@@ -575,46 +460,11 @@ function Machine({
             {detail}
           </T>
         </View>
-        {editing ? (
-          planned >= 0 ? (
-            <>
-              <IconButton
-                plain
-                icon={ChevronUp}
-                size={CONTROL.buttonSmall}
-                color={first ? colors.strong : colors.ink}
-                label={`Move ${block.name} up`}
-                onPress={() => !first && onMove(block.exerciseId, -1)}
-              />
-              <IconButton
-                plain
-                icon={ChevronDown}
-                size={CONTROL.buttonSmall}
-                color={last ? colors.strong : colors.ink}
-                label={`Move ${block.name} down`}
-                onPress={() => !last && onMove(block.exerciseId, 1)}
-              />
-              <IconButton
-                plain
-                icon={Trash2}
-                size={CONTROL.buttonSmall}
-                color={colors.ink2}
-                label={`Remove ${block.name} from the plan`}
-                onPress={() => onRemove(block.exerciseId)}
-              />
-            </>
-          ) : (
-            <T variant="caption">Today only</T>
-          )
-        ) : (
-          <>
-            {complete ? <Check size={16} strokeWidth={3} color={colors.done} /> : null}
-            <T variant="strong" color={complete ? colors.done : done > 0 ? colors.ink : colors.ink2}>
-              {`${done}/${block.sets.length}`}
-            </T>
-            {open ? <ChevronDown size={18} color={colors.ink3} /> : <ChevronRight size={18} color={colors.ink3} />}
-          </>
-        )}
+        {complete ? <Check size={16} strokeWidth={3} color={colors.done} /> : null}
+        <T variant="strong" color={complete ? colors.done : done > 0 ? colors.ink : colors.ink2} style={{ fontVariant: ['tabular-nums'] }}>
+          {`${done}/${block.sets.length}`}
+        </T>
+        {open ? <ChevronDown size={18} color={colors.ink3} /> : <ChevronRight size={18} color={colors.ink3} />}
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md, gap: SPACE.sm }}>

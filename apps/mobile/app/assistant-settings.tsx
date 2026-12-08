@@ -31,6 +31,8 @@ function formatTokens(count: number) {
 export default function AssistantSettingsScreen() {
   const { status } = useAuth();
   const resource = useResource('assistant-settings', () => api.assistant.settings());
+  // The assistant and Documents live on the server; offline mode has neither.
+  if (status === 'offline') return <Redirect href="/" />;
   if (status !== 'signedIn') return <Redirect href="/login" />;
   const settings = resource.data?.settings;
   return (
