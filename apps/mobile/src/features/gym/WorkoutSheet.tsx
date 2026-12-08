@@ -3,10 +3,10 @@ import { toKg } from '@progress-graph/core';
 import type { WeightUnit } from '@progress-graph/core';
 import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Pressable, Switch, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Divider, Field, Row, Sheet, T } from '../../components/ui';
+import { Button, Divider, Field, Row, Sheet, T, Toggle } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerWorkout, ServerWorkoutSet } from '../../lib/api';
 import { longDate } from '../../lib/format';
@@ -47,7 +47,7 @@ export function WorkoutSheet({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { colors, surfaces } = useTheme();
+  const { colors } = useTheme();
   const [workout, setWorkout] = useState(initial);
   const [title, setTitle] = useState(initial.title);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -171,12 +171,10 @@ export function WorkoutSheet({
         </Row>
         <Row style={{ justifyContent: 'space-between' }}>
           <T>Warm-up set</T>
-          <Switch
-            accessibilityLabel="Warm-up set"
+          <Toggle
+            label="Warm-up set"
             value={editing.warmup}
-            onValueChange={(warmup) => setEditing((current) => current && { ...current, warmup })}
-            trackColor={{ true: surfaces.primary, false: colors.strong }}
-            thumbColor={editing.warmup ? colors.onPrimary : '#FFFFFF'}
+            onChange={(warmup) => setEditing((current) => current && { ...current, warmup })}
           />
         </Row>
         <Row style={{ gap: 8 }}>

@@ -3,9 +3,9 @@ import type { PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progre
 import { CalendarDays } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T } from '../../components/ui';
+import { Button, Field, GUTTER, ListRow, PillRow, Row, Sheet, T, Toggle } from '../../components/ui';
 import type { ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { haptics, toast } from '../../lib/haptics';
@@ -372,15 +372,10 @@ function ScheduleEditor({
               )}
             </View>
             <View style={{ alignItems: 'center', gap: 2 }}>
-              <Switch
-                accessibilityLabel={`${WEEKDAY_NAMES[weekday]} rest day`}
+              <Toggle
+                label={`${WEEKDAY_NAMES[weekday]} rest day`}
                 value={Boolean(day.isRest)}
-                onValueChange={(isRest) => {
-                  haptics.select();
-                  setDay(weekday, { isRest });
-                }}
-                trackColor={{ true: surfaces.primary, false: colors.strong }}
-                thumbColor={day.isRest ? colors.onPrimary : '#FFFFFF'}
+                onChange={(isRest) => setDay(weekday, { isRest })}
               />
               <T variant="caption">Rest</T>
             </View>

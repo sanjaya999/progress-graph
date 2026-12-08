@@ -2,11 +2,11 @@ import { addDays, getLastSessionSetsByExercise } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, Switch, View } from 'react-native';
+import { Alert, Platform, ScrollView, View } from 'react-native';
 
 import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T } from '../../components/ui';
+import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T, Toggle } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -79,7 +79,7 @@ export function WorkoutLogger({
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
 }) {
-  const { colors, surfaces } = useTheme();
+  const { colors } = useTheme();
   const { account } = useAuth();
   const userId = account?.id ?? '';
   const { restSeconds, setRestSeconds, restSound, setRestSound } = usePreferences();
@@ -482,16 +482,7 @@ export function WorkoutLogger({
               />
               <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
                 <T style={{ flexShrink: 1 }}>Sound when rest ends</T>
-                <Switch
-                  accessibilityLabel="Sound when rest ends"
-                  value={restSound}
-                  onValueChange={(on) => {
-                    haptics.select();
-                    setRestSound(on);
-                  }}
-                  trackColor={{ true: surfaces.primary, false: colors.strong }}
-                  thumbColor={restSound ? colors.onPrimary : '#FFFFFF'}
-                />
+                <Toggle label="Sound when rest ends" value={restSound} onChange={setRestSound} />
               </Row>
             </View>
             <Field
