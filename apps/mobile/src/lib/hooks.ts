@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { ApiError, errorMessage } from './api';
 import { todayKey } from './format';
 import { invalidates } from './invalidation';
-import { getSyncStatus, outbox, readCache, subscribeInvalidation } from './sync';
+import { getSyncStatus, outbox, readCache, subscribeDataReplaced, subscribeInvalidation } from './sync';
 
 /** Today's date key, updated when the app returns to the foreground or midnight passes. */
 export function useToday(): string {
@@ -159,6 +159,17 @@ export function useResource<T>(
       subscribeInvalidation((ops) => {
         // A hidden screen reloads when it regains focus instead.
         if (focused.current && invalidates(ops, keyRef.current)) void reload();
+      }),
+    [reload],
+  );
+
+  useEffect(
+    () =>
+      subscribeDataReplaced(() => {
+        // Nothing shown is current any more; a hidden screen reloads on focus.
+        sequence.current++;
+        setState(emptyState<T>(keyRef.current));
+        if (focused.current) void reload();
       }),
     [reload],
   );

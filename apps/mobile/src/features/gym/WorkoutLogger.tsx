@@ -80,8 +80,8 @@ export function WorkoutLogger({
   onSaved: (workout: ServerWorkout) => void;
 }) {
   const { colors } = useTheme();
-  const { user } = useAuth();
-  const userId = user?.id ?? '';
+  const { account } = useAuth();
+  const userId = account?.id ?? '';
   const { restSeconds, setRestSeconds } = usePreferences();
   const restMs = useRef(restSeconds * 1000);
   restMs.current = restSeconds * 1000;

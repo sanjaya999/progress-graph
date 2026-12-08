@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
+import { refreshWidgets, scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, getApiUrl, onReachability } from './api';
 import { cacheScope, createReadCache } from './cache';
 import { syncReminders } from './notifications';
@@ -22,6 +22,14 @@ const invalidationListeners = new Set<(ops: readonly OutboxOp[]) => void>();
 export function subscribeInvalidation(listener: (ops: readonly OutboxOp[]) => void): () => void {
   invalidationListeners.add(listener);
   return () => invalidationListeners.delete(listener);
+}
+
+const replacedListeners = new Set<() => void>();
+
+/** Called when all of the account's data was replaced at once, so every resource reloads. */
+export function subscribeDataReplaced(listener: () => void): () => void {
+  replacedListeners.add(listener);
+  return () => replacedListeners.delete(listener);
 }
 
 export const outbox = createOutbox({
@@ -97,15 +105,32 @@ export function savedLabel(message: string): string {
  * server's cached data and unsent changes are deleted; the same account's
  * unsent changes resume.
  */
+let scope: string | null = null;
+
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
-  await readCache.setScope(cacheScope(userId, apiUrl));
+  scope = cacheScope(userId, apiUrl);
+  await readCache.setScope(scope);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
 }
 
 /** Stops syncing and forgets cached reads. Unsent changes wait for the same account. */
 export async function detachSession(): Promise<void> {
+  scope = null;
   outbox.detach();
   await readCache.setScope(null);
+}
+
+/**
+ * After an import replaced every record: drops the cached reads, reloads the
+ * screens, redraws the widgets and reschedules reminders from the new data.
+ */
+export async function dataReplaced(): Promise<void> {
+  const current = scope;
+  await readCache.setScope(null);
+  await readCache.setScope(current);
+  replacedListeners.forEach((listener) => listener());
+  await refreshWidgets();
+  await syncReminders().catch(() => {});
 }

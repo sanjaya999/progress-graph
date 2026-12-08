@@ -56,7 +56,7 @@ export function WorkoutScheduleCard({
   onVariationSaved: (variation: WorkoutVariation) => void;
   onVariationsChanged: () => void;
 }) {
-  const { user } = useAuth();
+  const { account } = useAuth();
   const { preferences, synced, updatePreferences } = usePreferences();
   const [local, saveLocal] = useAccountValue(STORAGE_KEYS.workoutSchedule, parseSchedule);
   const [day, updateDay] = useTodayLocal(today, unit);
@@ -77,10 +77,10 @@ export function WorkoutScheduleCard({
 
   // A schedule saved before sync existed: the server answered with none, so send it up once.
   useEffect(() => {
-    if (!user || !synced || remote !== null || !local || migratedFor.current === user.id) return;
-    migratedFor.current = user.id;
+    if (!account || !synced || remote !== null || !local || migratedFor.current === account.id) return;
+    migratedFor.current = account.id;
     updatePreferences({ workoutSchedule: local });
-  }, [user, synced, remote, local, updatePreferences]);
+  }, [account, synced, remote, local, updatePreferences]);
 
   // Nothing until storage answers, so the row never flashes the setup prompt.
   if (schedule === undefined) return null;
