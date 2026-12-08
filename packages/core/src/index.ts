@@ -9,3 +9,4 @@ export * from './exercises';
 export * from './gym';
 export * from './assistant';
 export * from './assistant-chat';
+export * from './documents';

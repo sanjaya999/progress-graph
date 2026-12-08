@@ -216,6 +216,7 @@ export const updatePreferencesSchema = z.strictObject({
   weightUnit: weightUnitSchema.optional(),
   workoutSchedule: workoutScheduleSchema.nullable().optional(),
   timeZone: z.string().refine(isTimeZone, 'Time zone must be an IANA zone such as Asia/Kathmandu').optional(),
+  documentsEnabled: z.boolean().optional(),
 }).refine((prefs) => Object.values(prefs).some((value) => value !== undefined), {
   message: 'Provide at least one preference to update',
 });
