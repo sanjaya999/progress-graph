@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
+import { refreshWidgets, scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, getApiUrl, onReachability } from './api';
 import { cacheScope, createReadCache } from './cache';
 import { syncReminders } from './notifications';
@@ -22,6 +22,14 @@ const invalidationListeners = new Set<(ops: readonly OutboxOp[]) => void>();
 export function subscribeInvalidation(listener: (ops: readonly OutboxOp[]) => void): () => void {
   invalidationListeners.add(listener);
   return () => invalidationListeners.delete(listener);
+}
+
+const reloadAllListeners = new Set<() => void>();
+
+/** Called when an import changed the account's data wholesale, so every resource reloads. */
+export function subscribeReloadAll(listener: () => void): () => void {
+  reloadAllListeners.add(listener);
+  return () => reloadAllListeners.delete(listener);
 }
 
 export const outbox = createOutbox({
@@ -92,20 +100,39 @@ export function savedLabel(message: string): string {
   return snapshot.offline ? `${message} · Syncs when you’re online` : message;
 }
 
+/** The read cache's scope while a session is attached, so `reloadAllData` can empty and restore it. */
+let scope: string | null = null;
+
 /**
  * Points the cache and outbox at the signed-in account. Another account's or
  * server's cached data and unsent changes are deleted; the same account's
  * unsent changes resume.
  */
+
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
-  await readCache.setScope(cacheScope(userId, apiUrl));
+  scope = cacheScope(userId, apiUrl);
+  await readCache.setScope(scope);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
 }
 
 /** Stops syncing and forgets cached reads. Unsent changes wait for the same account. */
 export async function detachSession(): Promise<void> {
+  scope = null;
   outbox.detach();
   await readCache.setScope(null);
+}
+
+/**
+ * After an import changed records wholesale: drops the cached reads, reloads
+ * the screens, redraws the widgets and reschedules reminders from the new data.
+ */
+export async function reloadAllData(): Promise<void> {
+  const current = scope;
+  await readCache.setScope(null);
+  await readCache.setScope(current);
+  reloadAllListeners.forEach((listener) => listener());
+  await refreshWidgets();
+  await syncReminders().catch(() => {});
 }

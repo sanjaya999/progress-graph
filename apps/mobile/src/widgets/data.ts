@@ -8,9 +8,11 @@ import { Appearance } from 'react-native';
 
 import { WallpaperColors } from '../../modules/wallpaper-colors';
 import type { TodayLocal } from '../features/gym/today';
-import { ApiError, api, getToken } from '../lib/api';
+import { ApiError, api, getSessionKey } from '../lib/api';
 import type { WidgetSummaryResponse } from '../lib/api';
 import { todayKey } from '../lib/format';
+import { readOfflineProfile } from '../lib/local/profile';
+import { loadAppMode } from '../lib/offline';
 import { seedFrom } from '../lib/palette';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../lib/storage';
 import { goalProgress, parseWeightGoal } from '../lib/weightGoal';
@@ -43,14 +45,19 @@ async function weightFacts(
   };
 }
 
+/** Whose device-only values (weight goal, today's gym picks) the widgets read: the offline profile or the signed-in user. */
+async function accountId(): Promise<string | null> {
+  if ((await loadAppMode()) === 'offline') return (await readOfflineProfile().catch(() => null))?.id ?? null;
+  return (await readJson<{ id: string }>(STORAGE_KEYS.user))?.id ?? null;
+}
+
 async function ready(summary: WidgetSummaryResponse, offline: boolean): Promise<WidgetState> {
   const today = todayKey();
-  const [preferences, user, gym] = await Promise.all([
+  const [preferences, userId, gym] = await Promise.all([
     readJson<UserPreferences>(STORAGE_KEYS.preferences),
-    readJson<{ id: string }>(STORAGE_KEYS.user),
+    accountId(),
     readJson<TodayLocal>(STORAGE_KEYS.gymToday),
   ]);
-  const userId = user?.id ?? null;
   return {
     kind: 'ready',
     facts: {
@@ -69,21 +76,21 @@ async function ready(summary: WidgetSummaryResponse, offline: boolean): Promise<
 
 /** The cached snapshot, for drawing immediately while the network request runs. */
 export async function loadCachedWidgetState(): Promise<WidgetState> {
-  if (!(await getToken())) return { kind: 'signedOut' };
+  if (!(await getSessionKey())) return { kind: 'signedOut' };
   const cached = await readJson<WidgetSummaryResponse>(STORAGE_KEYS.widgetCache);
   return cached ? ready(cached, false) : { kind: 'unavailable' };
 }
 
 export async function loadWidgetState(): Promise<WidgetState> {
-  const token = await getToken();
-  if (!token) {
+  const session = await getSessionKey();
+  if (!session) {
     await removeKeys(STORAGE_KEYS.widgetCache, COLLECTIONS_KEY);
     return { kind: 'signedOut' };
   }
   try {
     const summary = await api.widgetSummary(todayKey(), 8_000);
     // Don't cache a reply that arrives after a sign-out or account switch.
-    if ((await getToken()) !== token) return loadCachedWidgetState();
+    if ((await getSessionKey()) !== session) return loadCachedWidgetState();
     await writeJson(STORAGE_KEYS.widgetCache, summary);
     return ready(summary, false);
   } catch (error) {
@@ -98,12 +105,12 @@ export async function loadWidgetState(): Promise<WidgetState> {
 
 /** Every active collection, climbing fastest first, as the summary orders its top three. */
 export async function loadCollections(fresh: boolean): Promise<CollectionStat[] | null> {
-  const token = await getToken();
-  if (!token) return null;
+  const session = await getSessionKey();
+  if (!session) return null;
   if (fresh) {
     try {
       const { collections } = await api.collections.list({ dateKey: todayKey() });
-      if ((await getToken()) !== token) return readJson<CollectionStat[]>(COLLECTIONS_KEY);
+      if ((await getSessionKey()) !== session) return readJson<CollectionStat[]>(COLLECTIONS_KEY);
       const stats = collections
         .map(({ id, name, color, streakDays, netDelta, avgCompletionRate }) => ({
           id,

@@ -20,7 +20,7 @@ import {
 import { ScheduleFields, describeSchedule } from '../src/features/ScheduleFields';
 import { api, errorMessage } from '../src/lib/api';
 import type { ServerReminder } from '../src/lib/api';
-import { useAuth } from '../src/lib/auth';
+import { inSession, useAuth } from '../src/lib/auth';
 import { todayKey } from '../src/lib/format';
 import { haptics, toast } from '../src/lib/haptics';
 import { useResource } from '../src/lib/hooks';
@@ -49,10 +49,13 @@ async function reschedule(prompt: boolean): Promise<boolean> {
 
 function ReminderEditor({
   reminder,
+  canEmail,
   onClose,
   onSaved,
 }: {
   reminder?: ServerReminder;
+  /** Email goes out from the server, so offline mode has no email channel. */
+  canEmail: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -133,22 +136,24 @@ function ReminderEditor({
         onDaysChange={setDays}
         once={{ dateKey, onDateKeyChange: setDateKey }}
       />
-      <Row style={{ gap: SPACE.md }}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <T variant="strong">Also email me</T>
-          <T variant="caption">Sends the title and message to your account email at this time.</T>
-        </View>
-        <Switch
-          accessibilityLabel="Also email me"
-          value={email}
-          onValueChange={(value) => {
-            haptics.tap();
-            setEmail(value);
-          }}
-          trackColor={{ true: surfaces.primary, false: colors.strong }}
-          thumbColor={email ? colors.onPrimary : '#FFFFFF'}
-        />
-      </Row>
+      {canEmail ? (
+        <Row style={{ gap: SPACE.md }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="strong">Also email me</T>
+            <T variant="caption">Sends the title and message to your account email at this time.</T>
+          </View>
+          <Switch
+            accessibilityLabel="Also email me"
+            value={email}
+            onValueChange={(value) => {
+              haptics.tap();
+              setEmail(value);
+            }}
+            trackColor={{ true: surfaces.primary, false: colors.strong }}
+            thumbColor={email ? colors.onPrimary : '#FFFFFF'}
+          />
+        </Row>
+      ) : null}
       {reminder ? (
         <Button
           variant="danger"
@@ -196,7 +201,8 @@ export default function Reminders() {
     return () => subscription.remove();
   }, [checkPermission]);
 
-  if (status !== 'signedIn') return <Redirect href="/login" />;
+  if (!inSession(status)) return <Redirect href="/login" />;
+  const canEmail = status === 'signedIn';
 
   const allow = async () => {
     if (await requestNotificationPermission()) {
@@ -264,14 +270,18 @@ export default function Reminders() {
           </View>
         ) : null}
         <ErrorBanner message={reminders.error} onRetry={reminders.reload} />
-        <Row style={{ marginHorizontal: GUTTER, marginTop: 8, marginBottom: 8, gap: SPACE.md }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <T variant="strong">Email reminders</T>
-            <T variant="label">Reminders with “Also email me” on arrive in your inbox, even with the app closed.</T>
-          </View>
-          <Button small variant="secondary" label="Send test email" loading={testing} onPress={sendTestEmail} />
-        </Row>
-        <Divider inset={GUTTER} />
+        {canEmail ? (
+          <>
+            <Row style={{ marginHorizontal: GUTTER, marginTop: 8, marginBottom: 8, gap: SPACE.md }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T variant="strong">Email reminders</T>
+                <T variant="label">Reminders with “Also email me” on arrive in your inbox, even with the app closed.</T>
+              </View>
+              <Button small variant="secondary" label="Send test email" loading={testing} onPress={sendTestEmail} />
+            </Row>
+            <Divider inset={GUTTER} />
+          </>
+        ) : null}
         {!list ? (
           reminders.error ? null : (
             <Loading />
@@ -302,7 +312,7 @@ export default function Reminders() {
                     {reminder.title}
                   </T>
                   <T variant="caption">
-                    {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeSchedule(reminder)}${reminder.email ? ' · Email' : ''}`}
+                    {`${CHANNELS.find((c) => c.value === reminder.channel)?.label ?? reminder.channel} · ${describeSchedule(reminder)}${canEmail && reminder.email ? ' · Email' : ''}`}
                   </T>
                 </Pressable>
                 <Switch
@@ -322,6 +332,7 @@ export default function Reminders() {
         <ReminderEditor
           key={editing.reminder?.id ?? 'new'}
           reminder={editing.reminder}
+          canEmail={canEmail}
           onClose={() => setEditing(null)}
           onSaved={reminders.reload}
         />

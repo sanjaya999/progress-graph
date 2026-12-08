@@ -11,7 +11,7 @@ import { AppState } from 'react-native';
 import { DEFAULT_REST_SECONDS, parseRestSeconds } from '../features/gym/workoutClock';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, errorMessage } from './api';
-import { useAuth } from './auth';
+import { inSession, useAuth } from './auth';
 import { haptics, toast } from './haptics';
 import { STORAGE_KEYS, readJson, writeJson } from './storage';
 
@@ -102,7 +102,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     pending.current = [];
     confirmed.current = DEFAULT_PREFERENCES;
     setSynced(false);
-    if (status !== 'signedIn') {
+    if (!inSession(status)) {
       setPreferences(DEFAULT_PREFERENCES);
       setReady(false);
       return;

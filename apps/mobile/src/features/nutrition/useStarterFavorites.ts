@@ -8,8 +8,8 @@ import { useAuth } from '../../lib/auth';
 import { STORAGE_KEYS, readJson, writeJson } from '../../lib/storage';
 
 export function useStarterFavorites() {
-  const { user } = useAuth();
-  const key = `${STORAGE_KEYS.starterFavorites}.${user?.id ?? 'unknown'}`;
+  const { account } = useAuth();
+  const key = `${STORAGE_KEYS.starterFavorites}.${account?.id ?? 'unknown'}`;
   const [favorites, setFavorites] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {

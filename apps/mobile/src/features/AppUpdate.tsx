@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Divider, DrawerScrim, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
 import { errorMessage, getApiUrl } from '../lib/api';
 import { dateLabel, todayKey } from '../lib/format';
+import { loadAppMode } from '../lib/offline';
 import { checkForOtaUpdateNow, restartForOtaUpdate, useOtaState } from '../lib/ota';
 import { apkProgressStatus, clampPercent } from '../lib/otaProgress';
 import type { Palette } from '../lib/palette';
@@ -71,6 +72,8 @@ function useUpdateState(): UpdateState {
 /** A silent check leaves no spinner or error behind. */
 async function check({ silent = false } = {}) {
   if (state.phase !== 'idle') return;
+  // Offline mode makes no request it wasn't asked for; Profile's button still checks.
+  if (silent && (await loadAppMode()) === 'offline') return;
   if (!silent) set({ phase: 'checking', error: null, needsPermission: false, upToDate: false });
   try {
     const { hasUpdate, latest } = await checkForAppUpdate(await getApiUrl());

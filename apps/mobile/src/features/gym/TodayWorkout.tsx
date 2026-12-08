@@ -59,8 +59,8 @@ const LIVE_IDLE_MS = 2 * 60 * 60_000;
 
 /** Today's typing, extra rows, picks and rest clock, kept on the device for the signed-in account. Undefined while it loads. */
 export function useTodayLocal(today: string, unit: WeightUnit) {
-  const { user } = useAuth();
-  const userId = user?.id ?? '';
+  const { account } = useAuth();
+  const userId = account?.id ?? '';
   const [local, setLocal] = useState<TodayLocal | undefined>(undefined);
 
   useEffect(() => {

@@ -17,19 +17,56 @@ import {
   setToken,
 } from './api';
 import type { Session, User } from './api';
+import type { OfflineProfile } from './local';
+import { clearOfflineProfile, readOfflineProfile, writeOfflineProfile } from './local/profile';
 import { cancelAllReminders, syncReminders } from './notifications';
+import { loadAppMode, setAppMode } from './offline';
 import { APP_SCHEME } from './scheme';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from './storage';
-import { attachSession, detachSession } from './sync';
+import { attachSession, detachSession, outbox } from './sync';
+import { generateUuid } from './uuid';
 
 export const OAUTH_REDIRECT_URI = `${APP_SCHEME}://auth/callback`;
 const OAUTH_WINDOW_MS = 10 * 60 * 1000;
 
-type Status = 'loading' | 'signedOut' | 'signedIn';
+/** Offline mode keeps every record on this phone under a local profile and never signs in. */
+export type AuthState =
+  | { status: 'loading' }
+  | { status: 'signedOut' }
+  /** `user` is null only until the first profile read after an upgrade. */
+  | { status: 'signedIn'; user: User | null }
+  | { status: 'offline'; profile: OfflineProfile };
 
-interface AuthValue {
-  status: Status;
-  user: User | null;
+export type AuthStatus = AuthState['status'];
+
+/** Whose data the app shows: the signed-in user or the offline profile. Keys per-account storage by `id`. */
+export interface Account {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+/** Signed in or offline: the app's screens have data to show. */
+export function inSession(status: AuthStatus): boolean {
+  return status === 'signedIn' || status === 'offline';
+}
+
+function accountOf(state: AuthState): Account | null {
+  if (state.status === 'offline') return { id: state.profile.id, name: state.profile.name, avatarUrl: null };
+  if (state.status === 'signedIn' && state.user) return state.user;
+  return null;
+}
+
+function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+type AuthValue = AuthState & {
+  account: Account | null;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<void>;
   /** Resolves false when the user closes the browser without signing in. */
@@ -37,7 +74,12 @@ interface AuthValue {
   logout: () => Promise<void>;
   /** Points the app at another server. A token never follows to a different server. */
   changeServer: (input: string) => Promise<string>;
-}
+  /** Enters offline mode without any request, reusing the profile already on this phone if there is one. */
+  startOffline: (name: string) => Promise<void>;
+  /** Back to the sign-in screen. Local data stays for next time unless `wipe`. */
+  leaveOffline: (options: { wipe: boolean }) => Promise<void>;
+  renameOffline: (name: string) => Promise<void>;
+};
 
 const AuthContext = createContext<AuthValue | null>(null);
 
@@ -48,8 +90,7 @@ function tokenFromCallback(url: string): string | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<Status>('loading');
-  const [user, setUser] = useState<User | null>(null);
+  const [state, setState] = useState<AuthState>({ status: 'loading' });
   const exchange = useRef<{ token: string; result: Promise<boolean> } | null>(null);
 
   const signOutLocally = useCallback(async () => {
@@ -61,8 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       STORAGE_KEYS.oauthPending,
       STORAGE_KEYS.preferences,
     );
-    setUser(null);
-    setStatus('signedOut');
+    setState({ status: 'signedOut' });
     await cancelAllReminders().catch(() => {});
     // The workout draft belongs to the account that just left.
     WorkoutLive.stop();
@@ -80,8 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await setToken(session.token);
       await writeJson(STORAGE_KEYS.user, session.user);
       await attachSession(session.user.id);
-      setUser(session.user);
-      setStatus('signedIn');
+      setState({ status: 'signedIn', user: session.user });
       afterSignIn();
     },
     [afterSignIn],
@@ -131,25 +170,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
+      if ((await loadAppMode()) === 'offline') {
+        const profile = await readOfflineProfile().catch(() => null);
+        if (profile) {
+          await attachSession(profile.id);
+          if (!active) return;
+          setState({ status: 'offline', profile });
+          afterSignIn();
+          return;
+        }
+        // Offline mode can't stand without its profile; start again from sign-in.
+        await setAppMode('online');
+      }
       const token = await getToken();
       if (!token) {
         // The app may have been restarted by the OAuth redirect itself.
         const url = await Linking.getInitialURL();
         const signedIn = url ? await completeGoogle(url).catch(() => false) : false;
-        if (!signedIn && active) setStatus('signedOut');
+        if (!signedIn && active) setState({ status: 'signedOut' });
         return;
       }
       const cached = await readJson<User>(STORAGE_KEYS.user);
       if (cached) await attachSession(cached.id);
       if (!active) return;
-      // Trust the stored session straight away so the app opens offline.
-      setUser(cached);
-      setStatus('signedIn');
+      // Trust the stored session straight away so the app opens without a connection.
+      setState({ status: 'signedIn', user: cached });
       try {
         const { user: fresh } = await api.auth.me();
         if (!active) return;
         await attachSession(fresh.id);
-        setUser(fresh);
+        setState({ status: 'signedIn', user: fresh });
         await writeJson(STORAGE_KEYS.user, fresh);
         afterSignIn();
       } catch (error) {
@@ -157,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!(error instanceof ApiError)) throw error;
       }
     })().catch(() => {
-      if (active) setStatus('signedOut');
+      if (active) setState({ status: 'signedOut' });
     });
     return () => {
       active = false;
@@ -220,9 +270,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [signOutLocally],
   );
 
-  const value = useMemo(
-    () => ({ status, user, login, register, loginWithGoogle, logout, changeServer }),
-    [status, user, login, register, loginWithGoogle, logout, changeServer],
+  const startOffline = useCallback(
+    async (name: string) => {
+      // A profile left from an earlier offline session owns the data still on this phone.
+      const existing = await readOfflineProfile().catch(() => null);
+      const chosen = name.trim();
+      const profile: OfflineProfile = existing
+        ? { ...existing, name: chosen || existing.name }
+        : { id: generateUuid(), name: chosen || 'Me', createdAt: new Date().toISOString(), timeZone: deviceTimeZone() };
+      await writeOfflineProfile(profile);
+      await setAppMode('offline');
+      await attachSession(profile.id);
+      setState({ status: 'offline', profile });
+      afterSignIn();
+    },
+    [afterSignIn],
+  );
+
+  const leaveOffline = useCallback(
+    async ({ wipe }: { wipe: boolean }) => {
+      // Offline writes settle on this phone at once; let any still queued land before the queue detaches.
+      await outbox.drain().catch(() => {});
+      if (wipe) {
+        const { wipeLocalData } = await import('./local');
+        await wipeLocalData();
+        await clearOfflineProfile();
+      }
+      await setAppMode('online');
+      await signOutLocally();
+    },
+    [signOutLocally],
+  );
+
+  const renameOffline = useCallback(async (name: string) => {
+    const chosen = name.trim();
+    if (!chosen) throw new Error('Enter a name.');
+    const existing = await readOfflineProfile();
+    if (!existing) throw new Error('Offline mode has no profile on this phone.');
+    const profile = { ...existing, name: chosen };
+    await writeOfflineProfile(profile);
+    setState((current) => (current.status === 'offline' ? { status: 'offline', profile } : current));
+  }, []);
+
+  const value = useMemo<AuthValue>(
+    () => ({
+      ...state,
+      account: accountOf(state),
+      login,
+      register,
+      loginWithGoogle,
+      logout,
+      changeServer,
+      startOffline,
+      leaveOffline,
+      renameOffline,
+    }),
+    [state, login, register, loginWithGoogle, logout, changeServer, startOffline, leaveOffline, renameOffline],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
