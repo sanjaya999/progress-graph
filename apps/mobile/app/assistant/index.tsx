@@ -37,6 +37,8 @@ export default function AssistantScreen() {
   }, [id, at]);
   const settings = useResource('assistant-settings', () => api.assistant.settings());
 
+  // The assistant and Documents live on the server; offline mode has neither.
+  if (status === 'offline') return <Redirect href="/" />;
   if (status !== 'signedIn') return <Redirect href="/login" />;
 
   const configured = settings.data?.settings.configured;

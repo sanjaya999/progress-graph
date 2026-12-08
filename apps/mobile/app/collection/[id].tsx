@@ -26,7 +26,7 @@ import { SyncStatusStrip } from '../../src/features/SyncStatusStrip';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
-import { useAuth } from '../../src/lib/auth';
+import { inSession, useAuth } from '../../src/lib/auth';
 import { signedDelta, trendOf } from '../../src/lib/format';
 import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
@@ -75,7 +75,7 @@ export default function CollectionScreen() {
     setVersion((value) => value + 1);
   };
 
-  if (status !== 'signedIn') return <Redirect href="/login" />;
+  if (!inSession(status)) return <Redirect href="/login" />;
 
   const collection = data?.collection;
   const goals = (data?.goals ?? []).filter((goal) => !goal.archivedAt);

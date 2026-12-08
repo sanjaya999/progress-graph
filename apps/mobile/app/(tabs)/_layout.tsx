@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuth } from '../../src/lib/auth';
+import { inSession, useAuth } from '../../src/lib/auth';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
 import { RADIUS } from '../../src/lib/tokens';
@@ -24,7 +24,7 @@ export default function TabsLayout() {
   const { preferences, ready } = usePreferences();
   const { colors, surfaces, isMaterialYou } = useTheme();
   const insets = useSafeAreaInsets();
-  if (status !== 'signedIn') return <Redirect href="/login" />;
+  if (!inSession(status)) return <Redirect href="/login" />;
   // One storage read: avoids showing a tab that is switched off.
   if (!ready) return null;
   const indicator = isMaterialYou ? surfaces.indicator : null;

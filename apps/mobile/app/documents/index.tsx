@@ -69,6 +69,8 @@ const targetName = (target: DocTarget) => (target.type === 'folder' ? target.fol
 export default function DocumentsScreen() {
   const { status } = useAuth();
   const { preferences, ready } = usePreferences();
+  // The assistant and Documents live on the server; offline mode has neither.
+  if (status === 'offline') return <Redirect href="/" />;
   if (status !== 'signedIn') return <Redirect href="/login" />;
   if (!ready) return <Loading />;
   if (preferences.documentsEnabled !== true) return <Redirect href="/" />;

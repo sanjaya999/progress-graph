@@ -66,6 +66,8 @@ import type {
   WorkoutVariation,
 } from '@progress-graph/core';
 
+import type { LocalRequest } from './local';
+import { appMode, loadAppMode } from './offline';
 import { STORAGE_KEYS } from './storage';
 
 export const DEFAULT_API_URL = (
@@ -360,6 +362,7 @@ export function getToken(): Promise<string | null> {
 /** Where to load a chat photo from: a local URI as it is, a server path with the session's token. */
 export async function photoSource(url: string): Promise<ImageURISource> {
   if (!url.startsWith('/')) return { uri: url };
+  if (await isOffline()) throw notAvailableOffline();
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), getToken()]);
   return { uri: `${baseUrl}${url}`, ...(bearer ? { headers: { Authorization: `Bearer ${bearer}` } } : {}) };
 }
@@ -370,6 +373,14 @@ export function setToken(value: string): Promise<void> {
 
 export function clearToken(): Promise<void> {
   return remember(SecureStore.deleteItemAsync(TOKEN_KEY), null, (next) => (token = next));
+}
+
+/**
+ * Whose data requests reach: the session token online, `offline` for the
+ * store on this phone, null when signed out. Changes when the account does.
+ */
+export async function getSessionKey(): Promise<string | null> {
+  return (await isOffline()) ? 'offline' : getToken();
 }
 
 // ---------------------------------------------------------------------------
@@ -385,6 +396,29 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+const notAvailableOffline = () => new ApiError(403, 'Not available offline');
+
+async function isOffline(): Promise<boolean> {
+  return (appMode() ?? (await loadAppMode())) === 'offline';
+}
+
+/** Endpoints only the server can answer. Offline mode refuses them without a request. */
+const SERVER_ONLY_PATHS = ['/api/auth/', '/api/assistant/', '/api/docs', '/api/reminders/test-email'];
+
+// Loaded on first offline use, so online sessions never open the database.
+let localBackend: Promise<typeof import('./local')> | null = null;
+
+/** Answers from the on-device store. Never touches the network. */
+async function requestOffline<T>(request: LocalRequest): Promise<T> {
+  if (SERVER_ONLY_PATHS.some((prefix) => request.path.startsWith(prefix))) throw notAvailableOffline();
+  // The device is its own server, so the sync strip and outbox see it as reachable.
+  reachabilityListener?.(true);
+  const { localRequest } = await (localBackend ??= import('./local'));
+  // The server sees JSON: undefined keys dropped, dates as strings. Give the store the same.
+  const body = request.body === undefined ? undefined : (JSON.parse(JSON.stringify(request.body)) as unknown);
+  return localRequest<T>({ ...request, body });
 }
 
 export function errorMessage(error: unknown): string {
@@ -432,6 +466,7 @@ function failureMessage(status: number, payload: unknown): string {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', query, body, anonymous = false, timeoutMs = 15_000 } = options;
+  if (await isOffline()) return requestOffline<T>({ method, path, query, body });
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
@@ -485,6 +520,7 @@ async function streamEvents(
   onEvent: (event: AssistantStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (await isOffline()) throw notAvailableOffline();
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), getToken()]);
   let response: Awaited<ReturnType<typeof streamingFetch>>;
   try {

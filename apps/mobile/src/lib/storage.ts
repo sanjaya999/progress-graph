@@ -20,6 +20,12 @@ export const STORAGE_KEYS = {
   chartGhost: 'pg.chartGhost',
   /** Default rest between sets, in seconds. Kept on this device only. */
   restSeconds: 'pg.restSeconds',
+  /** `offline` while the app keeps everything on this phone; absent means it talks to the server. */
+  appMode: 'pg.appMode',
+  /** The offline data waiting to move into the account signed in next; see onlineImport. */
+  offlineTransfer: 'pg.offlineTransfer',
+  /** Progress of an offline backup being replayed into the account, so a retry skips finished work. */
+  onlineImport: 'pg.onlineImport',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {
