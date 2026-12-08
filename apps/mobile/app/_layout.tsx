@@ -78,6 +78,8 @@ function Navigator() {
           <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
           <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
+          <Stack.Screen name="documents/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="documents/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}

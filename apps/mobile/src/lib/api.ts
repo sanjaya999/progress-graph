@@ -22,6 +22,11 @@ import type {
   CollectionSummary,
   DailyNote,
   DailyNutritionSummary,
+  DocFolder,
+  DocumentListing,
+  DocumentRecord,
+  DocumentUpload,
+  DocumentViewTicket,
   EquipmentType,
   ExerciseDefinition,
   ExerciseProgress,
@@ -758,6 +763,37 @@ export const api = {
       onEvent: (event: AssistantStreamEvent) => void,
       signal?: AbortSignal,
     ) => streamEvents(`/api/assistant/conversations/${id(conversationId)}/actions`, { decisions }, onEvent, signal),
+  },
+
+  /** Every route answers 403 while Documents is off in preferences. */
+  docs: {
+    list: (query: { folderId?: string; q?: string }) => request<DocumentListing>('/api/docs', { query }),
+    createFolder: (body: { name: string; parentId?: string | null }) =>
+      request<{ folder: DocFolder }>('/api/docs/folders', { method: 'POST', body }),
+    updateFolder: (folderId: string, body: { name?: string; parentId?: string | null }) =>
+      request<{ folder: DocFolder }>(`/api/docs/folders/${id(folderId)}`, { method: 'PATCH', body }),
+    removeFolder: (folderId: string, recursive = false) =>
+      request<{ ok: true }>(`/api/docs/folders/${id(folderId)}`, {
+        method: 'DELETE',
+        query: { recursive: recursive ? '1' : undefined },
+        timeoutMs: 60_000,
+      }),
+    startUpload: (body: { name: string; mime: string; sizeBytes: number; folderId?: string | null }) =>
+      request<DocumentUpload>('/api/docs/uploads', { method: 'POST', body }),
+    completeUpload: (documentId: string) =>
+      request<{ document: DocumentRecord }>(`/api/docs/${id(documentId)}/complete`, {
+        method: 'POST',
+        body: {},
+        timeoutMs: 30_000,
+      }),
+    update: (documentId: string, body: { name?: string; folderId?: string | null }) =>
+      request<{ document: DocumentRecord }>(`/api/docs/${id(documentId)}`, { method: 'PATCH', body }),
+    remove: (documentId: string) =>
+      request<{ ok: true }>(`/api/docs/${id(documentId)}`, { method: 'DELETE', timeoutMs: 30_000 }),
+    url: (documentId: string, disp: 'inline' | 'attachment') =>
+      request<{ url: string; expiresAt: string }>(`/api/docs/${id(documentId)}/url`, { query: { disp } }),
+    ticket: (documentId: string) =>
+      request<DocumentViewTicket>(`/api/docs/${id(documentId)}/ticket`, { method: 'POST', body: {} }),
   },
 
   widgetSummary: (dateKey: string, timeoutMs?: number) =>
