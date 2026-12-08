@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Added
 - Upload and open EPUB books in Documents on Android and iOS.
 
+### Changed
+- **A cleaner Gym tab (Android & iOS)**: Today's card shows only the exercises saved for today's split, each collapsed until you tap it to open its sets. Variation chips show only when the split has two or more variations. A split with no exercises yet shows one prompt, **Add Pull exercises**, that opens its editor. **Add machine**, **Edit** (reorder and delete arrows), **Sets, warm-ups and variations** and **Use last session's machines** are gone from the card. Exercises are added and edited from **Schedule**: each day's **Add exercises** / **Edit exercises** opens that split's list, and **Save exercises** goes straight back to the schedule, with unsaved day names kept and the saved exercises counted on that day. The schedule and the exercise list never stack one sheet on another, and no **Machines by split** list opens on Back or Save. **Recent workouts** is one row under **Log Workout** showing the latest workout; tapping it opens the list in a sheet, and a workout opens in place of the list, returning to it when closed.
+
+### Removed
+- Filling a split from last session's workouts (**Start a split brings back the whole day** in 1.4.0), along with `templateForSplit` and `findLastWorkoutForSplit`. A split's exercises now come from its saved list in **Schedule**.
+
 ## [1.4.0] - 2026-12-08
 ### Added
 - **Opening a document**: One loading screen from tap to first page. A page-shaped placeholder named after the file covers the viewer until the website's viewer reports the document on screen (or that it can't be shown), instead of a spinner on white, then a blank page, then the viewer's own placeholders. The viewer is told the file's kind up front, so it fetches the right renderer while it checks the ticket. The cover lifts by itself after 20 seconds.
