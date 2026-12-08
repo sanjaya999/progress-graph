@@ -5,12 +5,12 @@
  */
 import { documentAskHistory } from '@progress-graph/core';
 import type { AssistantMessage, DocumentAskTurn } from '@progress-graph/core';
-import { SquarePen } from 'lucide-react-native';
+import { BotMessageSquare, SquarePen } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 
-import { ErrorBanner, IconButton, Sheet, T } from '../../components/ui';
+import { ErrorBanner, IconButton, Row, Sheet, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { DocumentAskSource } from '../../lib/documentAsk';
 import { haptics } from '../../lib/haptics';
@@ -175,6 +175,7 @@ export function DocumentChatSheet({
   documentId: string;
   source: DocumentAskSource;
 }) {
+  const { colors } = useTheme();
   const chat = useDocumentChat(documentId, source);
   const [text, setText] = useState('');
   const scroll = useRef<ScrollView>(null);
@@ -237,7 +238,10 @@ export function DocumentChatSheet({
         {empty ? (
           <View style={{ flex: 1, justifyContent: 'flex-end', gap: SPACE.lg }}>
             <View style={{ gap: SPACE.xs }}>
-              <T variant="title">{`Ask about this ${subject}`}</T>
+              <Row style={{ gap: SPACE.sm }}>
+                <BotMessageSquare size={26} color={colors.ink} />
+                <T variant="title">{`Ask about this ${subject}`}</T>
+              </Row>
               <T muted>
                 {source.passage || source.context
                   ? 'Answers come from the text you’re reading. Follow up as much as you like.'
