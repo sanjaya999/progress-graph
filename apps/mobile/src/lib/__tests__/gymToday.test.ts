@@ -8,6 +8,7 @@ import {
   bestSet,
   editSet,
   freshLocal,
+  isTodayLiveActive,
   numberedSets,
   restoreLocal,
   rowKey,
@@ -168,6 +169,17 @@ describe('today on the device', () => {
     assert.equal(restoreLocal(stored, 'me', '2026-12-07', 'kg'), stored);
     const converted = restoreLocal(stored, 'me', '2026-12-07', 'lb');
     assert.deepEqual([converted.split, converted.edits, converted.unit], ['Pull', {}, 'lb']);
+  });
+
+  test('live workout stops once ended, finished, or idle past the window', () => {
+    const start = Date.UTC(2026, 11, 8, 18);
+    const idleMs = 2 * 60 * 60_000;
+    assert.equal(isTodayLiveActive(3, true, start, null, start + 30_000, idleMs), true);
+    assert.equal(isTodayLiveActive(3, true, start, undefined, start + 30_000, idleMs), true);
+    assert.equal(isTodayLiveActive(3, true, start, start + 20_000, start + 30_000, idleMs), false);
+    assert.equal(isTodayLiveActive(3, false, start, null, start + 30_000, idleMs), false);
+    assert.equal(isTodayLiveActive(0, true, start, null, start + 30_000, idleMs), false);
+    assert.equal(isTodayLiveActive(3, true, start, null, start + idleMs, idleMs), false);
   });
 });
 

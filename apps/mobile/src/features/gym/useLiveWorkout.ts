@@ -19,26 +19,36 @@ const PUSH_DELAY_MS = 250;
 export function useLiveWorkout(
   state: LiveWorkoutState | null | undefined,
   onSynced: (rest: LiveRest | null) => void,
+  onEnded?: () => void,
 ) {
   /** Whether the notification is showing, so the app can stay quiet when it alerts. */
   const [showing, setShowing] = useState(false);
+  const showingRef = useRef(false);
   const latest = useRef(state);
   latest.current = state;
   const pending = useRef(false);
   const stopped = useRef(false);
   const synced = useRef(onSynced);
   synced.current = onSynced;
+  const ended = useRef(onEnded);
+  ended.current = onEnded;
   const key = state === undefined ? undefined : JSON.stringify(state);
 
   const push = useCallback(() => {
     pending.current = false;
-    if (latest.current && !stopped.current) setShowing(WorkoutLive.update(latest.current));
+    if (latest.current && !stopped.current) {
+      const visible = WorkoutLive.update(latest.current);
+      showingRef.current = visible;
+      setShowing(visible);
+    }
   }, []);
 
   useEffect(() => {
     if (key === undefined || stopped.current) return;
     if (key === 'null') {
       WorkoutLive.stop();
+      showingRef.current = false;
+      setShowing(false);
       return;
     }
     pending.current = true;
@@ -48,7 +58,13 @@ export function useLiveWorkout(
 
   useEffect(() => {
     const pull = (native: LiveWorkoutState | null | undefined) => {
-      if (native) synced.current(native.rest);
+      if (native) {
+        synced.current(native.rest);
+      } else if (native === null && showingRef.current && !stopped.current) {
+        showingRef.current = false;
+        setShowing(false);
+        ended.current?.();
+      }
     };
     const changes = WorkoutLive.addChangeListener(pull);
     const app = AppState.addEventListener('change', (next) => {
@@ -66,6 +82,7 @@ export function useLiveWorkout(
     stopped.current = true;
     pending.current = false;
     WorkoutLive.stop();
+    showingRef.current = false;
     setShowing(false);
   }, []);
 

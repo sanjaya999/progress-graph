@@ -36,10 +36,35 @@ export interface TodayLocal {
   /** Rows added with "Add set", by machine. */
   extra: Record<string, number>;
   clock: WorkoutClock;
+  /** Epoch ms when the user explicitly ended today's workout; cleared if another set is ticked. */
+  endedAt?: number | null;
 }
 
 export function freshLocal(userId: string, dateKey: string, unit: WeightUnit): TodayLocal {
-  return { userId, dateKey, unit, split: null, variationId: null, edits: {}, extra: {}, clock: { startedAt: null, rest: null } };
+  return {
+    userId,
+    dateKey,
+    unit,
+    split: null,
+    variationId: null,
+    edits: {},
+    extra: {},
+    clock: { startedAt: null, rest: null },
+    endedAt: null,
+  };
+}
+
+/** Whether today's live notification should stay up: at least one set done, sets left, not ended, and active recently. */
+export function isTodayLiveActive(
+  done: number,
+  hasNext: boolean,
+  lastActive: number | null,
+  endedAt: number | null | undefined,
+  now: number,
+  idleMs: number,
+): boolean {
+  if (endedAt != null) return false;
+  return done > 0 && hasNext && lastActive !== null && now - lastActive < idleMs;
 }
 
 /** What storage held, when it is this account's today; typing in another unit is dropped. */
