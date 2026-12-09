@@ -92,10 +92,10 @@ describe('weighted momentum', () => {
 
   it.each([
     { statuses: ['done', 'done', 'done'], indices: [102, 104, 106], trend: 'climbing', streak: 3 },
-    { statuses: ['semi_done', 'semi_done', 'semi_done'], indices: [100, 100, 100], trend: 'steady', streak: 0 },
+    { statuses: ['semi_done', 'semi_done', 'semi_done'], indices: [100, 100, 100], trend: 'steady', streak: 3 },
     { statuses: ['not_done', 'not_done', 'not_done'], indices: [98, 96, 94], trend: 'declining', streak: 0 },
     { statuses: ['done', 'not_done', 'done'], indices: [102, 100, 102], trend: 'climbing', streak: 1 },
-    { statuses: ['done', 'not_done', 'semi_done'], indices: [102, 100, 100], trend: 'steady', streak: 0 },
+    { statuses: ['done', 'not_done', 'semi_done'], indices: [102, 100, 100], trend: 'steady', streak: 1 },
   ] as const)('summarizes $statuses as $trend', ({ statuses, indices, trend, streak }) => {
     const days = ['2026-12-01', '2026-12-02', '2026-12-03'];
     const { points, summary } = score([goal('daily')], days.map((periodKey, index) => ({
@@ -136,7 +136,7 @@ describe('weighted momentum', () => {
       { goalId: 'daily', periodKey: '2026-12-01', status: 'semi_done' },
       { goalId: 'daily', periodKey: '2026-12-02', status: 'done' },
     ], { endDateKey: '2026-12-03' });
-    expect(summary).toMatchObject({ streakDays: 1, bestStreakDays: 1 });
+    expect(summary).toMatchObject({ streakDays: 2, bestStreakDays: 2 });
     expect(summary.avgCompletionRate).toBe(75);
   });
 
@@ -152,15 +152,24 @@ describe('weighted momentum', () => {
 });
 
 describe('streaks and analytics views', () => {
-  it('keeps the best calendar streak across a gap and ignores an unscored today for the current streak', () => {
+  it('keeps the best calendar streak across a miss and maintains it across semi_done', () => {
     const { summary } = score([goal('daily', { createdAt: '2026-11-28' })], [
       { goalId: 'daily', periodKey: '2026-12-02', status: 'done' },
       { goalId: 'daily', periodKey: '2026-11-29', status: 'done' },
       { goalId: 'daily', periodKey: '2026-11-28', status: 'done' },
-      { goalId: 'daily', periodKey: '2026-12-01', status: 'semi_done' },
+      { goalId: 'daily', periodKey: '2026-12-01', status: 'not_done' },
       { goalId: 'daily', periodKey: '2026-11-30', status: 'done' },
     ], { endDateKey: '2026-12-03' });
     expect(summary).toMatchObject({ streakDays: 1, bestStreakDays: 3 });
+
+    const withSemi = score([goal('daily', { createdAt: '2026-11-28' })], [
+      { goalId: 'daily', periodKey: '2026-11-28', status: 'done' },
+      { goalId: 'daily', periodKey: '2026-11-29', status: 'done' },
+      { goalId: 'daily', periodKey: '2026-11-30', status: 'done' },
+      { goalId: 'daily', periodKey: '2026-12-01', status: 'semi_done' },
+      { goalId: 'daily', periodKey: '2026-12-02', status: 'done' },
+    ], { endDateKey: '2026-12-03' }).summary;
+    expect(withSemi).toMatchObject({ streakDays: 5, bestStreakDays: 5 });
   });
 
   it('counts at most one streak day per civil date and respects the selected range', () => {

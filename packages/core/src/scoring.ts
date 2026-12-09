@@ -193,7 +193,7 @@ export function computeMomentumAndScores({
   }
 
   const cadenceTotals = { daily: emptyTotals(), weekly: emptyTotals(), monthly: emptyTotals() };
-  const doneDates = new Set<string>();
+  const streakDates = new Set<string>();
   const scoredDates = new Set<string>();
   for (const cadence of selectedCadences) {
     const cadenceGoals = selectedGoals.filter((goal) => goal.cadence === cadence);
@@ -233,7 +233,7 @@ export function computeMomentumAndScores({
         recordScore(totals, status, goal.weight);
         recordScore(cadenceTotals[cadence], status, goal.weight);
         if (status !== 'pending') scoredDates.add(evaluationDate);
-        if (status === 'done') doneDates.add(evaluationDate);
+        if (status === 'done' || status === 'semi_done') streakDates.add(evaluationDate);
       }
 
       if (periodEnd >= visibleThrough) break;
@@ -265,22 +265,22 @@ export function computeMomentumAndScores({
     points.push({ ...score, ...totals.outcomeWeights, periodKey, index, label: formatPeriodLabel(periodKey, axisCadence) });
   }
 
-  // Count consecutive calendar dates with a done goal. An unscored today leaves
-  // yesterday's streak active until today's first result or the end of the day.
+  // Count consecutive calendar dates with a done or semi_done goal (only a miss breaks it).
+  // An unscored today leaves yesterday's streak active until today's first result or the end of the day.
   let streakDate = visibleThrough;
   if (streakDate > startDateKey && streakDate === todayDateKey && !scoredDates.has(streakDate)) {
     streakDate = addDays(streakDate, -1);
   }
   let bestStreakDays = 0;
   let streakLength = 0;
-  let previousDoneDate: string | undefined;
-  for (const doneDate of [...doneDates].sort()) {
-    if (doneDate < startDateKey) continue;
-    streakLength = previousDoneDate && daysBetween(previousDoneDate, doneDate) === 1 ? streakLength + 1 : 1;
+  let previousStreakDate: string | undefined;
+  for (const activeDate of [...streakDates].sort()) {
+    if (activeDate < startDateKey) continue;
+    streakLength = previousStreakDate && daysBetween(previousStreakDate, activeDate) === 1 ? streakLength + 1 : 1;
     bestStreakDays = Math.max(bestStreakDays, streakLength);
-    previousDoneDate = doneDate;
+    previousStreakDate = activeDate;
   }
-  const streakDays = previousDoneDate === streakDate ? streakLength : 0;
+  const streakDays = previousStreakDate === streakDate ? streakLength : 0;
 
   const netDelta = index - BASELINE_INDEX;
   return {
