@@ -55,18 +55,6 @@ export const loginSchema = z.strictObject({
   password: z.string().min(1).max(128),
 });
 
-/** A 6-digit email code. Spaces a paste may carry around it are trimmed. */
-export const emailCodeSchema = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code');
-
-export const verifyEmailSchema = z.strictObject({
-  email: z.email(),
-  code: emailCodeSchema,
-});
-
-export const resendVerificationSchema = z.strictObject({
-  email: z.email(),
-});
-
 const collectionSchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).nullable().optional(),

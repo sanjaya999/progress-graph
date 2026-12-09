@@ -49,14 +49,12 @@ import type {
   RecordedCheckInStatus,
   Reminder,
   ReminderChannel,
-  ResendVerificationResponse,
   TrendStatus,
   TrendSummary,
   CheckInStatus,
   UserPreferences,
   VariationComparison,
   VariationExercise,
-  VerificationRequired,
   WaterLog,
   WeekdayPatternPoint,
   WeeklyVolumePoint,
@@ -394,10 +392,6 @@ export class ApiError extends Error {
     /** HTTP status, or 0 when the server could not be reached. */
     readonly status: number,
     message: string,
-    /** The body's machine-readable `code`, such as `EMAIL_NOT_VERIFIED`. */
-    readonly code?: string,
-    /** Seconds the server asked to wait, on a 429. */
-    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -505,13 +499,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       // Ignore a stale rejection that arrives after a newer sign-in.
       if ((await getToken()) === bearer) unauthorizedListener?.();
     }
-    const { code, retryAfterSeconds } = (payload ?? {}) as { code?: unknown; retryAfterSeconds?: unknown };
-    throw new ApiError(
-      response.status,
-      failureMessage(response.status, payload),
-      typeof code === 'string' ? code : undefined,
-      typeof retryAfterSeconds === 'number' ? retryAfterSeconds : undefined,
-    );
+    throw new ApiError(response.status, failureMessage(response.status, payload));
   }
   if (payload === undefined) {
     throw new ApiError(response.status, 'The server sent an unexpected response. Check your server URL.');
@@ -581,13 +569,8 @@ export const api = {
     providers: () => request<{ googleEnabled: boolean }>('/api/auth/providers', { anonymous: true }),
     login: (body: { email: string; password: string }) =>
       request<Session>('/api/auth/login', { method: 'POST', body, anonymous: true }),
-    /** A session from servers before email verification, `VerificationRequired` from newer ones. */
     register: (body: { email: string; password: string; name?: string }) =>
-      request<Session | VerificationRequired>('/api/auth/register', { method: 'POST', body, anonymous: true }),
-    verifyEmail: (body: { email: string; code: string }) =>
-      request<Session>('/api/auth/verify-email', { method: 'POST', body, anonymous: true }),
-    resendVerification: (email: string) =>
-      request<ResendVerificationResponse>('/api/auth/resend-verification', { method: 'POST', body: { email }, anonymous: true }),
+      request<Session>('/api/auth/register', { method: 'POST', body, anonymous: true }),
     logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST', timeoutMs: 4_000 }),
     me: () => request<{ user: User }>('/api/auth/me'),
   },

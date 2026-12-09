@@ -1,27 +1,21 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Eye, EyeOff } from 'lucide-react-native';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
-import type { TextInput } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import type { TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { Button, Row, T } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import {
-  MIN_PASSWORD_LENGTH,
-  checkCredentials,
-  describeAuthFailure,
-  pendingFromFailure,
-} from '../lib/authErrors';
-import type { AuthField, AuthMode, AuthProblem, PendingVerification } from '../lib/authErrors';
+import { MIN_PASSWORD_LENGTH, checkCredentials, describeAuthFailure } from '../lib/authErrors';
+import type { AuthField, AuthMode, AuthProblem } from '../lib/authErrors';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
 import { CONTROL, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
-import { AuthInput, FormError } from './AuthFields';
 import { OfflineStartSheet } from './offline/OfflineStartSheet';
 import { ServerUrlForm } from './ServerUrlForm';
-import { VerifyEmailStep } from './VerifyEmailStep';
 
 const COPY: Record<AuthMode, { title: string; subtitle: string; submit: string; switchPrompt: string; switchAction: string }> = {
   login: {
@@ -136,6 +130,71 @@ function OrDivider() {
   );
 }
 
+function AuthInput({
+  label,
+  hint,
+  error,
+  accessory,
+  inputRef,
+  ...props
+}: TextInputProps & {
+  label: string;
+  hint?: string;
+  error?: string;
+  accessory?: ReactNode;
+  inputRef?: Ref<TextInput>;
+}) {
+  const { colors, mode } = useTheme();
+  const [focused, setFocused] = useState(false);
+  const borderColor = error ? colors.miss : focused ? colors.ink : colors.strong;
+  return (
+    <View style={{ gap: SPACE.sm }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <T variant="label" color={colors.ink}>
+          {label}
+        </T>
+        {hint && !error ? <T variant="caption">{hint}</T> : null}
+      </Row>
+      <View style={{ justifyContent: 'center' }}>
+        <TextInput
+          ref={inputRef}
+          accessibilityLabel={label}
+          accessibilityHint={error}
+          placeholderTextColor={colors.ink3}
+          selectionColor={mode === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(17,17,17,0.18)'}
+          cursorColor={colors.ink}
+          keyboardAppearance={mode}
+          {...props}
+          onFocus={(event) => {
+            setFocused(true);
+            props.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            props.onBlur?.(event);
+          }}
+          style={{
+            height: CONTROL.input,
+            borderWidth: HAIRLINE,
+            borderRadius: RADIUS.md,
+            borderColor,
+            paddingLeft: SPACE.lg,
+            paddingRight: accessory ? CONTROL.input : SPACE.lg,
+            fontSize: 16,
+            color: colors.ink,
+          }}
+        />
+        {accessory ? <View style={{ position: 'absolute', right: SPACE.xs }}>{accessory}</View> : null}
+      </View>
+      {error ? (
+        <T variant="label" color={colors.miss} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {error}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const { login, register, loginWithGoogle } = useAuth();
   const { colors, surfaces } = useTheme();
@@ -149,8 +208,6 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [problem, setProblem] = useState<AuthProblem | null>(null);
   const [showServer, setShowServer] = useState(false);
   const [offlineOpen, setOfflineOpen] = useState(false);
-  /** Set once the server wants the emailed code; the form gives way to the code step. */
-  const [verifying, setVerifying] = useState<PendingVerification | null>(null);
   // State updates land a frame late, so a quick double tap would otherwise send twice.
   const inFlight = useRef(false);
   const emailRef = useRef<TextInput>(null);
@@ -177,9 +234,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
     try {
       await action();
     } catch (failure) {
-      const pending = pendingFromFailure(mode, failure, email);
-      if (pending) setVerifying(pending);
-      else fail(describeAuthFailure(mode, failure));
+      fail(describeAuthFailure(mode, failure));
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -189,11 +244,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const submit = () => {
     const invalid = checkCredentials(mode, email, password);
     if (invalid) return fail(invalid);
-    run('email', async () => {
-      if (!registering) return login(email, password);
-      const pending = await register(email, password, name);
-      if (pending) setVerifying(pending);
-    });
+    run('email', () => (registering ? register(email, password, name) : login(email, password)));
   };
 
   const edit = (setter: (value: string) => void) => (value: string) => {
@@ -228,158 +279,170 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <T variant="strong">Progress Graph</T>
             </Row>
 
-            {verifying ? (
-              <VerifyEmailStep
-                email={verifying.email}
-                cooldown={verifying.cooldown}
-                onBack={() => setVerifying(null)}
+            <View style={{ marginTop: SPACE.xxl * 2, gap: SPACE.sm }}>
+              <T variant="title" accessibilityRole="header">
+                {copy.title}
+              </T>
+              <T muted>{copy.subtitle}</T>
+            </View>
+
+            <View style={{ marginTop: SPACE.xxl + SPACE.sm }}>
+              <GoogleButton
+                onPress={() => run('google', loginWithGoogle)}
+                loading={busy === 'google'}
+                disabled={busy === 'email'}
               />
-            ) : (
-              <>
-                <View style={{ marginTop: SPACE.xxl * 2, gap: SPACE.sm }}>
-                  <T variant="title" accessibilityRole="header">
-                    {copy.title}
-                  </T>
-                  <T muted>{copy.subtitle}</T>
-                </View>
+            </View>
 
-                <View style={{ marginTop: SPACE.xxl + SPACE.sm }}>
-                  <GoogleButton
-                    onPress={() => run('google', loginWithGoogle)}
-                    loading={busy === 'google'}
-                    disabled={busy === 'email'}
-                  />
-                </View>
+            <OrDivider />
 
-                <OrDivider />
-
-                <View style={{ gap: SPACE.lg }}>
-                  {registering ? (
-                    <AuthInput
-                      label="Name"
-                      hint="Optional"
-                      value={name}
-                      onChangeText={edit(setName)}
-                      autoCapitalize="words"
-                      autoComplete="name"
-                      textContentType="name"
-                      maxLength={120}
-                      returnKeyType="next"
-                      submitBehavior="submit"
-                      onSubmitEditing={() => emailRef.current?.focus()}
-                    />
-                  ) : null}
-                  <AuthInput
-                    inputRef={emailRef}
-                    label="Email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChangeText={edit(setEmail)}
-                    error={fieldError('email')}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete="email"
-                    textContentType="username"
-                    keyboardType="email-address"
-                    returnKeyType="next"
-                    submitBehavior="submit"
-                    onSubmitEditing={() => passwordRef.current?.focus()}
-                  />
-                  <AuthInput
-                    inputRef={passwordRef}
-                    label="Password"
-                    hint={registering ? `At least ${MIN_PASSWORD_LENGTH} characters` : undefined}
-                    value={password}
-                    onChangeText={edit(setPassword)}
-                    error={fieldError('password')}
-                    secureTextEntry={!passwordVisible}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete={registering ? 'new-password' : 'current-password'}
-                    textContentType={registering ? 'newPassword' : 'password'}
-                    maxLength={128}
-                    returnKeyType="go"
-                    onSubmitEditing={submit}
-                    accessory={
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'}
-                        onPress={() => setPasswordVisible((value) => !value)}
-                        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-                      >
-                        {passwordVisible ? (
-                          <EyeOff size={20} color={colors.ink2} />
-                        ) : (
-                          <Eye size={20} color={colors.ink2} />
-                        )}
-                      </Pressable>
-                    }
-                  />
-                </View>
-
-                {formError ? <FormError message={formError} /> : null}
-
-                <Button
-                  label={copy.submit}
-                  onPress={submit}
-                  loading={busy === 'email'}
-                  disabled={busy === 'google'}
-                  style={{ height: CONTROL.buttonTall, marginTop: SPACE.xxl }}
+            <View style={{ gap: SPACE.lg }}>
+              {registering ? (
+                <AuthInput
+                  label="Name"
+                  hint="Optional"
+                  value={name}
+                  onChangeText={edit(setName)}
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  textContentType="name"
+                  maxLength={120}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => emailRef.current?.focus()}
                 />
-                <Button
-                  variant="ghost"
-                  label="Continue offline"
-                  onPress={() => {
-                    haptics.tap();
-                    setOfflineOpen(true);
-                  }}
-                  disabled={busy !== null}
-                  style={{ height: CONTROL.buttonTall, marginTop: SPACE.sm }}
-                />
+              ) : null}
+              <AuthInput
+                inputRef={emailRef}
+                label="Email"
+                placeholder="you@example.com"
+                value={email}
+                onChangeText={edit(setEmail)}
+                error={fieldError('email')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="username"
+                keyboardType="email-address"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
+              />
+              <AuthInput
+                inputRef={passwordRef}
+                label="Password"
+                hint={registering ? `At least ${MIN_PASSWORD_LENGTH} characters` : undefined}
+                value={password}
+                onChangeText={edit(setPassword)}
+                error={fieldError('password')}
+                secureTextEntry={!passwordVisible}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete={registering ? 'new-password' : 'current-password'}
+                textContentType={registering ? 'newPassword' : 'password'}
+                maxLength={128}
+                returnKeyType="go"
+                onSubmitEditing={submit}
+                accessory={
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'}
+                    onPress={() => setPasswordVisible((value) => !value)}
+                    style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    {passwordVisible ? (
+                      <EyeOff size={20} color={colors.ink2} />
+                    ) : (
+                      <Eye size={20} color={colors.ink2} />
+                    )}
+                  </Pressable>
+                }
+              />
+            </View>
 
-                <View style={{ flexGrow: 1, minHeight: SPACE.xxl * 2 }} />
-
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel={`${copy.switchPrompt} ${copy.switchAction}`}
-                  disabled={busy !== null}
-                  onPress={() =>
-                    router.replace({
-                      pathname: registering ? '/login' : '/register',
-                      params: email.trim() ? { email: email.trim() } : {},
-                    })
-                  }
-                  style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+            {formError ? (
+              <Row
+                style={{
+                  gap: SPACE.sm,
+                  marginTop: SPACE.lg,
+                  padding: SPACE.md,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.missSoft,
+                  alignItems: 'flex-start',
+                }}
+              >
+                <AlertCircle size={16} color={colors.miss} style={{ marginTop: 1 }} />
+                <T
+                  variant="label"
+                  color={colors.miss}
+                  style={{ flex: 1 }}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
                 >
-                  <T style={{ textAlign: 'center' }} muted>
-                    {copy.switchPrompt}{' '}
-                    <T variant="strong" style={{ textDecorationLine: 'underline' }}>
-                      {copy.switchAction}
-                    </T>
-                  </T>
-                </Pressable>
+                  {formError}
+                </T>
+              </Row>
+            ) : null}
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: showServer }}
-                  onPress={() => setShowServer((value) => !value)}
-                  style={({ pressed }) => ({
-                    minHeight: 44,
-                    justifyContent: 'center',
-                    alignSelf: 'center',
-                    paddingHorizontal: SPACE.md,
-                    opacity: pressed ? 0.6 : 1,
-                  })}
-                >
-                  <T variant="caption">{showServer ? 'Hide server settings' : 'Server settings'}</T>
-                </Pressable>
-                {showServer ? (
-                  <View style={{ paddingBottom: SPACE.lg }}>
-                    <ServerUrlForm />
-                  </View>
-                ) : null}
-              </>
-            )}
+            <Button
+              label={copy.submit}
+              onPress={submit}
+              loading={busy === 'email'}
+              disabled={busy === 'google'}
+              style={{ height: CONTROL.buttonTall, marginTop: SPACE.xxl }}
+            />
+            <Button
+              variant="ghost"
+              label="Continue offline"
+              onPress={() => {
+                haptics.tap();
+                setOfflineOpen(true);
+              }}
+              disabled={busy !== null}
+              style={{ height: CONTROL.buttonTall, marginTop: SPACE.sm }}
+            />
+
+            <View style={{ flexGrow: 1, minHeight: SPACE.xxl * 2 }} />
+
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`${copy.switchPrompt} ${copy.switchAction}`}
+              disabled={busy !== null}
+              onPress={() =>
+                router.replace({
+                  pathname: registering ? '/login' : '/register',
+                  params: email.trim() ? { email: email.trim() } : {},
+                })
+              }
+              style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+            >
+              <T style={{ textAlign: 'center' }} muted>
+                {copy.switchPrompt}{' '}
+                <T variant="strong" style={{ textDecorationLine: 'underline' }}>
+                  {copy.switchAction}
+                </T>
+              </T>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showServer }}
+              onPress={() => setShowServer((value) => !value)}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                justifyContent: 'center',
+                alignSelf: 'center',
+                paddingHorizontal: SPACE.md,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <T variant="caption">{showServer ? 'Hide server settings' : 'Server settings'}</T>
+            </Pressable>
+            {showServer ? (
+              <View style={{ paddingBottom: SPACE.lg }}>
+                <ServerUrlForm />
+              </View>
+            ) : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
