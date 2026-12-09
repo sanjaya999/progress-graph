@@ -485,3 +485,24 @@ export interface VariationComparison {
   split: string;
   variations: VariationStats[];
 }
+
+/* Email verification: a new password account proves its email with a 6-digit code. */
+export const EMAIL_CODE_TTL_SECONDS = 10 * 60;
+export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+export const EMAIL_CODE_RESEND_SECONDS = 60;
+export const EMAIL_CODES_PER_HOUR = 5;
+/** The `code` on the 403 a password sign-in gets while the account's email is unverified. */
+export const EMAIL_NOT_VERIFIED = 'EMAIL_NOT_VERIFIED';
+
+/** What `POST /api/auth/register` returns in place of a session until the code is entered. */
+export interface VerificationRequired {
+  verificationRequired: true;
+  email: string;
+  expiresInSeconds: number;
+  cooldownSeconds: number;
+}
+
+export interface ResendVerificationResponse {
+  ok: true;
+  cooldownSeconds: number;
+}

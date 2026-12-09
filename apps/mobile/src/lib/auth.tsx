@@ -17,6 +17,8 @@ import {
   setToken,
 } from './api';
 import type { Session, User } from './api';
+import { pendingFromRegister } from './authErrors';
+import type { PendingVerification } from './authErrors';
 import type { OfflineProfile } from './local';
 import { clearOfflineProfile, readOfflineProfile, writeOfflineProfile } from './local/profile';
 import { cancelAllReminders, syncReminders } from './notifications';
@@ -68,7 +70,12 @@ function deviceTimeZone(): string {
 type AuthValue = AuthState & {
   account: Account | null;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name?: string) => Promise<void>;
+  /** Signs in at once on servers from before email verification; otherwise resolves the code step to open. */
+  register: (email: string, password: string, name?: string) => Promise<PendingVerification | null>;
+  /** Accepts the emailed code and signs in. */
+  verifyEmail: (email: string, code: string) => Promise<void>;
+  /** Emails a new code; resolves the seconds until another may be sent. */
+  resendVerification: (email: string) => Promise<number>;
   /** Resolves false when the user closes the browser without signing in. */
   loginWithGoogle: () => Promise<boolean>;
   logout: () => Promise<void>;
@@ -230,9 +237,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (email: string, password: string, name?: string) => {
-      await adopt(await api.auth.register({ email: email.trim(), password, name: name?.trim() || undefined }));
+      const result = await api.auth.register({ email: email.trim(), password, name: name?.trim() || undefined });
+      const pending = pendingFromRegister(result, email);
+      if (pending) return pending;
+      if (!('token' in result) || !result.token) throw new Error('The server sent an unexpected response. Check your server URL.');
+      await adopt(result);
+      return null;
     },
     [adopt],
+  );
+
+  const verifyEmail = useCallback(
+    async (email: string, code: string) => {
+      await adopt(await api.auth.verifyEmail({ email, code }));
+    },
+    [adopt],
+  );
+
+  const resendVerification = useCallback(
+    async (email: string) => (await api.auth.resendVerification(email)).cooldownSeconds,
+    [],
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -318,6 +342,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       account: accountOf(state),
       login,
       register,
+      verifyEmail,
+      resendVerification,
       loginWithGoogle,
       logout,
       changeServer,
@@ -325,7 +351,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       leaveOffline,
       renameOffline,
     }),
-    [state, login, register, loginWithGoogle, logout, changeServer, startOffline, leaveOffline, renameOffline],
+    [
+      state,
+      login,
+      register,
+      verifyEmail,
+      resendVerification,
+      loginWithGoogle,
+      logout,
+      changeServer,
+      startOffline,
+      leaveOffline,
+      renameOffline,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
