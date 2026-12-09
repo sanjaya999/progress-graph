@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { checkCredentials, describeAuthFailure } from '../authErrors.ts';
+import {
+  checkCredentials,
+  cleanCode,
+  describeAuthFailure,
+  describeCodeFailure,
+  pendingFromFailure,
+  pendingFromRegister,
+} from '../authErrors.ts';
 
-const apiError = (status: number, message = 'raw server text') => Object.assign(new Error(message), { status });
+const apiError = (status: number, message = 'raw server text', extra: object = {}) =>
+  Object.assign(new Error(message), { status }, extra);
 
 describe('checkCredentials', () => {
   test('a well-formed sign-in passes', () => {
@@ -60,5 +68,66 @@ describe('describeAuthFailure', () => {
 
   test('falls back for anything else', () => {
     assert.equal(describeAuthFailure('login', 'boom').message, 'Something went wrong. Try again.');
+  });
+});
+
+describe('pendingFromRegister', () => {
+  test('a session from an older server signs in as before', () => {
+    assert.equal(pendingFromRegister({ user: { id: 'u' }, token: 't' }, 'me@example.com'), null);
+  });
+
+  test('a newer server opens the code step with its address and cooldown', () => {
+    const body = { verificationRequired: true, email: 'me@example.com', expiresInSeconds: 600, cooldownSeconds: 60 };
+    assert.deepEqual(pendingFromRegister(body, 'Me@Example.com'), { email: 'me@example.com', cooldown: 60 });
+  });
+
+  test('fills in what a partial answer leaves out', () => {
+    assert.deepEqual(pendingFromRegister({ verificationRequired: true }, ' Me@Example.com '), {
+      email: 'me@example.com',
+      cooldown: 60,
+    });
+  });
+});
+
+describe('pendingFromFailure', () => {
+  test('an unverified sign-in opens the code step with no cooldown', () => {
+    const failure = apiError(403, 'Please verify your email before signing in.', { code: 'EMAIL_NOT_VERIFIED' });
+    assert.deepEqual(pendingFromFailure('login', failure, ' Me@Example.com'), { email: 'me@example.com', cooldown: 0 });
+  });
+
+  test('signing up again inside the cooldown goes to the code already sent', () => {
+    const failure = apiError(429, 'Wait 42 seconds', { code: 'RESEND_COOLDOWN', retryAfterSeconds: 42 });
+    assert.deepEqual(pendingFromFailure('register', failure, 'me@example.com'), { email: 'me@example.com', cooldown: 42 });
+    assert.equal(pendingFromFailure('login', failure, 'me@example.com'), null);
+  });
+
+  test('every other failure stays an error', () => {
+    assert.equal(pendingFromFailure('login', apiError(401), 'me@example.com'), null);
+    assert.equal(pendingFromFailure('register', apiError(429), 'me@example.com'), null);
+    assert.equal(pendingFromFailure('login', null, 'me@example.com'), null);
+  });
+});
+
+describe('cleanCode', () => {
+  test('keeps up to six digits from whatever was pasted', () => {
+    assert.equal(cleanCode('123 456'), '123456');
+    assert.equal(cleanCode('Code: 482913.'), '482913');
+    assert.equal(cleanCode('1234567'), '123456');
+    assert.equal(cleanCode('12a'), '12');
+  });
+});
+
+describe('describeCodeFailure', () => {
+  test('shows the server’s words for a wrong, expired or rate-limited code', () => {
+    assert.equal(describeCodeFailure(apiError(400, 'That code is not right. 4 tries left.')), 'That code is not right. 4 tries left.');
+    assert.equal(describeCodeFailure(apiError(429, 'Too many wrong codes. Send a new one.')), 'Too many wrong codes. Send a new one.');
+    assert.equal(describeCodeFailure(apiError(503, 'Could not send your code. Try again in a minute.')), 'Could not send your code. Try again in a minute.');
+  });
+
+  test('network and unexpected failures read plainly', () => {
+    assert.match(describeCodeFailure(apiError(0)), /Can’t connect/);
+    assert.match(describeCodeFailure(apiError(500)), /on our end/);
+    assert.equal(describeCodeFailure(apiError(404)), 'Something went wrong. Try again.');
+    assert.equal(describeCodeFailure('boom'), 'Something went wrong. Try again.');
   });
 });
