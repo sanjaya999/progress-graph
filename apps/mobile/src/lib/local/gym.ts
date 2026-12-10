@@ -420,7 +420,7 @@ const gymAnalytics: Handler = async (context) => {
     summary: computeGymSummary(workouts, today),
     weeklyVolume: computeWeeklyVolume(workouts, WEEKLY_VOLUME_WEEKS, today),
     muscleDistribution: computeMuscleDistribution(rangeSets),
-    previousByExercise: getLastSessionSetsByExercise(workouts),
+    previousByExercise: getLastSessionSetsByExercise(workouts.filter((workout) => workout.dateKey !== today)),
     exerciseProgress,
     loggedExercises: computeLoggedExercises(allSets),
   };

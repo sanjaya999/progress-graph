@@ -10,6 +10,7 @@ import {
   freshLocal,
   isTodayLiveActive,
   numberedSets,
+  previousForToday,
   restoreLocal,
   rowKey,
   rowRef,
@@ -193,5 +194,48 @@ describe('planning a day’s machines', () => {
     assert.equal(bestSet(undefined), null);
     const previous = { dateKey: '2026-12-01', sets: [{ weightKg: 40, reps: 10 }, { weightKg: 45, reps: 6 }, { weightKg: 45, reps: 8 }] };
     assert.deepEqual(bestSet(previous), { weightKg: 45, reps: 8 });
+  });
+
+  test('previousForToday keeps placeholders after exiting mid-workout and prefers the active variation', () => {
+    const makeWorkout = (id: string, dateKey: string, variationId: string | null, weightKg: number): ServerWorkout => ({
+      id,
+      title: 'Pull',
+      dateKey,
+      durationMin: 40,
+      notes: null,
+      variationId,
+      createdAt: `${dateKey}T12:00:00Z`,
+      sets: [{ id: `${id}-1`, sessionId: id, setNumber: 1, ...done('pulldown', weightKg, 10) }],
+      totalVolumeKg: weightKg * 10,
+      workingSetsCount: 1,
+    });
+    const lastByExercise = (pool: readonly ServerWorkout[]) => {
+      const out: Record<string, { dateKey: string; sets: Array<{ weightKg: number; reps: number }> }> = {};
+      for (const workout of [...pool].sort((a, b) => b.dateKey.localeCompare(a.dateKey))) {
+        for (const set of workout.sets) {
+          if (out[set.exerciseId]) continue;
+          out[set.exerciseId] = { dateKey: workout.dateKey, sets: [{ weightKg: set.weightKg, reps: set.reps }] };
+        }
+      }
+      return out;
+    };
+    const today = '2026-12-10';
+    // Server's previousByExercise already reflects today's saved sets; earlier workout had no variationId.
+    const workouts = [
+      makeWorkout('w-today', today, 'var-a', 55),
+      makeWorkout('w-old', '2026-12-03', null, 50),
+    ];
+    const serverPrevious = { pulldown: { dateKey: today, sets: [{ weightKg: 55, reps: 10 }] } };
+    const result = previousForToday(workouts, serverPrevious, today, 'var-a', lastByExercise);
+    assert.deepEqual(result.pulldown, { dateKey: '2026-12-03', sets: [{ weightKg: 50, reps: 10 }] });
+
+    // When this variation has its own earlier session, it beats another variation's newer session.
+    const withVar = [
+      makeWorkout('w-today', today, 'var-a', 55),
+      makeWorkout('w-other', '2026-12-08', 'var-b', 60),
+      makeWorkout('w-same', '2026-12-01', 'var-a', 47.5),
+    ];
+    const preferred = previousForToday(withVar, serverPrevious, today, 'var-a', lastByExercise);
+    assert.deepEqual(preferred.pulldown, { dateKey: '2026-12-01', sets: [{ weightKg: 47.5, reps: 10 }] });
   });
 });
