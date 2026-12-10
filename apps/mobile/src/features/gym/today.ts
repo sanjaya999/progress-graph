@@ -204,6 +204,29 @@ export function tickDuration(startedAt: number | null, now: number): number | nu
   return minutes >= 1 && minutes <= 1440 ? minutes : null;
 }
 
+/**
+ * Last session's sets for each machine before today. Prefers this variation's
+ * own history, falls back to any workout before today (so exiting and returning
+ * mid-workout never drops placeholders when the server's `previousByExercise`
+ * reflects today's saved sets), and keeps older server history for exercises
+ * outside the recent workout window.
+ */
+export function previousForToday(
+  workouts: readonly ServerWorkout[] | undefined,
+  previousByExercise: Record<string, PreviousExerciseSets>,
+  today: string,
+  variationId: string | null,
+  lastByExercise: (pool: readonly ServerWorkout[]) => Record<string, PreviousExerciseSets>,
+): Record<string, PreviousExerciseSets> {
+  const before = (workouts ?? []).filter((workout) => workout.dateKey !== today);
+  const server = Object.fromEntries(Object.entries(previousByExercise).filter(([, last]) => last.dateKey !== today));
+  const anyBefore = lastByExercise(before);
+  const variationBefore = variationId
+    ? lastByExercise(before.filter((workout) => workout.variationId === variationId))
+    : {};
+  return { ...server, ...anyBefore, ...variationBefore };
+}
+
 /** Last session's heaviest working set, the more reps breaking a tie. */
 export function bestSet(previous: PreviousExerciseSets | undefined): { weightKg: number; reps: number } | null {
   let best: { weightKg: number; reps: number } | null = null;

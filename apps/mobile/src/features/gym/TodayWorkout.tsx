@@ -36,6 +36,7 @@ import {
   editSet,
   isTodayLiveActive,
   numberedSets,
+  previousForToday,
   restoreLocal,
   rowRef,
   setsOf,
@@ -133,12 +134,10 @@ export function TodayWorkout({
 
   // A variation's own last sets come first; today's workout never shows as last time.
   const variationId = variation?.id ?? null;
-  const previous = useMemo<Previous>(() => {
-    const before = (workouts ?? []).filter((workout) => workout.dateKey !== today);
-    const server = Object.fromEntries(Object.entries(previousByExercise).filter(([, last]) => last.dateKey !== today));
-    const pool = variationId ? before.filter((workout) => workout.variationId === variationId) : before;
-    return { ...server, ...getLastSessionSetsByExercise(pool) };
-  }, [workouts, previousByExercise, today, variationId]);
+  const previous = useMemo<Previous>(
+    () => previousForToday(workouts, previousByExercise, today, variationId, getLastSessionSetsByExercise),
+    [workouts, previousByExercise, today, variationId],
+  );
 
   const draft = useMemo<WorkoutDraft>(
     () => ({ ...emptyDraft(today, unit), title: split, blocks, clock: local.clock }),
