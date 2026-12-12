@@ -149,7 +149,7 @@ export function Button({
       ) : (
         <>
           {Icon ? <Icon size={small ? 15 : 18} color={ink} strokeWidth={2.2} /> : null}
-          <Text style={{ color: ink, fontSize: small ? 13 : 15, fontWeight: '600' }}>{label}</Text>
+          <Text style={{ color: ink, fontSize: small ? 13 : 15, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -236,7 +236,7 @@ export function Pill({
     >
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
       {leading?.(ink)}
-      <Text numberOfLines={1} style={{ color: ink, fontSize: 13, fontWeight: '600', maxWidth: 180 }}>
+      <Text numberOfLines={1} style={{ color: ink, fontSize: 13, fontWeight: '600', maxWidth: 180, fontVariant: ['tabular-nums'] }}>
         {label}
       </Text>
     </Pressable>
@@ -306,7 +306,7 @@ export function Segmented<Value extends string>({
           >
             <Text
               numberOfLines={1}
-              style={{ fontSize: 13, fontWeight: '600', color: selected ? colors.onPrimary : colors.ink2 }}
+              style={{ fontSize: 13, fontWeight: '600', color: selected ? colors.onPrimary : colors.ink2, fontVariant: ['tabular-nums'] }}
             >
               {option.label}
             </Text>
@@ -393,7 +393,7 @@ export function Field({ label, style, ...props }: TextInputProps & { label?: str
         {...props}
         style={[
           styles.input,
-          { borderColor: colors.strong, color: colors.ink },
+          { borderColor: colors.strong, color: colors.ink, fontVariant: ['tabular-nums'] },
           props.multiline && { height: undefined, minHeight: 96, paddingTop: SPACE.md, textAlignVertical: 'top' },
           style,
         ]}

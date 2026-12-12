@@ -84,8 +84,6 @@ export function useAssistantChat(initialId: string | undefined) {
   }, [flushText]);
 
   const send = useCallback(async (text: string, photos: ChatPhoto[] = []) => {
-    // On screen before any network call, so sending feels instant.
-    dispatch({ type: 'local', text, at: new Date().toISOString(), images: photos.map(({ uri }) => ({ url: uri })) });
     let id = conversationId;
     if (!id) {
       dispatch({ type: 'start' });
@@ -98,6 +96,8 @@ export function useAssistantChat(initialId: string | undefined) {
       }
       setConversationId(id);
     }
+    // On screen before streaming begins, so sending feels instant once a conversation exists.
+    dispatch({ type: 'local', text, at: new Date().toISOString(), images: photos.map(({ uri }) => ({ url: uri })) });
     const images = photos.map(({ image }) => image);
     await stream((target, onEvent, signal) => api.assistant.send(target, { text, images }, onEvent, signal), id);
     return id;

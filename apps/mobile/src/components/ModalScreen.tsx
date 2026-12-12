@@ -48,6 +48,7 @@ export function ModalScreen({
     <Drawer motion={motion} title={title} headerAction={action} onClose={closeModal} full>
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
       >

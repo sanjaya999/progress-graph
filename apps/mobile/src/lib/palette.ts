@@ -85,7 +85,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     sunken: '#F2F2F2',
     ink: '#222222',
     ink2: '#717171',
-    ink3: '#8A8A8A',
+    ink3: '#757575',
     hairline: '#EBEBEB',
     strong: '#DDDDDD',
     primary: '#000000',

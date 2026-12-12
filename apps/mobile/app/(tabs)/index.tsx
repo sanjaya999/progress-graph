@@ -116,10 +116,12 @@ export default function Overview() {
     const field = noteField;
     const key = draftKey;
     const previous = saved;
+    const hadNoteData = note.data !== undefined;
     const show = (text: string) =>
       note.mutate((current) => ({ note: { content: '', ...current.note, dateKey, [field]: text } }));
     show(draft);
-    setDrafts(({ [key]: _, ...rest }) => rest);
+    // Keep the draft visible when today's note hasn't loaded yet (e.g. offline new day).
+    if (hadNoteData) setDrafts(({ [key]: _, ...rest }) => rest);
     haptics.success();
     try {
       await outbox.enqueue({ kind: 'note.save', dateKey, content: draft, field });
@@ -271,7 +273,13 @@ export default function Overview() {
                   <T variant="label">Body weight</T>
                   <T variant="title">{latestWeight ? `${formatAmount(latestWeight.weightKg)} kg` : '—'}</T>
                   <T variant="caption">
-                    {latestWeight ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg` : 'No weigh-ins yet'}
+                    {latestWeight
+                      ? `7-day avg ${latestWeight.movingAvg7d.toFixed(1)} kg`
+                      : day
+                        ? 'No weigh-ins yet'
+                        : nutrition.error
+                          ? 'Couldn’t load'
+                          : ' '}
                   </T>
                 </View>
               </Row>

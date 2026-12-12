@@ -146,7 +146,7 @@ export default function Analytics() {
           }
         />
         <ErrorBanner message={analytics.error} onRetry={analytics.reload} />
-        {!data ? (
+        {!data || (period && analytics.placeholder) ? (
           analytics.error ? null : (
             <Loading />
           )

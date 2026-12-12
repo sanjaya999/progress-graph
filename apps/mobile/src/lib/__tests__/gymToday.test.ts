@@ -15,6 +15,7 @@ import {
   rowKey,
   rowRef,
   setsOf,
+  shiftEditsOnTick,
   tickDuration,
   tickSet,
   todayBlocks,
@@ -237,5 +238,19 @@ describe('planning a day’s machines', () => {
     ];
     const preferred = previousForToday(withVar, serverPrevious, today, 'var-a', lastByExercise);
     assert.deepEqual(preferred.pulldown, { dateKey: '2026-12-01', sets: [{ weightKg: 47.5, reps: 10 }] });
+  });
+
+  test('shiftEditsOnTick preserves earlier unticked typing when ticking a later row', () => {
+    const ref0 = { exerciseId: 'pulldown', warmup: false, index: 0 };
+    const ref2 = { exerciseId: 'pulldown', warmup: false, index: 2 };
+    const edits = {
+      [rowKey(ref0)]: { weight: '20', reps: '5' },
+      [rowKey(ref2)]: { weight: '60', reps: '8' },
+    };
+    const shifted = shiftEditsOnTick(edits, ref2, 0);
+    // Row 0 has no pending edit so it displays the saved 60x8, and 20x5 shifts down to row 1.
+    assert.equal(shifted[rowKey(ref0)], undefined);
+    assert.deepEqual(shifted[rowKey({ exerciseId: 'pulldown', warmup: false, index: 1 })], { weight: '20', reps: '5' });
+    assert.equal(shifted[rowKey(ref2)], undefined);
   });
 });

@@ -98,20 +98,21 @@ function ReminderEditor({
     if (dateKey !== null && rescheduled && (dateKey < todayKey() || passed)) {
       return Alert.alert('Pick a later time', 'A one-time reminder needs a time that hasn’t passed yet.');
     }
+    const enabled = reminder ? reminder.enabled : true;
     const body = {
       channel,
       title: title.trim() || suggested,
       message: message.trim() || null,
       timeOfDay: time,
       daysOfWeek: days,
-      enabled: true,
+      enabled,
       // Sent only when used, so a server from before email reminders still accepts the rest.
       ...(email || reminder?.email !== undefined ? { email } : {}),
       ...(dateKey !== null || reminder?.dateKey !== undefined ? { dateKey } : {}),
     };
     run(
       () => (reminder ? api.reminders.update(reminder.id, body) : api.reminders.create(body)),
-      true,
+      enabled,
       'Reminder saved',
     );
   };

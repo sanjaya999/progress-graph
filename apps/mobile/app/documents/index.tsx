@@ -117,16 +117,25 @@ function Documents() {
     return counts;
   }, [folders]);
 
-  // Android back climbs out of a folder before it leaves the screen.
+  const stepBack = useCallback(() => {
+    if (search || query) {
+      setQuery('');
+      setSearch('');
+      return true;
+    }
+    if (folderId) {
+      setFolderId(path.length > 1 ? path[path.length - 2].id : null);
+      return true;
+    }
+    return false;
+  }, [search, query, folderId, path]);
+
+  // Android hardware back and the header arrow share one navigation step.
   useFocusEffect(
     useCallback(() => {
-      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (search || !folderId) return false;
-        setFolderId(path.length > 1 ? path[path.length - 2].id : null);
-        return true;
-      });
+      const subscription = BackHandler.addEventListener('hardwareBackPress', stepBack);
       return () => subscription.remove();
-    }, [search, folderId, path]),
+    }, [stepBack]),
   );
 
   const openFolder = useCallback((id: string | null) => {
@@ -246,7 +255,17 @@ function Documents() {
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        <IconButton icon={ChevronLeft} label="Back" plain onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <IconButton
+          icon={ChevronLeft}
+          label={search || query ? 'Clear search' : folderId ? 'Up a folder' : 'Back'}
+          plain
+          onPress={() => {
+            if (!stepBack()) {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }
+          }}
+        />
         <View style={{ flex: 1 }}>
           <T variant="strong" accessibilityRole="header" style={{ fontSize: 17 }}>
             Documents

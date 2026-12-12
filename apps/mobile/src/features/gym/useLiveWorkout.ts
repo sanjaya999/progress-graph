@@ -44,7 +44,12 @@ export function useLiveWorkout(
   }, []);
 
   useEffect(() => {
-    if (key === undefined || stopped.current) return;
+    if (key === undefined) {
+      showingRef.current = false;
+      setShowing(false);
+      return;
+    }
+    if (stopped.current) return;
     if (key === 'null') {
       WorkoutLive.stop();
       showingRef.current = false;
@@ -58,8 +63,12 @@ export function useLiveWorkout(
 
   useEffect(() => {
     const pull = (native: LiveWorkoutState | null | undefined) => {
+      // Paused (undefined): another owner (e.g. WorkoutLogger over TodayWorkout) controls the notification.
+      if (latest.current === undefined) return;
       if (native) {
-        synced.current(native.rest);
+        if (latest.current && native.url === latest.current.url) {
+          synced.current(native.rest);
+        }
       } else if (native === null && showingRef.current && !stopped.current) {
         showingRef.current = false;
         setShowing(false);

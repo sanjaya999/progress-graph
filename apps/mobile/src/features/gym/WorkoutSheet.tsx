@@ -7,13 +7,17 @@ import { Alert, Pressable, View } from 'react-native';
 
 import { EquipmentIcon } from '../../components/EquipmentIcon';
 import { Button, Divider, Field, Row, Sheet, T, Toggle } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
+import { errorMessage } from '../../lib/api';
 import type { ServerWorkout, ServerWorkoutSet } from '../../lib/api';
 import { longDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
+import { outbox } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
+import { generateUuid } from '../../lib/uuid';
 import { parseDecimal } from './draft';
+import { savedWorkout } from './savedWorkout';
+import type { WorkoutOp } from './savedWorkout';
 import { weightNumber, weightText } from './shared';
 
 /** `set` is the row being corrected; without it a new set is added. */
@@ -41,11 +45,13 @@ export function WorkoutSheet({
   unit,
   onClose,
   onChanged,
+  onWorkoutSaved,
 }: {
   workout: ServerWorkout;
   unit: WeightUnit;
   onClose: () => void;
   onChanged: () => void;
+  onWorkoutSaved?: (id: string, workout: ServerWorkout | null) => void;
 }) {
   const { colors } = useTheme();
   const [workout, setWorkout] = useState(initial);
@@ -67,7 +73,34 @@ export function WorkoutSheet({
     }
   };
 
-  const reload = async () => setWorkout((await api.gym.workout(workout.id)).workout);
+  /** Saves the full workout through the outbox so offline/pending edits never 404 or race TodayWorkout. */
+  const enqueueUpdate = async (nextTitle: string, nextSets: ServerWorkoutSet[]) => {
+    const op: WorkoutOp = {
+      kind: 'workout.update',
+      id: workout.id,
+      title: nextTitle.trim() || 'Workout',
+      dateKey: workout.dateKey,
+      durationMin: workout.durationMin,
+      notes: workout.notes,
+      ...(workout.variationId ? { variationId: workout.variationId } : {}),
+      sets: nextSets.map((set, index) => ({
+        id: set.id,
+        exerciseId: set.exerciseId,
+        exerciseName: set.exerciseName,
+        muscleGroup: set.muscleGroup,
+        equipment: set.equipment,
+        setNumber: index + 1,
+        weightKg: set.weightKg,
+        reps: set.reps,
+        rpe: set.rpe ?? null,
+        isWarmup: set.isWarmup,
+      })),
+    };
+    await outbox.enqueue(op);
+    const updated = savedWorkout(op, workout.createdAt);
+    setWorkout(updated);
+    onWorkoutSaved?.(workout.id, updated);
+  };
 
   const edit = (set: ServerWorkoutSet, add: boolean) => {
     haptics.select();
@@ -101,33 +134,48 @@ export function WorkoutSheet({
       isWarmup: editing.warmup,
     };
     run(async () => {
-      if (editing.set) {
-        await api.gym.updateSet(editing.set.id, values);
-      } else {
-        await api.gym.addSet(workout.id, {
-          ...values,
-          exerciseId: source.exerciseId,
-          exerciseName: source.exerciseName,
-          muscleGroup: source.muscleGroup,
-          equipment: source.equipment,
-        });
-      }
+      const nextSets = editing.set
+        ? workout.sets.map((set) => (set.id === editing.set!.id ? { ...set, ...values } : set))
+        : [
+            ...workout.sets,
+            {
+              id: generateUuid(),
+              sessionId: workout.id,
+              setNumber: workout.sets.length + 1,
+              exerciseId: source.exerciseId,
+              exerciseName: source.exerciseName,
+              muscleGroup: source.muscleGroup,
+              equipment: source.equipment,
+              ...values,
+            },
+          ];
+      await enqueueUpdate(workout.title, nextSets);
       setEditing(null);
-      await reload();
     });
   };
 
   const removeSet = (setId: string) =>
     run(async () => {
-      await api.gym.removeSet(setId);
+      const nextSets = workout.sets.filter((set) => set.id !== setId);
       setEditing(null);
-      await reload();
+      if (nextSets.length === 0) {
+        await outbox.enqueue({
+          kind: 'workout.delete',
+          id: workout.id,
+          title: workout.title.trim() || 'Workout',
+          dateKey: workout.dateKey,
+        });
+        onWorkoutSaved?.(workout.id, null);
+        toast('Workout deleted');
+        onClose();
+        return;
+      }
+      await enqueueUpdate(workout.title, nextSets);
     });
 
   const rename = () =>
     run(async () => {
-      const { workout: saved } = await api.gym.updateWorkout(workout.id, { title: title.trim() });
-      setWorkout(saved);
+      await enqueueUpdate(title.trim(), workout.sets);
       toast('Workout renamed');
     });
 
@@ -139,7 +187,13 @@ export function WorkoutSheet({
         style: 'destructive',
         onPress: () =>
           run(async () => {
-            await api.gym.removeWorkout(workout.id);
+            await outbox.enqueue({
+              kind: 'workout.delete',
+              id: workout.id,
+              title: workout.title.trim() || 'Workout',
+              dateKey: workout.dateKey,
+            });
+            onWorkoutSaved?.(workout.id, null);
             toast('Workout deleted');
             onClose();
           }),

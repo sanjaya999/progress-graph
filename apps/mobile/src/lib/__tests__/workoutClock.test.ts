@@ -7,11 +7,13 @@ import {
   formatClock,
   liveLines,
   liveState,
+  matchPrevious,
   nextSet,
   nextText,
   parseRestSeconds,
   restLeft,
   restStart,
+  rowPlaceholder,
   savedDuration,
   stepClock,
 } from '../../features/gym/workoutClock.ts';
@@ -193,6 +195,27 @@ describe('saved duration', () => {
 });
 
 describe('next set', () => {
+  test('matchPrevious pairs warm-up rows with prior warm-ups and rowPlaceholder falls back to the done set above', () => {
+    const b = block('bench', 'Bench press', [
+      set('w1', { warmup: true }),
+      set('s1', { weight: '80', reps: '8', done: true }),
+      set('s2'),
+    ]);
+    const prev = {
+      bench: {
+        dateKey: '2026-12-01',
+        sets: [{ weightKg: 75, reps: 8 }],
+        warmups: [{ weightKg: 40, reps: 10 }],
+      },
+    };
+    const matched = matchPrevious(b, prev);
+    assert.deepEqual(matched[0].previous, { weightKg: 40, reps: 10 });
+    assert.deepEqual(rowPlaceholder(matched, 0, kgText), { weight: '40', reps: '10' });
+    // Set 2 has no historical match, so its placeholder matches what ticking will adopt from set 1.
+    assert.equal(matched[2].previous, undefined);
+    assert.deepEqual(rowPlaceholder(matched, 2, kgText), { weight: '80', reps: '8' });
+  });
+
   const bench = block('bench', 'Bench press', [
     set('b1', { warmup: true, weight: '40', reps: '10', done: true }),
     set('b2', { weight: '80', reps: '8', done: true }),

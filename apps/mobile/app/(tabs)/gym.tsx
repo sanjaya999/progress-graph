@@ -129,21 +129,25 @@ function recentDetail(recent: readonly ServerWorkout[] | undefined, failed: bool
 
 function RecentWorkoutsSheet({
   recent,
+  error,
   unit,
   onOpen,
   onLog,
+  onRetry,
   onClose,
 }: {
   recent: readonly ServerWorkout[] | undefined;
+  error: string | null;
   unit: WeightUnit;
   onOpen: (workout: ServerWorkout) => void;
   onLog: () => void;
+  onRetry: () => void;
   onClose: () => void;
 }) {
   return (
     <Sheet visible full title="Recent workouts" onClose={onClose}>
       {!recent ? (
-        <Loading />
+        error ? <ErrorBanner message={error} onRetry={onRetry} /> : <Loading />
       ) : recent.length === 0 ? (
         <EmptyState text="No workouts yet." action={<Button small label="Log your first" onPress={onLog} />} />
       ) : (
@@ -190,7 +194,7 @@ function Gym() {
   const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }), {
     keepPrevious: true,
   });
-  const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 20 }));
+  const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: 50 }));
   // Null from servers that predate variations, which hides everything built on them.
   const variationList = useResource('gym-variations', () =>
     api.gym.variations().then(
@@ -356,16 +360,26 @@ function Gym() {
       {historyOpen ? (
         <RecentWorkoutsSheet
           recent={recent}
+          error={workouts.error}
           unit={unit}
           onOpen={setOpen}
           onLog={() => {
             setHistoryOpen(false);
             setLogging(true);
           }}
+          onRetry={reloadWorkouts}
           onClose={() => setHistoryOpen(false)}
         />
       ) : null}
-      {open ? <WorkoutSheet workout={open} unit={unit} onClose={() => setOpen(null)} onChanged={changed} /> : null}
+      {open ? (
+        <WorkoutSheet
+          workout={open}
+          unit={unit}
+          onClose={() => setOpen(null)}
+          onChanged={changed}
+          onWorkoutSaved={workoutSaved}
+        />
+      ) : null}
     </>
   );
 }

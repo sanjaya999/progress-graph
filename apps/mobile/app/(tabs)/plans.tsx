@@ -44,7 +44,7 @@ export default function Plans() {
   const goals = useResource('plans', async () => {
     const [{ goals: list }, { reminders }] = await Promise.all([
       api.goals.list({ includeArchived: true }),
-      api.reminders.list(),
+      api.reminders.list().catch(() => ({ reminders: [] })),
     ]);
     return { list, reminders };
   });

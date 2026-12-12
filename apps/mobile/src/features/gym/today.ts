@@ -173,6 +173,34 @@ export function tickSet(
   return [...sets, { exerciseId, exerciseName, muscleGroup, equipment, ...values, isWarmup: warmup }];
 }
 
+/**
+ * Re-indexes pending typed edits when ticking `ref` lands at `landingIndex`
+ * (the first unticked slot of that machine and kind). Any unticked edits at
+ * `landingIndex..ref.index - 1` shift down one row so they stay preserved and
+ * never mask or overwrite the newly saved set.
+ */
+export function shiftEditsOnTick(
+  edits: Record<string, RowEdit>,
+  ref: RowRef,
+  landingIndex: number,
+): Record<string, RowEdit> {
+  const next: Record<string, RowEdit> = {};
+  for (const [key, value] of Object.entries(edits)) {
+    const other = rowRef(key);
+    if (!other || other.exerciseId !== ref.exerciseId || other.warmup !== ref.warmup) {
+      next[key] = value;
+      continue;
+    }
+    if (other.index === ref.index) continue;
+    if (other.index >= landingIndex && other.index < ref.index) {
+      next[rowKey({ ...other, index: other.index + 1 })] = value;
+      continue;
+    }
+    next[key] = value;
+  }
+  return next;
+}
+
 /** Unticking deletes the set; the machine's later sets move up a row. */
 export function untickSet(sets: readonly TodaySet[], ref: RowRef): TodaySet[] {
   const index = savedIndex(sets, ref);
@@ -218,8 +246,8 @@ export function previousForToday(
   variationId: string | null,
   lastByExercise: (pool: readonly ServerWorkout[]) => Record<string, PreviousExerciseSets>,
 ): Record<string, PreviousExerciseSets> {
-  const before = (workouts ?? []).filter((workout) => workout.dateKey !== today);
-  const server = Object.fromEntries(Object.entries(previousByExercise).filter(([, last]) => last.dateKey !== today));
+  const before = (workouts ?? []).filter((workout) => workout.dateKey < today);
+  const server = Object.fromEntries(Object.entries(previousByExercise).filter(([, last]) => last.dateKey < today));
   const anyBefore = lastByExercise(before);
   const variationBefore = variationId
     ? lastByExercise(before.filter((workout) => workout.variationId === variationId))

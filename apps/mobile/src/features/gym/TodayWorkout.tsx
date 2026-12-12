@@ -40,6 +40,7 @@ import {
   restoreLocal,
   rowRef,
   setsOf,
+  shiftEditsOnTick,
   tickDuration,
   tickSet,
   todayBlocks,
@@ -49,7 +50,7 @@ import {
 import type { RowEdit, TodayLocal, TodaySet } from './today';
 import { useLiveWorkout } from './useLiveWorkout';
 import { defaultVariation, savedToday, variationsOf } from './variations';
-import { doneCount, liveState, matchPrevious, nextSet, nextText, prefill, restStart, stepClock } from './workoutClock';
+import { doneCount, liveState, matchPrevious, nextSet, nextText, prefill, restStart, rowPlaceholder, stepClock } from './workoutClock';
 import type { ClockEvent } from './workoutClock';
 
 type Previous = Record<string, PreviousExerciseSets>;
@@ -270,7 +271,7 @@ export function TodayWorkout({
       });
       if ('error' in parsed) {
         haptics.error();
-        toast(`${capitalized(parsed.error)}. The set keeps what was saved.`);
+        toast(`${capitalized(parsed.error)}. The set keeps what was saved.`, { alert: true });
         return;
       }
       save(editSet(current, ref, parsed), false);
@@ -308,26 +309,24 @@ export function TodayWorkout({
       const { weight, reps } = prefill(matched, index, weightOf);
       if (!reps || (!weight && block.equipment !== 'bodyweight')) {
         haptics.error();
-        toast('Enter weight and reps first');
+        toast('Enter weight and reps first', { alert: true });
         return;
       }
       const parsed = parseRow({ weight, reps, rpe: row.set.rpe }, block.equipment === 'bodyweight', (typed) => toKg(typed, unit));
       if ('error' in parsed) {
         haptics.error();
-        toast(capitalized(parsed.error));
+        toast(capitalized(parsed.error), { alert: true });
         return;
       }
       haptics.success();
       const at = Date.now();
-      update((state) => {
-        const { [setKey]: _, ...edits } = state.edits;
-        return {
-          ...state,
-          endedAt: null,
-          edits,
-          clock: stepClock(state.clock, { type: 'setDone', setKey, at, restMs: restSeconds * 1000 }),
-        };
-      });
+      const landingIndex = current.filter((set) => set.exerciseId === ref.exerciseId && set.isWarmup === ref.warmup).length;
+      update((state) => ({
+        ...state,
+        endedAt: null,
+        edits: shiftEditsOnTick(state.edits, ref, landingIndex),
+        clock: stepClock(state.clock, { type: 'setDone', setKey, at, restMs: restSeconds * 1000 }),
+      }));
       // The machine's last set moves on to the next unfinished one.
       if (block.sets.filter((set) => !set.done).length === 1) setOpen(undefined);
       save(tickSet(current, machine, ref.warmup, parsed), true);
@@ -489,19 +488,24 @@ function Machine({
       {open ? (
         <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md, gap: SPACE.sm }}>
           <SetHeader unit={unit} />
-          {matchPrevious(block, previous).map((row) => (
-            <SetRow
-              key={row.set.key}
-              blockKey={block.key}
-              set={row.set}
-              label={row.label}
-              previous={row.previous}
-              unit={unit}
-              onChange={onChange}
-              onToggle={onToggle}
-              onCommit={onCommit}
-            />
-          ))}
+          {(() => {
+            const matched = matchPrevious(block, previous);
+            const weightOf = (kg: number) => weightNumber(kg, unit);
+            return matched.map((row, index) => (
+              <SetRow
+                key={row.set.key}
+                blockKey={block.key}
+                set={row.set}
+                label={row.label}
+                previous={row.previous}
+                placeholder={rowPlaceholder(matched, index, weightOf)}
+                unit={unit}
+                onChange={onChange}
+                onToggle={onToggle}
+                onCommit={onCommit}
+              />
+            ));
+          })()}
           <Button small variant="ghost" icon={Plus} label="Add set" onPress={() => onAddRow(block.exerciseId)} />
           <RestBar rest={rest} next={nextLabel} onAdjust={onAdjust} onSkip={onSkip} onRunOut={onRunOut} />
         </View>

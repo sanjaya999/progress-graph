@@ -236,6 +236,9 @@ function Nutrition() {
               </View>
             </View>
 
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 12 }}>
+              <Button icon={Plus} label="Log food" onPress={() => setSheet({ kind: 'food', meal: mealTypeForNow() })} />
+            </View>
             <Row style={{ flexWrap: 'wrap', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
               <Button small variant="secondary" icon={SlidersHorizontal} label="Edit targets" onPress={() => setSheet({ kind: 'targets' })} />
               <Button small variant="secondary" icon={Copy} label="Copy Yesterday" onPress={copyYesterday} loading={copying} />
@@ -247,9 +250,6 @@ function Nutrition() {
                 onPress={() => setSheet({ kind: 'meals', meal: mealTypeForNow() })}
               />
             </Row>
-            <View style={{ paddingHorizontal: GUTTER }}>
-              <Button icon={Plus} label="Log food" onPress={() => setSheet({ kind: 'food', meal: mealTypeForNow() })} />
-            </View>
 
             {MEAL_TYPES.map((group) => {
               const logs = data.logs.filter((log) => log.mealType === group.value);

@@ -113,11 +113,17 @@ function Conversation({ initialId }: { initialId?: string }) {
   const submit = (value = text) => {
     const message = value.trim();
     if ((!message && photos.length === 0) || state.busy || waiting) return;
+    const sentPhotos = photos;
     haptics.tap();
     setText('');
     setPhotos([]);
     pinned.current = true;
-    void send(message, photos);
+    void send(message, sentPhotos).then((id) => {
+      if (!id) {
+        setText((current) => current || message);
+        setPhotos((current) => (current.length > 0 ? current : sentPhotos));
+      }
+    });
   };
 
   const addPhotos = async (source: PhotoSource) => {

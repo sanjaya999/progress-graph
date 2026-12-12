@@ -427,6 +427,7 @@ export interface PreviousExerciseSets {
   dateKey: string;
   sessionId?: string;
   sets: Array<{ weightKg: number; reps: number }>;
+  warmups?: Array<{ weightKg: number; reps: number }>;
 }
 
 /** Longest name a workout variation can carry, such as "Pull A". */
