@@ -52,6 +52,7 @@ import { haptics, toast } from '../../src/lib/haptics';
 import { useResource } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
+import { useInTab } from '../../src/lib/useBarTabs';
 import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 type Item = { key: string; folder: DocFolder } | { key: string; document: DocumentRecord };
@@ -80,6 +81,7 @@ export default function DocumentsScreen() {
 function Documents() {
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
+  const inTab = useInTab();
   const [folderId, setFolderId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -255,17 +257,20 @@ function Documents() {
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        <IconButton
-          icon={ChevronLeft}
-          label={search || query ? 'Clear search' : folderId ? 'Up a folder' : 'Back'}
-          plain
-          onPress={() => {
-            if (!stepBack()) {
-              if (router.canGoBack()) router.back();
-              else router.replace('/');
-            }
-          }}
-        />
+        {/* As a tab there is nothing to go back to from the top folder. */}
+        {inTab && !search && !query && !folderId ? null : (
+          <IconButton
+            icon={ChevronLeft}
+            label={search || query ? 'Clear search' : folderId ? 'Up a folder' : 'Back'}
+            plain
+            onPress={() => {
+              if (!stepBack()) {
+                if (router.canGoBack()) router.back();
+                else router.replace('/');
+              }
+            }}
+          />
+        )}
         <View style={{ flex: 1 }}>
           <T variant="strong" accessibilityRole="header" style={{ fontSize: 17 }}>
             Documents
@@ -372,7 +377,7 @@ function Documents() {
           initialNumToRender={16}
           windowSize={7}
           removeClippedSubviews
-          contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+          contentContainerStyle={{ paddingBottom: (inTab ? 0 : insets.bottom) + 40 }}
           refreshControl={
             <RefreshControl
               refreshing={listing.refreshing}

@@ -42,7 +42,7 @@ export default function Profile() {
   const { account, logout } = auth;
   const { colors, surfaces, mode, setMode, materialYou, setMaterialYou } = useTheme();
   const today = useToday();
-  const { preferences, updatePreferences } = usePreferences();
+  const { preferences, updatePreferences, deviceModules, updateDeviceModules } = usePreferences();
   const [showServer, setShowServer] = useState(false);
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
@@ -122,6 +122,40 @@ export default function Profile() {
             />
           }
         />
+        {Platform.OS === 'android' ? (
+          <>
+            <Divider inset={GUTTER} />
+            <ListRow
+              icon={Smartphone}
+              title="Screen Time"
+              detail="Phone use, habits and a daily limit, on this phone"
+              right={
+                <Toggle
+                  label="Screen Time"
+                  value={deviceModules.screenTimeEnabled}
+                  onChange={(screenTimeEnabled) => updateDeviceModules({ screenTimeEnabled })}
+                />
+              }
+            />
+          </>
+        ) : null}
+        {offline ? null : (
+          <>
+            <Divider inset={GUTTER} />
+            <ListRow
+              icon={MessageCircle}
+              title="Assistant"
+              detail="Chat that can log meals, workouts and check-ins"
+              right={
+                <Toggle
+                  label="Assistant"
+                  value={deviceModules.assistantEnabled}
+                  onChange={(assistantEnabled) => updateDeviceModules({ assistantEnabled })}
+                />
+              }
+            />
+          </>
+        )}
         <Divider inset={GUTTER} />
         <ListRow
           icon={Scale}
@@ -137,6 +171,10 @@ export default function Profile() {
             </View>
           }
         />
+        <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
+          Modules you turn on get a tab in the bottom bar, after Overview and Plans and before Analytics, up to five
+          tabs. One that does not fit keeps its shortcut at the top of each tab and here in Profile.
+        </T>
       </Section>
       <Divider />
 

@@ -25,6 +25,7 @@ import { useAuth } from '../../src/lib/auth';
 import { haptics } from '../../src/lib/haptics';
 import { useResource } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
+import { useInTab } from '../../src/lib/useBarTabs';
 import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 export default function AssistantScreen() {
@@ -64,10 +65,13 @@ export default function AssistantScreen() {
 function Shell({ children, model, onNewChat }: { children: ReactNode; model: string | null; onNewChat: () => void }) {
   const { surfaces } = useTheme();
   const insets = useSafeAreaInsets();
+  const inTab = useInTab();
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        <IconButton icon={ChevronLeft} label="Back" plain onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        {inTab ? null : (
+          <IconButton icon={ChevronLeft} label="Back" plain onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        )}
         <View style={{ flex: 1 }}>
           <T variant="strong" accessibilityRole="header" style={{ fontSize: 17 }}>
             Assistant
@@ -101,6 +105,8 @@ function ConnectModel() {
 
 function Conversation({ initialId }: { initialId?: string }) {
   const insets = useSafeAreaInsets();
+  // The tab bar sits under the composer and already clears the gesture area.
+  const bottom = useInTab() ? 0 : insets.bottom;
   const { state, loading, send, resolve, stop } = useAssistantChat(initialId);
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<ChatPhoto[]>([]);
@@ -184,7 +190,7 @@ function Conversation({ initialId }: { initialId?: string }) {
         ) : null}
       </ScrollView>
       <ErrorBanner message={state.error} />
-      <View style={{ paddingTop: SPACE.xs, paddingBottom: insets.bottom + SPACE.sm }}>
+      <View style={{ paddingTop: SPACE.xs, paddingBottom: bottom + SPACE.sm }}>
         <Composer
           value={text}
           onChange={setText}

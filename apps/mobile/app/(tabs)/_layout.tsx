@@ -1,12 +1,14 @@
 import { Redirect, Tabs } from 'expo-router';
-import { ChartNoAxesColumn, Dumbbell, House, ListChecks, Utensils } from 'lucide-react-native';
+import { ChartNoAxesColumn, Dumbbell, FolderOpen, House, ListChecks, MessageCircle, Smartphone, Utensils } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { inSession, useAuth } from '../../src/lib/auth';
+import type { TabName } from '../../src/lib/navTabs';
 import { usePreferences } from '../../src/lib/preferences';
+import { useBarTabs } from '../../src/lib/useBarTabs';
 import { useTheme } from '../../src/lib/theme';
 import { RADIUS } from '../../src/lib/tokens';
 
@@ -19,9 +21,22 @@ function tabIcon(Icon: LucideIcon, indicator: ColorValue | null) {
   };
 }
 
+/** Every tab in bar order; `useBarTabs` picks which are shown. */
+const TABS: ReadonlyArray<{ name: TabName; title: string; icon: LucideIcon }> = [
+  { name: 'index', title: 'Overview', icon: House },
+  { name: 'plans', title: 'Plans', icon: ListChecks },
+  { name: 'gym', title: 'Gym', icon: Dumbbell },
+  { name: 'nutrition', title: 'Nutrition', icon: Utensils },
+  { name: 'phone', title: 'Screen time', icon: Smartphone },
+  { name: 'files', title: 'Documents', icon: FolderOpen },
+  { name: 'chat', title: 'Chat', icon: MessageCircle },
+  { name: 'analytics', title: 'Analytics', icon: ChartNoAxesColumn },
+];
+
 export default function TabsLayout() {
   const { status } = useAuth();
-  const { preferences, ready } = usePreferences();
+  const { ready } = usePreferences();
+  const shown = useBarTabs();
   const { colors, surfaces, isMaterialYou } = useTheme();
   const insets = useSafeAreaInsets();
   if (!inSession(status)) return <Redirect href="/login" />;
@@ -33,8 +48,8 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        // Tabs mount up front so their cached data and avatar are drawn before the first tap.
-        // Loads stay focus-gated in `useResource`; switched-off tabs stay lazy and never mount.
+        // Shown tabs mount up front so their cached data and avatar are drawn before the first tap.
+        // Loads stay focus-gated in `useResource`.
         lazy: false,
         tabBarActiveTintColor: colors.ink,
         tabBarInactiveTintColor: colors.ink2,
@@ -53,30 +68,22 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Overview', tabBarIcon: tabIcon(House, indicator) }} />
-      <Tabs.Screen name="plans" options={{ title: 'Plans', tabBarIcon: tabIcon(ListChecks, indicator) }} />
-      <Tabs.Screen
-        name="gym"
-        options={{
-          title: 'Gym',
-          tabBarIcon: tabIcon(Dumbbell, indicator),
-          href: preferences.gymEnabled ? undefined : null,
-          lazy: !preferences.gymEnabled,
-        }}
-      />
-      <Tabs.Screen
-        name="nutrition"
-        options={{
-          title: 'Nutrition',
-          tabBarIcon: tabIcon(Utensils, indicator),
-          href: preferences.nutritionEnabled ? undefined : null,
-          lazy: !preferences.nutritionEnabled,
-        }}
-      />
-      <Tabs.Screen
-        name="analytics"
-        options={{ title: 'Analytics', tabBarIcon: tabIcon(ChartNoAxesColumn, indicator) }}
-      />
+      {TABS.map((tab) => {
+        const visible = shown.includes(tab.name);
+        return (
+          <Tabs.Screen
+            key={tab.name}
+            name={tab.name}
+            options={{
+              title: tab.title,
+              tabBarIcon: tabIcon(tab.icon, indicator),
+              href: visible ? undefined : null,
+              // Hidden tabs never mount.
+              lazy: !visible,
+            }}
+          />
+        );
+      })}
     </Tabs>
   );
 }

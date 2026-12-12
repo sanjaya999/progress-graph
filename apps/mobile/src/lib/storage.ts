@@ -32,6 +32,8 @@ export const STORAGE_KEYS = {
   screenTimeDays: 'pg.screenTimeDays',
   /** The daily goal that the screen time limit checks in, and when it was linked. */
   screenTimeGoal: 'pg.screenTimeGoal',
+  /** Modules switched on for this phone only: Screen time and the assistant. See DeviceModules. */
+  deviceModules: 'pg.deviceModules',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

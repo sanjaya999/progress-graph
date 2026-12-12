@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
 import { useAuth } from '../lib/auth';
 import { usePreferences } from '../lib/preferences';
+import { useBarTabs } from '../lib/useBarTabs';
 import { useTheme } from '../lib/theme';
 import { GUTTER } from '../lib/tokens';
 import { Avatar, IconButton, Row, T } from './ui';
@@ -15,7 +16,8 @@ import { Avatar, IconButton, Row, T } from './ui';
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
  * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
  * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
- * The Documents shortcut shows only while Documents is on in preferences. Offline mode shows neither.
+ * The Assistant and Documents shortcuts show only while their module is on and has no tab of its own
+ * in the bottom bar. Offline mode shows neither.
  */
 export function Screen({
   title,
@@ -35,7 +37,8 @@ export function Screen({
   const { colors, surfaces } = useTheme();
   const { status, account } = useAuth();
   const online = status === 'signedIn';
-  const { preferences } = usePreferences();
+  const { preferences, deviceModules } = usePreferences();
+  const tabs = useBarTabs();
   // Plain padding from the provider's metrics lays out with the right insets on the first frame.
   const insets = useSafeAreaInsets();
   return (
@@ -75,10 +78,10 @@ export function Screen({
                 {title}
               </T>
             </View>
-            {assistant && online ? (
+            {assistant && online && deviceModules.assistantEnabled && !tabs.includes('chat') ? (
               <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
             ) : null}
-            {online && preferences.documentsEnabled ? (
+            {online && preferences.documentsEnabled && !tabs.includes('files') ? (
               <IconButton icon={FolderOpen} label="Documents" onPress={() => router.push('/documents')} />
             ) : null}
             <IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />
