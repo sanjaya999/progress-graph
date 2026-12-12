@@ -20,6 +20,7 @@ import {
   hourTick,
   limitHistory,
   limitStatus,
+  limitUsedMs,
   weekStats,
 } from '../screenTime.ts';
 import type { RawUsageEvents } from '../screenTime.ts';
@@ -260,6 +261,19 @@ describe('habits', () => {
 
   test('late-night use counts 11 PM to 5 AM', () => {
     assert.equal(found.nightMs, 30 * MIN);
+  });
+
+  test('a distracting visit of 20 minutes or more is a long scroll', () => {
+    assert.deepEqual(
+      found.longScrolls.map((visit) => visit.app),
+      ['insta', 'yt'],
+    );
+  });
+
+  test('a limit on distracting apps counts only them', () => {
+    const isDistracting = (app: string) => app === 'insta' || app === 'yt';
+    assert.equal(limitUsedMs(day, 'all', isDistracting), 70 * MIN);
+    assert.equal(limitUsedMs(day, 'distracting', isDistracting), 60 * MIN);
   });
 
   test('a morning is clean when distraction waits half an hour after the first pickup', () => {

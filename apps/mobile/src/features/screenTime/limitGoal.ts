@@ -8,7 +8,8 @@ import { getPeriodKeyForCadence, weightForPriority } from '@progress-graph/core'
 
 import { ScreenTime } from '../../../modules/screen-time';
 import { api } from '../../lib/api';
-import { buildUsage, dateKeyOf, dayRange, dayRanges, dayStats, formatDuration, limitCheckIns } from '../../lib/screenTime';
+import { DISTRACTING_CATEGORIES, buildUsage, dateKeyOf, dayRange, dayRanges, dayStats, formatDuration, limitCheckIns, limitUsedMs } from '../../lib/screenTime';
+import type { LimitScope } from '../../lib/screenTime';
 import { STORAGE_KEYS, readJson, writeJson } from '../../lib/storage';
 import { outbox } from '../../lib/sync';
 
@@ -23,12 +24,13 @@ const CATCH_UP_DAYS = 4;
 
 export const readLimitGoal = () => readJson<LimitGoalLink>(STORAGE_KEYS.screenTimeGoal);
 
-export const goalTitle = (limitMs: number) => `Phone under ${formatDuration(limitMs)}`;
+export const goalTitle = (limitMs: number, scope: LimitScope) =>
+  scope === 'all' ? `Phone under ${formatDuration(limitMs)}` : `Social & video under ${formatDuration(limitMs)}`;
 
 /** Creates a daily "Phone under 2h" goal and links it. */
-export async function createLimitGoal(limitMs: number): Promise<LimitGoalLink> {
+export async function createLimitGoal(limitMs: number, scope: LimitScope): Promise<LimitGoalLink> {
   const { goal } = await api.goals.create({
-    title: goalTitle(limitMs),
+    title: goalTitle(limitMs, scope),
     category: 'Wellbeing',
     cadence: 'daily',
     weight: weightForPriority('medium'),
@@ -43,10 +45,10 @@ export async function unlinkLimitGoal(): Promise<void> {
   await writeJson(STORAGE_KEYS.screenTimeGoal, null);
 }
 
-/** Keeps the linked goal's title in step with a changed limit. */
-export async function renameLimitGoal(limitMs: number): Promise<void> {
+/** Keeps the linked goal's title in step with a changed limit or scope. */
+export async function renameLimitGoal(limitMs: number, scope: LimitScope): Promise<void> {
   const link = await readLimitGoal();
-  if (link) await api.goals.update(link.goalId, { title: goalTitle(limitMs) }).catch(() => undefined);
+  if (link) await api.goals.update(link.goalId, { title: goalTitle(limitMs, scope) }).catch(() => undefined);
 }
 
 let running: Promise<number> | null = null;
@@ -74,7 +76,10 @@ async function sync(): Promise<number> {
 
   const { checkIns } = await api.checkIns.list(dateKeyOf(ranges[0].start), dateKeyOf(dayRange(new Date(now)).start));
   const checkedIn = new Set(checkIns.filter((row) => row.goalId === link.goalId).map((row) => row.periodKey));
-  const owed = limitCheckIns(days, limitMs, now, link.linkedAt, checkedIn);
+  const scope = ScreenTime.getLimitScope();
+  const categories = scope === 'all' ? {} : ScreenTime.categories([...new Set(usage.visits.map((visit) => visit.app))]);
+  const isDistracting = (app: string) => DISTRACTING_CATEGORIES.has(categories[app] ?? -1);
+  const owed = limitCheckIns(days, limitMs, now, link.linkedAt, checkedIn, (day) => limitUsedMs(day, scope, isDistracting));
   for (const { dateKey, status } of owed) {
     await outbox.enqueue({ kind: 'checkin.upsert', goalId: link.goalId, periodKey: getPeriodKeyForCadence(dateKey, 'daily'), status });
   }

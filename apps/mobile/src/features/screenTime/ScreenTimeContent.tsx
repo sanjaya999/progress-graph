@@ -13,6 +13,7 @@ import { ScreenTime } from '../../../modules/screen-time';
 import { EmptyState, ErrorBanner, IconButton, Loading, Row, Segmented, T } from '../../components/ui';
 import { requestNotificationPermission } from '../../lib/notifications';
 import { dayRange, dayRanges } from '../../lib/screenTime';
+import type { LimitScope } from '../../lib/screenTime';
 import { GUTTER, SPACE } from '../../lib/tokens';
 import { renameLimitGoal } from './limitGoal';
 import { appLabel } from './useScreenTime';
@@ -31,6 +32,7 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
   const [offset, setOffset] = useState(0);
   const [app, setApp] = useState<string | null>(null);
   const [limitMs, setLimitMs] = useState<number | null>(() => ScreenTime.getDailyLimit());
+  const [scope, setScopeState] = useState<LimitScope>(() => ScreenTime.getLimitScope());
 
   const now = state.status === 'ready' ? state.now : 0;
   const ranges = useMemo(() => {
@@ -52,12 +54,13 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
     }, [app]),
   );
 
-  const setLimit = (next: number | null) => {
+  const saveLimit = (next: number | null, nextScope: LimitScope) => {
     setLimitMs(next);
-    ScreenTime.setDailyLimit(next, Linking.createURL('screen-time'));
+    setScopeState(nextScope);
+    ScreenTime.setDailyLimit(next, Linking.createURL('screen-time'), nextScope);
     if (next !== null) {
       void requestNotificationPermission();
-      void renameLimitGoal(next);
+      void renameLimitGoal(next, nextScope);
     }
   };
 
@@ -101,11 +104,21 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
           offset={offset}
           setOffset={setOffset}
           limitMs={limitMs}
-          setLimit={setLimit}
+          setLimit={(next) => saveLimit(next, scope)}
+          scope={scope}
+          setScope={(next) => saveLimit(limitMs, next)}
           onOpenApp={setApp}
         />
       ) : (
-        <WeekView usage={state.usage} apps={state.apps} now={now} limitMs={limitMs} history={state.history} onOpenApp={setApp} />
+        <WeekView
+          usage={state.usage}
+          apps={state.apps}
+          now={now}
+          limitMs={limitMs}
+          scope={scope}
+          history={state.history}
+          onOpenApp={setApp}
+        />
       )}
     </>
   );

@@ -27,6 +27,7 @@ object ScreenTimeLimit {
   private const val PREFS = "screen_time"
   private const val KEY_LIMIT = "limitMs"
   private const val KEY_URL = "url"
+  private const val KEY_SCOPE = "scope"
   private const val KEY_DAY = "notifiedDay"
   private const val KEY_STAGE = "notifiedStage"
   private const val WORK = "screen-time-limit"
@@ -38,11 +39,15 @@ object ScreenTimeLimit {
 
   fun limit(context: Context): Long? = prefs(context).getLong(KEY_LIMIT, 0L).takeIf { it > 0 }
 
+  /** "all", or "distracting" to count only games, video and social apps. */
+  fun scope(context: Context): String = prefs(context).getString(KEY_SCOPE, "all") ?: "all"
+
   /** Null removes the limit and stops the job. A new limit may alert again today. */
-  fun set(context: Context, limitMs: Long?, url: String) {
+  fun set(context: Context, limitMs: Long?, url: String, scope: String) {
     prefs(context).edit().apply {
       if (limitMs == null) remove(KEY_LIMIT) else putLong(KEY_LIMIT, limitMs)
       putString(KEY_URL, url)
+      putString(KEY_SCOPE, scope)
       remove(KEY_DAY)
       remove(KEY_STAGE)
     }.apply()
@@ -69,7 +74,7 @@ object ScreenTimeLimit {
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
     }.timeInMillis
-    val used = usedMs(context, dayStart, now)
+    val used = usedMs(context, dayStart, now, scope(context) == "distracting")
     val stage = when {
       used >= limit -> 2
       limit - used <= WARN_MS -> 1
@@ -87,9 +92,11 @@ object ScreenTimeLimit {
    * the screen from its first resumed activity until its last pauses, another app resumes or the
    * screen goes off. Visits within 2 s of the same app merge; shorter than 1 s are dropped.
    */
-  private fun usedMs(context: Context, dayStart: Long, now: Long): Long {
+  private fun usedMs(context: Context, dayStart: Long, now: Long, distractingOnly: Boolean): Long {
     val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     val hidden = ScreenTimeModule.hiddenPackages(context).toSet()
+    val counted = HashMap<String, Boolean>()
+    fun counts(name: String) = !distractingOnly || counted.getOrPut(name) { ScreenTimeModule.category(context, name) in DISTRACTING }
     val events = manager.queryEvents(dayStart - LOOKBACK_MS, now)
     val event = UsageEvents.Event()
     val visits = ArrayList<LongArray>()
@@ -141,9 +148,9 @@ object ScreenTimeLimit {
     }
     close(now)
 
-    return visits
-      .filter { it[1] - it[0] >= 1_000 }
-      .sumOf { maxOf(0L, minOf(it[1], now) - maxOf(it[0], dayStart)) }
+    return visits.indices
+      .filter { visits[it][1] - visits[it][0] >= 1_000 && counts(apps[it]) }
+      .sumOf { maxOf(0L, minOf(visits[it][1], now) - maxOf(visits[it][0], dayStart)) }
   }
 
   private fun notify(context: Context, stage: Int, used: Long, limit: Long, url: String?) {
@@ -157,9 +164,10 @@ object ScreenTimeLimit {
       )
     }
     val title = if (stage == 2) "Over your daily limit" else "15 minutes left today"
+    val what = if (scope(context) == "distracting") "on social, video and games" else "on your phone"
     val text =
       if (stage == 2) {
-        "${duration(used)} on your phone today. Your limit is ${duration(limit)}."
+        "${duration(used)} $what today. Your limit is ${duration(limit)}."
       } else {
         "You've used ${duration(used)} of your ${duration(limit)} limit."
       }
@@ -200,6 +208,9 @@ object ScreenTimeLimit {
   }
 
   private const val LOOKBACK_MS = 6 * 60 * 60 * 1000L
+
+  /** Games, video and social, as DISTRACTING_CATEGORIES in src/lib/screenTime.ts. */
+  private val DISTRACTING = setOf(0, 2, 4)
 }
 
 class ScreenTimeWorker(context: Context, params: WorkerParameters) : Worker(context, params) {

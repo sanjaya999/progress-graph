@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { Button, Divider, EmptyState, IconButton, PillRow, ProgressBar, Row, Section, T } from '../../components/ui';
+import { Button, Divider, EmptyState, IconButton, PillRow, ProgressBar, Row, Section, Segmented, T } from '../../components/ui';
 import type { NativeAppInfo } from '../../../modules/screen-time';
 import { ScreenTime } from '../../../modules/screen-time';
 import { longDate } from '../../lib/format';
@@ -28,9 +28,10 @@ import {
   hourTick,
   limitHistory,
   limitStatus,
+  limitUsedMs,
   weekStats,
 } from '../../lib/screenTime';
-import type { DayStats, DaySummary, Range, Usage, Visit } from '../../lib/screenTime';
+import type { DayStats, DaySummary, LimitScope, Range, Usage, Visit } from '../../lib/screenTime';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { AppIcon, AppRow, CategoryStrip, DeltaPill, Stats, UsageBars } from './parts';
@@ -109,11 +110,11 @@ export function PermissionView() {
 }
 
 /** Today's bar against the limit, with the words for where it stands. */
-function LimitMeter({ usedMs, limitMs, live }: { usedMs: number; limitMs: number; live: boolean }) {
+function LimitMeter({ usedMs, limitMs, live, scope }: { usedMs: number; limitMs: number; live: boolean; scope: LimitScope }) {
   const { colors } = useTheme();
   const status = limitStatus(usedMs, limitMs);
   const color = status.kind === 'over' ? colors.miss : status.kind === 'near' ? colors.semi : colors.primary;
-  const limit = formatDuration(limitMs);
+  const limit = scope === 'all' ? formatDuration(limitMs) : `${formatDuration(limitMs)} distracting-app`;
   const text =
     status.kind === 'over'
       ? `Over your ${limit} limit by ${formatDuration(status.overMs)}`
@@ -148,8 +149,13 @@ export function LimitPicker({ limitMs, onChange }: { limitMs: number | null; onC
   );
 }
 
+const SCOPES = [
+  { value: 'all', label: 'All apps' },
+  { value: 'distracting', label: 'Social, video, games' },
+] as const;
+
 /** Makes staying under the limit a daily goal, checked in from the phone's record. */
-function LimitGoalRow({ limitMs }: { limitMs: number }) {
+function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }) {
   const { colors } = useTheme();
   const [link, setLink] = useState<LimitGoalLink | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -160,9 +166,9 @@ function LimitGoalRow({ limitMs }: { limitMs: number }) {
   const track = async () => {
     setBusy(true);
     try {
-      setLink(await createLimitGoal(limitMs));
+      setLink(await createLimitGoal(limitMs, scope));
       haptics.success();
-      toast(`Added "${goalTitle(limitMs)}" to your daily goals`);
+      toast(`Added "${goalTitle(limitMs, scope)}" to your daily goals`);
     } catch (error) {
       haptics.error();
       toast(errorMessage(error), { alert: true });
@@ -295,6 +301,14 @@ function HabitsBlock({ usage, day, apps }: { usage: Usage; day: DayStats; apps: 
         ]}
       />
       <T style={{ paddingHorizontal: GUTTER }}>{story}</T>
+      <T style={{ paddingHorizontal: GUTTER }}>
+        {found.longScrolls.length
+          ? `${found.longScrolls.length} long ${found.longScrolls.length === 1 ? 'scroll' : 'scrolls'} of 20 minutes or more: ${found.longScrolls
+              .slice(0, 3)
+              .map((visit) => `${appLabel(apps, visit.app)} ${formatDuration(visit.end - visit.start)} at ${formatClock(visit.start)}`)
+              .join(', ')}.`
+          : 'No long scrolls: no social, video or game app held you for 20 minutes straight.'}
+      </T>
       <T variant="caption" style={{ paddingHorizontal: GUTTER }}>
         A quick check is an unlock put away within a minute. The longest break is the widest gap between uses, from the first to the last of the day.
       </T>
@@ -310,6 +324,8 @@ export function DayView({
   setOffset,
   limitMs,
   setLimit,
+  scope,
+  setScope,
   onOpenApp,
 }: {
   usage: Usage;
@@ -319,6 +335,8 @@ export function DayView({
   setOffset: (offset: number) => void;
   limitMs: number | null;
   setLimit: (limitMs: number | null) => void;
+  scope: LimitScope;
+  setScope: (scope: LimitScope) => void;
   onOpenApp: (app: string) => void;
 }) {
   const [allVisits, setAllVisits] = useState(false);
@@ -382,7 +400,7 @@ export function DayView({
       <Section title="Daily limit">
         {limitMs ? (
           <View style={{ paddingBottom: SPACE.sm }}>
-            <LimitMeter usedMs={day.totalMs} limitMs={limitMs} live={live} />
+            <LimitMeter usedMs={limitUsedMs(day, scope, distracting(apps))} limitMs={limitMs} live={live} scope={scope} />
           </View>
         ) : (
           <T muted style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xs }}>
@@ -390,7 +408,14 @@ export function DayView({
           </T>
         )}
         <LimitPicker limitMs={limitMs} onChange={setLimit} />
-        {limitMs ? <LimitGoalRow limitMs={limitMs} /> : null}
+        {limitMs ? (
+          <>
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.xs, paddingBottom: SPACE.sm }}>
+              <Segmented options={SCOPES} value={scope} onChange={setScope} />
+            </View>
+            <LimitGoalRow limitMs={limitMs} scope={scope} />
+          </>
+        ) : null}
       </Section>
 
       <Divider />
@@ -432,8 +457,13 @@ export function DayView({
 }
 
 /** The plain-words read of the week against the limit. */
-function limitSummary(days: DayStats[], limitMs: number, now: number): { stats: Array<{ label: string; value: string }>; text: string } {
-  const history = limitHistory(days, limitMs, now);
+function limitSummary(
+  days: DayStats[],
+  limitMs: number,
+  now: number,
+  used: (day: DayStats) => number,
+): { stats: Array<{ label: string; value: string }>; text: string } {
+  const history = limitHistory(days, limitMs, now, used);
   const limit = formatDuration(limitMs);
   const over = history.daysKnown - history.daysUnder;
   const text =
@@ -512,6 +542,7 @@ export function WeekView({
   apps,
   now,
   limitMs,
+  scope,
   history,
   onOpenApp,
 }: {
@@ -519,6 +550,7 @@ export function WeekView({
   apps: Apps;
   now: number;
   limitMs: number | null;
+  scope: LimitScope;
   history: Record<string, DaySummary>;
   onOpenApp: (app: string) => void;
 }) {
@@ -530,7 +562,10 @@ export function WeekView({
   const last = week.days[week.days.length - 1].range.start;
   const label = `${longDate(formatDateKey(new Date(first)))} – ${longDate(formatDateKey(new Date(last)))}`;
   const ticks = Object.fromEntries(week.days.map((day, index) => [index, weekday(day.range.start)]));
-  const summary = limitMs ? limitSummary(week.days, limitMs, now) : null;
+  const used = (day: DayStats) => limitUsedMs(day, scope, distracting(apps));
+  // Bars show what the limit counts, so the line and the bars measure the same thing.
+  const measured = limitMs && scope === 'distracting' ? used : (day: DayStats) => day.totalMs;
+  const summary = limitMs ? limitSummary(week.days, limitMs, now, used) : null;
 
   return (
     <>
@@ -545,17 +580,21 @@ export function WeekView({
       </View>
       <View style={{ paddingTop: SPACE.xl }}>
         <UsageBars
-          values={week.days.map((day) => toMinutes(day.totalMs))}
+          values={week.days.map((day) => toMinutes(measured(day)))}
           ticks={ticks}
           gap={10}
           height={140}
           target={limitMs ? toMinutes(limitMs) : null}
-          over={(index) => limitMs !== null && week.days[index].totalMs >= limitMs}
+          over={(index) => limitMs !== null && used(week.days[index]) >= limitMs}
           dim={(index) => !week.days[index].hasData}
-          rest={limitMs ? `Line at your ${formatDuration(limitMs)} limit · tap a day` : 'Tap a day'}
+          rest={
+            limitMs
+              ? `${scope === 'distracting' ? 'Social, video and games · line' : 'Line'} at your ${formatDuration(limitMs)} limit`
+              : 'Tap a day'
+          }
           describe={(index) => {
             const day = week.days[index];
-            return day.hasData ? `${dayName(day.range, now)} · ${formatDuration(day.totalMs)}` : `${dayName(day.range, now)} · no record`;
+            return day.hasData ? `${dayName(day.range, now)} · ${formatDuration(measured(day))}` : `${dayName(day.range, now)} · no record`;
           }}
         />
       </View>
@@ -580,7 +619,8 @@ export function WeekView({
 
       <Divider />
       <Section title="Phone time and your goals">
-        <ImpactBlock history={history} limitMs={limitMs} />
+        {/* Kept days store the whole total, so a distracting-app limit splits at the middle day instead. */}
+        <ImpactBlock history={history} limitMs={scope === 'all' ? limitMs : null} />
       </Section>
 
       {summary ? (

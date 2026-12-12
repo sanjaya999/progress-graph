@@ -5,7 +5,7 @@
  */
 import { requireOptionalNativeModule } from 'expo';
 
-import type { RawUsageEvents } from '../../src/lib/screenTime';
+import type { LimitScope, RawUsageEvents } from '../../src/lib/screenTime';
 
 export interface NativeAppInfo {
   /** Null once the app is uninstalled. */
@@ -24,7 +24,9 @@ interface ScreenTimeNative {
   events(start: number, end: number): Promise<RawUsageEvents>;
   apps(packageNames: string[]): Promise<Record<string, NativeAppInfo>>;
   getDailyLimit(): number | null;
-  setDailyLimit(limitMs: number | null, url: string): void;
+  getLimitScope(): string;
+  setDailyLimit(limitMs: number | null, url: string, scope: LimitScope): void;
+  categories(packageNames: string[]): Record<string, number>;
 }
 
 const native = requireOptionalNativeModule<ScreenTimeNative>('ScreenTime');
@@ -47,5 +49,9 @@ export const ScreenTime = {
    * 15 minutes that notifies at 15 minutes left and when the limit is passed.
    * `url` opens when the notification is tapped.
    */
-  setDailyLimit: (limitMs: number | null, url: string): void => native?.setDailyLimit(limitMs, url),
+  setDailyLimit: (limitMs: number | null, url: string, scope: LimitScope): void => native?.setDailyLimit(limitMs, url, scope),
+  getLimitScope: (): LimitScope => (native?.getLimitScope() === 'distracting' ? 'distracting' : 'all'),
+  /** `ApplicationInfo.category` per package, without icons. */
+  categories: (packageNames: string[]): Record<string, number> =>
+    native && packageNames.length ? native.categories(packageNames) : {},
 };

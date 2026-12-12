@@ -53,10 +53,15 @@ class ScreenTimeModule : Module() {
 
     Function("getDailyLimit") { ScreenTimeLimit.limit(context)?.toDouble() }
 
+    Function("getLimitScope") { ScreenTimeLimit.scope(context) }
+
     /** Null clears it. `url` opens when the limit notification is tapped. */
-    Function("setDailyLimit") { limitMs: Double?, url: String ->
-      ScreenTimeLimit.set(context, limitMs?.toLong(), url)
+    Function("setDailyLimit") { limitMs: Double?, url: String, scope: String ->
+      ScreenTimeLimit.set(context, limitMs?.toLong(), url, scope)
     }
+
+    /** Categories only, without the icons `apps` draws: cheap enough for launch. */
+    Function("categories") { packageNames: List<String> -> packageNames.associateWith { category(context, it) } }
   }
 
   private fun start(intent: Intent): Boolean =
@@ -130,6 +135,18 @@ class ScreenTimeModule : Module() {
 
     /** Resumed, paused, stopped, screen on/off, keyguard shown/hidden, shutdown, startup. */
     private val KEPT = setOf(1, 2, 23, 15, 16, 17, 18, 26, 27)
+
+    /** `ApplicationInfo.category`, or -1 when the app declares none or is gone. */
+    fun category(context: Context, packageName: String): Int =
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          context.packageManager.getApplicationInfo(packageName, 0).category
+        } else {
+          ApplicationInfo.CATEGORY_UNDEFINED
+        }
+      } catch (_: PackageManager.NameNotFoundException) {
+        ApplicationInfo.CATEGORY_UNDEFINED
+      }
 
     /** Launchers and system UI: time on them is not time in an app. */
     fun hiddenPackages(context: Context): List<String> {

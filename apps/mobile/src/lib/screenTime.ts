@@ -361,9 +361,14 @@ export interface LimitHistory {
   averageOverMs: number;
 }
 
-export function limitHistory(days: readonly DayStats[], limitMs: number, now: number): LimitHistory {
+export function limitHistory(
+  days: readonly DayStats[],
+  limitMs: number,
+  now: number,
+  used: (day: DayStats) => number = (day) => day.totalMs,
+): LimitHistory {
   const known = days.filter((day) => day.hasData && day.range.start <= now);
-  const under = (day: DayStats) => day.totalMs < limitMs;
+  const under = (day: DayStats) => used(day) < limitMs;
   const over = known.filter((day) => !under(day));
   let streak = 0;
   for (let index = known.length - 1; index >= 0 && under(known[index]); index--) streak++;
@@ -371,12 +376,22 @@ export function limitHistory(days: readonly DayStats[], limitMs: number, now: nu
     daysKnown: known.length,
     daysUnder: known.length - over.length,
     streak,
-    averageOverMs: over.length ? sum(over.map((day) => day.totalMs - limitMs)) / over.length : 0,
+    averageOverMs: over.length ? sum(over.map((day) => used(day) - limitMs)) / over.length : 0,
   };
 }
 
 /** Categories that pull you in: games, video and social. */
 export const DISTRACTING_CATEGORIES: ReadonlySet<number> = new Set([0, 2, 4]);
+
+/** What the daily limit counts: every app, or only distracting ones, so reading and maps stay free. */
+export type LimitScope = 'all' | 'distracting';
+
+export function limitUsedMs(day: DayStats, scope: LimitScope, isDistracting: (app: string) => boolean): number {
+  return scope === 'all' ? day.totalMs : sum(day.apps.filter((app) => isDistracting(app.app)).map((app) => app.ms));
+}
+
+/** A distracting visit this long without a break is a long scroll. */
+export const LONG_SCROLL_MS = 20 * 60_000;
 
 /** An unlock that ends with the screen off within this is a check, not a use. */
 const QUICK_CHECK_MS = 60_000;
@@ -390,6 +405,8 @@ export interface Habits {
   longestBreakMs: number;
   /** Time on screen from 11 PM to midnight and from midnight to 5 AM. */
   nightMs: number;
+  /** Distracting visits of `LONG_SCROLL_MS` or more, longest first. */
+  longScrolls: Visit[];
   /** How the day started; null before the first pickup. */
   morning: {
     pickup: number;
@@ -423,6 +440,9 @@ export function habits(usage: Usage, day: DayStats, isDistracting: (app: string)
     quickChecks,
     longestBreakMs,
     nightMs: sum(day.hours.slice(0, 5)) + day.hours[23],
+    longScrolls: day.visits
+      .filter((visit) => isDistracting(visit.app) && length(visit) >= LONG_SCROLL_MS)
+      .sort((a, b) => length(b) - length(a)),
     morning:
       pickup === null
         ? null
@@ -471,12 +491,13 @@ export function limitCheckIns(
   now: number,
   linkedAt: number,
   checkedIn: ReadonlySet<string>,
+  used: (day: DayStats) => number = (day) => day.totalMs,
 ): Array<{ dateKey: string; status: 'done' | 'not_done' }> {
   const out: Array<{ dateKey: string; status: 'done' | 'not_done' }> = [];
   for (const day of days) {
     const dateKey = dateKeyOf(day.range.start);
     if (!day.hasData || day.range.end <= linkedAt || day.range.start > now || checkedIn.has(dateKey)) continue;
-    if (day.totalMs >= limitMs) out.push({ dateKey, status: 'not_done' });
+    if (used(day) >= limitMs) out.push({ dateKey, status: 'not_done' });
     else if (day.range.end <= now) out.push({ dateKey, status: 'done' });
   }
   return out;
