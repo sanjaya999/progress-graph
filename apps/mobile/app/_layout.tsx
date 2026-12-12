@@ -7,6 +7,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 
 import { Loading } from '../src/components/ui';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
+import { syncLimitGoal } from '../src/features/screenTime/limitGoal';
 import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
 import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
@@ -43,9 +44,12 @@ function useForegroundSync(signedIn: boolean) {
   const lastSync = useRef(0);
   useEffect(() => {
     if (!signedIn) return;
+    // A goal linked to the screen time limit is checked in from the phone's own record.
+    void syncLimitGoal();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       void outbox.drain();
+      void syncLimitGoal();
       refreshWidgets();
       if (Date.now() - lastSync.current < RESYNC_INTERVAL_MS) return;
       lastSync.current = Date.now();
@@ -76,6 +80,7 @@ function Navigator() {
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
           <Stack.Screen name="profile" options={DRAWER_ROUTE} />
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
+          <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />

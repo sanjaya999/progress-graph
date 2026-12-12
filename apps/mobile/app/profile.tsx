@@ -13,6 +13,7 @@ import {
   Scale,
   Server,
   SlidersHorizontal,
+  Smartphone,
   Utensils,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -218,6 +219,13 @@ export default function Profile() {
       )}
       {Platform.OS === 'android' ? (
         <>
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={Smartphone}
+            title="Screen Time"
+            detail="Time in each app, unlocks and a daily limit"
+            onPress={() => router.push('/screen-time')}
+          />
           <Divider inset={GUTTER} />
           <ListRow
             icon={LayoutGrid}
