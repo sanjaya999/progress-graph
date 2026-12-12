@@ -292,7 +292,7 @@ test('a goal linked to the limit gets done for calm days and miss as soon as a d
   const linkedAt = ranges[1].start + HOUR;
   assert.deepEqual(limitCheckIns(days, 120 * MIN, at(12), linkedAt, new Set([dateKeyOf(ranges[2].start)])), [
     { dateKey: '2026-12-10', status: 'done' },
-    { dateKey: '2026-12-12', status: 'miss' },
+    { dateKey: '2026-12-12', status: 'not_done' },
   ]);
 });
 
@@ -324,7 +324,7 @@ test('daily completion counts the goals that existed that day, skipping the limi
   ];
   const checkIns = [
     { goalId: 'read', periodKey: '2026-12-04', status: 'done' },
-    { goalId: 'read', periodKey: '2026-12-06', status: 'semi' },
+    { goalId: 'read', periodKey: '2026-12-06', status: 'semi_done' },
     { goalId: 'run', periodKey: '2026-12-06', status: 'done' },
     { goalId: 'phone', periodKey: '2026-12-06', status: 'done' },
   ];

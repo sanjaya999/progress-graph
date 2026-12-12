@@ -462,7 +462,7 @@ export function rememberDays(kept: Record<string, DaySummary>, days: readonly Da
 
 /**
  * The check-ins a goal linked to the daily limit should get: done for a finished day
- * under it, miss for any day already over (today included, since that cannot be undone).
+ * under it, not done for any day already over (today included, since that cannot be undone).
  * Days that already have a check-in, or ended before the link was made, are left alone.
  */
 export function limitCheckIns(
@@ -471,12 +471,12 @@ export function limitCheckIns(
   now: number,
   linkedAt: number,
   checkedIn: ReadonlySet<string>,
-): Array<{ dateKey: string; status: 'done' | 'miss' }> {
-  const out: Array<{ dateKey: string; status: 'done' | 'miss' }> = [];
+): Array<{ dateKey: string; status: 'done' | 'not_done' }> {
+  const out: Array<{ dateKey: string; status: 'done' | 'not_done' }> = [];
   for (const day of days) {
     const dateKey = dateKeyOf(day.range.start);
     if (!day.hasData || day.range.end <= linkedAt || day.range.start > now || checkedIn.has(dateKey)) continue;
-    if (day.totalMs >= limitMs) out.push({ dateKey, status: 'miss' });
+    if (day.totalMs >= limitMs) out.push({ dateKey, status: 'not_done' });
     else if (day.range.end <= now) out.push({ dateKey, status: 'done' });
   }
   return out;
@@ -544,7 +544,7 @@ export function dailyCompletion(
     if (!live.length) continue;
     const score = live.reduce((total, goal) => {
       const value = status.get(`${goal.id}|${dateKey}`);
-      return total + (value === 'done' ? 1 : value === 'semi' ? 0.5 : 0);
+      return total + (value === 'done' ? 1 : value === 'semi_done' ? 0.5 : 0);
     }, 0);
     out.set(dateKey, score / live.length);
   }
