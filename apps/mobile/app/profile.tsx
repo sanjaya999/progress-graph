@@ -128,7 +128,7 @@ export default function Profile() {
             <ListRow
               icon={Smartphone}
               title="Screen Time"
-              detail="Phone use, habits and a daily limit, on this phone"
+              detail="Usage, habits and a daily limit"
               right={
                 <Toggle
                   label="Screen Time"
@@ -145,7 +145,7 @@ export default function Profile() {
             <ListRow
               icon={MessageCircle}
               title="Assistant"
-              detail="Chat that can log meals, workouts and check-ins"
+              detail="Chat that logs for you"
               right={
                 <Toggle
                   label="Assistant"
@@ -172,8 +172,7 @@ export default function Profile() {
           }
         />
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
-          Modules you turn on get a tab in the bottom bar, after Overview and Plans and before Analytics, up to five
-          tabs. One that does not fit keeps its shortcut at the top of each tab and here in Profile.
+          Modules you turn on get a bottom tab, up to five.
         </T>
       </Section>
       <Divider />

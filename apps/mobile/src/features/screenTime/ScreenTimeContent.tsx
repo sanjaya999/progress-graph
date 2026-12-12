@@ -65,7 +65,7 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
   };
 
   if (state.status === 'unavailable') {
-    return <EmptyState text="Screen time works on Android for now. On iPhone, Apple keeps this data inside its own Screen Time app." />;
+    return <EmptyState text="Android only for now" />;
   }
   if (state.status === 'noAccess') return <PermissionView />;
   if (state.status === 'loading') return <Loading />;

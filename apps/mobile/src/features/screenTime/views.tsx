@@ -11,7 +11,6 @@ import { longDate } from '../../lib/format';
 import { errorMessage } from '../../lib/api';
 import { haptics, toast } from '../../lib/haptics';
 import {
-  CLEAN_MORNING_MS,
   DISTRACTING_CATEGORIES,
   LIMIT_PRESETS_MS,
   byHour,
@@ -71,15 +70,10 @@ function ShowMore({ shown, total, onPress }: { shown: number; total: number; onP
 
 export function PermissionView() {
   const { colors, surfaces } = useTheme();
-  const steps = [
-    'Tap Allow usage access.',
-    'Find Progress Graph and turn on Permit usage access.',
-    'Come back here. Your screen time is already waiting.',
-  ];
+  const steps = ['Tap Allow usage access', 'Turn on Progress Graph', 'Come back'];
   return (
     <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.lg }}>
-      <T variant="title">See where your day goes</T>
-      <T muted>Time in each app, every unlock, your busiest hours, a visit-by-visit timeline and a daily limit.</T>
+      <T variant="title">See where your time goes</T>
       <View style={{ gap: SPACE.md }}>
         {steps.map((step, index) => (
           <Row key={step} style={{ gap: SPACE.md, alignItems: 'flex-start' }}>
@@ -102,7 +96,7 @@ export function PermissionView() {
         ))}
       </View>
       <T variant="caption" color={colors.ink2}>
-        Android keeps this record on your phone. Progress Graph reads it there and never uploads it.
+        Stays on this phone.
       </T>
       <Button label="Allow usage access" onPress={ScreenTime.openAccessSettings} />
     </View>
@@ -114,21 +108,19 @@ function LimitMeter({ usedMs, limitMs, live, scope }: { usedMs: number; limitMs:
   const { colors } = useTheme();
   const status = limitStatus(usedMs, limitMs);
   const color = status.kind === 'over' ? colors.miss : status.kind === 'near' ? colors.semi : colors.primary;
-  const limit = scope === 'all' ? formatDuration(limitMs) : `${formatDuration(limitMs)} distracting-app`;
   const text =
     status.kind === 'over'
-      ? `Over your ${limit} limit by ${formatDuration(status.overMs)}`
-      : live
-        ? `${formatDuration(status.remainingMs)} left of your ${limit} limit`
-        : `Stayed under your ${limit} limit by ${formatDuration(status.remainingMs)}`;
+      ? `${formatDuration(status.overMs)} over`
+      : `${formatDuration(status.remainingMs)} ${live ? 'left' : 'under'}`;
+  const counted = `${formatDuration(usedMs)} of ${formatDuration(limitMs)}${scope === 'all' ? '' : ' distracting'}`;
   return (
     <View style={{ paddingHorizontal: GUTTER, gap: SPACE.sm }}>
       <ProgressBar percent={Math.min(100, status.percent)} color={color} height={8} />
       <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
-        <T variant="label" color={status.kind === 'over' ? colors.miss : colors.ink} style={{ flex: 1 }}>
+        <T variant="strong" color={status.kind === 'over' ? colors.miss : colors.ink}>
           {text}
         </T>
-        <T variant="label">{Math.round(status.percent)}%</T>
+        <T variant="label">{counted}</T>
       </Row>
     </View>
   );
@@ -151,7 +143,7 @@ export function LimitPicker({ limitMs, onChange }: { limitMs: number | null; onC
 
 const SCOPES = [
   { value: 'all', label: 'All apps' },
-  { value: 'distracting', label: 'Social, video, games' },
+  { value: 'distracting', label: 'Distracting' },
 ] as const;
 
 /** Makes staying under the limit a daily goal, checked in from the phone's record. */
@@ -168,7 +160,7 @@ function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }
     try {
       setLink(await createLimitGoal(limitMs, scope));
       haptics.success();
-      toast(`Added "${goalTitle(limitMs, scope)}" to your daily goals`);
+      toast(`Added "${goalTitle(limitMs, scope)}"`);
     } catch (error) {
       haptics.error();
       toast(errorMessage(error), { alert: true });
@@ -181,7 +173,7 @@ function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }
       {link ? (
         <Row style={{ gap: SPACE.md }}>
           <T variant="label" style={{ flex: 1 }}>
-            Counts toward your streak and Momentum Index as a daily goal: done when you stay under, missed when you go over.
+            Tracked as a daily goal
           </T>
           <Pressable
             accessibilityRole="button"
@@ -200,7 +192,7 @@ function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }
         <Button
           small
           variant="secondary"
-          label="Track as a daily goal"
+          label="Track as daily goal"
           loading={busy}
           onPress={() => void track()}
         />
@@ -278,19 +270,6 @@ const distracting = (apps: Apps) => (app: string) => DISTRACTING_CATEGORIES.has(
 function HabitsBlock({ usage, day, apps }: { usage: Usage; day: DayStats; apps: Apps }) {
   const found = habits(usage, day, distracting(apps));
   const morning = found.morning;
-  let story = 'No pickup yet today.';
-  if (morning) {
-    const first = morning.firstApp ? `, first app ${appLabel(apps, morning.firstApp)}` : '';
-    const lead = `First pickup ${formatClock(morning.pickup)}${first}.`;
-    if (!morning.distraction) story = `${lead} No social, video or game apps since. A clean day so far.`;
-    else {
-      const wait = formatDuration(morning.distraction.start - morning.pickup);
-      const name = appLabel(apps, morning.distraction.app);
-      story = morning.clean
-        ? `${lead} ${name} waited ${wait}: a clean morning.`
-        : `${lead} ${name} came ${wait} after waking. Holding off ${formatDuration(CLEAN_MORNING_MS)} makes a clean morning.`;
-    }
-  }
   return (
     <View style={{ gap: SPACE.lg }}>
       <Stats
@@ -300,18 +279,20 @@ function HabitsBlock({ usage, day, apps }: { usage: Usage; day: DayStats; apps: 
           { label: '11 PM – 5 AM', value: formatDuration(found.nightMs) },
         ]}
       />
-      <T style={{ paddingHorizontal: GUTTER }}>{story}</T>
-      <T style={{ paddingHorizontal: GUTTER }}>
-        {found.longScrolls.length
-          ? `${found.longScrolls.length} long ${found.longScrolls.length === 1 ? 'scroll' : 'scrolls'} of 20 minutes or more: ${found.longScrolls
-              .slice(0, 3)
-              .map((visit) => `${appLabel(apps, visit.app)} ${formatDuration(visit.end - visit.start)} at ${formatClock(visit.start)}`)
-              .join(', ')}.`
-          : 'No long scrolls: no social, video or game app held you for 20 minutes straight.'}
-      </T>
-      <T variant="caption" style={{ paddingHorizontal: GUTTER }}>
-        A quick check is an unlock put away within a minute. The longest break is the widest gap between uses, from the first to the last of the day.
-      </T>
+      <Stats
+        items={[
+          { label: 'Long scrolls', value: String(found.longScrolls.length) },
+          { label: 'First distraction', value: morning?.distraction ? formatClock(morning.distraction.start) : '—' },
+          { label: 'Morning', value: morning ? (morning.clean ? 'Clean' : 'Not clean') : '—' },
+        ]}
+      />
+      {found.longScrolls.length ? (
+        <View>
+          {found.longScrolls.slice(0, 3).map((visit) => (
+            <VisitRow key={visit.start} visit={visit} apps={apps} />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -365,7 +346,7 @@ export function DayView({
     return (
       <>
         {nav}
-        <EmptyState text="Android keeps about a week of screen time. This day is older than its record." />
+        <EmptyState text="No record for this day" />
       </>
     );
   }
@@ -383,7 +364,7 @@ export function DayView({
         {yesterday.hasData ? (
           <DeltaPill
             deltaMs={day.totalMs - yesterday.totalMs}
-            against={`vs ${offset === 0 ? 'yesterday' : 'the day before'}${average ? ` · ${formatDuration(average)} daily average` : ''}`}
+            against={`vs ${offset === 0 ? 'yesterday' : 'day before'}${average ? ` · avg ${formatDuration(average)}` : ''}`}
           />
         ) : null}
       </View>
@@ -403,8 +384,8 @@ export function DayView({
             <LimitMeter usedMs={limitUsedMs(day, scope, distracting(apps))} limitMs={limitMs} live={live} scope={scope} />
           </View>
         ) : (
-          <T muted style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xs }}>
-            Pick how long you want to be on your phone each day. You get a notification 15 minutes before and when you go over.
+          <T variant="label" style={{ paddingHorizontal: GUTTER }}>
+            Alerts at 15 min left and when over
           </T>
         )}
         <LimitPicker limitMs={limitMs} onChange={setLimit} />
@@ -456,30 +437,14 @@ export function DayView({
   );
 }
 
-/** The plain-words read of the week against the limit. */
-function limitSummary(
-  days: DayStats[],
-  limitMs: number,
-  now: number,
-  used: (day: DayStats) => number,
-): { stats: Array<{ label: string; value: string }>; text: string } {
+/** The week against the limit, as three figures. */
+function limitStats(days: DayStats[], limitMs: number, now: number, used: (day: DayStats) => number) {
   const history = limitHistory(days, limitMs, now, used);
-  const limit = formatDuration(limitMs);
-  const over = history.daysKnown - history.daysUnder;
-  const text =
-    history.daysKnown === 0
-      ? 'No record yet this week.'
-      : over === 0
-        ? `You stayed under ${limit} every day this week.`
-        : `You stayed under ${limit} on ${history.daysUnder} of ${history.daysKnown} days. On the ${over} ${over === 1 ? 'day' : 'days'} you went over, it was by ${formatDuration(history.averageOverMs)} on average.`;
-  return {
-    text,
-    stats: [
-      { label: 'Days under', value: `${history.daysUnder}/${history.daysKnown}` },
-      { label: 'In a row', value: `${history.streak} ${history.streak === 1 ? 'day' : 'days'}` },
-      { label: 'Usual overrun', value: history.averageOverMs ? formatDuration(history.averageOverMs) : '—' },
-    ],
-  };
+  return [
+    { label: 'Days under', value: `${history.daysUnder}/${history.daysKnown}` },
+    { label: 'In a row', value: String(history.streak) },
+    { label: 'Avg over', value: history.averageOverMs ? formatDuration(history.averageOverMs) : '—' },
+  ];
 }
 
 /** Goal completion on calmer days against busier ones, or what it still needs. */
@@ -487,52 +452,34 @@ function ImpactBlock({ history, limitMs }: { history: Record<string, DaySummary>
   const { colors } = useTheme();
   const state = useImpact(history, limitMs);
   if (state.status === 'loading') return null;
-  if (state.status === 'error') {
-    return (
-      <T muted style={{ paddingHorizontal: GUTTER }}>
-        Your goals could not be loaded. This comparison needs them.
-      </T>
-    );
-  }
+  if (state.status === 'error') return null;
   const { impact: found, days } = state;
   if (!found) {
     return (
-      <T muted style={{ paddingHorizontal: GUTTER }}>
-        {days === 0
-          ? 'Once you have daily goals and a few days of screen time kept, this shows how phone time and your goals move together.'
-          : `${days} ${days === 1 ? 'day' : 'days'} so far. It needs at least 3 calmer and 3 busier days to compare fairly.`}
+      <T variant="label" style={{ paddingHorizontal: GUTTER }}>
+        {days} of 6 days needed
       </T>
     );
   }
   const split = formatDuration(found.splitMs);
   const rows = [
     { label: `Under ${split}`, side: found.calm },
-    { label: `${split} or more`, side: found.busy },
+    { label: `Over ${split}`, side: found.busy },
   ];
-  const gap = found.calm.percent - found.busy.percent;
   return (
     <View style={{ paddingHorizontal: GUTTER, gap: SPACE.lg }}>
       {rows.map((row) => (
         <View key={row.label} style={{ gap: SPACE.xs }}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <T variant="label" muted={false}>
-              {row.label} · {row.side.days} days
+            <T variant="label">
+              {row.label} · {row.side.days}d
             </T>
             <T variant="strong">{row.side.percent}%</T>
           </Row>
           <ProgressBar percent={row.side.percent} height={8} color={colors.primary} />
         </View>
       ))}
-      <T>
-        {Math.abs(gap) < 5
-          ? `Your daily goals go about the same on calmer and busier phone days (${found.calm.percent}% and ${found.busy.percent}%).`
-          : gap > 0
-            ? `On days under ${split} you finish ${found.calm.percent}% of your daily goals. On busier days, ${found.busy.percent}%.`
-            : `Busier phone days have gone slightly better for your goals so far: ${found.busy.percent}% against ${found.calm.percent}%.`}
-      </T>
-      <T variant="caption">
-        Split {found.byLimit ? 'at your daily limit' : 'at your middle day'}. Days you used the phone together with goal check-ins; a pattern, not proof of cause.
-      </T>
+      <T variant="caption">Daily goals done</T>
     </View>
   );
 }
@@ -565,7 +512,7 @@ export function WeekView({
   const used = (day: DayStats) => limitUsedMs(day, scope, distracting(apps));
   // Bars show what the limit counts, so the line and the bars measure the same thing.
   const measured = limitMs && scope === 'distracting' ? used : (day: DayStats) => day.totalMs;
-  const summary = limitMs ? limitSummary(week.days, limitMs, now, used) : null;
+  const summary = limitMs ? limitStats(week.days, limitMs, now, used) : null;
 
   return (
     <>
@@ -575,7 +522,7 @@ export function WeekView({
       <View style={{ paddingHorizontal: GUTTER, gap: SPACE.xs }}>
         <T variant="hero">{formatDuration(week.averageMs)}</T>
         <T variant="label">
-          Daily average · {formatDuration(week.totalMs)} over {known} {known === 1 ? 'day' : 'days'}
+          Daily average · {formatDuration(week.totalMs)} total
         </T>
       </View>
       <View style={{ paddingTop: SPACE.xl }}>
@@ -618,7 +565,7 @@ export function WeekView({
       </View>
 
       <Divider />
-      <Section title="Phone time and your goals">
+      <Section title="Goals vs phone time">
         {/* Kept days store the whole total, so a distracting-app limit splits at the middle day instead. */}
         <ImpactBlock history={history} limitMs={scope === 'all' ? limitMs : null} />
       </Section>
@@ -626,11 +573,8 @@ export function WeekView({
       {summary ? (
         <>
           <Divider />
-          <Section title="Against your limit">
-            <View style={{ gap: SPACE.lg }}>
-              <Stats items={summary.stats} />
-              <T style={{ paddingHorizontal: GUTTER }}>{summary.text}</T>
-            </View>
+          <Section title="Limit">
+            <Stats items={summary} />
           </Section>
         </>
       ) : null}
