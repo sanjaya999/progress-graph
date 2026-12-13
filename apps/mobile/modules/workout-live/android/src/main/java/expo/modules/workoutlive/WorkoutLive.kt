@@ -115,8 +115,11 @@ object WorkoutLive {
   const val ACTION_STOP = "expo.modules.workoutlive.STOP"
   const val ACTION_RESET = "expo.modules.workoutlive.RESET"
   const val ACTION_ADD = "expo.modules.workoutlive.ADD_15"
+  const val ACTION_END = "expo.modules.workoutlive.END"
   const val ACTION_REST_OVER = "expo.modules.workoutlive.REST_OVER"
   private const val STEP_MS = 15_000L
+  /** Auto-clear an abandoned ongoing notification after 2 hours even if the app process was killed. */
+  private const val LIVE_TIMEOUT_MS = 2 * 60 * 60_000L
   /** The set key of a rest the Rest button started, which belongs to no set. */
   private const val NOTIFICATION_REST = "notification"
 
@@ -258,6 +261,10 @@ object WorkoutLive {
         .addAction(action(context, ACTION_STOP, "Stop"))
         .addAction(action(context, ACTION_RESET, "Reset"))
         .addAction(action(context, ACTION_ADD, "+15 s"))
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val remaining = (rest.endsAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        builder.setTimeoutAfter(remaining + LIVE_TIMEOUT_MS)
+      }
     } else {
       text = state.summary
       val startedAt = state.startedAt
@@ -267,7 +274,11 @@ object WorkoutLive {
         .setUsesChronometer(startedAt != null)
         .setChronometerCountDown(false)
         .addAction(action(context, ACTION_REST, "Rest ${clock(state.restLength)}"))
+        .addAction(action(context, ACTION_END, "End workout"))
       if (startedAt != null) builder.setWhen(startedAt)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        builder.setTimeoutAfter(LIVE_TIMEOUT_MS)
+      }
     }
     builder.setContentText(text)
     // BigTextStyle keeps the notification promotable; the expanded view lists the exercises under the text.
@@ -333,6 +344,7 @@ object WorkoutLive {
       ACTION_ADD -> 1
       ACTION_STOP -> 2
       ACTION_REST -> 4
+      ACTION_END -> 6
       else -> 5
     }
     return Notification.Action.Builder(null as Icon?, label, broadcast(context, action, requestCode)).build()

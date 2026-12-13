@@ -233,12 +233,13 @@ describe('getLastSessionSetsByExercise', () => {
     expect(previous['leg-extension-machine']).toEqual({ dateKey: '2026-11-01', sessionId: 'old', sets: [{ weightKg: 50, reps: 12 }] });
   });
 
-  it('can exclude the session currently being logged', () => {
+  it('can exclude the session currently being logged and preserves warm-up sets', () => {
     const previous = getLastSessionSetsByExercise(sessions, { excludeSessionId: 'later-same-day' });
     expect(previous['barbell-squat']).toEqual({
       dateKey: '2026-11-08',
       sessionId: 'new',
       sets: [{ weightKg: 100, reps: 8 }, { weightKg: 100, reps: 6 }],
+      warmups: [{ weightKg: 60, reps: 10 }],
     });
   });
 });

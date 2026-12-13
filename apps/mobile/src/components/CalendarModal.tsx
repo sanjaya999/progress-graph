@@ -45,14 +45,14 @@ export function CalendarModal({
   onSelect: (dateKey: string, mode: CalendarMode) => void;
   onClose: () => void;
 }) {
-  const { colors, surfaces, mode: theme } = useTheme();
+  const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<CalendarMode>(initialMode);
   const [picked, setPicked] = useState(selected);
   const [month, setMonth] = useState(() => monthStartOf(selected));
 
-  const fill = theme === 'dark' ? '#FFFFFF' : '#111111';
-  const onFill = theme === 'dark' ? '#000000' : '#FFFFFF';
+  const fill = colors.primary;
+  const onFill = colors.onPrimary;
 
   const first = parseDateKey(month);
   // Six Monday-first rows always, so the sheet keeps its height between months.

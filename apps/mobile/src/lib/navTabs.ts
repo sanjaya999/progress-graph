@@ -1,0 +1,31 @@
+/**
+ * Which tabs the bottom bar shows. Overview, Plans and Analytics always do; the
+ * modules switched on fill the slots between them in a fixed order, up to five
+ * tabs. A module that does not fit keeps its shortcut in the tab header.
+ */
+
+export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'phone' | 'files' | 'chat' | 'analytics';
+
+export interface Modules {
+  gym: boolean;
+  nutrition: boolean;
+  screenTime: boolean;
+  documents: boolean;
+  assistant: boolean;
+}
+
+/** Material's bottom bar holds three to five destinations. */
+export const MAX_TABS = 5;
+
+const OPTIONAL: ReadonlyArray<[keyof Modules, TabName]> = [
+  ['gym', 'gym'],
+  ['nutrition', 'nutrition'],
+  ['screenTime', 'phone'],
+  ['documents', 'files'],
+  ['assistant', 'chat'],
+];
+
+export function barTabs(modules: Modules): TabName[] {
+  const chosen = OPTIONAL.filter(([module]) => modules[module]).map(([, tab]) => tab);
+  return ['index', 'plans', ...chosen.slice(0, MAX_TABS - 3), 'analytics'];
+}

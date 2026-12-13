@@ -13,20 +13,20 @@ import {
   Scale,
   Server,
   SlidersHorizontal,
+  Smartphone,
   Utensils,
 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Platform, Switch, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 
 import { ModalScreen } from '../src/components/ModalScreen';
-import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T } from '../src/components/ui';
+import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T, Toggle } from '../src/components/ui';
 import { AppUpdateSection } from '../src/features/AppUpdate';
 import { OfflineDataSection } from '../src/features/offline/OfflineDataSection';
 import { OnlineImportRows } from '../src/features/offline/OnlineImport';
 import { ServerUrlForm } from '../src/features/ServerUrlForm';
 import { api } from '../src/lib/api';
 import { inSession, useAuth } from '../src/lib/auth';
-import { haptics } from '../src/lib/haptics';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
@@ -42,26 +42,13 @@ export default function Profile() {
   const { account, logout } = auth;
   const { colors, surfaces, mode, setMode, materialYou, setMaterialYou } = useTheme();
   const today = useToday();
-  const { preferences, updatePreferences } = usePreferences();
+  const { preferences, updatePreferences, deviceModules, updateDeviceModules } = usePreferences();
   const [showServer, setShowServer] = useState(false);
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
   if (!inSession(auth.status)) return <Redirect href="/login" />;
   // Offline mode has no server: no assistant, Documents, server address or account to sign out of.
   const offline = auth.status === 'offline' ? auth.profile : null;
-
-  const moduleSwitch = (label: string, value: boolean, onChange: (value: boolean) => void) => (
-    <Switch
-      accessibilityLabel={label}
-      value={value}
-      onValueChange={(next) => {
-        haptics.select();
-        onChange(next);
-      }}
-      trackColor={{ true: surfaces.primary, false: colors.strong }}
-      thumbColor={value ? colors.onPrimary : '#FFFFFF'}
-    />
-  );
 
   return (
     <ModalScreen
@@ -114,17 +101,61 @@ export default function Profile() {
           icon={Dumbbell}
           title="Gym Tracker"
           detail="Workouts, strength charts and records"
-          right={moduleSwitch('Gym Tracker', preferences.gymEnabled, (gymEnabled) => updatePreferences({ gymEnabled }))}
+          right={
+            <Toggle
+              label="Gym Tracker"
+              value={preferences.gymEnabled}
+              onChange={(gymEnabled) => updatePreferences({ gymEnabled })}
+            />
+          }
         />
         <Divider inset={GUTTER} />
         <ListRow
           icon={Utensils}
           title="Nutrition Tracker"
           detail="Food, water and body weight"
-          right={moduleSwitch('Nutrition Tracker', preferences.nutritionEnabled, (nutritionEnabled) =>
-            updatePreferences({ nutritionEnabled }),
-          )}
+          right={
+            <Toggle
+              label="Nutrition Tracker"
+              value={preferences.nutritionEnabled}
+              onChange={(nutritionEnabled) => updatePreferences({ nutritionEnabled })}
+            />
+          }
         />
+        {Platform.OS === 'android' ? (
+          <>
+            <Divider inset={GUTTER} />
+            <ListRow
+              icon={Smartphone}
+              title="Screen Time"
+              detail="Usage, habits and a daily limit"
+              right={
+                <Toggle
+                  label="Screen Time"
+                  value={deviceModules.screenTimeEnabled}
+                  onChange={(screenTimeEnabled) => updateDeviceModules({ screenTimeEnabled })}
+                />
+              }
+            />
+          </>
+        ) : null}
+        {offline ? null : (
+          <>
+            <Divider inset={GUTTER} />
+            <ListRow
+              icon={MessageCircle}
+              title="Assistant"
+              detail="Chat that logs for you"
+              right={
+                <Toggle
+                  label="Assistant"
+                  value={deviceModules.assistantEnabled}
+                  onChange={(assistantEnabled) => updateDeviceModules({ assistantEnabled })}
+                />
+              }
+            />
+          </>
+        )}
         <Divider inset={GUTTER} />
         <ListRow
           icon={Scale}
@@ -140,6 +171,9 @@ export default function Profile() {
             </View>
           }
         />
+        <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
+          Modules you turn on get a bottom tab, up to five.
+        </T>
       </Section>
       <Divider />
 
@@ -150,9 +184,13 @@ export default function Profile() {
               icon={FileText}
               title="Documents"
               detail="PDF, Word, Excel, PowerPoint and EPUB files in folders"
-              right={moduleSwitch('Documents', preferences.documentsEnabled === true, (documentsEnabled) =>
-                updatePreferences({ documentsEnabled }),
-              )}
+              right={
+                <Toggle
+                  label="Documents"
+                  value={preferences.documentsEnabled === true}
+                  onChange={(documentsEnabled) => updatePreferences({ documentsEnabled })}
+                />
+              }
             />
             {preferences.documentsEnabled ? (
               <>
@@ -169,13 +207,7 @@ export default function Profile() {
         icon={Moon}
         title="Dark mode"
         right={
-          <Switch
-            accessibilityLabel="Dark mode"
-            value={mode === 'dark'}
-            onValueChange={(dark) => setMode(dark ? 'dark' : 'light')}
-            trackColor={{ true: surfaces.primary, false: colors.strong }}
-            thumbColor={mode === 'dark' ? colors.onPrimary : '#FFFFFF'}
-          />
+          <Toggle label="Dark mode" value={mode === 'dark'} onChange={(dark) => setMode(dark ? 'dark' : 'light')} />
         }
       />
       {Platform.OS === 'android' ? (
@@ -194,7 +226,7 @@ export default function Profile() {
                     Experimental
                   </T>
                 </View>
-                {moduleSwitch('Material You', materialYou, setMaterialYou)}
+                <Toggle label="Material You" value={materialYou} onChange={setMaterialYou} />
               </Row>
             }
           />
@@ -224,6 +256,13 @@ export default function Profile() {
       )}
       {Platform.OS === 'android' ? (
         <>
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={Smartphone}
+            title="Screen Time"
+            detail="Time in each app, unlocks and a daily limit"
+            onPress={() => router.push('/screen-time')}
+          />
           <Divider inset={GUTTER} />
           <ListRow
             icon={LayoutGrid}

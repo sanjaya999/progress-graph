@@ -1,9 +1,9 @@
 import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, weightForPriority } from '@progress-graph/core';
 import type { Cadence, Collection, GoalPriority } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert, View } from 'react-native';
 
-import { Button, Field, PillRow, Row, Segmented, Sheet, T } from '../components/ui';
+import { Button, Field, PillRow, Row, Segmented, Sheet, T, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
 import { todayKey } from '../lib/format';
@@ -48,7 +48,7 @@ export function GoalEditor({
   /** Shows an archive, restore or delete at once. Returns how to undo it if the server refuses. */
   applyLocally: (goalId: string, patch: GoalPatch) => () => void;
 }) {
-  const { colors, surfaces } = useTheme();
+  const { colors } = useTheme();
   const reminder = reminders[0];
   const [title, setTitle] = useState(goal?.title ?? '');
   const [category, setCategory] = useState(goal?.category ?? 'General');
@@ -224,13 +224,7 @@ export function GoalEditor({
               <T variant="strong">Remind me</T>
               <T variant="caption">A notification on this phone</T>
             </View>
-            <Switch
-              accessibilityLabel="Remind me about this goal"
-              value={remind}
-              onValueChange={setRemind}
-              trackColor={{ true: surfaces.primary, false: colors.strong }}
-              thumbColor={remind ? colors.onPrimary : '#FFFFFF'}
-            />
+            <Toggle label="Remind me about this goal" value={remind} onChange={setRemind} />
           </Row>
           {remind ? <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} /> : null}
         </>

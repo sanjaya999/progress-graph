@@ -200,13 +200,24 @@ export function getLastSessionSetsByExercise(
       if (bucket) bucket.push(set);
       else byExercise.set(set.exerciseId, [set]);
     }
+    const warmupsByExercise = new Map<string, WorkoutSet[]>();
+    for (const set of session.sets) {
+      if (!set.isWarmup || Object.hasOwn(previous, set.exerciseId)) continue;
+      const bucket = warmupsByExercise.get(set.exerciseId);
+      if (bucket) bucket.push(set);
+      else warmupsByExercise.set(set.exerciseId, [set]);
+    }
     for (const [exerciseId, sets] of byExercise) {
+      const warmups = (warmupsByExercise.get(exerciseId) ?? [])
+        .sort((a, b) => a.setNumber - b.setNumber)
+        .map(({ weightKg, reps }) => ({ weightKg, reps }));
       previous[exerciseId] = {
         dateKey: session.dateKey,
         sessionId: session.id,
         sets: [...sets]
           .sort((a, b) => a.setNumber - b.setNumber)
           .map(({ weightKg, reps }) => ({ weightKg, reps })),
+        ...(warmups.length > 0 ? { warmups } : {}),
       };
     }
   }

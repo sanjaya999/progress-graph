@@ -2,11 +2,11 @@ import { addDays, getLastSessionSetsByExercise } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, Switch, View } from 'react-native';
+import { Alert, Platform, ScrollView, View } from 'react-native';
 
 import { WorkoutLive } from '../../../modules/workout-live';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
-import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T } from '../../components/ui';
+import { Button, Field, IconButton, Loading, PillRow, Row, Segmented, Sheet, T, Toggle } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import type { ServerExercise, ServerWorkout } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -29,6 +29,7 @@ import { savedWorkout } from './savedWorkout';
 import type { WorkoutOp } from './savedWorkout';
 import { SetHeader, SetRow } from './SetRow';
 import { SPLITS, weightNumber } from './shared';
+import { previousForToday } from './today';
 import { useExercises } from './useExercises';
 import { useLiveWorkout } from './useLiveWorkout';
 import {
@@ -41,6 +42,7 @@ import {
   nextSet,
   nextText,
   prefill,
+  rowPlaceholder,
   savedDuration,
   stepClock,
 } from './workoutClock';
@@ -79,7 +81,7 @@ export function WorkoutLogger({
   onClose: () => void;
   onSaved: (workout: ServerWorkout) => void;
 }) {
-  const { colors, surfaces } = useTheme();
+  const { colors } = useTheme();
   const { account } = useAuth();
   const userId = account?.id ?? '';
   const { restSeconds, setRestSeconds, restSound, setRestSound } = usePreferences();
@@ -95,12 +97,15 @@ export function WorkoutLogger({
   const finished = useRef(false);
   const variationId = draft?.variationId ?? null;
   const workoutId = draft?.workoutId;
-  // A variation's own last sets come first; a continued workout never shows itself as last time.
-  const previous = useMemo<Previous>(() => {
-    if (!variationId && !workoutId) return previousByExercise;
-    const pool = variationId ? workouts.filter((workout) => workout.variationId === variationId) : workouts;
-    return { ...previousByExercise, ...getLastSessionSetsByExercise(pool, { excludeSessionId: workoutId }) };
-  }, [previousByExercise, workouts, variationId, workoutId]);
+  const draftDateKey = draft?.dateKey ?? today;
+  // A variation's own last sets come first; today's or a continued workout never shows itself as last time.
+  const previous = useMemo<Previous>(
+    () =>
+      previousForToday(workouts, previousByExercise, draftDateKey, variationId, (pool) =>
+        getLastSessionSetsByExercise(pool, { excludeSessionId: workoutId }),
+      ),
+    [previousByExercise, workouts, draftDateKey, variationId, workoutId],
+  );
   const history = useRef(previous);
   history.current = previous;
 
@@ -188,12 +193,12 @@ export function WorkoutLogger({
       const loaded = block.equipment === 'bodyweight' || parseDecimal(weight) !== null;
       if (!loaded || !parseDecimal(reps)) {
         haptics.error();
-        toast('Enter weight and reps first');
+        toast('Enter weight and reps first', { alert: true });
         return;
       }
       if (!/^\d+$/.test(reps.trim())) {
         haptics.error();
-        toast('Reps must be a whole number');
+        toast('Reps must be a whole number', { alert: true });
         return;
       }
       haptics.success();
@@ -238,6 +243,7 @@ export function WorkoutLogger({
   const live = useLiveWorkout(
     draft ? liveState(draft, draft.clock, next, LIVE_URL, restSeconds * 1000, restSound) : undefined,
     useCallback((native) => stepRest({ type: 'synced', rest: native }), [stepRest]),
+    useCallback(() => edit((current) => ({ ...current, clock: { ...current.clock, rest: null } })), [edit]),
   );
   const refreshLive = live.refresh;
   const hasExercises = Boolean(draft?.blocks.length);
@@ -443,19 +449,24 @@ export function WorkoutLogger({
                 />
               </Row>
               <SetHeader unit={draft.unit} />
-              {matchPrevious(block, previous).map((row) => (
-                <SetRow
-                  key={row.set.key}
-                  blockKey={block.key}
-                  set={row.set}
-                  label={row.label}
-                  previous={row.previous}
-                  unit={draft.unit}
-                  onChange={changeSet}
-                  onToggle={toggleSet}
-                  onRemove={removeSet}
-                />
-              ))}
+              {(() => {
+                const matched = matchPrevious(block, previous);
+                const weightOf = (kg: number) => weightNumber(kg, draft.unit);
+                return matched.map((row, index) => (
+                  <SetRow
+                    key={row.set.key}
+                    blockKey={block.key}
+                    set={row.set}
+                    label={row.label}
+                    previous={row.previous}
+                    placeholder={rowPlaceholder(matched, index, weightOf)}
+                    unit={draft.unit}
+                    onChange={changeSet}
+                    onToggle={toggleSet}
+                    onRemove={removeSet}
+                  />
+                ));
+              })()}
               <Button
                 small
                 variant="ghost"
@@ -482,16 +493,7 @@ export function WorkoutLogger({
               />
               <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
                 <T style={{ flexShrink: 1 }}>Sound when rest ends</T>
-                <Switch
-                  accessibilityLabel="Sound when rest ends"
-                  value={restSound}
-                  onValueChange={(on) => {
-                    haptics.select();
-                    setRestSound(on);
-                  }}
-                  trackColor={{ true: surfaces.primary, false: colors.strong }}
-                  thumbColor={restSound ? colors.onPrimary : '#FFFFFF'}
-                />
+                <Toggle label="Sound when rest ends" value={restSound} onChange={setRestSound} />
               </Row>
             </View>
             <Field
