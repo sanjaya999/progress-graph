@@ -13,6 +13,11 @@ class WorkoutLiveReceiver : BroadcastReceiver() {
       WorkoutLive.restOver(context) { pending.finish() }
       return
     }
+    if (intent.action == WorkoutLive.ACTION_END) {
+      WorkoutLive.apply(context, null)
+      WorkoutLiveModule.changed(null)
+      return
+    }
     val state = WorkoutLive.read(context) ?: return
     val next = WorkoutLive.press(state, intent.action, System.currentTimeMillis()) ?: return
     WorkoutLive.apply(context, next)

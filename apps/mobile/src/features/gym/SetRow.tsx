@@ -15,7 +15,7 @@ export interface PreviousSet {
   reps: number;
 }
 
-const COLUMN = { number: 30, weight: 64, reps: 48, rpe: 44, check: 40 };
+const COLUMN = { number: 28, weight: 60, reps: 44, rpe: 42, check: 38 };
 
 export function SetHeader({ unit }: { unit: WeightUnit }) {
   return (
@@ -65,6 +65,7 @@ export const SetRow = memo(function SetRow({
   set,
   label,
   previous,
+  placeholder,
   unit,
   onChange,
   onToggle,
@@ -77,6 +78,8 @@ export const SetRow = memo(function SetRow({
   label: string;
   /** The matching set from the last session. */
   previous: PreviousSet | undefined;
+  /** Resolved placeholder values matching what ticking an empty row will save. */
+  placeholder?: { weight?: string; reps?: string };
   unit: WeightUnit;
   onChange: (blockKey: string, setKey: string, patch: Partial<DraftSet>) => void;
   onToggle: (blockKey: string, setKey: string) => void;
@@ -87,6 +90,9 @@ export const SetRow = memo(function SetRow({
 }) {
   const { colors, surfaces } = useTheme();
   const prevWeight = previous ? weightNumber(previous.weightKg, unit) : undefined;
+  const weightPlaceholder = placeholder?.weight ?? prevWeight;
+  const repsPlaceholder = placeholder?.reps ?? (previous ? String(previous.reps) : undefined);
+  const setDesc = set.warmup ? 'Warm-up set' : `Set ${label}`;
   const commit = onCommit ? () => onCommit(blockKey, set.key) : undefined;
   const numberStyle = [
     styles.number,
@@ -125,9 +131,9 @@ export const SetRow = memo(function SetRow({
       <Cell
         width={COLUMN.weight}
         done={set.done}
-        accessibilityLabel={`Weight in ${unit}`}
+        accessibilityLabel={`${setDesc}, weight in ${unit}`}
         keyboardType="decimal-pad"
-        placeholder={prevWeight}
+        placeholder={weightPlaceholder}
         value={set.weight}
         onChangeText={(weight) => onChange(blockKey, set.key, { weight })}
         onEndEditing={commit}
@@ -135,9 +141,9 @@ export const SetRow = memo(function SetRow({
       <Cell
         width={COLUMN.reps}
         done={set.done}
-        accessibilityLabel="Reps"
+        accessibilityLabel={`${setDesc}, reps`}
         keyboardType="number-pad"
-        placeholder={previous ? String(previous.reps) : undefined}
+        placeholder={repsPlaceholder}
         value={set.reps}
         // Some keyboards show a decimal point even on the number pad; reps are whole.
         onChangeText={(reps) => onChange(blockKey, set.key, { reps: reps.replace(/\D/g, '') })}
@@ -146,7 +152,7 @@ export const SetRow = memo(function SetRow({
       <Cell
         width={COLUMN.rpe}
         done={set.done}
-        accessibilityLabel="Rate of perceived exertion, optional"
+        accessibilityLabel={`${setDesc}, rate of perceived exertion, optional`}
         keyboardType="decimal-pad"
         value={set.rpe}
         onChangeText={(rpe) => onChange(blockKey, set.key, { rpe })}
@@ -154,7 +160,7 @@ export const SetRow = memo(function SetRow({
       />
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityLabel="Set complete"
+        accessibilityLabel={`${setDesc} complete`}
         accessibilityState={{ checked: set.done }}
         onPress={() => onToggle(blockKey, set.key)}
         hitSlop={4}
@@ -174,11 +180,11 @@ export const SetRow = memo(function SetRow({
 });
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   centered: { textAlign: 'center' },
-  number: { width: COLUMN.number, height: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
+  number: { width: COLUMN.number, minHeight: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
   input: {
-    height: 40,
+    minHeight: 40,
     borderWidth: HAIRLINE,
     borderRadius: RADIUS.sm,
     paddingHorizontal: 4,
@@ -188,5 +194,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
-  check: { width: COLUMN.check, height: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
+  check: { width: COLUMN.check, minHeight: 40, borderRadius: RADIUS.sm, borderWidth: HAIRLINE, alignItems: 'center', justifyContent: 'center' },
 });

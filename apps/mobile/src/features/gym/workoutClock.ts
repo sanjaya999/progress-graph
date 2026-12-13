@@ -122,17 +122,48 @@ export interface SetRowModel {
 }
 
 /**
- * Pairs each row with last session's set: working sets match by position, and
- * warm-ups have none because history only keeps working sets.
+ * Pairs each row with last session's set: working sets and warm-ups each match
+ * by their own position.
  */
 export function matchPrevious(block: DraftBlock, previous: Record<string, PreviousExerciseSets>): SetRowModel[] {
   let working = 0;
+  let warmup = 0;
   return block.sets.map((set) => {
-    if (set.warmup) return { set, label: 'W', previous: undefined };
+    if (set.warmup) {
+      const match = previous[block.exerciseId]?.warmups?.[warmup];
+      warmup++;
+      return { set, label: 'W', previous: match };
+    }
     const match = previous[block.exerciseId]?.sets[working];
     working++;
     return { set, label: String(working), previous: match };
   });
+}
+
+/**
+ * The values a row's inputs show as placeholders, matching what ticking an
+ * empty row will save: last session's set, else the nearest done set above it
+ * of the same kind.
+ */
+export function rowPlaceholder(
+  rows: SetRowModel[],
+  index: number,
+  weightOf: (kg: number) => string,
+): { weight?: string; reps?: string } {
+  const row = rows[index];
+  if (!row) return {};
+  if (row.previous) {
+    return { weight: weightOf(row.previous.weightKg), reps: String(row.previous.reps) };
+  }
+  const above = rows
+    .slice(0, index)
+    .reverse()
+    .find((r) => r.set.warmup === row.set.warmup && r.set.done)?.set;
+  if (!above) return {};
+  return {
+    ...(above.weight ? { weight: above.weight } : {}),
+    ...(above.reps ? { reps: above.reps } : {}),
+  };
 }
 
 /**

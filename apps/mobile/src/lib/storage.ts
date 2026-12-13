@@ -28,6 +28,12 @@ export const STORAGE_KEYS = {
   offlineTransfer: 'pg.offlineTransfer',
   /** Progress of an offline backup being replayed into the account, so a retry skips finished work. */
   onlineImport: 'pg.onlineImport',
+  /** Screen time per finished day, kept after Android's week-long record forgets it. This phone only. */
+  screenTimeDays: 'pg.screenTimeDays',
+  /** The daily goal that the screen time limit checks in, and when it was linked. */
+  screenTimeGoal: 'pg.screenTimeGoal',
+  /** Modules switched on for this phone only: Screen time and the assistant. See DeviceModules. */
+  deviceModules: 'pg.deviceModules',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

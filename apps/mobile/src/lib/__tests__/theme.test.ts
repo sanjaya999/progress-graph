@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MATERIAL_PALETTES, PALETTES, colorSource, paletteFromSeed, seedFrom, themeTokens } from '../palette.ts';
-import type { ColorSource, HexColor, ThemeMode } from '../palette.ts';
+import {
+  MATERIAL_PALETTES,
+  PALETTES,
+  colorSource,
+  harmonize,
+  hueOf,
+  paletteFromSeed,
+  seedFrom,
+  themeTokens,
+} from '../palette.ts';
+import type { ColorSource, HexColor, Palette, ThemeMode } from '../palette.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
 const SOURCES: ColorSource[] = ['mono', 'material', 'wallpaper'];
@@ -91,14 +100,6 @@ test('colors handed to SVG charts and Lucide icons are always literal strings', 
   }
 });
 
-test('status colors keep their meaning under Material You', () => {
-  for (const mode of MODES) {
-    for (const token of ['done', 'semi', 'miss', 'doneSoft', 'semiSoft', 'missSoft'] as const) {
-      assert.equal(MATERIAL_PALETTES[mode][token], PALETTES[mode][token]);
-    }
-  }
-});
-
 test('Material 3 ink and buttons stay readable', () => {
   for (const mode of MODES) {
     const colors = MATERIAL_PALETTES[mode];
@@ -161,12 +162,75 @@ test('the wallpaper sets the hue: a red seed gives a red primary, a gray one a g
   }
 });
 
-test('status colors keep their meaning under a wallpaper palette', () => {
-  for (const mode of MODES) {
-    const { colors } = paletteFromSeed(mode, SEEDS.purple);
-    for (const token of ['done', 'semi', 'miss', 'doneSoft', 'semiSoft', 'missSoft'] as const) {
-      assert.equal(colors[token], PALETTES[mode][token]);
+const STATUSES = ['done', 'semi', 'miss'] as const;
+const DEGREES = 180 / Math.PI;
+
+/** Unsigned distance between two hues, in degrees. */
+function hueGap(a: number, b: number): number {
+  return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * DEGREES;
+}
+
+function everyPalette(): [string, Palette][] {
+  return MODES.flatMap((mode) => [
+    [`mono/${mode}`, PALETTES[mode]] as [string, Palette],
+    [`material/${mode}`, MATERIAL_PALETTES[mode]] as [string, Palette],
+    ...Object.entries(SEEDS).map(([name, seed]) => [`${name}/${mode}`, paletteFromSeed(mode, seed).colors] as [string, Palette]),
+  ]);
+}
+
+test('harmonize turns a hue toward the theme by half the gap, at most 15°, the short way round', () => {
+  const at = (degrees: number) => degrees / DEGREES;
+  assert.ok(Math.abs(harmonize(at(140), at(150)) * DEGREES - 145) < 1e-9);
+  assert.ok(Math.abs(harmonize(at(145), at(102)) * DEGREES - 130) < 1e-9);
+  assert.ok(Math.abs(harmonize(at(350), at(20)) * DEGREES - 365) < 1e-9);
+  assert.ok(Math.abs(harmonize(at(27), at(27)) * DEGREES - 27) < 1e-9);
+});
+
+test('status text meets WCAG AA on every surface it is drawn on, in every palette', () => {
+  for (const [name, c] of everyPalette()) {
+    for (const token of STATUSES) {
+      for (const surface of ['canvas', 'sheet', 'raised', 'sunken', 'missSoft'] as const) {
+        const ratio = contrast(c[token], c[surface]);
+        assert.ok(ratio >= 4.5, `${name} ${token} on ${surface}: ${c[token]} on ${c[surface]} is ${ratio.toFixed(2)}`);
+      }
     }
+  }
+});
+
+test('a colorful theme pulls each status hue toward its own by at most 15°', () => {
+  const themes: [string, ThemeMode, Palette, HexColor][] = MODES.flatMap((mode) => [
+    [`material/${mode}`, mode, MATERIAL_PALETTES[mode], MATERIAL_PALETTES[mode].primary] as [string, ThemeMode, Palette, HexColor],
+    ...(['red', 'green', 'purple', 'neon yellow', 'HyperOS teal'] as const).map(
+      (name) => [`${name}/${mode}`, mode, paletteFromSeed(mode, SEEDS[name]).colors, SEEDS[name]] as [string, ThemeMode, Palette, HexColor],
+    ),
+  ]);
+  for (const [name, mode, colors, source] of themes) {
+    for (const token of STATUSES) {
+      const base = hueOf(PALETTES[mode][token]);
+      const moved = hueOf(colors[token]);
+      // Two degrees of slack for rounding to 8-bit channels.
+      assert.ok(hueGap(moved, base) <= 17, `${name} ${token} moved ${hueGap(moved, base).toFixed(1)}°`);
+      if (hueGap(base, hueOf(source)) > 4) {
+        assert.ok(hueGap(moved, hueOf(source)) < hueGap(base, hueOf(source)), `${name} ${token} turns toward the theme`);
+      }
+    }
+  }
+});
+
+test('a gray wallpaper leaves the status colors at their own hues', () => {
+  for (const mode of MODES) {
+    for (const seed of [SEEDS.gray, SEEDS.black, SEEDS.white]) {
+      const { colors } = paletteFromSeed(mode, seed);
+      for (const token of [...STATUSES, 'missSoft'] as const) assert.equal(colors[token], PALETTES[mode][token]);
+    }
+  }
+});
+
+test('status colors keep their meaning: green, amber and red stay apart', () => {
+  for (const [name, c] of everyPalette()) {
+    assert.ok(hueGap(hueOf(c.done), hueOf(c.semi)) >= 30, `${name} done vs semi`);
+    assert.ok(hueGap(hueOf(c.semi), hueOf(c.miss)) >= 30, `${name} semi vs miss`);
+    assert.ok(hueGap(hueOf(c.done), hueOf(c.miss)) >= 60, `${name} done vs miss`);
   }
 });
 

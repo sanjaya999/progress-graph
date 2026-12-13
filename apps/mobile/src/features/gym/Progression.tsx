@@ -102,7 +102,7 @@ export function Progression({
       />
       <ErrorBanner message={resource.error} onRetry={resource.reload} />
       <View style={{ paddingHorizontal: GUTTER, gap: 8, minHeight: 236 }}>
-        {!progress ? (
+        {!progress || resource.placeholder ? (
           resource.error ? null : (
             <Loading />
           )

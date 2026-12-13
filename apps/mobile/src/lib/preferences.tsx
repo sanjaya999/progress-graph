@@ -22,6 +22,14 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   documentsEnabled: false,
 };
 
+/** Modules kept on this phone, not the account: Screen time reads this phone, and the server stores neither. */
+export interface DeviceModules {
+  screenTimeEnabled: boolean;
+  assistantEnabled: boolean;
+}
+
+export const DEFAULT_DEVICE_MODULES: DeviceModules = { screenTimeEnabled: false, assistantEnabled: true };
+
 interface PreferencesValue {
   preferences: UserPreferences;
   /** False until the cached copy has been read, so nothing flashes on launch. */
@@ -35,6 +43,8 @@ interface PreferencesValue {
   /** Whether a chime plays when a rest ends (Android). On unless turned off. */
   restSound: boolean;
   setRestSound: (on: boolean) => void;
+  deviceModules: DeviceModules;
+  updateDeviceModules: (patch: Partial<DeviceModules>) => void;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
@@ -55,6 +65,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [synced, setSynced] = useState(false);
   const [restSeconds, setRestState] = useState(DEFAULT_REST_SECONDS);
   const [restSound, setRestSoundState] = useState(true);
+  const [deviceModules, setDeviceModules] = useState(DEFAULT_DEVICE_MODULES);
+  const [deviceReady, setDeviceReady] = useState(false);
 
   /** The last value the server (or its cache) confirmed. */
   const confirmed = useRef<UserPreferences>(DEFAULT_PREFERENCES);
@@ -135,6 +147,18 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     readJson<unknown>(STORAGE_KEYS.restSeconds).then((raw) => setRestState(parseRestSeconds(raw)));
     readJson<unknown>(STORAGE_KEYS.restSound).then((raw) => setRestSoundState(raw !== false));
+    readJson<Partial<DeviceModules>>(STORAGE_KEYS.deviceModules).then((raw) => {
+      setDeviceModules({ ...DEFAULT_DEVICE_MODULES, ...raw });
+      setDeviceReady(true);
+    });
+  }, []);
+
+  const updateDeviceModules = useCallback((patch: Partial<DeviceModules>) => {
+    setDeviceModules((current) => {
+      const next = { ...current, ...patch };
+      writeJson(STORAGE_KEYS.deviceModules, next);
+      return next;
+    });
   }, []);
 
   const setRestSeconds = useCallback((seconds: number) => {
@@ -174,8 +198,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound }),
-    [preferences, ready, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound],
+    () => ({
+      preferences,
+      // The tab bar is drawn from both, so neither may flash in late.
+      ready: ready && deviceReady,
+      synced,
+      updatePreferences,
+      restSeconds,
+      setRestSeconds,
+      restSound,
+      setRestSound,
+      deviceModules,
+      updateDeviceModules,
+    }),
+    [preferences, ready, deviceReady, synced, updatePreferences, restSeconds, setRestSeconds, restSound, setRestSound, deviceModules, updateDeviceModules],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

@@ -36,10 +36,35 @@ export interface TodayLocal {
   /** Rows added with "Add set", by machine. */
   extra: Record<string, number>;
   clock: WorkoutClock;
+  /** Epoch ms when the user explicitly ended today's workout; cleared if another set is ticked. */
+  endedAt?: number | null;
 }
 
 export function freshLocal(userId: string, dateKey: string, unit: WeightUnit): TodayLocal {
-  return { userId, dateKey, unit, split: null, variationId: null, edits: {}, extra: {}, clock: { startedAt: null, rest: null } };
+  return {
+    userId,
+    dateKey,
+    unit,
+    split: null,
+    variationId: null,
+    edits: {},
+    extra: {},
+    clock: { startedAt: null, rest: null },
+    endedAt: null,
+  };
+}
+
+/** Whether today's live notification should stay up: at least one set done, sets left, not ended, and active recently. */
+export function isTodayLiveActive(
+  done: number,
+  hasNext: boolean,
+  lastActive: number | null,
+  endedAt: number | null | undefined,
+  now: number,
+  idleMs: number,
+): boolean {
+  if (endedAt != null) return false;
+  return done > 0 && hasNext && lastActive !== null && now - lastActive < idleMs;
 }
 
 /** What storage held, when it is this account's today; typing in another unit is dropped. */
@@ -148,6 +173,34 @@ export function tickSet(
   return [...sets, { exerciseId, exerciseName, muscleGroup, equipment, ...values, isWarmup: warmup }];
 }
 
+/**
+ * Re-indexes pending typed edits when ticking `ref` lands at `landingIndex`
+ * (the first unticked slot of that machine and kind). Any unticked edits at
+ * `landingIndex..ref.index - 1` shift down one row so they stay preserved and
+ * never mask or overwrite the newly saved set.
+ */
+export function shiftEditsOnTick(
+  edits: Record<string, RowEdit>,
+  ref: RowRef,
+  landingIndex: number,
+): Record<string, RowEdit> {
+  const next: Record<string, RowEdit> = {};
+  for (const [key, value] of Object.entries(edits)) {
+    const other = rowRef(key);
+    if (!other || other.exerciseId !== ref.exerciseId || other.warmup !== ref.warmup) {
+      next[key] = value;
+      continue;
+    }
+    if (other.index === ref.index) continue;
+    if (other.index >= landingIndex && other.index < ref.index) {
+      next[rowKey({ ...other, index: other.index + 1 })] = value;
+      continue;
+    }
+    next[key] = value;
+  }
+  return next;
+}
+
 /** Unticking deletes the set; the machine's later sets move up a row. */
 export function untickSet(sets: readonly TodaySet[], ref: RowRef): TodaySet[] {
   const index = savedIndex(sets, ref);
@@ -177,6 +230,29 @@ export function tickDuration(startedAt: number | null, now: number): number | nu
   if (startedAt === null) return null;
   const minutes = Math.round((now - startedAt) / 60_000);
   return minutes >= 1 && minutes <= 1440 ? minutes : null;
+}
+
+/**
+ * Last session's sets for each machine before today. Prefers this variation's
+ * own history, falls back to any workout before today (so exiting and returning
+ * mid-workout never drops placeholders when the server's `previousByExercise`
+ * reflects today's saved sets), and keeps older server history for exercises
+ * outside the recent workout window.
+ */
+export function previousForToday(
+  workouts: readonly ServerWorkout[] | undefined,
+  previousByExercise: Record<string, PreviousExerciseSets>,
+  today: string,
+  variationId: string | null,
+  lastByExercise: (pool: readonly ServerWorkout[]) => Record<string, PreviousExerciseSets>,
+): Record<string, PreviousExerciseSets> {
+  const before = (workouts ?? []).filter((workout) => workout.dateKey < today);
+  const server = Object.fromEntries(Object.entries(previousByExercise).filter(([, last]) => last.dateKey < today));
+  const anyBefore = lastByExercise(before);
+  const variationBefore = variationId
+    ? lastByExercise(before.filter((workout) => workout.variationId === variationId))
+    : {};
+  return { ...server, ...anyBefore, ...variationBefore };
 }
 
 /** Last session's heaviest working set, the more reps breaking a tie. */

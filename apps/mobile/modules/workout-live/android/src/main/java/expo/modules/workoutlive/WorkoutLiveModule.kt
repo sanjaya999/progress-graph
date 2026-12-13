@@ -39,8 +39,8 @@ class WorkoutLiveModule : Module() {
     /** The module of the running app, if any, so the receiver can tell JS about button presses. */
     private var current: WeakReference<WorkoutLiveModule>? = null
 
-    fun changed(state: LiveWorkout) {
-      current?.get()?.sendEvent("onChange", mapOf("state" to state.toMap()))
+    fun changed(state: LiveWorkout?) {
+      current?.get()?.sendEvent("onChange", mapOf("state" to state?.toMap()))
     }
   }
 }

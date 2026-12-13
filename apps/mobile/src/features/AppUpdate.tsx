@@ -294,7 +294,7 @@ function ChangelogSheet({ visible, onClose }: { visible: boolean; onClose: () =>
         if (dy > SWIPE_CLOSE_DISTANCE || vy > 1) close();
         else Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
       },
-      onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start(),
+      onPanResponderTerminate: () => Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start(),
     }),
   ).current;
 
