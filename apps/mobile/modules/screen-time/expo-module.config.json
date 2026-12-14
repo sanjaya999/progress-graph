@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.screentime.ScreenTimeModule"]
+    "modules": ["expo.modules.screentime.ScreenTimeModule", "expo.modules.screentime.FocusShieldModule"]
   }
 }

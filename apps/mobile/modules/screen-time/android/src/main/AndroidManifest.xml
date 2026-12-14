@@ -1,10 +1,42 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <!-- Granted by the user in Settings → Usage access, never at install. -->
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
+  <!-- Focus Shield: the pause card over a distracting app, granted in Settings → Display over other apps. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <!-- The service that watches which app is in front while a session or bedtime is on. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <!-- Bedtime starts and ends on time with the screen off. As in workout-live: USE_EXACT_ALARM is
+       granted on install from Android 13; older versions grant SCHEDULE_EXACT_ALARM on install. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <!-- A reboot clears alarms; bedtime sets them again. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
   <!-- Android 11+ hides other apps' names and icons unless declared: every launchable app. -->
   <queries>
     <intent>
       <action android:name="android.intent.action.MAIN" />
     </intent>
   </queries>
+
+  <application>
+    <service
+      android:name=".FocusService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Digital wellbeing: pauses apps the user chose during a focus session or bedtime they set" />
+    </service>
+    <receiver android:name=".FocusReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
+  </application>
 </manifest>
