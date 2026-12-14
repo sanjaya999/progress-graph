@@ -1,5 +1,15 @@
 import { Redirect, Tabs } from 'expo-router';
-import { ChartNoAxesColumn, Dumbbell, FolderOpen, House, ListChecks, MessageCircle, Smartphone, Utensils } from 'lucide-react-native';
+import {
+  ChartNoAxesColumn,
+  Dumbbell,
+  FolderOpen,
+  House,
+  ListChecks,
+  MessageCircle,
+  ShieldCheck,
+  Smartphone,
+  Utensils,
+} from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
@@ -28,6 +38,7 @@ const TABS: ReadonlyArray<{ name: TabName; title: string; icon: LucideIcon }> = 
   { name: 'gym', title: 'Gym', icon: Dumbbell },
   { name: 'nutrition', title: 'Nutrition', icon: Utensils },
   { name: 'phone', title: 'Screen time', icon: Smartphone },
+  { name: 'vault', title: 'Vault', icon: ShieldCheck },
   { name: 'files', title: 'Documents', icon: FolderOpen },
   { name: 'chat', title: 'Chat', icon: MessageCircle },
   { name: 'analytics', title: 'Analytics', icon: ChartNoAxesColumn },

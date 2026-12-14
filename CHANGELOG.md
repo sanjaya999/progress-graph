@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Vault (Android & iOS)**: Keep IDs, vehicle papers, emergency contacts and medical info on the phone, encrypted. Each kind starts from its own fields (an ID has Number, Expires and so on, a vehicle Plate, Chassis no. and Insurance expires), and you can add fields and up to four photos. Tap a field to copy it; copies leave the clipboard after a minute. **Share PDF** makes a clean A4 page with the watermark you choose (such as "For KYC only") and the date tiled across it, then opens the share sheet: two taps from the list. **Emergency PDF** puts every contact and the medical info in one file. Expiry dates within 60 days, or already past, are listed at the top. The vault opens with the phone's fingerprint, face or screen lock and locks again a minute after you leave the app. Records and photos are sealed with XChaCha20-Poly1305 (`@noble/ciphers`) under a random key kept in the Android Keystore or iOS Keychain, on this phone only; nothing is uploaded, and uninstalling the app erases the vault. Turn it on in **Profile → Modules & Units** for a bottom tab, or open **Profile → Vault**. Native (`expo-local-authentication`, `expo-print`, `expo-clipboard`, `expo-crypto`), so `runtimeVersion` is now `1.1.19`, and the vault needs the APK built from this change.
 
 ## [1.6.0] - 2026-12-13
 ### Added
