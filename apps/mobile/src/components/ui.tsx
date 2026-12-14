@@ -4,7 +4,6 @@ import { ChevronRight, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Image,
   KeyboardAvoidingView,
@@ -33,6 +32,7 @@ import type { DrawerPhase } from '../lib/drawer';
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
+import { LoadingIndicator } from './LoadingIndicator';
 
 /** app/profile.tsx still imports GUTTER from here; everything else imports it from tokens.ts. */
 export { GUTTER };
@@ -145,7 +145,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={ink} />
+        <LoadingIndicator size={small ? 26 : 32} color={ink} />
       ) : (
         <>
           {Icon ? <Icon size={small ? 15 : 18} color={ink} strokeWidth={2.2} /> : null}
@@ -518,8 +518,11 @@ export function ErrorBanner({ message, onRetry }: { message: string | null; onRe
 }
 
 export function Loading() {
-  const { colors } = useTheme();
-  return <ActivityIndicator style={{ paddingVertical: 40 }} color={colors.ink} />;
+  return (
+    <View style={{ alignItems: 'center', paddingVertical: 40 }}>
+      <LoadingIndicator />
+    </View>
+  );
 }
 
 export interface DrawerMotion {

@@ -30,9 +30,11 @@ export const STORAGE_KEYS = {
   onlineImport: 'pg.onlineImport',
   /** Screen time per finished day, kept after Android's week-long record forgets it. This phone only. */
   screenTimeDays: 'pg.screenTimeDays',
-  /** The daily goal that the screen time limit checks in, and when it was linked. */
+  screenTimeNights: 'pg.screenTimeNights',
+  autoGoals: 'pg.autoGoals',
+  /** Legacy daily limit link. Migrated when the owning account opens. */
   screenTimeGoal: 'pg.screenTimeGoal',
-  /** Modules switched on for this phone only: Screen time and the assistant. See DeviceModules. */
+  /** Modules switched on for this phone only: Screen time, the Vault and the assistant. See DeviceModules. */
   deviceModules: 'pg.deviceModules',
 } as const;
 

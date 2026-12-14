@@ -15,11 +15,12 @@ export function useBarTabs(): TabName[] {
   const gym = preferences.gymEnabled;
   const nutrition = preferences.nutritionEnabled;
   const screenTime = Platform.OS === 'android' && deviceModules.screenTimeEnabled;
+  const vault = deviceModules.vaultEnabled;
   const documents = online && preferences.documentsEnabled === true;
   const assistant = online && deviceModules.assistantEnabled;
   return useMemo(
-    () => barTabs({ gym, nutrition, screenTime, documents, assistant }),
-    [gym, nutrition, screenTime, documents, assistant],
+    () => barTabs({ gym, nutrition, screenTime, vault, documents, assistant }),
+    [gym, nutrition, screenTime, vault, documents, assistant],
   );
 }
 

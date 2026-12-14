@@ -6,6 +6,8 @@
 export interface WeightGoal {
   startWeightKg: number;
   targetWeightKg: number;
+  /** Optional desired weekly rate toward the target, in positive kg/week. */
+  weeklyPaceKg?: number;
 }
 
 export interface WeighIn {
@@ -31,6 +33,11 @@ export interface GoalProgress {
 /** Weights the app accepts for a goal, matching the weigh-in limit. */
 export const MIN_GOAL_KG = 20;
 export const MAX_GOAL_KG = 700;
+/** Optional weekly pace bounds, in kg per week. */
+export const MIN_PACE_KG = 0.1;
+export const MAX_PACE_KG = 1.5;
+/** Pace options offered in the weight goal sheet, in kg per week. */
+export const PACE_PRESETS_KG = [0.25, 0.5, 0.75] as const;
 /** How close counts as holding a maintenance goal. */
 export const MAINTAIN_TOLERANCE_KG = 1;
 /** A trend needs at least two weigh-ins this many days apart. */
@@ -46,13 +53,18 @@ export function isGoalWeight(kg: number): boolean {
   return Number.isFinite(kg) && kg >= MIN_GOAL_KG && kg <= MAX_GOAL_KG;
 }
 
+export function isGoalPace(kgPerWeek: number): boolean {
+  return Number.isFinite(kgPerWeek) && kgPerWeek >= MIN_PACE_KG && kgPerWeek <= MAX_PACE_KG;
+}
+
 /** Stored JSON back to a goal, or null when it is missing or out of range. */
 export function parseWeightGoal(raw: unknown): WeightGoal | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { startWeightKg, targetWeightKg } = raw as Record<string, unknown>;
+  const { startWeightKg, targetWeightKg, weeklyPaceKg } = raw as Record<string, unknown>;
   if (typeof startWeightKg !== 'number' || typeof targetWeightKg !== 'number') return null;
   if (!isGoalWeight(startWeightKg) || !isGoalWeight(targetWeightKg)) return null;
-  return { startWeightKg, targetWeightKg };
+  const pace = typeof weeklyPaceKg === 'number' && isGoalPace(weeklyPaceKg) ? weeklyPaceKg : undefined;
+  return pace === undefined ? { startWeightKg, targetWeightKg } : { startWeightKg, targetWeightKg, weeklyPaceKg: pace };
 }
 
 /**

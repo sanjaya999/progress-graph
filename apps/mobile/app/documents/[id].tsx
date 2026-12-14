@@ -9,10 +9,11 @@ import type { HighlightColor } from '@progress-graph/core';
 import { ChevronLeft, Download, RotateCw } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
+import { LoadingIndicator } from '../../src/components/LoadingIndicator';
 import { ErrorBanner, IconButton, Row, T } from '../../src/components/ui';
 import { DocumentChatSheet } from '../../src/features/documents/DocumentChat';
 import { openDocumentElsewhere } from '../../src/features/documents/download';
@@ -49,7 +50,7 @@ const CLEAR_SELECTION = `(function () {
  * then a blank page, then the viewer's own placeholders.
  */
 function LoadingCover({ name }: { name: string }) {
-  const { colors, surfaces } = useTheme();
+  const { surfaces } = useTheme();
   return (
     <View
       style={[StyleSheet.absoluteFill, { backgroundColor: surfaces.canvas, padding: GUTTER, gap: SPACE.md }]}
@@ -67,7 +68,7 @@ function LoadingCover({ name }: { name: string }) {
           gap: SPACE.sm,
         }}
       >
-        <ActivityIndicator color={colors.ink2} />
+        <LoadingIndicator />
         <T variant="caption" numberOfLines={1} style={{ paddingHorizontal: GUTTER }}>
           {`Opening ${name}…`}
         </T>
@@ -79,7 +80,7 @@ function LoadingCover({ name }: { name: string }) {
 export default function DocumentViewer() {
   const { status } = useAuth();
   const { preferences } = usePreferences();
-  const { colors, surfaces, mode } = useTheme();
+  const { surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
   // Read when the viewer opens, so switching the theme doesn't reload the document.
   const theme = useRef(mode);
@@ -221,7 +222,7 @@ export default function DocumentViewer() {
         <IconButton icon={RotateCw} label="Reload" onPress={() => setAttempt((count) => count + 1)} />
         {downloading ? (
           <View style={{ width: 44, alignItems: 'center' }}>
-            <ActivityIndicator color={colors.ink} />
+            <LoadingIndicator size={32} />
           </View>
         ) : (
           <IconButton icon={Download} label="Download or open in another app" onPress={download} />

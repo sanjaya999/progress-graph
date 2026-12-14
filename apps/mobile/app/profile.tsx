@@ -12,6 +12,7 @@ import {
   Palette,
   Scale,
   Server,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Utensils,
@@ -139,6 +140,19 @@ export default function Profile() {
             />
           </>
         ) : null}
+        <Divider inset={GUTTER} />
+        <ListRow
+          icon={ShieldCheck}
+          title="Vault"
+          detail="IDs, vehicles and emergency contacts"
+          right={
+            <Toggle
+              label="Vault"
+              value={deviceModules.vaultEnabled}
+              onChange={(vaultEnabled) => updateDeviceModules({ vaultEnabled })}
+            />
+          }
+        />
         {offline ? null : (
           <>
             <Divider inset={GUTTER} />
@@ -234,6 +248,8 @@ export default function Profile() {
       ) : null}
       <Divider inset={GUTTER} />
       <ListRow icon={Bell} title="Reminders" detail="Notifications on this phone" onPress={() => router.push('/reminders')} />
+      <Divider inset={GUTTER} />
+      <ListRow icon={ShieldCheck} title="Vault" detail="Encrypted on this phone" onPress={() => router.push('/vault')} />
       {offline ? null : (
         <>
           <Divider inset={GUTTER} />

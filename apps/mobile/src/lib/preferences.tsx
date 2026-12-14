@@ -22,13 +22,14 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   documentsEnabled: false,
 };
 
-/** Modules kept on this phone, not the account: Screen time reads this phone, and the server stores neither. */
+/** Modules kept on this phone, not the account: Screen time reads this phone, the Vault never leaves it, and the server stores none of them. */
 export interface DeviceModules {
   screenTimeEnabled: boolean;
   assistantEnabled: boolean;
+  vaultEnabled: boolean;
 }
 
-export const DEFAULT_DEVICE_MODULES: DeviceModules = { screenTimeEnabled: false, assistantEnabled: true };
+export const DEFAULT_DEVICE_MODULES: DeviceModules = { screenTimeEnabled: false, assistantEnabled: true, vaultEnabled: false };
 
 interface PreferencesValue {
   preferences: UserPreferences;

@@ -4,19 +4,17 @@ import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { LineChart } from '../../components/charts';
-import { Button, ErrorBanner, Field, ProgressBar, Row, Section, Sheet, T } from '../../components/ui';
+import { Button, ErrorBanner, Field, Pill, ProgressBar, Row, Section, Sheet, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerWeightLog } from '../../lib/api';
 import { formatAmount, longDate, parsePositive, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import { useResource } from '../../lib/hooks';
 import { usePreferences } from '../../lib/preferences';
-import { STORAGE_KEYS } from '../../lib/storage';
 import { outbox, savedLabel } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
-import { GUTTER } from '../../lib/tokens';
-import { useAccountValue } from '../../lib/useAccountValue';
-import { goalProgress, isGoalWeight, parseWeightGoal } from '../../lib/weightGoal';
+import { GUTTER, SPACE } from '../../lib/tokens';
+import { PACE_PRESETS_KG, goalProgress, isGoalWeight } from '../../lib/weightGoal';
 import type { GoalProgress, WeightGoal } from '../../lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../widgets/refreshWidgets';
 
@@ -27,12 +25,17 @@ const shown = (kg: number, unit: WeightUnit) => `${formatAmount(displayWeight(kg
 export function WeightCard({
   dateKey,
   entry,
+  goal,
+  onSaveGoal,
   onSaved,
   onChanged,
 }: {
   dateKey: string;
   /** The weigh-in already stored for this date. */
   entry: ServerWeightLog | null | undefined;
+  /** Account weight goal; undefined while loading, null when unset. */
+  goal: WeightGoal | null | undefined;
+  onSaveGoal: (goal: WeightGoal | null) => void;
   /** Receives the weigh-in as it will appear once synced, or null once removed. */
   onSaved: (entry: ServerWeightLog | null) => void;
   /** After a weigh-in was removed. */
@@ -41,7 +44,6 @@ export function WeightCard({
   const history = useResource('weight:30d', () => api.weight.history('30d'));
   const [input, setInput] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
-  const [goal, setGoal] = useAccountValue(STORAGE_KEYS.weightGoal, parseWeightGoal);
   const [editingGoal, setEditingGoal] = useState(false);
   const unit = usePreferences().preferences.weightUnit;
 
@@ -154,7 +156,7 @@ export function WeightCard({
           goal={goal ?? null}
           currentKg={latest?.weightKg ?? null}
           unit={unit}
-          onSave={setGoal}
+          onSave={onSaveGoal}
           onClose={() => setEditingGoal(false)}
         />
       ) : null}
@@ -217,6 +219,13 @@ function GoalSheet({
   const typed = (kg: number | null | undefined) => (kg == null ? '' : String(displayWeight(kg, unit)));
   const [target, setTarget] = useState(typed(goal?.targetWeightKg));
   const [start, setStart] = useState(typed(goal?.startWeightKg ?? currentKg));
+  const [pace, setPace] = useState<number>(
+    goal?.weeklyPaceKg ?? (goal && goal.targetWeightKg > goal.startWeightKg ? 0.25 : 0.5),
+  );
+
+  const parsedTarget = parsePositive(target);
+  const parsedStart = parsePositive(start);
+  const showPace = parsedTarget === null || parsedStart === null || Math.abs(parsedTarget - parsedStart) > 0.05;
 
   const finish = (next: WeightGoal | null) => {
     onSave(next);
@@ -234,7 +243,11 @@ function GoalSheet({
       haptics.error();
       return Alert.alert('Check the weights', `Enter your target and starting weight in ${unit}.`);
     }
-    finish({ startWeightKg, targetWeightKg });
+    finish(
+      Math.abs(targetWeightKg - startWeightKg) > 0.05
+        ? { startWeightKg, targetWeightKg, weeklyPaceKg: pace }
+        : { startWeightKg, targetWeightKg },
+    );
   };
 
   return (
@@ -264,6 +277,21 @@ function GoalSheet({
         onChangeText={setStart}
         placeholder={unit === 'kg' ? '80' : '176'}
       />
+      {showPace ? (
+        <View style={{ gap: SPACE.sm }}>
+          <T variant="label">Weekly pace</T>
+          <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
+            {PACE_PRESETS_KG.map((preset) => (
+              <Pill
+                key={preset}
+                label={`${shown(preset, unit)}/wk`}
+                selected={pace === preset}
+                onPress={() => setPace(preset)}
+              />
+            ))}
+          </Row>
+        </View>
+      ) : null}
       <T variant="caption">Progress runs from your starting weight to the target, using your latest weigh-in.</T>
     </Sheet>
   );
