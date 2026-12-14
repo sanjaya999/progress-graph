@@ -7,14 +7,9 @@ import { AppState } from 'react-native';
 
 import { ScreenTime } from '../../../modules/screen-time';
 import type { NativeAppInfo } from '../../../modules/screen-time';
-import { buildUsage, dayRange, dayRanges, dayStats, rememberDays } from '../../lib/screenTime';
 import type { DaySummary, Usage } from '../../lib/screenTime';
-import { STORAGE_KEYS, readJson, writeJson } from '../../lib/storage';
-
-/** Android keeps about a week of events; ask for a little more and let `since` say what exists. */
-export const WINDOW_DAYS = 10;
-/** Read from before the window so a visit already running at its first midnight has a start. */
-const LOOKBACK_MS = 6 * 60 * 60 * 1000;
+import type { Nights } from '../../lib/sleep';
+import { phoneHistory } from './phoneHistory';
 
 export type ScreenTimeState =
   | { status: 'unavailable' }
@@ -26,6 +21,7 @@ export type ScreenTimeState =
       usage: Usage;
       apps: Record<string, NativeAppInfo>;
       now: number;
+      nights: Nights;
       /** Every finished day kept on the phone, older than Android's record included. */
       history: Record<string, DaySummary>;
     };
@@ -36,19 +32,11 @@ const appCache = new Map<string, NativeAppInfo>();
 async function load(): Promise<ScreenTimeState> {
   if (!ScreenTime.available) return { status: 'unavailable' };
   if (!ScreenTime.hasAccess()) return { status: 'noAccess' };
-  const now = Date.now();
-  const first = new Date();
-  first.setDate(first.getDate() - (WINDOW_DAYS - 1));
-  const raw = await ScreenTime.events(dayRange(first).start - LOOKBACK_MS, now);
-  const usage = buildUsage(raw, { now, hidden: new Set(ScreenTime.hiddenPackages()) });
+  const { usage, now, history, nights } = await phoneHistory();
   const missing = [...new Set(usage.visits.map((visit) => visit.app))].filter((app) => !appCache.has(app));
   const fetched = await ScreenTime.apps(missing);
   for (const [app, info] of Object.entries(fetched)) appCache.set(app, info);
-  const kept = (await readJson<Record<string, DaySummary>>(STORAGE_KEYS.screenTimeDays)) ?? {};
-  const days = dayRanges(new Date(now), WINDOW_DAYS).map((range) => dayStats(usage, range));
-  const history = rememberDays(kept, days, now);
-  await writeJson(STORAGE_KEYS.screenTimeDays, history);
-  return { status: 'ready', usage, apps: Object.fromEntries(appCache), now, history };
+  return { status: 'ready', usage, apps: Object.fromEntries(appCache), now, history, nights };
 }
 
 export function useScreenTime(): { state: ScreenTimeState; reload: () => void } {

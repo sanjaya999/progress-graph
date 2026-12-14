@@ -520,7 +520,7 @@ export const IMPACT_MIN_DAYS = 3;
  * enough days. `completion` maps a date key to 0..1, or is missing when no daily goal existed.
  */
 export function impact(
-  days: Record<string, DaySummary>,
+  days: Record<string, Pick<DaySummary, 'totalMs'>>,
   completion: ReadonlyMap<string, number>,
   limitMs: number | null,
 ): Impact | null {

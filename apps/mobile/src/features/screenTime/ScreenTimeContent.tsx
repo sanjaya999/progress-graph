@@ -99,6 +99,7 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
       {mode === 'day' ? (
         <DayView
           usage={state.usage}
+          nights={state.nights}
           apps={state.apps}
           now={now}
           offset={offset}
@@ -112,6 +113,7 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
       ) : (
         <WeekView
           usage={state.usage}
+          nights={state.nights}
           apps={state.apps}
           now={now}
           limitMs={limitMs}
