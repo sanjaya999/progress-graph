@@ -1,8 +1,4 @@
-/**
- * Today's machines on the Gym tab: the split's saved exercises, collapsed until
- * tapped. Tap a machine to open its sets, tick each set as it is done. Every tick saves today's workout through the outbox, so
- * there is nothing to finish and the day can be picked up any time.
- */
+/** Each set saves through the outbox so a workout can resume throughout the day. */
 import { getLastSessionSetsByExercise, toKg } from '@progress-graph/core';
 import type { PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react-native';
@@ -372,14 +368,14 @@ export function TodayWorkout({
         </View>
       ) : null}
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.sm }}>
-        <T variant="label" style={{ flex: 1 }}>
-          {done > 0
-            ? `${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}${ended ? ' · Ended' : ''}`
-            : 'Tap a machine, then tick each set'}
-        </T>
-        {active || live.showing ? <Button small variant="ghost" label="End workout" onPress={endWorkout} /> : null}
-      </View>
+      {done > 0 || active || live.showing ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.sm }}>
+          <T variant="label" style={{ flex: 1 }}>
+            {`${done} ${done === 1 ? 'set' : 'sets'} done${saved?.durationMin ? ` · ${saved.durationMin} min` : ''}${ended ? ' · Ended' : ''}`}
+          </T>
+          {active || live.showing ? <Button small variant="ghost" label="End workout" onPress={endWorkout} /> : null}
+        </View>
+      ) : null}
 
       <View style={{ marginHorizontal: -GUTTER }}>
         {blocks.map((block) => (
@@ -459,13 +455,13 @@ function Machine({
   const done = block.sets.filter((set) => set.done).length;
   const complete = done > 0 && done === block.sets.length;
   const best = bestSet(previous[block.exerciseId]);
-  const detail = best ? `Last ${weightText(best.weightKg, unit)} × ${best.reps}` : 'First time';
+  const detail = best ? `Last ${weightText(best.weightKg, unit)} × ${best.reps}` : null;
   return (
     <View style={{ borderTopWidth: HAIRLINE, borderTopColor: colors.hairline }}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${block.name}, ${done} of ${block.sets.length} sets done, ${detail}`}
+        accessibilityLabel={`${block.name}, ${done} of ${block.sets.length} sets done${detail ? `, ${detail}` : ''}`}
         onPress={onOpen}
         android_ripple={{ color: colors.hairline }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}
@@ -475,9 +471,7 @@ function Machine({
           <T variant="strong" numberOfLines={1}>
             {block.name}
           </T>
-          <T variant="caption" numberOfLines={1}>
-            {detail}
-          </T>
+          {detail ? <T variant="caption" numberOfLines={1}>{detail}</T> : null}
         </View>
         {complete ? <Check size={16} strokeWidth={3} color={colors.done} /> : null}
         <T variant="strong" color={complete ? colors.done : done > 0 ? colors.ink : colors.ink2} style={{ fontVariant: ['tabular-nums'] }}>

@@ -1,33 +1,23 @@
-/**
- * Which tabs the bottom bar shows. Overview, Plans and Analytics always do; the
- * modules switched on fill the slots between them in a fixed order, up to five
- * tabs. A module that does not fit keeps its shortcut in the tab header.
- */
+/** Keep the same four destinations for every account, including offline profiles. */
+export const BAR_TABS = [
+  { name: 'index', title: 'Overview' },
+  { name: 'plans', title: 'Plans' },
+  { name: 'analytics', title: 'Analytics' },
+  { name: 'profile', title: 'Profile' },
+] as const;
 
-export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'phone' | 'vault' | 'files' | 'chat' | 'analytics';
+/** These routes still accept links from widgets, notifications and older builds. */
+export const MODULE_ROUTES = ['gym', 'nutrition', 'phone', 'vault', 'files', 'chat'] as const;
 
-export interface Modules {
-  gym: boolean;
-  nutrition: boolean;
-  screenTime: boolean;
-  vault: boolean;
-  documents: boolean;
-  assistant: boolean;
-}
+type ModuleName = (typeof MODULE_ROUTES)[number];
 
-/** Material's bottom bar holds three to five destinations. */
-export const MAX_TABS = 5;
-
-const OPTIONAL: ReadonlyArray<[keyof Modules, TabName]> = [
-  ['gym', 'gym'],
-  ['nutrition', 'nutrition'],
-  ['screenTime', 'phone'],
-  ['vault', 'vault'],
-  ['documents', 'files'],
-  ['assistant', 'chat'],
-];
-
-export function barTabs(modules: Modules): TabName[] {
-  const chosen = OPTIONAL.filter(([module]) => modules[module]).map(([, tab]) => tab);
-  return ['index', 'plans', ...chosen.slice(0, MAX_TABS - 3), 'analytics'];
+/** Applies to both Profile shortcuts and Manage modules, including disabled modules. */
+export function profileGroups({ android, online }: { android: boolean; online: boolean }) {
+  const groups: Array<{ title: string; modules: ModuleName[] }> = [
+    { title: 'Health & fitness', modules: ['gym', 'nutrition'] },
+  ];
+  if (android) groups.push({ title: 'Digital wellbeing', modules: ['phone'] });
+  groups.push({ title: 'Personal', modules: online ? ['vault', 'files'] : ['vault'] });
+  if (online) groups.push({ title: 'Assistant', modules: ['chat'] });
+  return groups;
 }

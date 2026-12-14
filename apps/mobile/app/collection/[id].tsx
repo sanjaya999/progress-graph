@@ -148,7 +148,7 @@ export default function CollectionScreen() {
               </View>
               <SprintProgress collection={collection} today={today} />
               <Row style={{ gap: 12 }}>
-                <Stat label="Current streak" value={`🔥 ${summary.streakDays}d`} />
+                <Stat label="Current streak" value={`${summary.streakDays}d`} />
                 <Stat label="Best streak" value={`${summary.bestStreakDays}d`} />
                 <Stat
                   label="Net momentum"

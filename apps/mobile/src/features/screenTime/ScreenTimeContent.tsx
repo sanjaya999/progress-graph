@@ -15,7 +15,6 @@ import { requestNotificationPermission } from '../../lib/notifications';
 import { dayRange, dayRanges } from '../../lib/screenTime';
 import type { LimitScope } from '../../lib/screenTime';
 import { GUTTER, SPACE } from '../../lib/tokens';
-import { FocusSection } from './FocusSection';
 import { renameLimitGoal } from './limitGoal';
 import { appLabel } from './useScreenTime';
 import type { ScreenTimeState } from './useScreenTime';
@@ -94,7 +93,6 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
 
   return (
     <>
-      <FocusSection />
       <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg }}>
         <Segmented options={MODES} value={mode} onChange={setMode} />
       </View>

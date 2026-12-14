@@ -1,11 +1,12 @@
 import { displayWeight } from '@progress-graph/core';
 import type { MuscleDistributionPoint, PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, History, Plus } from 'lucide-react-native';
+import { ChartNoAxesColumn, ChevronRight, History, Plus } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { BarChart } from '../../src/components/charts';
+import { DetailRow } from '../../src/components/DetailRow';
 import { EquipmentIcon } from '../../src/components/EquipmentIcon';
 import { Screen } from '../../src/components/Screen';
 import {
@@ -19,7 +20,6 @@ import {
   ProgressBar,
   Row,
   Section,
-  Segmented,
   Sheet,
   T,
 } from '../../src/components/ui';
@@ -36,11 +36,6 @@ import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
-
-const UNITS = [
-  { value: 'kg', label: 'kg' },
-  { value: 'lb', label: 'lb' },
-] as const;
 
 const NO_PREVIOUS: Record<string, PreviousExerciseSets> = {};
 
@@ -170,7 +165,7 @@ export default function GymTab() {
 function Gym() {
   const today = useToday();
   const { colors } = useTheme();
-  const { preferences, updatePreferences } = usePreferences();
+  const { preferences } = usePreferences();
   const unit = preferences.weightUnit;
   const [range, setRange] = useState<GymRange>('90d');
   /** Open while logging a workout outside today's plan, or another day's. */
@@ -264,12 +259,11 @@ function Gym() {
           onVariationSaved={variationSaved}
           onVariationsChanged={variationsChanged}
         />
-        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingTop: 16 }}>
-          <View style={{ width: 116 }}>
-            <Segmented options={UNITS} value={unit} onChange={(weightUnit) => updatePreferences({ weightUnit })} />
-          </View>
-          <Button style={{ flex: 1 }} icon={Plus} label="Log Workout" onPress={() => setLogging(true)} />
-        </Row>
+        <View style={{ padding: GUTTER }}>
+          <Button icon={Plus} label="Log Workout" onPress={() => setLogging(true)} />
+        </View>
+        <ErrorBanner message={analytics.error ?? workouts.error} onRetry={changed} />
+        <Divider />
         <ListRow
           icon={History}
           title="Recent workouts"
@@ -277,74 +271,77 @@ function Gym() {
           onPress={() => setHistoryOpen(true)}
         />
 
-        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
-          <Kpi label="Workouts" value={summary ? String(summary.totalWorkouts) : '—'} />
-          <Kpi label="This week" value={summary ? String(summary.thisWeekWorkouts) : '—'} />
-          <Kpi label="Streak weeks" value={summary ? String(summary.streakWeeks) : '—'} />
-          <Kpi label={`Volume (${unit})`} value={summary ? volumeText(summary.totalVolumeKg, unit) : '—'} />
-        </Row>
-        <ErrorBanner message={analytics.error ?? workouts.error} onRetry={changed} />
+        <Divider inset={GUTTER} />
+        <DetailRow icon={ChartNoAxesColumn} title="Progress" full>
+          <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
+            <Kpi label="Workouts" value={summary ? String(summary.totalWorkouts) : '—'} />
+            <Kpi label="This week" value={summary ? String(summary.thisWeekWorkouts) : '—'} />
+            <Kpi label="Streak weeks" value={summary ? String(summary.streakWeeks) : '—'} />
+            <Kpi label={`Volume (${unit})`} value={summary ? volumeText(summary.totalVolumeKg, unit) : '—'} />
+          </Row>
+          <ErrorBanner message={analytics.error} onRetry={changed} />
 
-        <Divider />
-        {!data ? (
-          analytics.error ? null : (
-            <Loading />
-          )
-        ) : (
-          <>
-            <Section title="Strength progression">
-              <PillRow options={RANGES} value={range} onChange={setRange} />
-              <Progression
-                today={today}
-                range={range}
-                unit={unit}
-                exercises={data.loggedExercises}
-                variations={variations ?? []}
-                version={version}
-              />
-              <View style={{ height: 16 }} />
-            </Section>
+          <Divider />
+          {!data ? (
+            analytics.error ? null : (
+              <Loading />
+            )
+          ) : (
+            <>
+              <Section title="Strength progression">
+                <PillRow options={RANGES} value={range} onChange={setRange} />
+                <Progression
+                  today={today}
+                  range={range}
+                  unit={unit}
+                  exercises={data.loggedExercises}
+                  variations={variations ?? []}
+                  version={version}
+                />
+                <View style={{ height: 16 }} />
+              </Section>
 
-            {variations ? <VariationCompare today={today} unit={unit} variations={variations} version={version} /> : null}
+              {variations ? <VariationCompare today={today} unit={unit} variations={variations} version={version} /> : null}
 
-            <Divider />
-            <Section title="Weekly volume">
-              <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                {!week || weeks.every((w) => w.totalSets === 0) ? (
-                  <EmptyState text="No volume in the last 12 weeks." />
+              <Divider />
+              <Section title="Weekly volume">
+                <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
+                  {!week || weeks.every((w) => w.totalSets === 0) ? (
+                    <EmptyState text="No volume in the last 12 weeks." />
+                  ) : (
+                    <>
+                      <T variant="label">
+                        {`Week of ${shortDate(week.weekStartDateKey)} · ${volumeText(week.totalVolumeKg, unit)} ${unit} · ${week.sessionCount} ${week.sessionCount === 1 ? 'workout' : 'workouts'}`}
+                      </T>
+                      <BarChart
+                        height={170}
+                        values={weeks.map((w) => displayWeight(w.totalVolumeKg, unit))}
+                        labels={weeks.map((w) => shortDate(w.weekStartDateKey))}
+                        barColor={volumeBar}
+                        formatTick={compactTick}
+                        selected={weekIndex}
+                        onSelect={setWeekIndex}
+                        accessibilityLabel={`Weekly training volume for ${weeks.length} weeks`}
+                      />
+                    </>
+                  )}
+                </View>
+              </Section>
+
+              <Divider />
+              <Section
+                title="Muscle groups"
+                action={<T variant="label">{range === 'all' ? 'All time' : `Last ${parseInt(range, 10)} days`}</T>}
+              >
+                {data.muscleDistribution.length === 0 ? (
+                  <EmptyState text="No working sets in this range." />
                 ) : (
-                  <>
-                    <T variant="label">
-                      {`Week of ${shortDate(week.weekStartDateKey)} · ${volumeText(week.totalVolumeKg, unit)} ${unit} · ${week.sessionCount} ${week.sessionCount === 1 ? 'workout' : 'workouts'}`}
-                    </T>
-                    <BarChart
-                      height={170}
-                      values={weeks.map((w) => displayWeight(w.totalVolumeKg, unit))}
-                      labels={weeks.map((w) => shortDate(w.weekStartDateKey))}
-                      barColor={volumeBar}
-                      formatTick={compactTick}
-                      selected={weekIndex}
-                      onSelect={setWeekIndex}
-                      accessibilityLabel={`Weekly training volume for ${weeks.length} weeks`}
-                    />
-                  </>
+                  <Distribution rows={data.muscleDistribution} unit={unit} />
                 )}
-              </View>
-            </Section>
-
-            <Divider />
-            <Section
-              title="Muscle groups"
-              action={<T variant="label">{range === 'all' ? 'All time' : `Last ${parseInt(range, 10)} days`}</T>}
-            >
-              {data.muscleDistribution.length === 0 ? (
-                <EmptyState text="No working sets in this range." />
-              ) : (
-                <Distribution rows={data.muscleDistribution} unit={unit} />
-              )}
-            </Section>
-          </>
-        )}
+              </Section>
+            </>
+          )}
+        </DetailRow>
       </Screen>
 
       {logging ? (

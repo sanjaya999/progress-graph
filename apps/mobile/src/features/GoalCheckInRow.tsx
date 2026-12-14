@@ -70,7 +70,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
             {goal.title}
           </T>
           <T variant="caption" numberOfLines={1}>
-            {`${auto ? 'Auto · ' : ''}${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}
+            {`${auto ? 'Auto · ' : ''}${CADENCE_LABEL[goal.cadence]}${goal.category === 'General' ? '' : ` · ${goal.category}`}`}
           </T>
         </View>
       </Pressable>

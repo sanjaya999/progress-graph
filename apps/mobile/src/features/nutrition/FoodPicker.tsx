@@ -1,5 +1,5 @@
 import type { MealType } from '@progress-graph/core';
-import { Plus, Star } from 'lucide-react-native';
+import { BookmarkPlus, Copy, Plus, Star } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 
@@ -26,6 +26,7 @@ import { outbox, savedLabel } from '../../lib/sync';
 import { GUTTER } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { useTheme } from '../../lib/theme';
+import { SavedMeals } from './SavedMeals';
 import { MEAL_TYPES, kcal, logForServings, macroLine } from './shared';
 import { Stepper } from './Stepper';
 import { useStarterFavorites } from './useStarterFavorites';
@@ -37,11 +38,17 @@ const EMPTY_FORM = { name: '', serving: '1 serving', category: 'Custom', calorie
 export function FoodPicker({
   dateKey,
   initialMeal,
+  onMealsLogged,
+  onCopyYesterday,
+  copying,
   onClose,
   onLogged,
 }: {
   dateKey: string;
   initialMeal: MealType;
+  onMealsLogged: () => void;
+  onCopyYesterday: () => void;
+  copying: boolean;
   onClose: () => void;
   /** Receives the entry as it will appear once synced. */
   onLogged: (log: ServerCalorieLog) => void;
@@ -49,6 +56,7 @@ export function FoodPicker({
   const { colors, surfaces } = useTheme();
   const starters = useStarterFavorites();
   const [view, setView] = useState<Step>('list');
+  const [savedMeals, setSavedMeals] = useState(false);
   const [meal, setMeal] = useState<MealType>(initialMeal);
   // Cached, so logging from the catalog works offline.
   const catalog = useResource('nutrition-foods', () => api.nutrition.foods());
@@ -262,6 +270,10 @@ export function FoodPicker({
         <View style={{ flex: 1 }}>
           <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, gap: 10 }}>
             {mealSwitch}
+            <Row style={{ gap: 8, flexWrap: 'wrap' }}>
+              <Button small variant="ghost" icon={BookmarkPlus} label="Saved meals" onPress={() => setSavedMeals(true)} />
+              <Button small variant="ghost" icon={Copy} label="Copy yesterday" onPress={onCopyYesterday} loading={copying} />
+            </Row>
             <Field placeholder="Search foods" value={search} onChangeText={setSearch} autoCorrect={false} />
           </View>
           <View>
@@ -327,6 +339,9 @@ export function FoodPicker({
           )}
         </View>
       )}
+      {savedMeals ? (
+        <SavedMeals dateKey={dateKey} initialMeal={meal} onClose={() => setSavedMeals(false)} onLogged={onMealsLogged} />
+      ) : null}
     </Sheet>
   );
 }

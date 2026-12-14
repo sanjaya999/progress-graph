@@ -144,15 +144,15 @@ function axisLabel(periodKey: string, label: string): string {
  * controls and streak arrive as elements built by the parent, so a scrub
  * re-renders this component without touching them.
  */
-function MomentumScrubber({
+export function MomentumScrubber({
   metric,
   data,
   placeholder,
   range,
   resetKey,
-  ghostOn,
-  ghostHint,
-  failed,
+  ghostOn = false,
+  ghostHint = null,
+  failed = false,
   streak,
   controls,
 }: {
@@ -163,13 +163,13 @@ function MomentumScrubber({
   range: AnalyticsRange;
   /** Selection clears when this changes. */
   resetKey: string;
-  ghostOn: boolean;
+  ghostOn?: boolean;
   /** Why the ghost is missing, or null when it isn't. */
-  ghostHint: string | null;
+  ghostHint?: string | null;
   /** The first load failed; the error banner in `controls` says so. */
-  failed: boolean;
-  streak: ReactNode;
-  controls: ReactNode;
+  failed?: boolean;
+  streak?: ReactNode;
+  controls?: ReactNode;
 }) {
   const { colors } = useTheme();
   const [selection, setSelection] = useState<{ key: string; index: number | null }>({ key: resetKey, index: null });
@@ -367,7 +367,7 @@ export const ProgressChart = memo(function ProgressChart({
       ? null
       : ghost.reason === 'all_range'
         ? 'Ghost needs 7D, 30D or 90D'
-        : `Your ghost appears once you have ${rangeLabel} of history`;
+        : `Ghost needs ${rangeLabel} of history`;
 
   return (
     <View>

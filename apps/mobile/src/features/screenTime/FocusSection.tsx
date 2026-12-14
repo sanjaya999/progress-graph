@@ -11,7 +11,7 @@ import { ScreenTime } from '../../../modules/screen-time';
 import type { NativeAppInfo } from '../../../modules/screen-time';
 import { FocusShield } from '../../../modules/screen-time/focus';
 import { TimeWheelPicker } from '../../components/TimeWheelPicker';
-import { Button, Divider, ListRow, Loading, Row, Section, Segmented, Sheet, T, Toggle } from '../../components/ui';
+import { Button, Divider, ListRow, Loading, Row, Segmented, Sheet, T, Toggle } from '../../components/ui';
 import {
   FOCUS_PRESETS_MS,
   countdown,
@@ -57,11 +57,23 @@ function useNow(active = true): number {
 
 export function FocusSection() {
   const { view, reload } = useFocus();
+  const [open, setOpen] = useState(false);
   if (!FocusShield.available || !view) return null;
-  return <FocusBody view={view} reload={reload} />;
+  const session = view.state.session;
+  return (
+    <>
+      {session ? <Running session={session} onEnd={reload} /> : null}
+      <ListRow
+        title="Focus"
+        detail={!view.state.overlay || !view.usageAccess ? 'Permissions needed' : undefined}
+        onPress={() => setOpen(true)}
+      />
+      {open ? <FocusSetup view={view} reload={reload} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
 }
 
-function FocusBody({ view, reload }: { view: FocusView; reload: () => void }) {
+function FocusSetup({ view, reload, onClose }: { view: FocusView; reload: () => void; onClose: () => void }) {
   const { state } = view;
   const catalog = useCatalog();
   const [sheet, setSheet] = useState<'apps' | 'bedtime' | null>(null);
@@ -73,6 +85,7 @@ function FocusBody({ view, reload }: { view: FocusView; reload: () => void }) {
     haptics.success();
     if (!view.notifications) void requestNotificationPermission();
     reload();
+    onClose();
   };
 
   const bedtime: Bedtime = state.bedtime;
@@ -82,10 +95,11 @@ function FocusBody({ view, reload }: { view: FocusView; reload: () => void }) {
   };
 
   return (
-    <>
-      <Section title="Focus" action={<Totals view={view} />}>
+    <Sheet visible title="Focus" onClose={onClose}>
+      <Totals view={view} />
+      <View style={{ marginHorizontal: -GUTTER }}>
         {state.session ? (
-          <Running session={state.session} onEnd={reload} />
+          <T variant="label" style={{ paddingHorizontal: GUTTER }}>Ends {formatClock(state.session.end)}</T>
         ) : (
           <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.sm }}>
             {FOCUS_PRESETS_MS.map((ms) => (
@@ -120,9 +134,8 @@ function FocusBody({ view, reload }: { view: FocusView; reload: () => void }) {
           onClose={() => setSheet(null)}
         />
         <BedtimeSheet visible={sheet === 'bedtime'} bedtime={bedtime} onChange={saveBedtime} onClose={() => setSheet(null)} />
-      </Section>
-      <Divider />
-    </>
+      </View>
+    </Sheet>
   );
 }
 
@@ -154,8 +167,9 @@ function Running({ session, onEnd }: { session: { start: number; end: number }; 
     if (now >= session.end) onEnd();
   }, [now, session.end, onEnd]);
   return (
-    <View style={{ paddingHorizontal: GUTTER, gap: SPACE.xs }}>
-      <T variant="hero" accessibilityLabel={`${formatDuration(session.end - now)} of focus left`}>
+    <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.md, gap: SPACE.xs }}>
+      <T variant="label">Focus remaining</T>
+      <T variant="title" accessibilityLabel={`${formatDuration(session.end - now)} of focus left`}>
         {countdown(session.end, now)}
       </T>
       <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>

@@ -4,7 +4,7 @@ import { Row, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
 import { CONTROL, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 
-/** "🔥 4d · Best 12d". Null while loading, so the line keeps its height. */
+/** "Streak 4d · Best 12d". Null while loading, so the line keeps its height. */
 export function StreakCounter({ streak }: { streak: { current: number; best: number } | null }) {
   const { colors } = useTheme();
   return (
@@ -26,7 +26,7 @@ export function StreakCounter({ streak }: { streak: { current: number; best: num
         }}
       >
         <T variant="strong" style={{ fontWeight: '700' }}>
-          {streak ? `🔥 ${streak.current}d` : '🔥 —'}
+          {streak ? `Streak ${streak.current}d` : 'Streak —'}
         </T>
         <View style={{ width: HAIRLINE, height: 14, backgroundColor: colors.hairline }} />
         <T variant="label">{streak ? `Best ${streak.best}d` : 'Best —'}</T>

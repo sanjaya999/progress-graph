@@ -1,4 +1,4 @@
-/** The Documents tab, shown when Documents is on and fits the bar; the same screen as /documents. */
+/** Keep /files available to existing links. */
 import { TabModeContext } from '../../src/lib/useBarTabs';
 import DocumentsScreen from '../documents';
 

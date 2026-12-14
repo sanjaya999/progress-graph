@@ -1,24 +1,13 @@
 import { Redirect, Tabs } from 'expo-router';
-import {
-  ChartNoAxesColumn,
-  Dumbbell,
-  FolderOpen,
-  House,
-  ListChecks,
-  MessageCircle,
-  ShieldCheck,
-  Smartphone,
-  Utensils,
-} from 'lucide-react-native';
+import { ChartNoAxesColumn, House, ListChecks, UserRound } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { inSession, useAuth } from '../../src/lib/auth';
-import type { TabName } from '../../src/lib/navTabs';
+import { BAR_TABS, MODULE_ROUTES } from '../../src/lib/navTabs';
 import { usePreferences } from '../../src/lib/preferences';
-import { useBarTabs } from '../../src/lib/useBarTabs';
 import { useTheme } from '../../src/lib/theme';
 import { RADIUS } from '../../src/lib/tokens';
 
@@ -31,32 +20,21 @@ function tabIcon(Icon: LucideIcon, indicator: ColorValue | null) {
   };
 }
 
-/** Every tab in bar order; `useBarTabs` picks which are shown. */
-const TABS: ReadonlyArray<{ name: TabName; title: string; icon: LucideIcon }> = [
-  { name: 'index', title: 'Overview', icon: House },
-  { name: 'plans', title: 'Plans', icon: ListChecks },
-  { name: 'gym', title: 'Gym', icon: Dumbbell },
-  { name: 'nutrition', title: 'Nutrition', icon: Utensils },
-  { name: 'phone', title: 'Screen time', icon: Smartphone },
-  { name: 'vault', title: 'Vault', icon: ShieldCheck },
-  { name: 'files', title: 'Documents', icon: FolderOpen },
-  { name: 'chat', title: 'Chat', icon: MessageCircle },
-  { name: 'analytics', title: 'Analytics', icon: ChartNoAxesColumn },
-];
+const ICONS = { index: House, plans: ListChecks, analytics: ChartNoAxesColumn, profile: UserRound };
 
 export default function TabsLayout() {
   const { status } = useAuth();
   const { ready } = usePreferences();
-  const shown = useBarTabs();
   const { colors, surfaces, isMaterialYou } = useTheme();
   const insets = useSafeAreaInsets();
   if (!inSession(status)) return <Redirect href="/login" />;
-  // One storage read: avoids showing a tab that is switched off.
+  // Resolve module preferences before handling a deep link.
   if (!ready) return null;
   const indicator = isMaterialYou ? surfaces.indicator : null;
 
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         // Shown tabs mount up front so their cached data and avatar are drawn before the first tap.
@@ -79,22 +57,12 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}
     >
-      {TABS.map((tab) => {
-        const visible = shown.includes(tab.name);
-        return (
-          <Tabs.Screen
-            key={tab.name}
-            name={tab.name}
-            options={{
-              title: tab.title,
-              tabBarIcon: tabIcon(tab.icon, indicator),
-              href: visible ? undefined : null,
-              // Hidden tabs never mount.
-              lazy: !visible,
-            }}
-          />
-        );
-      })}
+      {BAR_TABS.map(({ name, title }) => (
+        <Tabs.Screen key={name} name={name} options={{ title, tabBarIcon: tabIcon(ICONS[name], indicator) }} />
+      ))}
+      {MODULE_ROUTES.map((name) => (
+        <Tabs.Screen key={name} name={name} options={{ href: null, lazy: true }} />
+      ))}
     </Tabs>
   );
 }

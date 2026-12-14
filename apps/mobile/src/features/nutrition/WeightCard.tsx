@@ -3,8 +3,9 @@ import type { WeightUnit } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
+import { DetailRow } from '../../components/DetailRow';
 import { LineChart } from '../../components/charts';
-import { Button, ErrorBanner, Field, Pill, ProgressBar, Row, Section, Sheet, T } from '../../components/ui';
+import { Button, ErrorBanner, Field, Pill, ProgressBar, Row, Sheet, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import type { ServerWeightLog } from '../../lib/api';
 import { formatAmount, longDate, parsePositive, shortDate } from '../../lib/format';
@@ -91,19 +92,20 @@ export function WeightCard({
   };
 
   return (
-    <Section
-      title="Body weight"
-      action={
-        goal === undefined ? null : (
+    <DetailRow
+      title="Weight"
+      detail={entry ? shown(entry.weightKg, unit) : latest ? `${shown(latest.weightKg, unit)} · ${shortDate(latest.dateKey)}` : undefined}
+    >
+      {goal !== undefined ? (
+        <Row style={{ justifyContent: 'flex-end', paddingHorizontal: GUTTER }}>
           <Button
             small
             variant="ghost"
             label={goal ? `Target: ${shown(goal.targetWeightKg, unit)}` : 'Set target'}
             onPress={() => setEditingGoal(true)}
           />
-        )
-      }
-    >
+        </Row>
+      ) : null}
       <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
         <ErrorBanner message={history.error} onRetry={history.reload} />
         <View>
@@ -160,7 +162,7 @@ export function WeightCard({
           onClose={() => setEditingGoal(false)}
         />
       ) : null}
-    </Section>
+    </DetailRow>
   );
 }
 

@@ -1,6 +1,5 @@
 /** Every collection side by side: net momentum around zero and completion share. */
 import type { CollectionSummary } from '@progress-graph/core';
-import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
 import { Divider, ProgressBar, Row, T } from '../../components/ui';
@@ -12,9 +11,11 @@ import { CollectionDot } from '../collections/shared';
 export function CollectionBars({
   collections,
   selected,
+  onOpen,
 }: {
   collections: CollectionSummary[];
   selected?: string;
+  onOpen: (id: string) => void;
 }) {
   const { colors } = useTheme();
   const scale = Math.max(1, ...collections.map((c) => Math.abs(c.netDelta)));
@@ -32,7 +33,7 @@ export function CollectionBars({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${collection.name}, net ${signedDelta(collection.netDelta)}, ${completion}% completion`}
-              onPress={() => router.push(`/collection/${encodeURIComponent(collection.id)}`)}
+              onPress={() => onOpen(collection.id)}
               android_ripple={{ color: colors.hairline }}
               style={{
                 paddingHorizontal: GUTTER,

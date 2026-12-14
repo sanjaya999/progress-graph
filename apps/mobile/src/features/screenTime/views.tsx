@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { DetailRow } from '../../components/DetailRow';
 import { Button, Divider, EmptyState, IconButton, PillRow, ProgressBar, Row, Section, Segmented, T } from '../../components/ui';
 import type { NativeAppInfo } from '../../../modules/screen-time';
 import { ScreenTime } from '../../../modules/screen-time';
@@ -37,6 +38,7 @@ import { averageNight } from '../../lib/sleep';
 import type { Nights } from '../../lib/sleep';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
+import { FocusSection } from './FocusSection';
 import { AppIcon, AppRow, CategoryStrip, DeltaPill, Stats, UsageBars } from './parts';
 import { createLimitGoal, goalTitle } from './limitGoal';
 import { useImpact } from './useImpact';
@@ -46,7 +48,7 @@ import { appLabel } from './useScreenTime';
 type Apps = Record<string, NativeAppInfo>;
 
 const HOUR_TICKS = { 0: hourTick(0), 6: hourTick(6), 12: hourTick(12), 18: hourTick(18) };
-const APPS_SHOWN = 8;
+const APPS_SHOWN = 3;
 const VISITS_SHOWN = 12;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -338,7 +340,7 @@ export function DayView({
 
   const nav = (
     <DayNav
-      label={dayName(day.range, now)}
+      label={`${offset === 0 ? 'Today · ' : ''}${longDate(dateKeyOf(day.range.start))}`}
       back={canGoBack ? () => setOffset(offset + 1) : null}
       forward={offset > 0 ? () => setOffset(offset - 1) : null}
     />
@@ -348,6 +350,7 @@ export function DayView({
       <>
         {nav}
         <EmptyState text="No record for this day" />
+        <FocusSection />
       </>
     );
   }
@@ -355,6 +358,7 @@ export function DayView({
   const night = nights[dateKeyOf(day.range.start)];
   const peak = day.hours.indexOf(Math.max(...day.hours));
   const live = offset === 0;
+  const usedMs = limitUsedMs(day, scope, distracting(apps));
   const visits = [...day.visits].reverse();
   return (
     <>
@@ -370,20 +374,14 @@ export function DayView({
           />
         ) : null}
       </View>
-      <View style={{ paddingTop: SPACE.xl }}>
-        <Stats
-          items={[
-            { label: 'Unlocks', value: String(day.unlocks) },
-            { label: 'First pickup', value: day.firstPickup ? formatClock(day.firstPickup) : '—' },
-            { label: 'Longest visit', value: day.longest ? formatDuration(day.longest.end - day.longest.start) : '—' },
-          ]}
-        />
-      </View>
-
-      <Section title="Daily limit">
+      <FocusSection />
+      <DetailRow
+        title="Daily limit"
+        detail={limitMs ? `${formatDuration(usedMs)} / ${formatDuration(limitMs)} · ${scope === 'all' ? 'All apps' : 'Distracting apps'}` : 'Off'}
+      >
         {limitMs ? (
           <View style={{ paddingBottom: SPACE.sm }}>
-            <LimitMeter usedMs={limitUsedMs(day, scope, distracting(apps))} limitMs={limitMs} live={live} scope={scope} />
+            <LimitMeter usedMs={usedMs} limitMs={limitMs} live={live} scope={scope} />
           </View>
         ) : (
           <T variant="label" style={{ paddingHorizontal: GUTTER }}>
@@ -399,7 +397,7 @@ export function DayView({
             <LimitGoalRow limitMs={limitMs} scope={scope} />
           </>
         ) : null}
-      </Section>
+      </DetailRow>
 
       <Divider />
       <Section title="By hour">
@@ -411,8 +409,25 @@ export function DayView({
         />
       </Section>
 
+      {day.apps.length ? (
+        <Section title="Top apps">
+          <AppList key={day.range.start} stats={day.apps} apps={apps} onOpen={onOpenApp} />
+        </Section>
+      ) : null}
       <Divider />
-      <Section title="Night" action={<T variant="caption">Phone estimate</T>}>
+      <DetailRow title="Habits" detail={`${day.unlocks} unlocks`}>
+        <View style={{ paddingBottom: SPACE.lg }}>
+          <Stats
+            items={[
+              { label: 'Unlocks', value: String(day.unlocks) },
+              { label: 'First pickup', value: day.firstPickup ? formatClock(day.firstPickup) : '—' },
+              { label: 'Longest visit', value: day.longest ? formatDuration(day.longest.end - day.longest.start) : '—' },
+            ]}
+          />
+        </View>
+        <HabitsBlock usage={usage} day={day} apps={apps} />
+      </DetailRow>
+      <DetailRow title="Night" detail={night ? `${formatDuration(night.totalMs)} · Phone estimate` : 'No estimate'}>
         {night ? (
           <View style={{ gap: SPACE.sm }}>
             <Stats items={[
@@ -428,30 +443,19 @@ export function DayView({
         ) : (
           <T variant="label" style={{ paddingHorizontal: GUTTER }}>No estimate</T>
         )}
-      </Section>
-
-      <Divider />
-      <Section title="Habits">
-        <HabitsBlock usage={usage} day={day} apps={apps} />
-      </Section>
+      </DetailRow>
 
       {day.apps.length ? (
         <>
-          <Divider />
-          <Section title="Where it went">
+          <DetailRow title="Where it went">
             <CategoryStrip categories={categoryTotals(day.apps, (app) => apps[app]?.category)} />
-          </Section>
-          <Divider />
-          <Section title="Apps" action={<T variant="label">{day.apps.length} used</T>}>
-            <AppList stats={day.apps} apps={apps} onOpen={onOpenApp} />
-          </Section>
-          <Divider />
-          <Section title="Timeline" action={<T variant="label">{day.visits.length} visits</T>}>
+          </DetailRow>
+          <DetailRow title="Timeline" detail={`${day.visits.length} visits`} full>
             {(allVisits ? visits : visits.slice(0, VISITS_SHOWN)).map((visit) => (
               <VisitRow key={`${visit.app}-${visit.start}`} visit={visit} apps={apps} onPress={() => onOpenApp(visit.app)} />
             ))}
             {allVisits ? null : <ShowMore shown={VISITS_SHOWN} total={visits.length} onPress={() => setAllVisits(true)} />}
-          </Section>
+          </DetailRow>
         </>
       ) : null}
     </>
@@ -545,11 +549,10 @@ export function WeekView({
         <T variant="label">{label}</T>
       </View>
       <View style={{ paddingHorizontal: GUTTER, gap: SPACE.xs }}>
-        <T variant="hero">{formatDuration(week.averageMs)}</T>
-        <T variant="label">
-          Daily average · {formatDuration(week.totalMs)} total
-        </T>
+        <T variant="hero">{formatDuration(week.totalMs)}</T>
+        <T variant="label">{formatDuration(week.averageMs)} daily average</T>
       </View>
+      <FocusSection />
       <View style={{ paddingTop: SPACE.xl }}>
         <UsageBars
           values={week.days.map((day) => toMinutes(measured(day)))}
@@ -570,27 +573,38 @@ export function WeekView({
           }}
         />
       </View>
-      <View style={{ paddingTop: SPACE.xl }}>
-        <Stats
-          items={[
-            { label: 'Unlocks', value: String(week.unlocks) },
-            { label: 'Busiest day', value: week.busiest ? weekday(week.busiest.range.start) : '—' },
-            { label: 'Calmest day', value: week.calmest ? weekday(week.calmest.range.start) : '—' },
-          ]}
-        />
-      </View>
-      <View style={{ paddingTop: SPACE.xl }}>
-        <Stats
-          items={[
-            { label: 'Clean mornings', value: `${clean}/${mornings.length}` },
-            { label: 'Quick checks', value: String(week.days.reduce((total, day) => total + habits(usage, day, distracting(apps)).quickChecks, 0)) },
-            { label: 'Late night', value: formatDuration(week.days.reduce((total, day) => total + day.hours.slice(0, 5).reduce((a, b) => a + b, 0) + day.hours[23], 0)) },
-          ]}
-        />
-      </View>
-
+      {week.apps.length ? (
+        <Section title="Top apps">
+          <AppList
+            stats={week.apps}
+            apps={apps}
+            onOpen={onOpenApp}
+            detail={(ms) => `${formatDuration(ms / Math.max(1, known))} a day`}
+          />
+        </Section>
+      ) : null}
       <Divider />
-      <Section title="Sleep" action={<T variant="caption">Phone estimate</T>}>
+      <DetailRow title="Habits" detail={`${week.unlocks} unlocks`}>
+        <View>
+          <Stats
+            items={[
+              { label: 'Unlocks', value: String(week.unlocks) },
+              { label: 'Busiest day', value: week.busiest ? weekday(week.busiest.range.start) : '—' },
+              { label: 'Calmest day', value: week.calmest ? weekday(week.calmest.range.start) : '—' },
+            ]}
+          />
+        </View>
+        <View style={{ paddingTop: SPACE.xl }}>
+          <Stats
+            items={[
+              { label: 'Clean mornings', value: `${clean}/${mornings.length}` },
+              { label: 'Quick checks', value: String(week.days.reduce((total, day) => total + habits(usage, day, distracting(apps)).quickChecks, 0)) },
+              { label: 'Late night', value: formatDuration(week.days.reduce((total, day) => total + day.hours.slice(0, 5).reduce((a, b) => a + b, 0) + day.hours[23], 0)) },
+            ]}
+          />
+        </View>
+      </DetailRow>
+      <DetailRow title="Sleep" detail="Phone estimate">
         <View style={{ gap: SPACE.md }}>
           <Stats items={[
             { label: 'Avg sleep', value: mean ? formatDuration(mean.totalMs) : '—' },
@@ -605,46 +619,29 @@ export function WeekView({
             describe={(i) => `${ticks[i]} · ${sleep[i] ? formatDuration(sleep[i].totalMs) : 'No estimate'}`}
           />
         </View>
-      </Section>
+      </DetailRow>
 
       {comparisons ? (
         <>
-          <Divider />
-          <Section title="Goals vs sleep">
+          <DetailRow title="Goals vs sleep">
             <ImpactBlock found={comparisons.sleep} sleep />
-          </Section>
-          <Divider />
-          <Section title="Goals vs phone time">
+          </DetailRow>
+          <DetailRow title="Goals vs phone time">
             <ImpactBlock found={comparisons.phone} />
-          </Section>
+          </DetailRow>
         </>
       ) : null}
 
       {summary ? (
-        <>
-          <Divider />
-          <Section title="Limit">
-            <Stats items={summary} />
-          </Section>
-        </>
+        <DetailRow title="Limit">
+          <Stats items={summary} />
+        </DetailRow>
       ) : null}
 
       {week.apps.length ? (
-        <>
-          <Divider />
-          <Section title="Where it went">
-            <CategoryStrip categories={categoryTotals(week.apps, (app) => apps[app]?.category)} />
-          </Section>
-          <Divider />
-          <Section title="Top apps">
-            <AppList
-              stats={week.apps}
-              apps={apps}
-              onOpen={onOpenApp}
-              detail={(ms) => `${formatDuration(ms / Math.max(1, known))} a day`}
-            />
-          </Section>
-        </>
+        <DetailRow title="Where it went">
+          <CategoryStrip categories={categoryTotals(week.apps, (app) => apps[app]?.category)} />
+        </DetailRow>
       ) : null}
     </>
   );
