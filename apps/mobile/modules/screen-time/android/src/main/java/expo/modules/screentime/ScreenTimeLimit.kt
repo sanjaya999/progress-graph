@@ -32,7 +32,8 @@ object ScreenTimeLimit {
   private const val KEY_STAGE = "notifiedStage"
   private const val WORK = "screen-time-limit"
   private const val CHANNEL = "screen-time-limit"
-  private const val NOTIFICATION_ID = 7301
+  // 7301 is the workout notification, 7311 Focus Shield.
+  private const val NOTIFICATION_ID = 7321
   private const val WARN_MS = 15 * 60_000L
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
