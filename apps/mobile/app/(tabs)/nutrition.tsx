@@ -30,6 +30,7 @@ import {
   T,
 } from '../../src/components/ui';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
+import { MaintenanceCard } from '../../src/features/nutrition/MaintenanceCard';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
@@ -41,11 +42,14 @@ import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
+import { STORAGE_KEYS } from '../../src/lib/storage';
 import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
+import { useAccountValue } from '../../src/lib/useAccountValue';
 import { generateUuid } from '../../src/lib/uuid';
 import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
+import { parseWeightGoal } from '../../src/lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
 
 type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | { kind: 'water' } | null;
@@ -66,6 +70,8 @@ function Nutrition() {
   const chooseDate = (next: string) => setChosen(next >= today ? null : next);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [copying, setCopying] = useState(false);
+  const [maintenanceTick, setMaintenanceTick] = useState(0);
+  const [weightGoal, setWeightGoal] = useAccountValue(STORAGE_KEYS.weightGoal, parseWeightGoal);
 
   // Another date keeps this one's layout up, dimmed and inert, until its data arrives.
   const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey), { keepPrevious: true });
@@ -78,7 +84,13 @@ function Nutrition() {
 
   const changed = () => {
     day.reload();
+    setMaintenanceTick((n) => n + 1);
     scheduleWidgetRefresh();
+  };
+
+  const refresh = async () => {
+    setMaintenanceTick((n) => n + 1);
+    await day.refresh();
   };
 
   const withoutWater = (id: string) => (current: NutritionDay) =>
@@ -157,7 +169,7 @@ function Nutrition() {
 
   return (
     <>
-      <Screen title="Nutrition" refreshing={day.refreshing} onRefresh={day.refresh}>
+      <Screen title="Nutrition" refreshing={day.refreshing} onRefresh={refresh}>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 8 }}>
           <IconButton icon={ChevronLeft} label="Previous day" size={38} onPress={() => shiftDate(-1)} />
           <Row style={{ gap: 8 }}>
@@ -251,6 +263,14 @@ function Nutrition() {
               />
             </Row>
 
+            <MaintenanceCard
+              today={today}
+              target={day.placeholder ? undefined : data.target}
+              goal={weightGoal ?? null}
+              refreshSignal={maintenanceTick}
+              onTargetSaved={changed}
+            />
+
             {MEAL_TYPES.map((group) => {
               const logs = data.logs.filter((log) => log.mealType === group.value);
               const total = logs.reduce((sum, log) => sum + log.calories, 0);
@@ -335,6 +355,8 @@ function Nutrition() {
           dateKey={dateKey}
           // Unknown until this date loads, so the previous date's weigh-in is never edited or removed.
           entry={day.placeholder ? undefined : data?.weightLog}
+          goal={weightGoal}
+          onSaveGoal={setWeightGoal}
           onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
           onChanged={changed}
         />

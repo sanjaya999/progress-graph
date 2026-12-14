@@ -129,9 +129,15 @@ describe('weekly pace', () => {
 });
 
 describe('stored goal', () => {
-  test('round-trips through JSON', () => {
+  test('round-trips through JSON, with or without an optional pace', () => {
     const goal = { startWeightKg: 90, targetWeightKg: 80 };
     assert.deepEqual(parseWeightGoal(JSON.parse(JSON.stringify(goal))), goal);
+
+    const withPace = { startWeightKg: 90, targetWeightKg: 80, weeklyPaceKg: 0.5 };
+    assert.deepEqual(parseWeightGoal(JSON.parse(JSON.stringify(withPace))), withPace);
+
+    // Out-of-range pace is dropped while keeping the valid weights.
+    assert.deepEqual(parseWeightGoal({ startWeightKg: 90, targetWeightKg: 80, weeklyPaceKg: 5 }), goal);
   });
 
   test('rejects missing, non-numeric and implausible weights', () => {
