@@ -1,4 +1,4 @@
-import { dateKeyOf, dayRanges, EVENT } from './screenTime.ts';
+import { dateKeyOf, EVENT } from './screenTime.ts';
 import type { RawUsageEvents } from './screenTime.ts';
 
 export interface Night {
@@ -9,12 +9,19 @@ export interface Night {
   lastApp: string | null;
 }
 
-/** Local wake date. A bedtime after midnight follows one before midnight. */
+/** Finished nights keyed by local wake date. */
 export type Nights = Record<string, Night>;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+interface PhoneDown {
+  time: number;
+  app: string | null;
+  checks: number;
+}
+
+/** A bedtime after midnight follows one before midnight. */
 export function bedtimeMinutes(time: number): number {
   const date = new Date(time);
   const hour = date.getHours();
@@ -28,12 +35,12 @@ export function bedtimeMinutes(time: number): number {
  */
 export function estimateNights(raw: RawUsageEvents, now: number, hidden: ReadonlySet<string>): Nights {
   const nights: Nights = {};
-  let down: { time: number; app: string | null; checks: number } | null = null;
+  let down: PhoneDown | null = null;
   let pickup: number | null = null;
   let app: string | null = null;
   let poweredOff = false;
 
-  function finish(start: NonNullable<typeof down>, wake: number) {
+  function finish(start: PhoneDown, wake: number) {
     const totalMs = wake - start.time;
     if (totalMs < 2 * HOUR || totalMs > 16 * HOUR) return;
     const date = new Date(wake);
@@ -82,7 +89,9 @@ export function estimateNights(raw: RawUsageEvents, now: number, hidden: Readonl
 }
 
 export function rememberNights(kept: Nights, fresh: Nights, now: number): Nights {
-  const first = dateKeyOf(dayRanges(new Date(now), 180)[0].start);
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - 179);
+  const first = dateKeyOf(cutoff.getTime());
   const last = dateKeyOf(now);
   const result: Nights = {};
   for (const source of [kept, fresh]) {
