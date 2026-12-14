@@ -7,8 +7,9 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Linking, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { Button, Segmented, T } from '../../components/ui';
 import { toast } from '../../lib/haptics';
 import { RADIUS, SPACE } from '../../lib/tokens';
@@ -145,7 +146,7 @@ export function VaultCamera({ onClose, onAdded }: { onClose: () => void; onAdded
           })}
         >
           {busy ? (
-            <ActivityIndicator color={WHITE} />
+            <LoadingIndicator size={44} color={WHITE} />
           ) : (
             <View
               style={{
