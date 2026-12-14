@@ -10,7 +10,8 @@ import { RADIUS, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { MAX_PHOTOS, TEMPLATES, cleanFields } from '../../lib/vault';
 import type { VaultData, VaultItem, VaultKind } from '../../lib/vault';
-import { addPhoto, deletePhotos, save } from './store';
+import { addLibraryPhoto, deletePhotos, save } from './store';
+import { VaultCamera } from './VaultCamera';
 import { VaultPhoto } from './VaultPhoto';
 
 interface Draft {
@@ -56,15 +57,19 @@ export function VaultEditor({
   const update = (index: number, patch: Partial<Draft>) =>
     setFields((list) => list.map((field, i) => (i === index ? { ...field, ...patch } : field)));
 
-  const pick = async (source: 'camera' | 'library') => {
+  const [camera, setCamera] = useState(false);
+
+  const addPhotoId = (id: string) => {
+    setPhotos((list) => [...list, id]);
+    setAdded((list) => [...list, id]);
+  };
+
+  const pickFromGallery = async () => {
     try {
-      const id = await addPhoto(source);
-      if (id) {
-        setPhotos((list) => [...list, id]);
-        setAdded((list) => [...list, id]);
-      }
-    } catch (error) {
-      toast(error instanceof Error && error.message.includes('Camera') ? error.message : 'Couldn’t add this photo.', { alert: true });
+      const id = await addLibraryPhoto();
+      if (id) addPhotoId(id);
+    } catch {
+      toast('Couldn’t add this photo.', { alert: true });
     }
   };
 
@@ -206,8 +211,8 @@ export function VaultEditor({
         </Row>
         {photos.length < MAX_PHOTOS ? (
           <Row style={{ gap: SPACE.sm }}>
-            <Button variant="secondary" small icon={Camera} label="Camera" onPress={() => pick('camera')} />
-            <Button variant="secondary" small icon={ImageIcon} label="Gallery" onPress={() => pick('library')} />
+            <Button variant="secondary" small icon={Camera} label="Camera" onPress={() => setCamera(true)} />
+            <Button variant="secondary" small icon={ImageIcon} label="Gallery" onPress={pickFromGallery} />
           </Row>
         ) : (
           <T variant="caption" color={colors.ink2}>
@@ -215,6 +220,7 @@ export function VaultEditor({
           </T>
         )}
       </View>
+      {camera ? <VaultCamera onClose={() => setCamera(false)} onAdded={addPhotoId} /> : null}
     </Sheet>
   );
 }

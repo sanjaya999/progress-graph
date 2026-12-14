@@ -211,6 +211,9 @@ importers:
       expo-asset:
         specifier: ~11.0.5
         version: 11.0.5(e117a0f93c0c9f0804f55c258a8daae9)
+      expo-camera:
+        specifier: ~16.0.18
+        version: 16.0.18(9c0a39178cfa1fe844ed8f780a83fab4)
       expo-clipboard:
         specifier: ~7.0.1
         version: 7.0.1(9c0a39178cfa1fe844ed8f780a83fab4)
@@ -2656,6 +2659,17 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
+
+  expo-camera@16.0.18:
+    resolution: {integrity: sha512-NP5u2yyc+wZc9GdUXH+jcEytyXZwBnHxItMwXoZQQxi4wgltwvs4XfSWjBtRZe1LngnhpBfPyPJV0aShjWlLDg==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+      react-native-web: '*'
+    peerDependenciesMeta:
+      react-native-web:
+        optional: true
 
   expo-clipboard@7.0.1:
     resolution: {integrity: sha512-rqYk0+WoqitPcPKxmMxSpLonX1E5Ije3LBYfnYMbH3xU5Gr8EAH9QnOWOi4BgahUPvcot6nbFEnx+DqARrmxKQ==}
@@ -7894,6 +7908,13 @@ snapshots:
       react-native: 0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
+
+  expo-camera@16.0.18(9c0a39178cfa1fe844ed8f780a83fab4):
+    dependencies:
+      expo: 52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1)
+      invariant: 2.2.4
+      react: 18.3.1
+      react-native: 0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)
 
   expo-clipboard@7.0.1(9c0a39178cfa1fe844ed8f780a83fab4):
     dependencies:

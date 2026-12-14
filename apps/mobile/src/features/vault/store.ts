@@ -3,7 +3,7 @@
  * documentDirectory/vault, opened with a key kept in SecureStore (Android Keystore,
  * iOS Keychain, this device only). Nothing is sent anywhere. Unlocking asks for the
  * phone's fingerprint, face or screen lock; the vault locks again a minute after the
- * app leaves the screen, so the share sheet and camera do not lock it.
+ * app leaves the screen, except while the gallery or the share sheet is open.
  */
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system';
@@ -15,8 +15,8 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import { generateUuid } from '../../lib/uuid';
-import { EMPTY_VAULT, parseVault } from '../../lib/vault';
-import type { VaultData } from '../../lib/vault';
+import { EMPTY_VAULT, cropRect, parseVault } from '../../lib/vault';
+import type { Rect, VaultData } from '../../lib/vault';
 import { KEY_BYTES, NONCE_BYTES, fromBase64, open, seal, toBase64, utf8Decode, utf8Encode } from '../../lib/vaultCrypto';
 
 const KEY_NAME = 'pg.vaultKey';
@@ -45,14 +45,26 @@ function set(next: VaultState) {
 }
 
 let leftAt: number | null = null;
+/** Pickers and the share sheet in use: leaving the app for them does not lock the vault. */
+let holds = 0;
 AppState.addEventListener('change', (next) => {
   if (next === 'active') {
-    if (leftAt !== null && Date.now() - leftAt > RELOCK_MS) lock();
+    if (leftAt !== null && holds === 0 && Date.now() - leftAt > RELOCK_MS) lock();
     leftAt = null;
   } else if (leftAt === null) leftAt = Date.now();
 });
 
 export const getVault = () => state;
+
+/** Runs `task`, which leaves the app for the system UI, without the vault locking meanwhile. */
+export async function holding<T>(task: () => Promise<T>): Promise<T> {
+  holds++;
+  try {
+    return await task();
+  } finally {
+    holds--;
+  }
+}
 
 export function useVault(): VaultState {
   return useSyncExternalStore(
@@ -144,29 +156,31 @@ export async function deletePhotos(ids: string[]) {
 }
 
 /**
- * Takes or picks one photo, shrinks it to 1600 px on the long side, seals it and
- * deletes the plain copies the picker and manipulator left in the cache. Null when cancelled.
+ * Shrinks a photo to 1600 px on the long side, optionally cropped to `crop` (fractions of a
+ * portrait photo), seals it and deletes the plain copies left in the cache. Returns its id.
  */
-export async function addPhoto(source: 'camera' | 'library'): Promise<string | null> {
-  if (source === 'camera') {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) throw new Error('Camera access is off. Allow it in your phone’s settings.');
-  }
-  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 };
-  const result =
-    source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
-  if (result.canceled || !result.assets[0]) return null;
-  const picked = result.assets[0].uri;
-  const original = await ImageManipulator.manipulate(picked).renderAsync();
+async function sealPhoto(source: string, crop: Rect | null): Promise<string> {
+  const original = await ImageManipulator.manipulate(source).renderAsync();
   let saved: { uri: string; base64?: string } | null = null;
   try {
-    const { width, height } = original;
-    const context = ImageManipulator.manipulate(original);
-    const sized = await (
-      Math.max(width, height) > PHOTO_SIDE
-        ? context.resize(width >= height ? { width: PHOTO_SIDE } : { height: PHOTO_SIDE })
-        : context
-    ).renderAsync();
+    let { width, height } = original;
+    let context = ImageManipulator.manipulate(original);
+    // The guide assumes a portrait photo; a sideways one keeps the whole frame.
+    if (crop && height > width) {
+      const area = cropRect(crop);
+      context = context.crop({
+        originX: Math.round(area.x * width),
+        originY: Math.round(area.y * height),
+        width: Math.round(area.w * width),
+        height: Math.round(area.h * height),
+      });
+      width = Math.round(area.w * width);
+      height = Math.round(area.h * height);
+    }
+    if (Math.max(width, height) > PHOTO_SIDE) {
+      context = context.resize(width >= height ? { width: PHOTO_SIDE } : { height: PHOTO_SIDE });
+    }
+    const sized = await context.renderAsync();
     saved = await sized.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
     sized.release();
     const id = generateUuid();
@@ -175,8 +189,18 @@ export async function addPhoto(source: 'camera' | 'library'): Promise<string | n
     return id;
   } finally {
     original.release();
-    for (const uri of [picked, saved?.uri]) {
+    for (const uri of [source, saved?.uri]) {
       if (uri?.startsWith(FileSystem.cacheDirectory ?? '\0')) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
     }
   }
+}
+
+/** A photo from the vault's own camera, cropped to the guide it was taken with. */
+export const addCapturedPhoto = (uri: string, frame: Rect | null) => sealPhoto(uri, frame);
+
+/** Picks one photo from the gallery. Null when cancelled. */
+export async function addLibraryPhoto(): Promise<string | null> {
+  const result = await holding(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 }));
+  if (result.canceled || !result.assets[0]) return null;
+  return sealPhoto(result.assets[0].uri, null);
 }

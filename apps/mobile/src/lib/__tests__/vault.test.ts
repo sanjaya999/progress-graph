@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  cameraSize,
   cleanFields,
+  cropRect,
   copyText,
   dueSoon,
   expiryText,
+  frameRect,
   groups,
   parseDate,
   parseVault,
@@ -152,4 +155,21 @@ test('base64 round-trips every length and matches Node', () => {
 test('UTF-8 matches Node for every width', () => {
   const text = 'a é ह 😀';
   assert.deepEqual(utf8Encode(text), new Uint8Array(Buffer.from(text, 'utf8')));
+});
+
+test('camera guides sit centred inside the view, and the crop adds a margin within bounds', () => {
+  const card = frameRect('card')!;
+  assert.ok(Math.abs(card.x + card.w / 2 - 0.5) < 1e-9 && Math.abs(card.y + card.h / 2 - 0.5) < 1e-9);
+  assert.ok(Math.abs((card.w * 3) / (card.h * 4) - 1.586) < 1e-9);
+  const page = frameRect('page')!;
+  assert.ok(page.h < 1 && page.y > 0);
+  assert.equal(frameRect('full'), null);
+  const crop = cropRect({ x: 0.01, y: 0.2, w: 0.98, h: 0.3 });
+  assert.deepEqual([crop.x, +crop.y.toFixed(2), crop.w, +crop.h.toFixed(2)], [0, 0.17, 1, 0.36]);
+});
+
+test('the capture size is 4:3 and near 3000 px, not the full sensor', () => {
+  assert.equal(cameraSize(['8160x6120', '4000x3000', '3264x2448', '1920x1080', '1280x960']), '3264x2448');
+  assert.equal(cameraSize(['1920x1080', '640x480']), undefined);
+  assert.equal(cameraSize(['Photo', 'High']), undefined);
 });

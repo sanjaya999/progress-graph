@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { haptics, toast } from '../../lib/haptics';
 import { pdfHtml, pdfName, watermarkText } from '../../lib/vault';
 import type { VaultItem } from '../../lib/vault';
-import { photo } from './store';
+import { holding, photo } from './store';
 
 /** Copied values leave the clipboard after this long, if nothing else was copied since. */
 const CLEAR_MS = 60_000;
@@ -46,5 +46,5 @@ export async function sharePdf(items: VaultItem[], title: string, watermark: str
   await FileSystem.makeDirectoryAsync(SHARE_DIR, { intermediates: true });
   const target = SHARE_DIR + pdfName(title);
   await FileSystem.moveAsync({ from: uri, to: target });
-  await Sharing.shareAsync(target, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: title });
+  await holding(() => Sharing.shareAsync(target, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: title }));
 }

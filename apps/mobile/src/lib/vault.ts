@@ -280,3 +280,49 @@ export function parseVault(raw: unknown): VaultData {
     : [];
   return { version: 1, items, watermark: typeof data.watermark === 'string' ? data.watermark : '' };
 }
+
+export type CameraFrame = 'card' | 'page' | 'full';
+
+/** A rectangle as fractions of the camera view or photo, which share one 3:4 portrait shape. */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The camera's 3:4 portrait view, height over width. */
+const VIEW_TALL = 4 / 3;
+
+/** Where the guide sits: an ID card (85.6 × 54 mm) or an A4 page, centred. Null for the whole photo. */
+export function frameRect(frame: CameraFrame): Rect | null {
+  if (frame === 'full') return null;
+  const w = frame === 'card' ? 0.88 : 0.78;
+  const h = (frame === 'card' ? w / 1.586 : w * 1.414) / VIEW_TALL;
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
+/** The guide plus a margin, so a card held a little off still fits; kept inside the photo. */
+export function cropRect(frame: Rect, margin = 0.03): Rect {
+  const x = Math.max(0, frame.x - margin);
+  const y = Math.max(0, frame.y - margin);
+  return { x, y, w: Math.min(1, frame.x + frame.w + margin) - x, h: Math.min(1, frame.y + frame.h + margin) - y };
+}
+
+/**
+ * The 4:3 capture size closest to 3000 px on the long side (about 6 MP): sharp enough
+ * to read an ID, small enough to decode without running out of memory.
+ */
+export function cameraSize(sizes: string[]): string | undefined {
+  let best: { size: string; score: number } | undefined;
+  for (const size of sizes) {
+    const match = /^(\d+)x(\d+)$/.exec(size);
+    if (!match) continue;
+    const long = Math.max(+match[1], +match[2]);
+    const short = Math.min(+match[1], +match[2]);
+    if (Math.abs(long / short - 4 / 3) > 0.01 || long < 1600) continue;
+    const score = Math.abs(long - 3000);
+    if (!best || score < best.score) best = { size, score };
+  }
+  return best?.size;
+}

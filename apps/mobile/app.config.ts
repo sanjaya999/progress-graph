@@ -48,7 +48,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.19',
+    runtimeVersion: '1.1.20',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,
@@ -127,6 +127,14 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
         },
       ],
       ['react-native-android-widget', widgets],
+      [
+        'expo-camera',
+        {
+          cameraPermission: 'Progress Graph uses the camera when you photograph a document for your vault.',
+          microphonePermission: false,
+          recordAudioAndroid: false,
+        },
+      ],
       ['expo-local-authentication', { faceIDPermission: 'Progress Graph uses Face ID to unlock your vault.' }],
       './plugins/withHighRefreshRate',
     ],
