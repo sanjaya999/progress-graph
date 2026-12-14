@@ -1,7 +1,13 @@
 import type { Cadence, CheckIn, RecordedCheckInStatus } from '@progress-graph/core';
 
 // Use core's calendar directly so Node's strip-types tests can also load it.
-import { addDays, formatDateKey, getPeriodKeyForCadence, getPeriodStartDateKey } from '../../../../packages/core/src/periods.ts';
+import {
+  addDays,
+  formatDateKey,
+  getPeriodEndDateKey,
+  getPeriodKeyForCadence,
+  getPeriodStartDateKey,
+} from '../../../../packages/core/src/periods.ts';
 import type { NutritionDay } from './api';
 import { bedtimeMinutes } from './sleep.ts';
 import type { Night } from './sleep.ts';
@@ -36,6 +42,8 @@ export interface DayFacts {
 }
 
 const HOUR = 3_600_000;
+// At close, reaching 75% of a minimum or going up to 25% over calories
+// earns Semi. Screen time, bedtime and presence checks stay binary.
 const PARTIAL = 0.75;
 
 function minimum(value: number, target: number): RecordedCheckInStatus | null {
@@ -50,7 +58,7 @@ function result(source: GoalSource, facts: DayFacts): RecordedCheckInStatus | nu
     case 'workout':
       return workout === undefined ? null : workout ? 'done' : 'not_done';
     case 'weight':
-      return !nutrition ? null : nutrition.weightLog ? 'done' : 'not_done';
+      return nutrition?.weightLog === undefined ? null : nutrition.weightLog ? 'done' : 'not_done';
     case 'waterMl':
     case 'protein':
       return nutrition ? minimum(nutrition.summary[source.kind], source.target ?? nutrition.target[source.kind]) : null;
@@ -115,9 +123,13 @@ export function periodResult(period: AutoPeriod, cadence: Cadence, targetDays: n
   const statuses = period.dates.map((date) => results[date]);
   if (cadence === 'daily') return statuses[0] ?? null;
   const count = statuses.filter((status) => status === 'done').length;
-  if (count >= targetDays) return 'done';
+  // A 31-day target means every day in February too.
+  const target = cadence === 'monthly'
+    ? Math.min(targetDays, Number(getPeriodEndDateKey(period.dates[0], cadence).slice(-2)))
+    : targetDays;
+  if (count >= target) return 'done';
   if (!period.closed || statuses.some((status) => !status)) return null;
-  return minimum(count, targetDays);
+  return minimum(count, target);
 }
 
 export function migrateLimit(
@@ -125,6 +137,7 @@ export function migrateLimit(
   legacy: Pick<GoalLink, 'goalId' | 'linkedAt'>,
   goals: readonly { id: string }[],
 ): GoalLink[] {
+  if (!legacy.goalId || !Number.isFinite(legacy.linkedAt)) return links;
   if (!goals.some((goal) => goal.id === legacy.goalId) || links.some((link) => link.goalId === legacy.goalId)) return links;
   return [...links, { ...legacy, days: 1, source: { kind: 'screen' }, followLimit: true }];
 }
@@ -140,9 +153,12 @@ export function evaluatePeriods(
   const writes: Array<{ periodKey: string; status: RecordedCheckInStatus; autoDate: string }> = [];
   for (const period of periods) {
     for (const date of period.dates) {
-      const found = facts[date]
-        ? dayResult(link.source, facts[date], date < today)
-        : link.results?.[date];
+      const day = facts[date];
+      // A failed fetch must not erase a previously confirmed day. Removing
+      // the last food entry, though, deliberately clears a calorie result.
+      const emptyLog = link.source.kind === 'calories' && day?.nutrition?.logs.length === 0;
+      const current = day && dayResult(link.source, day, date < today);
+      const found = current ?? (emptyLog ? null : link.results?.[date]);
       if (found) results[date] = found;
     }
     const status = periodResult(period, cadence, link.days, results);
@@ -152,4 +168,46 @@ export function evaluatePeriods(
   delete results[today];
   const changed = cadence !== 'daily' && JSON.stringify(link.results ?? {}) !== JSON.stringify(results);
   return { writes, updated: changed ? { ...link, results } : link };
+}
+
+export interface SourceDraft {
+  kind: GoalSource['kind'] | 'manual';
+  amount: string;
+  time: string;
+  days: string;
+}
+
+export function sourceDraft(rule: AutoRule | null): SourceDraft {
+  const source = rule?.source;
+  return {
+    kind: source?.kind ?? 'manual',
+    amount: source?.kind === 'sleep' ? String(source.hours) : source && 'target' in source ? String(source.target ?? '') : '',
+    time: source?.kind === 'bedtime' ? source.time : '23:00',
+    days: String(rule?.days ?? 1),
+  };
+}
+
+/** An empty nutrition amount follows the current target when the day is read. */
+export function parseRule(draft: SourceDraft, cadence: Cadence): AutoRule | string | null {
+  const { kind, amount, time } = draft;
+  if (kind === 'manual') return null;
+  const days = cadence === 'daily' ? 1 : Number(draft.days);
+  const max = cadence === 'weekly' ? 7 : 31;
+  if (!Number.isInteger(days) || days < 1 || days > max) return `Choose 1 to ${max} days`;
+  const value = Number(amount.trim().replace(',', '.'));
+  switch (kind) {
+    case 'sleep':
+      if (!(value > 0 && value <= 16)) return 'Choose up to 16 hours';
+      return { days, source: { kind, hours: value } };
+    case 'bedtime':
+      return { days, source: { kind, time } };
+    case 'calories':
+    case 'protein':
+    case 'waterMl':
+      if (!amount.trim()) return { days, source: { kind } };
+      if (!(value > 0 && value <= 1_000_000)) return 'Enter a positive target';
+      return { days, source: { kind, target: value } };
+    default:
+      return { days, source: { kind } };
+  }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dayResult, evaluatePeriods, migrateLimit, openPeriods, periodResult } from '../autoGoals.ts';
+import { dayResult, evaluatePeriods, migrateLimit, openPeriods, parseRule, periodResult, sourceDraft } from '../autoGoals.ts';
 import type { DayFacts, GoalLink, GoalSource } from '../autoGoals.ts';
 import { createOutbox } from '../outbox.ts';
 import type { OutboxOp } from '../outbox.ts';
@@ -170,4 +170,52 @@ test('queued manual taps and clears win in either order, including after an offl
       assert.deepEqual(sent, [manual]);
     }
   }
+});
+
+test('editor saves defaults, custom targets, 12-hour wheel values and manual unlink', () => {
+  const manual = sourceDraft(null);
+  assert.equal(parseRule(manual, 'weekly'), null);
+  for (const kind of ['waterMl', 'protein', 'calories'] as const) {
+    const draft = { ...manual, kind, days: '5' };
+    assert.deepEqual(parseRule(draft, 'weekly'), { source: { kind }, days: 5 });
+    assert.deepEqual(parseRule({ ...draft, amount: '125' }, 'daily'), { source: { kind, target: 125 }, days: 1 });
+    assert.equal(typeof parseRule({ ...draft, amount: '0' }, 'daily'), 'string');
+  }
+  const rule = { days: 2, source: { kind: 'bedtime', time: '00:03' } } as const;
+  assert.deepEqual(parseRule(sourceDraft(rule), 'weekly'), rule);
+  assert.deepEqual(parseRule({ ...manual, kind: 'sleep', amount: '7,5' }, 'daily'), { source: { kind: 'sleep', hours: 7.5 }, days: 1 });
+  for (const amount of ['', '0', '-1', 'NaN', '17']) {
+    assert.equal(typeof parseRule({ ...manual, kind: 'sleep', amount }, 'daily'), 'string');
+  }
+});
+
+test('only whole day targets fit a week or month', () => {
+  for (const [cadence, max] of [['weekly', 7], ['monthly', 31]] as const) {
+    const draft = sourceDraft({ days: max, source: { kind: 'workout' } });
+    assert.deepEqual(parseRule(draft, cadence), { source: { kind: 'workout' }, days: max });
+    for (const days of ['0', '0.5', '1.5', String(max + 1)]) {
+      assert.equal(typeof parseRule({ ...draft, days }, cadence), 'string');
+    }
+  }
+});
+
+test('a full-month target fits February, even in a leap year', () => {
+  const [month] = openPeriods({ ...link, days: 31 }, 'monthly', '2028-03-01', []);
+  assert.equal(month.dates.length, 29);
+  const results = Object.fromEntries(month.dates.map((date) => [date, 'done' as const]));
+  assert.equal(periodResult(month, 'monthly', 31, results), 'done');
+  assert.equal(periodResult(month, 'monthly', 31, { ...results, '2028-02-29': 'not_done' }), 'semi_done');
+});
+
+test('a failed read preserves a confirmed qualifying day, a new negative reading removes it', () => {
+  const weekly: GoalLink = { ...link, days: 2, results: { '2026-12-08': 'done' } };
+  const today = '2026-12-10';
+  const periods = openPeriods(weekly, 'weekly', today, []);
+  const facts = { '2026-12-08': {}, [today]: { workout: true } };
+  const previous = evaluatePeriods(weekly, 'weekly', periods, today, facts);
+  assert.deepEqual(previous.writes, [{ periodKey: '2026-W50', status: 'done', autoDate: today }]);
+  assert.deepEqual(previous.updated.results, weekly.results);
+  const removed = evaluatePeriods(weekly, 'weekly', periods, today, { ...facts, '2026-12-08': { workout: false } });
+  assert.deepEqual(removed.writes, []);
+  assert.deepEqual(removed.updated.results, { '2026-12-08': 'not_done' });
 });
