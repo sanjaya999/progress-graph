@@ -45,6 +45,7 @@ import type { VaultData, VaultItem, VaultKind } from '../../lib/vault';
 import { clearShared, copy, sharePdf } from './share';
 import { getVault, lock, save, unlock, useVault } from './store';
 import { VaultEditor } from './VaultEditor';
+import { VaultInfoButton } from './VaultInfo';
 import { VaultPhoto } from './VaultPhoto';
 
 export const KIND_ICONS: Record<VaultKind, LucideIcon> = {
@@ -140,6 +141,7 @@ function Locked({ error }: { error?: string }) {
         {error ?? 'Encrypted on this phone'}
       </T>
       <Button label="Unlock" onPress={() => void unlock()} style={{ marginTop: SPACE.md, alignSelf: 'stretch' }} />
+      <VaultInfoButton />
     </View>
   );
 }
@@ -164,9 +166,10 @@ function VaultList({
   if (!data.items.length) {
     return (
       <View style={{ paddingTop: SPACE.md }}>
-        <T variant="label" style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.sm }}>
-          Encrypted on this phone
-        </T>
+        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingBottom: SPACE.sm }}>
+          <T variant="label">Encrypted on this phone</T>
+          <VaultInfoButton />
+        </Row>
         {KINDS.slice(0, 4).map((kind) => (
           <ListRow key={kind} icon={KIND_ICONS[kind]} title={`Add ${TEMPLATES[kind].label.toLowerCase()}`} onPress={() => onAdd(kind)} />
         ))}
@@ -209,6 +212,7 @@ function VaultList({
         </Row>
         <IconButton icon={Plus} label="Add" onPress={() => onAdd()} />
         <IconButton icon={Lock} label="Lock vault" onPress={lock} />
+        <VaultInfoButton />
       </Row>
 
       {due.length ? (
