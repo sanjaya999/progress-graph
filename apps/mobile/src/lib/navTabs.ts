@@ -4,12 +4,13 @@
  * tabs. A module that does not fit keeps its shortcut in the tab header.
  */
 
-export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'phone' | 'files' | 'chat' | 'analytics';
+export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'phone' | 'vault' | 'files' | 'chat' | 'analytics';
 
 export interface Modules {
   gym: boolean;
   nutrition: boolean;
   screenTime: boolean;
+  vault: boolean;
   documents: boolean;
   assistant: boolean;
 }
@@ -21,6 +22,7 @@ const OPTIONAL: ReadonlyArray<[keyof Modules, TabName]> = [
   ['gym', 'gym'],
   ['nutrition', 'nutrition'],
   ['screenTime', 'phone'],
+  ['vault', 'vault'],
   ['documents', 'files'],
   ['assistant', 'chat'],
 ];

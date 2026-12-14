@@ -6,15 +6,20 @@ import { Alert, View } from 'react-native';
 import { Button, Field, PillRow, Row, Segmented, Sheet, T, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
+import { parseRule, sourceDraft } from '../lib/autoGoals';
+import type { AutoRule, SourceDraft } from '../lib/autoGoals';
 import { todayKey } from '../lib/format';
+import { setGoalRule, useGoalLinks } from '../lib/goalLinks';
 import type { GoalPatch } from '../lib/goalList';
 import { haptics, toast } from '../lib/haptics';
 import { syncReminders } from '../lib/notifications';
 import { parseTime } from '../lib/reminderPlan';
 import { useTheme } from '../lib/theme';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
+import { AutoGoalPicker, AutoGoalRow } from './AutoGoalPicker';
 import { collectionColor } from './collections/shared';
 import { ScheduleFields } from './ScheduleFields';
+import { syncAutoGoals } from './syncAutoGoals';
 
 const CADENCES = [
   { value: 'daily', label: 'Daily' },
@@ -50,10 +55,15 @@ export function GoalEditor({
 }) {
   const { colors } = useTheme();
   const reminder = reminders[0];
+  const linked = useGoalLinks().find((link) => link.goalId === goal?.id);
+  const [selection, setSelection] = useState<AutoRule | null>();
+  const [draft, setDraft] = useState<SourceDraft | null>(null);
+  const selectedRule = selection === undefined ? linked ?? null : selection;
   const [title, setTitle] = useState(goal?.title ?? '');
   const [category, setCategory] = useState(goal?.category ?? 'General');
   const [description, setDescription] = useState(goal?.description ?? '');
   const [cadence, setCadence] = useState<Cadence>(goal?.cadence ?? defaultCadence);
+  const rule = selectedRule && cadence === 'daily' ? { ...selectedRule, days: 1 } : selectedRule;
   const [priority, setPriority] = useState<GoalPriority>(goal ? priorityOfWeight(goal.weight) : 'medium');
   const [remind, setRemind] = useState(reminder?.enabled ?? false);
   const [time, setTime] = useState(reminder?.timeOfDay ?? '08:00');
@@ -94,7 +104,9 @@ export function GoalEditor({
 
   const save = () => {
     if (!title.trim()) return Alert.alert('Name your goal', 'A title is required.');
-    if (remind && !parseTime(time)) return Alert.alert('Check the time', 'Use 24-hour HH:MM, for example 08:30.');
+    if (remind && !parseTime(time)) return Alert.alert('Check the reminder time');
+    const parsed = parseRule(sourceDraft(rule), cadence);
+    if (typeof parsed === 'string') return Alert.alert(parsed);
     run(async () => {
       // Sent only when it changes anything, so an older server still accepts the goal.
       const moved = collectionId !== (goal?.collectionId ?? null);
@@ -109,7 +121,13 @@ export function GoalEditor({
         ? await api.goals.update(goal.id, { ...fields, description: description.trim() || null })
         : await api.goals.create({ ...fields, description: description.trim() || undefined });
 
-      // The goal is saved from here on; a reminder failure must not invite a duplicate.
+      // The goal is saved. A local link or reminder failure must not invite a duplicate.
+      try {
+        await setGoalRule(stored.id, parsed, false, goal?.cadence !== cadence);
+        if (parsed) void syncAutoGoals();
+      } catch (error) {
+        Alert.alert('Goal saved, source unchanged', errorMessage(error));
+      }
       try {
         const schedule = { timeOfDay: time, daysOfWeek: days, enabled: true };
         if (remind && reminder) {
@@ -168,11 +186,32 @@ export function GoalEditor({
         onPress: () =>
           void applyNow(goalId, null, 'Goal deleted', async () => {
             await api.goals.remove(goalId);
+            await setGoalRule(goalId, null).catch(() => {});
             await Promise.all(reminders.map((r) => api.reminders.remove(r.id))).catch(() => {});
             await syncReminders().catch(() => {});
           }),
       },
     ]);
+
+  if (draft) {
+    const parsed = parseRule(draft, cadence);
+    const apply = () => {
+      if (typeof parsed === 'string') return Alert.alert(parsed);
+      setSelection(parsed);
+      setDraft(null);
+    };
+    return (
+      <Sheet
+        visible
+        title="Checks itself from"
+        onClose={onClose}
+        onBack={() => setDraft(null)}
+        footer={<Button label="Apply" onPress={apply} />}
+      >
+        <AutoGoalPicker draft={draft} cadence={cadence} onChange={setDraft} />
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet
@@ -219,6 +258,7 @@ export function GoalEditor({
 
       {archived ? null : (
         <>
+          <AutoGoalRow rule={rule} onPress={() => setDraft(sourceDraft(rule))} />
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <T variant="strong">Remind me</T>

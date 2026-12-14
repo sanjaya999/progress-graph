@@ -2,11 +2,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
+import { LoadingIndicator } from '../components/LoadingIndicator';
 import { Button, Row, T } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { MIN_PASSWORD_LENGTH, checkCredentials, describeAuthFailure } from '../lib/authErrors';
@@ -107,7 +108,7 @@ function GoogleButton({ onPress, loading, disabled }: { onPress: () => void; loa
       })}
     >
       {loading ? (
-        <ActivityIndicator color={look.ink} />
+        <LoadingIndicator size={32} color={look.ink} />
       ) : (
         <>
           <GoogleG />

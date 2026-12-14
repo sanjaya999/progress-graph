@@ -480,29 +480,6 @@ export function rememberDays(kept: Record<string, DaySummary>, days: readonly Da
   return next;
 }
 
-/**
- * The check-ins a goal linked to the daily limit should get: done for a finished day
- * under it, not done for any day already over (today included, since that cannot be undone).
- * Days that already have a check-in, or ended before the link was made, are left alone.
- */
-export function limitCheckIns(
-  days: readonly DayStats[],
-  limitMs: number,
-  now: number,
-  linkedAt: number,
-  checkedIn: ReadonlySet<string>,
-  used: (day: DayStats) => number = (day) => day.totalMs,
-): Array<{ dateKey: string; status: 'done' | 'not_done' }> {
-  const out: Array<{ dateKey: string; status: 'done' | 'not_done' }> = [];
-  for (const day of days) {
-    const dateKey = dateKeyOf(day.range.start);
-    if (!day.hasData || day.range.end <= linkedAt || day.range.start > now || checkedIn.has(dateKey)) continue;
-    if (used(day) >= limitMs) out.push({ dateKey, status: 'not_done' });
-    else if (day.range.end <= now) out.push({ dateKey, status: 'done' });
-  }
-  return out;
-}
-
 export interface Impact {
   /** Mean share of daily goals done (semi counts half), 0 to 100. */
   calm: { days: number; percent: number };
@@ -520,7 +497,7 @@ export const IMPACT_MIN_DAYS = 3;
  * enough days. `completion` maps a date key to 0..1, or is missing when no daily goal existed.
  */
 export function impact(
-  days: Record<string, DaySummary>,
+  days: Record<string, Pick<DaySummary, 'totalMs'>>,
   completion: ReadonlyMap<string, number>,
   limitMs: number | null,
 ): Impact | null {

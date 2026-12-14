@@ -1,33 +1,44 @@
-/** Goal completion on calmer days against busier ones, from the kept history and the account's check-ins. */
+/** Compare only finished days, using one read of the account for both charts. */
 import { useEffect, useState } from 'react';
 
 import { api } from '../../lib/api';
-import { dailyCompletion, impact } from '../../lib/screenTime';
+import { dailyCompletion, dateKeyOf, impact } from '../../lib/screenTime';
 import type { DaySummary, Impact } from '../../lib/screenTime';
-import { readLimitGoal } from './limitGoal';
+import type { Nights } from '../../lib/sleep';
+import { useGoalLinks } from '../../lib/goalLinks';
 
-export type ImpactState = { status: 'loading' } | { status: 'ready'; impact: Impact | null; days: number } | { status: 'error' };
+interface Comparisons {
+  phone: Impact | null;
+  sleep: Impact | null;
+}
 
-export function useImpact(history: Record<string, DaySummary>, limitMs: number | null): ImpactState {
-  const [state, setState] = useState<ImpactState>({ status: 'loading' });
+export function useImpact(history: Record<string, DaySummary>, nights: Nights, limitMs: number | null, now: number) {
+  const links = useGoalLinks();
+  const [state, setState] = useState<Comparisons | null>(null);
   useEffect(() => {
     let live = true;
-    const keys = Object.keys(history).sort();
+    const keys = [...new Set([...Object.keys(history), ...Object.keys(nights)])].filter((key) => key < dateKeyOf(now)).sort();
     if (!keys.length) {
-      setState({ status: 'ready', impact: null, days: 0 });
-      return undefined;
+      setState({ phone: null, sleep: null });
+      return;
     }
-    Promise.all([api.goals.list({ includeArchived: true }), api.checkIns.list(keys[0], keys[keys.length - 1]), readLimitGoal()])
-      .then(([{ goals }, { checkIns }, link]) => {
-        const completion = dailyCompletion(goals, checkIns, keys, link?.goalId ?? null);
-        if (live) setState({ status: 'ready', impact: impact(history, completion, limitMs), days: completion.size });
+    Promise.all([api.goals.list({ includeArchived: true }), api.checkIns.list(keys[0], keys[keys.length - 1])])
+      .then(([{ goals }, { checkIns }]) => {
+        const independent = goals.filter((goal) => !links.some((link) =>
+          link.goalId === goal.id && ['screen', 'sleep', 'bedtime'].includes(link.source.kind),
+        ));
+        const completion = dailyCompletion(independent, checkIns, keys, null);
+        if (live) setState({
+          phone: impact(history, completion, limitMs),
+          sleep: impact(nights, completion, 7 * 3_600_000),
+        });
       })
       .catch(() => {
-        if (live) setState({ status: 'error' });
+        if (live) setState(null);
       });
     return () => {
       live = false;
     };
-  }, [history, limitMs]);
+  }, [history, nights, limitMs, now, links]);
   return state;
 }

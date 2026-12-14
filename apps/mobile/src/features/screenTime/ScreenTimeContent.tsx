@@ -1,6 +1,6 @@
 /**
- * Everything under the Screen time title: the permission step, Day and Week,
- * one app's page, and the daily limit. Shared by the Screen time tab and the
+ * Everything under the Screen time title: the permission step, Focus, Day and
+ * Week, one app's page, and the daily limit. Shared by the Screen time tab and the
  * Profile → Screen Time sheet, which each own the frame and the data hook.
  */
 import { useFocusEffect } from 'expo-router';
@@ -15,6 +15,7 @@ import { requestNotificationPermission } from '../../lib/notifications';
 import { dayRange, dayRanges } from '../../lib/screenTime';
 import type { LimitScope } from '../../lib/screenTime';
 import { GUTTER, SPACE } from '../../lib/tokens';
+import { FocusSection } from './FocusSection';
 import { renameLimitGoal } from './limitGoal';
 import { appLabel } from './useScreenTime';
 import type { ScreenTimeState } from './useScreenTime';
@@ -93,12 +94,14 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
 
   return (
     <>
+      <FocusSection />
       <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg }}>
         <Segmented options={MODES} value={mode} onChange={setMode} />
       </View>
       {mode === 'day' ? (
         <DayView
           usage={state.usage}
+          nights={state.nights}
           apps={state.apps}
           now={now}
           offset={offset}
@@ -112,6 +115,7 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
       ) : (
         <WeekView
           usage={state.usage}
+          nights={state.nights}
           apps={state.apps}
           now={now}
           limitMs={limitMs}

@@ -1,7 +1,7 @@
 /** The Screen time screen's views: permission, day, week, one app, and the daily limit. */
 import { formatDateKey } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Button, Divider, EmptyState, IconButton, PillRow, ProgressBar, Row, Section, Segmented, T } from '../../components/ui';
@@ -9,6 +9,7 @@ import type { NativeAppInfo } from '../../../modules/screen-time';
 import { ScreenTime } from '../../../modules/screen-time';
 import { longDate } from '../../lib/format';
 import { errorMessage } from '../../lib/api';
+import { setGoalRule, useGoalLinks } from '../../lib/goalLinks';
 import { haptics, toast } from '../../lib/haptics';
 import {
   DISTRACTING_CATEGORIES,
@@ -17,6 +18,7 @@ import {
   categoryName,
   categoryTotals,
   clip,
+  dateKeyOf,
   dayRange,
   dayRanges,
   dayStats,
@@ -30,14 +32,16 @@ import {
   limitUsedMs,
   weekStats,
 } from '../../lib/screenTime';
-import type { DayStats, DaySummary, LimitScope, Range, Usage, Visit } from '../../lib/screenTime';
+import type { DayStats, DaySummary, Impact, LimitScope, Range, Usage, Visit } from '../../lib/screenTime';
+import { averageNight } from '../../lib/sleep';
+import type { Nights } from '../../lib/sleep';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { AppIcon, AppRow, CategoryStrip, DeltaPill, Stats, UsageBars } from './parts';
-import { createLimitGoal, goalTitle, readLimitGoal, unlinkLimitGoal } from './limitGoal';
-import type { LimitGoalLink } from './limitGoal';
+import { createLimitGoal, goalTitle } from './limitGoal';
 import { useImpact } from './useImpact';
-import { WINDOW_DAYS, appLabel } from './useScreenTime';
+import { WINDOW_DAYS } from './phoneHistory';
+import { appLabel } from './useScreenTime';
 
 type Apps = Record<string, NativeAppInfo>;
 
@@ -149,16 +153,12 @@ const SCOPES = [
 /** Makes staying under the limit a daily goal, checked in from the phone's record. */
 function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }) {
   const { colors } = useTheme();
-  const [link, setLink] = useState<LimitGoalLink | null | undefined>(undefined);
+  const link = useGoalLinks().find((item) => item.followLimit);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    readLimitGoal().then(setLink);
-  }, []);
-  if (link === undefined) return null;
   const track = async () => {
     setBusy(true);
     try {
-      setLink(await createLimitGoal(limitMs, scope));
+      await createLimitGoal(limitMs, scope);
       haptics.success();
       toast(`Added "${goalTitle(limitMs, scope)}"`);
     } catch (error) {
@@ -179,8 +179,7 @@ function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }
             accessibilityRole="button"
             hitSlop={8}
             onPress={() => {
-              void unlinkLimitGoal();
-              setLink(null);
+              void setGoalRule(link.goalId, null).catch((error) => toast(errorMessage(error), { alert: true }));
             }}
           >
             <T variant="label" color={colors.primary} style={{ fontWeight: '600' }}>
@@ -299,6 +298,7 @@ function HabitsBlock({ usage, day, apps }: { usage: Usage; day: DayStats; apps: 
 
 export function DayView({
   usage,
+  nights,
   apps,
   now,
   offset,
@@ -310,6 +310,7 @@ export function DayView({
   onOpenApp,
 }: {
   usage: Usage;
+  nights: Nights;
   apps: Apps;
   now: number;
   offset: number;
@@ -351,6 +352,7 @@ export function DayView({
     );
   }
 
+  const night = nights[dateKeyOf(day.range.start)];
   const peak = day.hours.indexOf(Math.max(...day.hours));
   const live = offset === 0;
   const visits = [...day.visits].reverse();
@@ -410,6 +412,25 @@ export function DayView({
       </Section>
 
       <Divider />
+      <Section title="Night" action={<T variant="caption">Phone estimate</T>}>
+        {night ? (
+          <View style={{ gap: SPACE.sm }}>
+            <Stats items={[
+              { label: 'Last use', value: formatClock(night.lastUse) },
+              { label: 'First use', value: formatClock(night.firstUse) },
+              { label: 'Sleep', value: formatDuration(night.totalMs) },
+            ]} />
+            <T variant="caption" numberOfLines={1} style={{ paddingHorizontal: GUTTER }}>
+              {night.checks} night {night.checks === 1 ? 'check' : 'checks'}
+              {night.lastApp ? ` · Last app · ${appLabel(apps, night.lastApp)}` : ''}
+            </T>
+          </View>
+        ) : (
+          <T variant="label" style={{ paddingHorizontal: GUTTER }}>No estimate</T>
+        )}
+      </Section>
+
+      <Divider />
       <Section title="Habits">
         <HabitsBlock usage={usage} day={day} apps={apps} />
       </Section>
@@ -447,24 +468,22 @@ function limitStats(days: DayStats[], limitMs: number, now: number, used: (day: 
   ];
 }
 
-/** Goal completion on calmer days against busier ones, or what it still needs. */
-function ImpactBlock({ history, limitMs }: { history: Record<string, DaySummary>; limitMs: number | null }) {
+function ImpactBlock({ found, sleep = false }: { found: Impact | null; sleep?: boolean }) {
   const { colors } = useTheme();
-  const state = useImpact(history, limitMs);
-  if (state.status === 'loading') return null;
-  if (state.status === 'error') return null;
-  const { impact: found, days } = state;
   if (!found) {
     return (
       <T variant="label" style={{ paddingHorizontal: GUTTER }}>
-        {days} of 6 days needed
+        {sleep ? 'Needs 3 nights each · 7h or more and under 7h' : 'Needs 3 calmer and 3 busier days'}
       </T>
     );
   }
   const split = formatDuration(found.splitMs);
-  const rows = [
+  const rows = sleep ? [
+    { label: '7h or more', side: found.busy },
+    { label: 'Under 7h', side: found.calm },
+  ] : [
     { label: `Under ${split}`, side: found.calm },
-    { label: `Over ${split}`, side: found.busy },
+    { label: `${split} or more`, side: found.busy },
   ];
   return (
     <View style={{ paddingHorizontal: GUTTER, gap: SPACE.lg }}>
@@ -486,6 +505,7 @@ function ImpactBlock({ history, limitMs }: { history: Record<string, DaySummary>
 
 export function WeekView({
   usage,
+  nights,
   apps,
   now,
   limitMs,
@@ -494,6 +514,7 @@ export function WeekView({
   onOpenApp,
 }: {
   usage: Usage;
+  nights: Nights;
   apps: Apps;
   now: number;
   limitMs: number | null;
@@ -502,6 +523,10 @@ export function WeekView({
   onOpenApp: (app: string) => void;
 }) {
   const week = useMemo(() => weekStats(usage, dayRanges(new Date(now), 7), now), [usage, now]);
+  const sleep = week.days.map((day) => nights[dateKeyOf(day.range.start)]);
+  const mean = averageNight(sleep.filter(Boolean));
+  // Kept totals cover all apps. With a distracting-app limit, split at the median.
+  const comparisons = useImpact(history, nights, scope === 'all' ? limitMs : null, now);
   const known = week.days.filter((day) => day.hasData).length;
   const mornings = week.days.filter((day) => day.hasData && day.firstPickup !== null);
   const clean = mornings.filter((day) => habits(usage, day, distracting(apps)).morning?.clean).length;
@@ -565,10 +590,35 @@ export function WeekView({
       </View>
 
       <Divider />
-      <Section title="Goals vs phone time">
-        {/* Kept days store the whole total, so a distracting-app limit splits at the middle day instead. */}
-        <ImpactBlock history={history} limitMs={scope === 'all' ? limitMs : null} />
+      <Section title="Sleep" action={<T variant="caption">Phone estimate</T>}>
+        <View style={{ gap: SPACE.md }}>
+          <Stats items={[
+            { label: 'Avg sleep', value: mean ? formatDuration(mean.totalMs) : '—' },
+            { label: 'Avg bedtime', value: mean ? formatClock(mean.bedtime) : '—' },
+          ]} />
+          <UsageBars
+            values={sleep.map((night) => toMinutes(night?.totalMs ?? 0))}
+            ticks={ticks}
+            height={64}
+            gap={SPACE.sm}
+            rest="Tap a night"
+            describe={(i) => `${ticks[i]} · ${sleep[i] ? formatDuration(sleep[i].totalMs) : 'No estimate'}`}
+          />
+        </View>
       </Section>
+
+      {comparisons ? (
+        <>
+          <Divider />
+          <Section title="Goals vs sleep">
+            <ImpactBlock found={comparisons.sleep} sleep />
+          </Section>
+          <Divider />
+          <Section title="Goals vs phone time">
+            <ImpactBlock found={comparisons.phone} />
+          </Section>
+        </>
+      ) : null}
 
       {summary ? (
         <>

@@ -9,6 +9,7 @@ import { AppState } from 'react-native';
 import { refreshWidgets, scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { api, getApiUrl, onReachability } from './api';
 import { cacheScope, createReadCache } from './cache';
+import { attachGoalLinks, goalLinks } from './goalLinks';
 import { syncReminders } from './notifications';
 import { createOutbox, deliver } from './outbox';
 import type { OutboxOp, OutboxStatus } from './outbox';
@@ -37,7 +38,16 @@ export const outbox = createOutbox({
     read: () => AsyncStorage.getItem(STORAGE_KEYS.outbox),
     write: (value) => AsyncStorage.setItem(STORAGE_KEYS.outbox, value),
   },
-  send: (op) => deliver(op, api),
+  send: async (op) => {
+    if (op.kind === 'checkin.upsert' && op.autoDate) {
+      // Recheck before delivery, including retries after an offline spell.
+      const { checkIns } = await api.checkIns.list(op.autoDate, op.autoDate);
+      const link = goalLinks().find((item) => item.goalId === op.goalId);
+      if (!link || link.cleared?.includes(op.periodKey)) return;
+      if (checkIns.some((row) => row.goalId === op.goalId && row.periodKey === op.periodKey)) return;
+    }
+    return deliver(op, api);
+  },
   schedule: (delayMs, task) => {
     // In the background the next foreground drains instead.
     const timer = setTimeout(() => {
@@ -112,7 +122,7 @@ let scope: string | null = null;
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
   scope = cacheScope(userId, apiUrl);
-  await readCache.setScope(scope);
+  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope)]);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
 }
@@ -121,6 +131,7 @@ export async function attachSession(userId: string): Promise<void> {
 export async function detachSession(): Promise<void> {
   scope = null;
   outbox.detach();
+  await attachGoalLinks(null);
   await readCache.setScope(null);
 }
 
