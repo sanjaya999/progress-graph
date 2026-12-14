@@ -5,6 +5,7 @@ import { useCallback, useRef } from 'react';
 
 import { errorMessage } from '../lib/api';
 import type { ServerCheckIn } from '../lib/api';
+import { keepManualClear } from '../lib/goalLinks';
 import { haptics, toast } from '../lib/haptics';
 import { outbox } from '../lib/sync';
 
@@ -62,6 +63,9 @@ export function useCheckInWriter(options: {
           ? { kind: 'checkin.upsert', goalId: goal.id, periodKey, status: next, note: current?.note ?? undefined }
           : { kind: 'checkin.delete', goalId: goal.id, periodKey },
       )
+      .then(() => {
+        if (!next) void keepManualClear(goal.id, periodKey).catch((error) => toast(errorMessage(error), { alert: true }));
+      })
       .catch((error) => {
         // Not stored, so the screen must not show it as saved.
         apply(goal.id, periodKey, current);

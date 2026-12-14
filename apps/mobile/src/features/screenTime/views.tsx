@@ -1,7 +1,7 @@
 /** The Screen time screen's views: permission, day, week, one app, and the daily limit. */
 import { formatDateKey } from '@progress-graph/core';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Button, Divider, EmptyState, IconButton, PillRow, ProgressBar, Row, Section, Segmented, T } from '../../components/ui';
@@ -9,6 +9,7 @@ import type { NativeAppInfo } from '../../../modules/screen-time';
 import { ScreenTime } from '../../../modules/screen-time';
 import { longDate } from '../../lib/format';
 import { errorMessage } from '../../lib/api';
+import { setGoalRule, useGoalLinks } from '../../lib/goalLinks';
 import { haptics, toast } from '../../lib/haptics';
 import {
   DISTRACTING_CATEGORIES,
@@ -37,8 +38,7 @@ import type { Nights } from '../../lib/sleep';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { AppIcon, AppRow, CategoryStrip, DeltaPill, Stats, UsageBars } from './parts';
-import { createLimitGoal, goalTitle, readLimitGoal, unlinkLimitGoal } from './limitGoal';
-import type { LimitGoalLink } from './limitGoal';
+import { createLimitGoal, goalTitle } from './limitGoal';
 import { useImpact } from './useImpact';
 import { WINDOW_DAYS } from './phoneHistory';
 import { appLabel } from './useScreenTime';
@@ -153,16 +153,12 @@ const SCOPES = [
 /** Makes staying under the limit a daily goal, checked in from the phone's record. */
 function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }) {
   const { colors } = useTheme();
-  const [link, setLink] = useState<LimitGoalLink | null | undefined>(undefined);
+  const link = useGoalLinks().find((item) => item.followLimit);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    readLimitGoal().then(setLink);
-  }, []);
-  if (link === undefined) return null;
   const track = async () => {
     setBusy(true);
     try {
-      setLink(await createLimitGoal(limitMs, scope));
+      await createLimitGoal(limitMs, scope);
       haptics.success();
       toast(`Added "${goalTitle(limitMs, scope)}"`);
     } catch (error) {
@@ -183,8 +179,7 @@ function LimitGoalRow({ limitMs, scope }: { limitMs: number; scope: LimitScope }
             accessibilityRole="button"
             hitSlop={8}
             onPress={() => {
-              void unlinkLimitGoal();
-              setLink(null);
+              void setGoalRule(link.goalId, null).catch((error) => toast(errorMessage(error), { alert: true }));
             }}
           >
             <T variant="label" color={colors.primary} style={{ fontWeight: '600' }}>

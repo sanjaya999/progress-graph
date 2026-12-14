@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { dailyCompletion, dateKeyOf, impact } from '../../lib/screenTime';
 import type { DaySummary, Impact } from '../../lib/screenTime';
 import type { Nights } from '../../lib/sleep';
-import { readLimitGoal } from './limitGoal';
+import { useGoalLinks } from '../../lib/goalLinks';
 
 interface Comparisons {
   phone: Impact | null;
@@ -13,6 +13,7 @@ interface Comparisons {
 }
 
 export function useImpact(history: Record<string, DaySummary>, nights: Nights, limitMs: number | null, now: number) {
+  const links = useGoalLinks();
   const [state, setState] = useState<Comparisons | null>(null);
   useEffect(() => {
     let live = true;
@@ -21,9 +22,12 @@ export function useImpact(history: Record<string, DaySummary>, nights: Nights, l
       setState({ phone: null, sleep: null });
       return;
     }
-    Promise.all([api.goals.list({ includeArchived: true }), api.checkIns.list(keys[0], keys[keys.length - 1]), readLimitGoal()])
-      .then(([{ goals }, { checkIns }, link]) => {
-        const completion = dailyCompletion(goals, checkIns, keys, link?.goalId ?? null);
+    Promise.all([api.goals.list({ includeArchived: true }), api.checkIns.list(keys[0], keys[keys.length - 1])])
+      .then(([{ goals }, { checkIns }]) => {
+        const independent = goals.filter((goal) => !links.some((link) =>
+          link.goalId === goal.id && ['screen', 'sleep', 'bedtime'].includes(link.source.kind),
+        ));
+        const completion = dailyCompletion(independent, checkIns, keys, null);
         if (live) setState({
           phone: impact(history, completion, limitMs),
           sleep: impact(nights, completion, 7 * 3_600_000),
@@ -35,6 +39,6 @@ export function useImpact(history: Record<string, DaySummary>, nights: Nights, l
     return () => {
       live = false;
     };
-  }, [history, nights, limitMs, now]);
+  }, [history, nights, limitMs, now, links]);
   return state;
 }

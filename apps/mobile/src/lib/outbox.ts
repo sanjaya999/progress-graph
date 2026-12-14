@@ -35,7 +35,7 @@ export interface OutboxWorkout {
 
 /** Dates and periods are fixed when the user taps, not when the op is sent. */
 export type OutboxOp =
-  | { kind: 'checkin.upsert'; goalId: string; periodKey: string; status: RecordedCheckInStatus; note?: string }
+  | { kind: 'checkin.upsert'; goalId: string; periodKey: string; status: RecordedCheckInStatus; note?: string; autoDate?: string }
   | { kind: 'checkin.delete'; goalId: string; periodKey: string }
   | { kind: 'water.add'; id: string; dateKey: string; amountMl: number }
   /** Undoes the `water.add` with the same id. */
@@ -447,6 +447,10 @@ export function createOutbox(deps: OutboxDeps) {
       try {
         await commit((stored) => {
           if (!sameOwner(stored.owner, current)) throw new Error('Sign in to save changes.');
+          // Automatic writes only fill gaps. A pending manual tap or clear wins, even when blocked.
+          if (op.kind === 'checkin.upsert' && op.autoDate && stored.entries.some((entry) => coalesceKey(entry.op) === key)) {
+            return stored;
+          }
           const folded = stored.entries.flatMap((entry) => {
             const merged = unsent.has(entry.seq) ? foldInto(op, entry.op) : null;
             return merged ? [{ ...entry, op: merged }] : [];
