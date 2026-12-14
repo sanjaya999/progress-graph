@@ -32,13 +32,17 @@ import { CONTROL, GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import {
   KINDS,
   TEMPLATES,
+  bsAdSuffix,
   copyText,
   dueSoon,
   expiries,
   expiryText,
+  formatBsField,
   groups,
   isPhoneLabel,
+  parseVaultDate,
   search,
+  shortDate,
   subtitle,
   watermarkText,
 } from '../../lib/vault';
@@ -241,12 +245,17 @@ function VaultList({
             >
               <Row style={{ gap: SPACE.sm }}>
                 <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: e.days < 0 ? colors.miss : colors.semi }} />
-                <T numberOfLines={1} style={{ flex: 1 }}>
-                  {[e.item.title, e.label.replace(/\s*expires?$/i, '')].filter(Boolean).join(' · ')}
-                </T>
-                <T variant="label" color={e.days < 0 ? colors.miss : undefined}>
-                  {expiryText(e.days)}
-                </T>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Row style={{ gap: SPACE.sm }}>
+                    <T numberOfLines={1} style={{ flex: 1 }}>
+                      {[e.item.title, e.label.replace(/\s*expires?$/i, '')].filter(Boolean).join(' · ')}
+                    </T>
+                    <T variant="label" color={e.days < 0 ? colors.miss : undefined}>
+                      {expiryText(e.days)}
+                    </T>
+                  </Row>
+                  {e.calendar === 'bs' ? <T variant="caption">{formatBsField(e.value, e.date)}</T> : null}
+                </View>
               </Row>
             </Pressable>
           ))}
@@ -360,7 +369,7 @@ function ItemPage({
         </T>
         {expiry ? (
           <T variant="label" color={expiry.days < 0 ? colors.miss : undefined}>
-            {expiryText(expiry.days)}
+            {expiry.calendar === 'bs' ? `${expiryText(expiry.days)} · ${shortDate(expiry.date)}` : expiryText(expiry.days)}
           </T>
         ) : null}
       </View>
@@ -376,30 +385,39 @@ function ItemPage({
       ) : null}
 
       <Divider />
-      {item.fields.map((field, index) => (
-        <View key={index}>
-          <Pressable
-            onPress={() => void copy(field.value, field.label)}
-            android_ripple={{ color: colors.hairline }}
-            accessibilityHint="Copies the value"
-            style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}
-          >
-            <Row style={{ gap: SPACE.md }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <T variant="label">{field.label}</T>
-                <T variant="strong" selectable style={{ fontSize: 17, lineHeight: 23 }}>
-                  {field.value}
-                </T>
-              </View>
-              {isPhoneLabel(field.label) ? (
-                <IconButton icon={Phone} label={`Call ${field.value}`} size={36} onPress={() => void Linking.openURL(`tel:${field.value.replace(/[^\d+]/g, '')}`)} />
-              ) : null}
-              <Copy size={18} color={colors.ink2} />
-            </Row>
-          </Pressable>
-          <Divider inset={GUTTER} />
-        </View>
-      ))}
+      {item.fields.map((field, index) => {
+        const parsed = parseVaultDate(field.value);
+        const adSuffix = parsed?.calendar === 'bs' ? bsAdSuffix(field.value, parsed.date) : null;
+        return (
+          <View key={index}>
+            <Pressable
+              onPress={() => void copy(field.value, field.label)}
+              android_ripple={{ color: colors.hairline }}
+              accessibilityHint="Copies the value"
+              style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}
+            >
+              <Row style={{ gap: SPACE.md }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T variant="label">{field.label}</T>
+                  <T variant="strong" selectable style={{ fontSize: 17, lineHeight: 23 }}>
+                    {field.value}
+                    {adSuffix ? (
+                      <T variant="label" color={colors.ink2}>
+                        {adSuffix}
+                      </T>
+                    ) : null}
+                  </T>
+                </View>
+                {isPhoneLabel(field.label) ? (
+                  <IconButton icon={Phone} label={`Call ${field.value}`} size={36} onPress={() => void Linking.openURL(`tel:${field.value.replace(/[^\d+]/g, '')}`)} />
+                ) : null}
+                <Copy size={18} color={colors.ink2} />
+              </Row>
+            </Pressable>
+            <Divider inset={GUTTER} />
+          </View>
+        );
+      })}
 
       <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.xl, gap: SPACE.sm }}>
         <Row style={{ gap: SPACE.sm }}>

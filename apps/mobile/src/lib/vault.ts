@@ -4,6 +4,8 @@
  * Storage and encryption live in src/features/vault/store.ts.
  */
 
+import { hasBsSuffix, isImplicitBsYear, parseBsDate } from './bsDate.ts';
+
 export type VaultKind = 'id' | 'vehicle' | 'contact' | 'medical' | 'other';
 
 export interface VaultField {
@@ -129,26 +131,60 @@ export const isExpiryLabel = (label: string) => /expir|valid until|renew/i.test(
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
+export interface ParsedDate {
+  date: Date;
+  calendar: 'ad' | 'bs';
+}
+
 /**
- * A date typed into a field, as local midnight: 2027-03-14, 14/03/2027, 14-03-2027,
- * 14.03.2027, 14 Mar 2027 or Mar 14 2027. Day-first for the numeric forms.
+ * A date typed into a field, as local midnight. Accepts AD forms (2027-03-14,
+ * 14/03/2027, 14-03-2027, 14.03.2027, 14 Mar 2027, Mar 14 2027; day-first for
+ * numeric forms) and Bikram Sambat dates — either with an explicit "BS" suffix
+ * (e.g. `2082-05-10 BS`, `2082/05/10 BS`) or any numeric date with year
+ * 2070–2100.
  */
-export function parseDate(text: string): Date | null {
+export function parseVaultDate(text: string): ParsedDate | null {
+  const bs = parseBsDate(text);
+  if (bs) return { date: bs.date, calendar: 'bs' };
+  if (hasBsSuffix(text)) return null;
+
   const s = text.trim().toLowerCase();
   let y: number;
   let m: number;
   let d: number;
+  let numeric = false;
   let match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s);
-  if (match) [y, m, d] = [+match[1], +match[2], +match[3]];
-  else if ((match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s))) [d, m, y] = [+match[1], +match[2], +match[3]];
-  else if ((match = /^(\d{1,2})\s+([a-z]{3})[a-z]*,?\s+(\d{4})$/.exec(s))) {
+  if (match) {
+    [y, m, d] = [+match[1], +match[2], +match[3]];
+    numeric = true;
+  } else if ((match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s))) {
+    [d, m, y] = [+match[1], +match[2], +match[3]];
+    numeric = true;
+  } else if ((match = /^(\d{1,2})\s+([a-z]{3})[a-z]*,?\s+(\d{4})$/.exec(s))) {
     [d, m, y] = [+match[1], MONTHS.indexOf(match[2]) + 1, +match[3]];
   } else if ((match = /^([a-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})$/.exec(s))) {
     [m, d, y] = [MONTHS.indexOf(match[1]) + 1, +match[2], +match[3]];
   } else return null;
+  // Numeric years 2070–2100 belong to BS; an invalid BS day must not silently fall back to AD.
+  if (numeric && isImplicitBsYear(y)) return null;
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   const date = new Date(y, m - 1, d);
-  return date.getMonth() === m - 1 ? date : null;
+  return date.getMonth() === m - 1 ? { date, calendar: 'ad' } : null;
+}
+
+/** Same as `parseVaultDate`, returning just the local-midnight Gregorian Date. */
+export function parseDate(text: string): Date | null {
+  return parseVaultDate(text)?.date ?? null;
+}
+
+/** Compact AD suffix shown beside a BS value: ` · 26 Aug 2025` (adding ` BS` when omitted). */
+export function bsAdSuffix(value: string, date: Date): string {
+  return hasBsSuffix(value) ? ` · ${shortDate(date)}` : ` BS · ${shortDate(date)}`;
+}
+
+/** Compact BS + AD display, e.g. `2082-05-10 BS · 26 Aug 2025`. */
+export function formatBsField(value: string, date: Date): string {
+  return `${value.trim()}${bsAdSuffix(value, date)}`;
 }
 
 export interface Expiry {
@@ -157,6 +193,8 @@ export interface Expiry {
   date: Date;
   /** Whole days from today; negative once past. */
   days: number;
+  calendar: 'ad' | 'bs';
+  value: string;
 }
 
 /** Days before an expiry that the list starts pointing it out. */
@@ -170,8 +208,17 @@ export function expiries(items: VaultItem[], now: Date): Expiry[] {
   for (const item of items) {
     for (const field of item.fields) {
       if (!isExpiryLabel(field.label)) continue;
-      const date = parseDate(field.value);
-      if (date) list.push({ item, label: field.label, date, days: Math.round((date.getTime() - today.getTime()) / DAY_MS) });
+      const parsed = parseVaultDate(field.value);
+      if (parsed) {
+        list.push({
+          item,
+          label: field.label,
+          date: parsed.date,
+          days: Math.round((parsed.date.getTime() - today.getTime()) / DAY_MS),
+          calendar: parsed.calendar,
+          value: field.value,
+        });
+      }
     }
   }
   return list.sort((a, b) => a.days - b.days);
