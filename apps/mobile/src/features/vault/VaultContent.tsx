@@ -4,6 +4,7 @@
  */
 import { useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
+import * as ScreenCapture from 'expo-screen-capture';
 import type { LucideIcon } from 'lucide-react-native';
 import {
   ArrowLeft,
@@ -22,7 +23,7 @@ import {
   StickyNote,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, Modal, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { Button, Divider, Field, IconButton, ListRow, Row, Sheet, T } from '../../components/ui';
 import { toast } from '../../lib/haptics';
@@ -79,6 +80,15 @@ export function VaultContent() {
     }, []),
   );
 
+  // No screenshots, screen recording or recent-apps preview while the vault is on screen.
+  // Everything sensitive is drawn in this window: sheets are separate windows the block misses.
+  useFocusEffect(
+    useCallback(() => {
+      void ScreenCapture.preventScreenCaptureAsync('vault').catch(() => {});
+      return () => void ScreenCapture.allowScreenCaptureAsync('vault').catch(() => {});
+    }, []),
+  );
+
   // Android Back leaves an item's page before it leaves the screen.
   useFocusEffect(
     useCallback(() => {
@@ -94,6 +104,21 @@ export function VaultContent() {
   if (state.status !== 'open') return <Locked error={state.status === 'locked' ? state.error : undefined} />;
   const { data } = state;
   const item = open ? data.items.find((i) => i.id === open) : undefined;
+
+  if (editing) {
+    return (
+      <VaultEditor
+        key={editing.item?.id ?? editing.kind}
+        data={data}
+        kind={editing.kind}
+        item={editing.item}
+        onDone={(result) => {
+          setEditing(null);
+          if (result !== undefined) setOpen(result);
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -117,16 +142,6 @@ export function VaultContent() {
           ))}
         </View>
       </Sheet>
-      {editing ? (
-        <VaultEditor
-          key={editing.item?.id ?? editing.kind}
-          data={data}
-          kind={editing.kind}
-          item={editing.item}
-          onClose={() => setEditing(null)}
-          onSaved={setOpen}
-        />
-      ) : null}
     </>
   );
 }
@@ -296,6 +311,31 @@ function ItemPage({
   const expiry = useMemo(() => expiries([item], new Date())[0], [item]);
   const photoWidth = item.photos.length > 1 ? (width - GUTTER * 2 - SPACE.sm) / 2 : width - GUTTER * 2;
 
+  // Android Back closes a photo before it leaves the item.
+  useFocusEffect(
+    useCallback(() => {
+      if (!viewing) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        setViewing(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [viewing]),
+  );
+
+  if (viewing) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close photo"
+        onPress={() => setViewing(null)}
+        style={{ backgroundColor: '#000000', paddingVertical: SPACE.lg }}
+      >
+        <VaultPhoto id={viewing} contain style={{ width, height: width * 1.4 }} />
+      </Pressable>
+    );
+  }
+
   const share = async () => {
     setSharing(true);
     try {
@@ -372,12 +412,6 @@ function ItemPage({
           </T>
         </Pressable>
       </View>
-
-      <Modal visible={viewing !== null} transparent animationType="none" statusBarTranslucent onRequestClose={() => setViewing(null)}>
-        <Pressable onPress={() => setViewing(null)} style={{ flex: 1, backgroundColor: '#000000', justifyContent: 'center' }}>
-          {viewing ? <VaultPhoto id={viewing} contain style={{ width: '100%', height: '100%' }} /> : null}
-        </Pressable>
-      </Modal>
 
       <Sheet
         visible={markOpen}

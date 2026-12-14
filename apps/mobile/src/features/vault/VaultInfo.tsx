@@ -1,6 +1,6 @@
 /** The (i) button: how the vault keeps things safe, and its limits. */
 import type { LucideIcon } from 'lucide-react-native';
-import { Clipboard, FileText, Fingerprint, Info, Lock } from 'lucide-react-native';
+import { Clipboard, EyeOff, FileText, Fingerprint, Info, Lock } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
 
@@ -13,6 +13,9 @@ const KEYSTORE = Platform.OS === 'ios' ? 'iOS Keychain' : 'Android Keystore';
 const POINTS: Array<{ icon: LucideIcon; title: string; detail: string }> = [
   { icon: Lock, title: 'Encrypted on this phone', detail: `XChaCha20-Poly1305, 256-bit key in the ${KEYSTORE}. Nothing is uploaded.` },
   { icon: Fingerprint, title: 'Opens with your phone lock', detail: 'Fingerprint, face or PIN. Locks 1 minute after you leave.' },
+  ...(Platform.OS === 'android'
+    ? [{ icon: EyeOff, title: 'No screenshots', detail: 'Blocked on Vault screens, and hidden in recent apps.' }]
+    : []),
   { icon: Clipboard, title: 'Copies clear in 1 minute', detail: 'Your keyboard’s clipboard history may keep them longer.' },
   { icon: FileText, title: 'PDFs are watermarked', detail: 'Your text and the date on every page.' },
 ];

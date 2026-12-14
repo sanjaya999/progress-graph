@@ -1,12 +1,17 @@
-/** Adding or editing one vault item: a title, its kind's fields, extra fields and up to four photos. */
-import { Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
-import { useRef, useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+/**
+ * Adding or editing one vault item: a title, its kind's fields, extra fields and up to four photos.
+ * Drawn in the vault's own page, not a sheet: a sheet is a separate Android window that
+ * the vault's screenshot block does not reach.
+ */
+import { useFocusEffect } from 'expo-router';
+import { ArrowLeft, Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, View } from 'react-native';
 
-import { Button, Field, IconButton, Pill, Row, Sheet, T } from '../../components/ui';
+import { Button, Field, IconButton, Pill, Row, T } from '../../components/ui';
 import { haptics, toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
-import { RADIUS, SPACE } from '../../lib/tokens';
+import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { MAX_PHOTOS, TEMPLATES, cleanFields } from '../../lib/vault';
 import type { VaultData, VaultItem, VaultKind } from '../../lib/vault';
@@ -24,7 +29,11 @@ interface Draft {
 function draftFields(kind: VaultKind, item: VaultItem | null): Draft[] {
   const template = TEMPLATES[kind].fields;
   const existing = item?.fields ?? [];
-  const fromTemplate = template.map((label) => ({ label, value: existing.find((f) => f.label === label)?.value ?? '', custom: false }));
+  const fromTemplate = template.map((label) => ({
+    label,
+    value: existing.find((f) => f.label === label)?.value ?? '',
+    custom: false,
+  }));
   const extra = existing.filter((f) => !template.includes(f.label)).map((f) => ({ ...f, custom: true }));
   return [...fromTemplate, ...extra];
 }
@@ -33,31 +42,29 @@ export function VaultEditor({
   data,
   kind,
   item,
-  onClose,
-  onSaved,
+  onDone,
 }: {
   data: VaultData;
   kind: VaultKind;
   /** Null for a new item. */
   item: VaultItem | null;
-  onClose: () => void;
-  onSaved: (id: string | null) => void;
+  /** The saved item's id, null once deleted, or undefined when left without saving. */
+  onDone: (result: string | null | undefined) => void;
 }) {
   const { colors } = useTheme();
   const template = TEMPLATES[kind];
-  const [visible, setVisible] = useState(true);
   const [title, setTitle] = useState(item?.title ?? '');
   const [fields, setFields] = useState(() => draftFields(kind, item));
   const [photos, setPhotos] = useState(item?.photos ?? []);
   const [added, setAdded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  /** Undefined until saved or deleted: the saved item's id, or null once deleted. */
-  const result = useRef<string | null | undefined>(undefined);
+  const [camera, setCamera] = useState(false);
+  /** Photos added in this draft, for deleting them if it is abandoned. */
+  const addedRef = useRef(added);
+  addedRef.current = added;
 
   const update = (index: number, patch: Partial<Draft>) =>
     setFields((list) => list.map((field, i) => (i === index ? { ...field, ...patch } : field)));
-
-  const [camera, setCamera] = useState(false);
 
   const addPhotoId = (id: string) => {
     setPhotos((list) => [...list, id]);
@@ -73,10 +80,34 @@ export function VaultEditor({
     }
   };
 
-  const finish = (saved: string | null) => {
-    result.current = saved;
-    setVisible(false);
-  };
+  const cancel = useCallback(() => {
+    void deletePhotos(addedRef.current);
+    onDone(undefined);
+  }, [onDone]);
+
+  // Android Back closes the camera, then leaves the draft.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (camera) setCamera(false);
+        else cancel();
+        return true;
+      });
+      return () => sub.remove();
+    }, [camera, cancel]),
+  );
+
+  if (camera) {
+    return (
+      <VaultCamera
+        onClose={() => setCamera(false)}
+        onAdded={(id) => {
+          addPhotoId(id);
+          setCamera(false);
+        }}
+      />
+    );
+  }
 
   const submit = async () => {
     setBusy(true);
@@ -95,7 +126,7 @@ export function VaultEditor({
       await save({ ...data, items });
       await deletePhotos((item?.photos ?? []).filter((id) => !photos.includes(id)));
       haptics.success();
-      finish(next.id);
+      onDone(next.id);
     } catch {
       setBusy(false);
       toast('Couldn’t save. Try again.', { alert: true });
@@ -109,31 +140,30 @@ export function VaultEditor({
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await save({ ...data, items: data.items.filter((i) => i.id !== item?.id) });
+          await save({
+            ...data,
+            items: data.items.filter((i) => i.id !== item?.id),
+          });
           await deletePhotos([...(item?.photos ?? []), ...added]);
-          finish(null);
+          onDone(null);
         },
       },
     ]);
 
   return (
-    <Sheet
-      visible={visible}
-      full
-      title={item ? 'Edit' : `New ${template.label.toLowerCase()}`}
-      onClose={() => {
-        // Photos added and then abandoned are deleted with the draft.
-        if (result.current === undefined) void deletePhotos(added);
-        else onSaved(result.current);
-        onClose();
+    <View
+      style={{
+        paddingHorizontal: GUTTER,
+        paddingBottom: SPACE.xl,
+        gap: SPACE.lg,
       }}
-      footer={
-        <Row style={{ gap: SPACE.sm }}>
-          {item ? <Button variant="danger" label="Delete" onPress={remove} style={{ flex: 1 }} /> : null}
-          <Button label="Save" loading={busy} onPress={submit} style={{ flex: 2 }} />
-        </Row>
-      }
     >
+      <Row style={{ gap: SPACE.sm, marginLeft: -SPACE.sm, paddingTop: SPACE.xs }}>
+        <IconButton icon={ArrowLeft} label="Back" plain onPress={cancel} />
+        <T variant="heading" style={{ flex: 1 }}>
+          {item ? 'Edit' : `New ${template.label.toLowerCase()}`}
+        </T>
+      </Row>
       <Field label="Title" value={title} onChangeText={setTitle} placeholder={template.titles[0]} />
       {!item ? (
         <Row style={{ gap: SPACE.sm, flexWrap: 'wrap', marginTop: -SPACE.sm }}>
@@ -220,7 +250,10 @@ export function VaultEditor({
           </T>
         )}
       </View>
-      {camera ? <VaultCamera onClose={() => setCamera(false)} onAdded={addPhotoId} /> : null}
-    </Sheet>
+      <Row style={{ gap: SPACE.sm, paddingTop: SPACE.sm }}>
+        {item ? <Button variant="danger" label="Delete" onPress={remove} style={{ flex: 1 }} /> : null}
+        <Button label="Save" loading={busy} onPress={submit} style={{ flex: 2 }} />
+      </Row>
+    </View>
   );
 }

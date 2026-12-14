@@ -256,6 +256,9 @@ importers:
       expo-router:
         specifier: ~4.0.22
         version: 4.0.22(62fe5e5256e9baf3a1bfb9a97bea2d21)
+      expo-screen-capture:
+        specifier: ~7.0.1
+        version: 7.0.1(expo@52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)
       expo-secure-store:
         specifier: ~14.0.1
         version: 14.0.1(expo@52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1))
@@ -2797,6 +2800,12 @@ packages:
         optional: true
       react-native-reanimated:
         optional: true
+
+  expo-screen-capture@7.0.1:
+    resolution: {integrity: sha512-9VAiusz2S3lEXW5XZNg6kVCo1+HrjSkFO7/0L9b94+xCo7SxTu4SSt9aXEDzpivoeha33P3P4qCFg8TwgIl+Ow==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
 
   expo-secure-store@14.0.1:
     resolution: {integrity: sha512-QUS+j4+UG4jRQalgnpmTvvrFnMVLqPiUZRzYPnG3+JrZ5kwVW2w6YS3WWerPoR7C6g3y/a2htRxRSylsDs+TaQ==}
@@ -8068,6 +8077,11 @@ snapshots:
       - react-native
       - supports-color
       - webpack
+
+  expo-screen-capture@7.0.1(expo@52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1))(react@18.3.1):
+    dependencies:
+      expo: 52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1)
+      react: 18.3.1
 
   expo-secure-store@14.0.1(expo@52.0.49(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1)))(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.16(supports-color@8.1.1))(@babel/preset-env@7.29.14(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@18.3.32)(react@18.3.1)(supports-color@8.1.1))(react@18.3.1)(supports-color@8.1.1)):
     dependencies:
