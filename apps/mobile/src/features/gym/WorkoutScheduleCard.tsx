@@ -90,7 +90,6 @@ export function WorkoutScheduleCard({
     <>
       {editing ? (
         <ScheduleEditor
-          today={today}
           initial={schedule}
           variations={variations}
           onEditSplit={(split) => setPlanning({ split, variationId: null })}
@@ -120,7 +119,8 @@ export function WorkoutScheduleCard({
       <>
         <ListRow
           icon={CalendarDays}
-          title="Set up schedule"
+          title="Set your weekly workout schedule"
+          detail="Name each day, then add its exercises"
           onPress={() => setEditing(true)}
         />
         {modals}
@@ -198,6 +198,7 @@ function TodayCard({
         </View>
         <Button small variant="ghost" label="Schedule" onPress={onEditWeek} />
       </Row>
+      <WeekStrip schedule={schedule} todayWeekday={scheduled.weekday} onPress={onEditWeek} />
       {scheduled.isRest && splits.length > 0 ? (
         <View style={{ gap: SPACE.xs }}>
           <T variant="label">{split ? 'Training anyway' : 'Train anyway?'}</T>
@@ -234,18 +235,22 @@ function TodayCard({
 function WeekStrip({
   schedule,
   todayWeekday,
+  onPress,
 }: {
   schedule: WeeklySchedule;
   todayWeekday: number;
+  onPress: () => void;
 }) {
   const { colors, surfaces } = useTheme();
   return (
-    <View
-      accessible
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint="Edit your weekly schedule"
       accessibilityLabel={WEEK_ORDER.map((weekday) => {
         const day = schedule[weekday];
         return `${WEEKDAY_NAMES[weekday]} ${day.isRest ? 'rest' : dayLabel(day)}`;
       }).join(', ')}
+      onPress={onPress}
       style={{ flexDirection: 'row', gap: 4 }}
     >
       {WEEK_ORDER.map((weekday) => {
@@ -279,19 +284,17 @@ function WeekStrip({
           </View>
         );
       })}
-    </View>
+    </Pressable>
   );
 }
 
 function ScheduleEditor({
-  today,
   initial,
   variations,
   onEditSplit,
   onSave,
   onClose,
 }: {
-  today: string;
   initial: WeeklySchedule | null;
   /** Undefined until loaded, and from servers that predate variations. */
   variations: readonly WorkoutVariation[] | undefined;
@@ -342,7 +345,7 @@ function ScheduleEditor({
           onChange={applyTemplate}
         />
       </View>
-      <WeekStrip schedule={days} todayWeekday={todaySplit(days, today).weekday} />
+      <T variant="label">Name each day, like “Push”, “Pull”, or “Legs”, then add the exercises for that day.</T>
       {WEEK_ORDER.map((weekday) => {
         const day = days[weekday];
         return (

@@ -3,8 +3,7 @@ import type { NutritionTarget, WeightUnit } from '@progress-graph/core';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import { DetailRow } from '../../components/DetailRow';
-import { Button, ErrorBanner, Loading, ProgressBar, Row, T } from '../../components/ui';
+import { Button, ProgressBar, Row, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
@@ -65,13 +64,7 @@ export function MaintenanceCard({
     });
   }, [analytics.data, goal, today]);
 
-  if (!estimate) {
-    return (
-      <DetailRow title="Maintenance">
-        {analytics.error ? <ErrorBanner message={analytics.error} onRetry={reloadAnalytics} /> : <Loading />}
-      </DetailRow>
-    );
-  }
+  if (!estimate) return null;
 
   const cardStyle = {
     marginHorizontal: GUTTER,
@@ -86,12 +79,13 @@ export function MaintenanceCard({
 
   if (estimate.status === 'insufficient') {
     return (
-      <DetailRow title="Maintenance" detail={maintenanceProgressText(estimate)}>
-        <View style={[cardStyle, { gap: SPACE.sm }]}>
-          <T variant="label">{maintenanceProgressText(estimate)}</T>
-          <ProgressBar height={4} percent={maintenanceProgressPercent(estimate)} />
-        </View>
-      </DetailRow>
+      <View style={[cardStyle, { gap: SPACE.sm }]}>
+        <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+          <T variant="label">Maintenance</T>
+          <T variant="caption">{maintenanceProgressText(estimate)}</T>
+        </Row>
+        <ProgressBar height={4} percent={maintenanceProgressPercent(estimate)} />
+      </View>
     );
   }
 
@@ -121,31 +115,29 @@ export function MaintenanceCard({
   };
 
   return (
-    <DetailRow title="Maintenance" detail={`≈ ${formatNumber(estimate.maintenanceKcal)} kcal/day`}>
-      <View style={[cardStyle, { gap: SPACE.sm }]}>
-        <T variant="strong">
-          {`Maintenance ≈ ${formatNumber(estimate.maintenanceKcal)} kcal ±${formatNumber(estimate.uncertaintyKcal)}`}
+    <View style={[cardStyle, { gap: SPACE.sm }]}>
+      <T variant="strong">
+        {`Maintenance ≈ ${formatNumber(estimate.maintenanceKcal)} kcal ±${formatNumber(estimate.uncertaintyKcal)}`}
+      </T>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center', gap: SPACE.md }}>
+        <T variant="caption" style={{ flex: 1 }}>
+          {`Trend ${trendText} · ${deltaText}`}
         </T>
-        <Row style={{ justifyContent: 'space-between', alignItems: 'center', gap: SPACE.md }}>
-          <T variant="caption" style={{ flex: 1 }}>
-            {`Trend ${trendText} · ${deltaText}`}
-          </T>
-          {target ? (
-            <Button
-              small
-              variant={alreadySet ? 'secondary' : 'primary'}
-              label={
-                alreadySet
-                  ? `${formatNumber(estimate.suggestedTargetKcal)} set`
-                  : `Set ${formatNumber(estimate.suggestedTargetKcal)}`
-              }
-              disabled={alreadySet}
-              loading={saving}
-              onPress={() => void applyTarget()}
-            />
-          ) : null}
-        </Row>
-      </View>
-    </DetailRow>
+        {target ? (
+          <Button
+            small
+            variant={alreadySet ? 'secondary' : 'primary'}
+            label={
+              alreadySet
+                ? `${formatNumber(estimate.suggestedTargetKcal)} set`
+                : `Set ${formatNumber(estimate.suggestedTargetKcal)}`
+            }
+            disabled={alreadySet}
+            loading={saving}
+            onPress={() => void applyTarget()}
+          />
+        ) : null}
+      </Row>
+    </View>
   );
 }

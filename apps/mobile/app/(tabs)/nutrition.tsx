@@ -1,9 +1,11 @@
 import { addDays } from '@progress-graph/core';
 import type { MealType } from '@progress-graph/core';
 import {
+  BookmarkPlus,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Plus,
   SlidersHorizontal,
   Trash2,
@@ -11,7 +13,7 @@ import {
 } from 'lucide-react-native';
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Alert, View } from 'react-native';
 
 import { CalendarModal } from '../../src/components/CalendarModal';
 import { Screen } from '../../src/components/Screen';
@@ -25,11 +27,11 @@ import {
   ProgressBar,
   Row,
   Section,
-  Sheet,
   T,
 } from '../../src/components/ui';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
 import { MaintenanceCard } from '../../src/features/nutrition/MaintenanceCard';
+import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
@@ -51,7 +53,7 @@ import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { parseWeightGoal } from '../../src/lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
 
-type SheetState = { kind: 'food'; meal: MealType } | { kind: 'calories' | 'targets' } | { kind: 'water' } | null;
+type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | { kind: 'water' } | null;
 
 export default function NutritionTab() {
   const { preferences } = usePreferences();
@@ -202,72 +204,77 @@ function Nutrition() {
             pointerEvents={day.placeholder ? 'none' : 'auto'}
             style={{ opacity: day.placeholder ? 0.5 : 1 }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="View macros and edit targets"
-              onPress={() => setSheet({ kind: 'calories' })}
-              android_ripple={{ color: colors.hairline }}
-              style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 10 }}
-            >
-              <Row style={{ justifyContent: 'space-between' }}>
-                <T variant="label">{over ? 'Over target' : 'Remaining'}</T>
-                <ChevronRight size={20} color={colors.ink2} />
-              </Row>
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
+              <T variant="label">{over ? 'Over your target' : 'Remaining'}</T>
               <Row style={{ alignItems: 'baseline', gap: 6 }}>
                 <T variant="hero" color={over ? colors.miss : undefined}>
                   {formatNumber(over ? data.summary.surplusCalories : data.summary.remainingCalories)}
                 </T>
-                <T variant="heading" muted>kcal</T>
+                <T variant="heading" muted>
+                  {over ? 'kcal over' : 'kcal'}
+                </T>
               </Row>
               <ProgressBar
                 height={10}
                 percent={(data.summary.calories * 100) / data.target.calories}
                 color={over ? colors.miss : undefined}
               />
-              <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                <T variant="label">{`${formatNumber(data.summary.calories)} / ${formatNumber(data.target.calories)} kcal`}</T>
-                <T variant="label">{`Protein ${formatNumber(data.summary.protein)} / ${formatNumber(data.target.protein)} g`}</T>
-              </Row>
-            </Pressable>
-            <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>
+              <T variant="label">{`Eaten ${formatNumber(data.summary.calories)} of ${formatNumber(data.target.calories)} kcal`}</T>
+
+              <View style={{ gap: 14, paddingTop: 10 }}>
+                {(
+                  [
+                    ['Protein', data.summary.protein, data.target.protein],
+                    ['Carbs', data.summary.carbs, data.target.carbs],
+                    ['Fat', data.summary.fat, data.target.fat],
+                  ] as const
+                ).map(([label, eaten, goal]) => {
+                  const exceeded = eaten > goal;
+                  return (
+                    <View key={label} style={{ gap: 6 }}>
+                      <Row style={{ justifyContent: 'space-between' }}>
+                        <T variant="strong">{label}</T>
+                        <T variant="label" color={exceeded ? colors.miss : undefined}>
+                          {`${formatNumber(eaten)} / ${formatNumber(goal)} g · ${formatNumber(Math.abs(goal - eaten))} g ${
+                            exceeded ? 'over' : 'left'
+                          }`}
+                        </T>
+                      </Row>
+                      <ProgressBar
+                        percent={goal > 0 ? (eaten * 100) / goal : eaten > 0 ? 100 : 0}
+                        color={exceeded ? colors.miss : undefined}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 12 }}>
               <Button icon={Plus} label="Log food" onPress={() => setSheet({ kind: 'food', meal: mealTypeForNow() })} />
-              {!data.logs.length ? <T variant="label" style={{ textAlign: 'center' }}>No food logged for this day.</T> : null}
             </View>
-            <Divider />
-            <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 8 }}>
-              <Row style={{ gap: 8, flexWrap: 'wrap', minHeight: 36 }}>
-                <T variant="strong">Water</T>
-                <T variant="label" style={{ flexGrow: 1 }}>
-                  {`${formatNumber(data.summary.waterMl)} / ${formatNumber(data.target.waterMl)} ml`}
-                </T>
-                {lastWater ? (
-                  <IconButton plain icon={Undo2} size={36} label={`Undo ${waterLabel(lastWater.amountMl)}`} onPress={undoWater} />
-                ) : null}
-              </Row>
-              <Row style={{ gap: 8, flexWrap: 'wrap' }}>
-                {QUICK_WATER_ML.map((amountMl) => (
-                  <Button
-                    key={amountMl}
-                    small
-                    style={{ flexGrow: 1, paddingHorizontal: 6 }}
-                    variant="secondary"
-                    label={`+${amountMl} ml`}
-                    onPress={() => addWater(amountMl)}
-                  />
-                ))}
-                <Button
-                  small
-                  style={{ flexGrow: 1, paddingHorizontal: 6 }}
-                  variant="secondary"
-                  label="Custom"
-                  onPress={() => setSheet({ kind: 'water' })}
-                />
-              </Row>
-            </View>
-            <Divider />
+            <Row style={{ flexWrap: 'wrap', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+              <Button small variant="secondary" icon={SlidersHorizontal} label="Edit targets" onPress={() => setSheet({ kind: 'targets' })} />
+              <Button small variant="secondary" icon={Copy} label="Copy Yesterday" onPress={copyYesterday} loading={copying} />
+              <Button
+                small
+                variant="secondary"
+                icon={BookmarkPlus}
+                label="Saved Meals"
+                onPress={() => setSheet({ kind: 'meals', meal: mealTypeForNow() })}
+              />
+            </Row>
+
+            <MaintenanceCard
+              today={today}
+              target={day.placeholder ? undefined : data.target}
+              goal={weightGoal ?? null}
+              refreshSignal={maintenanceTick}
+              onTargetSaved={changed}
+            />
+
             {MEAL_TYPES.map((group) => {
               const logs = data.logs.filter((log) => log.mealType === group.value);
-              if (!logs.length) return null;
               const total = logs.reduce((sum, log) => sum + log.calories, 0);
               return (
                 <Section
@@ -275,7 +282,7 @@ function Nutrition() {
                   title={group.title}
                   action={
                     <Row style={{ gap: 10 }}>
-                      <T variant="label">{kcal(total)}</T>
+                      <T variant="label">{logs.length ? kcal(total) : ''}</T>
                       <IconButton
                         icon={Plus}
                         size={36}
@@ -286,22 +293,63 @@ function Nutrition() {
                   }
                 >
                   <Divider />
-                  {logs.map((log) => (
-                    <View key={log.id}>
-                      <Row style={{ gap: 10, paddingLeft: GUTTER, paddingRight: 12, paddingVertical: 12 }}>
-                        <View style={{ flex: 1 }}>
-                          <T variant="strong">{log.name}</T>
-                          <T variant="caption">{[log.servingLabel, macroLine(log)].filter(Boolean).join(' · ')}</T>
-                        </View>
-                        <T variant="strong">{formatNumber(log.calories)}</T>
-                        <IconButton plain icon={Trash2} size={32} color={colors.ink2} label={`Delete ${log.name}`} onPress={() => removeLog(log)} />
-                      </Row>
-                      <Divider inset={GUTTER} />
-                    </View>
-                  ))}
+                  {logs.length === 0 ? (
+                    <T variant="label" style={{ paddingHorizontal: GUTTER, paddingTop: 12 }}>
+                      Nothing logged
+                    </T>
+                  ) : (
+                    logs.map((log) => (
+                      <View key={log.id}>
+                        <Row style={{ gap: 10, paddingLeft: GUTTER, paddingRight: 12, paddingVertical: 12 }}>
+                          <View style={{ flex: 1 }}>
+                            <T variant="strong">{log.name}</T>
+                            <T variant="caption">{[log.servingLabel, macroLine(log)].filter(Boolean).join(' · ')}</T>
+                          </View>
+                          <T variant="strong">{formatNumber(log.calories)}</T>
+                          <IconButton plain icon={Trash2} size={32} color={colors.ink2} label={`Delete ${log.name}`} onPress={() => removeLog(log)} />
+                        </Row>
+                        <Divider inset={GUTTER} />
+                      </View>
+                    ))
+                  )}
                 </Section>
               );
             })}
+
+            <Section
+              title="Water"
+              action={<T variant="label">{`${formatNumber(data.summary.waterMl)} / ${formatNumber(data.target.waterMl)} ml`}</T>}
+            >
+              <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
+                <ProgressBar height={10} percent={data.summary.waterPercent} />
+                <Row style={{ gap: 8 }}>
+                  {QUICK_WATER_ML.map((amountMl) => (
+                    <Button
+                      key={amountMl}
+                      style={{ flex: 1, paddingHorizontal: 0 }}
+                      variant="secondary"
+                      label={`+${amountMl} ml`}
+                      onPress={() => addWater(amountMl)}
+                    />
+                  ))}
+                  <Button
+                    style={{ flex: 1, paddingHorizontal: 0 }}
+                    variant="secondary"
+                    label="Custom"
+                    onPress={() => setSheet({ kind: 'water' })}
+                  />
+                </Row>
+                {/* Always mounted at a fixed height, so logging water never moves the screen. */}
+                <Button
+                  small
+                  variant="ghost"
+                  icon={Undo2}
+                  label={lastWater ? `Undo ${waterLabel(lastWater.amountMl)}` : 'Nothing to undo'}
+                  disabled={!lastWater}
+                  onPress={undoWater}
+                />
+              </View>
+            </Section>
           </View>
         )}
 
@@ -314,13 +362,6 @@ function Nutrition() {
           onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
           onChanged={changed}
         />
-        <MaintenanceCard
-          today={today}
-          target={day.placeholder ? undefined : data?.target}
-          goal={weightGoal ?? null}
-          refreshSignal={maintenanceTick}
-          onTargetSaved={changed}
-        />
       </Screen>
 
       {picking ? (
@@ -330,48 +371,12 @@ function Nutrition() {
         <FoodPicker
           dateKey={dateKey}
           initialMeal={sheet.meal}
-          onMealsLogged={changed}
-          onCopyYesterday={copyYesterday}
-          copying={copying}
           onClose={() => setSheet(null)}
           onLogged={(log) => day.mutate((current) => withEntries(current, { logs: [...current.logs, log] }))}
         />
       ) : null}
-      {data && (sheet?.kind === 'calories' || sheet?.kind === 'targets') ? (
-        <Sheet visible title="Calories and macros" onClose={() => setSheet(null)}>
-          <T variant="strong">{`${formatNumber(data.summary.calories)} of ${formatNumber(data.target.calories)} kcal`}</T>
-          <View style={{ gap: 14, paddingTop: 10 }}>
-            {(
-              [
-                ['Protein', data.summary.protein, data.target.protein],
-                ['Carbs', data.summary.carbs, data.target.carbs],
-                ['Fat', data.summary.fat, data.target.fat],
-              ] as const
-            ).map(([label, eaten, goal]) => {
-              const exceeded = eaten > goal;
-              return (
-                <View key={label} style={{ gap: 6 }}>
-                  <Row style={{ justifyContent: 'space-between' }}>
-                    <T variant="strong">{label}</T>
-                    <T variant="label" color={exceeded ? colors.miss : undefined}>
-                      {`${formatNumber(eaten)} / ${formatNumber(goal)} g · ${formatNumber(Math.abs(goal - eaten))} g ${
-                        exceeded ? 'over' : 'left'
-                      }`}
-                    </T>
-                  </Row>
-                  <ProgressBar
-                    percent={goal > 0 ? (eaten * 100) / goal : eaten > 0 ? 100 : 0}
-                    color={exceeded ? colors.miss : undefined}
-                  />
-                </View>
-              );
-            })}
-          </View>
-          <Button icon={SlidersHorizontal} label="Edit targets" onPress={() => setSheet({ kind: 'targets' })} />
-          {sheet.kind === 'targets' ? (
-            <TargetsEditor target={data.target} onClose={() => setSheet({ kind: 'calories' })} onSaved={changed} />
-          ) : null}
-        </Sheet>
+      {sheet?.kind === 'meals' ? (
+        <SavedMeals dateKey={dateKey} initialMeal={sheet.meal} onClose={() => setSheet(null)} onLogged={changed} />
       ) : null}
       <WaterSheet
         visible={sheet?.kind === 'water'}
@@ -381,6 +386,9 @@ function Nutrition() {
         }}
         onClose={() => setSheet(null)}
       />
+      {sheet?.kind === 'targets' && data ? (
+        <TargetsEditor target={data.target} onClose={() => setSheet(null)} onSaved={changed} />
+      ) : null}
     </>
   );
 }

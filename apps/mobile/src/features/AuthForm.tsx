@@ -18,13 +18,17 @@ import { CONTROL, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 import { OfflineStartSheet } from './offline/OfflineStartSheet';
 import { ServerUrlForm } from './ServerUrlForm';
 
-const COPY: Record<AuthMode, { submit: string; switchPrompt: string; switchAction: string }> = {
+const COPY: Record<AuthMode, { title: string; subtitle: string; submit: string; switchPrompt: string; switchAction: string }> = {
   login: {
+    title: 'Welcome back',
+    subtitle: 'Sign in to pick up where you left off.',
     submit: 'Sign in',
     switchPrompt: 'New here?',
     switchAction: 'Create an account',
   },
   register: {
+    title: 'Let’s get you started',
+    subtitle: 'Check in on your goals each day and watch the small wins add up.',
     submit: 'Create account',
     switchPrompt: 'Already have an account?',
     switchAction: 'Sign in',
@@ -276,9 +280,12 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <T variant="strong">Progress Graph</T>
             </Row>
 
-            <T variant="title" accessibilityRole="header" style={{ marginTop: SPACE.xxl }}>
-              {copy.submit}
-            </T>
+            <View style={{ marginTop: SPACE.xxl * 2, gap: SPACE.sm }}>
+              <T variant="title" accessibilityRole="header">
+                {copy.title}
+              </T>
+              <T muted>{copy.subtitle}</T>
+            </View>
 
             <View style={{ marginTop: SPACE.xxl + SPACE.sm }}>
               <GoogleButton

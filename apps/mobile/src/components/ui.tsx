@@ -34,6 +34,7 @@ import { useTheme } from '../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
 import { LoadingIndicator } from './LoadingIndicator';
 
+/** app/profile.tsx still imports GUTTER from here; everything else imports it from tokens.ts. */
 export { GUTTER };
 
 type Variant = 'hero' | 'title' | 'heading' | 'body' | 'strong' | 'label' | 'caption';

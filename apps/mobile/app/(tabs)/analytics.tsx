@@ -1,22 +1,21 @@
 import type { AnalyticsRange, CadenceBreakdown, WeekdayPatternPoint } from '@progress-graph/core';
-import { router } from 'expo-router';
 import { Calendar } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 
 import { CalendarModal } from '../../src/components/CalendarModal';
 import { BarChart, LineChart } from '../../src/components/charts';
-import { DetailRow } from '../../src/components/DetailRow';
 import { Screen } from '../../src/components/Screen';
-import { Divider, EmptyState, ErrorBanner, ListRow, Loading, Pill, PillRow, Row, Section, Sheet, T } from '../../src/components/ui';
+import { Divider, EmptyState, ErrorBanner, Loading, Pill, PillRow, Row, Section, T } from '../../src/components/ui';
 import { CollectionBars } from '../../src/features/analytics/CollectionBars';
 import { Heatmap } from '../../src/features/analytics/Heatmap';
 import { OutcomeBar } from '../../src/features/analytics/OutcomeBar';
 import { PeriodSummary, periodBounds, periodLabel } from '../../src/features/analytics/PeriodSummary';
 import type { Period } from '../../src/features/analytics/PeriodSummary';
+import { Stat } from '../../src/features/analytics/Stat';
 import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
 import { useCollections } from '../../src/features/collections/useCollections';
-import { MomentumScrubber, RANGES } from '../../src/features/ProgressChart';
+import { RANGES, TrendBadge } from '../../src/features/ProgressChart';
 import { useStreak } from '../../src/features/useStreaks';
 import { api } from '../../src/lib/api';
 import { formatAmount, formatNumber, longDate, shortDate } from '../../src/lib/format';
@@ -77,7 +76,6 @@ export default function Analytics() {
   const { preferences } = usePreferences();
   const showNutrition = preferences.nutritionEnabled;
   const [selected, setSelected] = useState<string | undefined>();
-  const [comparing, setComparing] = useState(false);
   const [range, setRange] = useState<AnalyticsRange>('30d');
   const [calorieIndex, setCalorieIndex] = useState<number | null>(null);
   const [weightIndex, setWeightIndex] = useState<number | null>(null);
@@ -100,7 +98,6 @@ export default function Analytics() {
   const scored = data?.points.some((point) => point.completionRate !== null) ?? false;
   const weekdays = data?.weekdayPattern ?? [];
   const outcomes = data?.outcomeDistribution;
-  const notes = data?.dailyNotes.filter((note) => note.content.trim() || note.gratitude?.trim()) ?? [];
   const comparison = data?.collectionSummaries ?? [];
 
   const nutrition = data?.nutritionTrend ?? [];
@@ -164,114 +161,93 @@ export default function Analytics() {
           />
         ) : (
           <>
-            <T variant="label" style={{ paddingHorizontal: GUTTER, paddingTop: 8 }}>Momentum Index</T>
-            <MomentumScrubber
-              data={data}
-              placeholder={analytics.placeholder}
-              metric="momentum"
-              resetKey={`${today}:${range}:${selected ?? 'all'}`}
-              range={range}
-            />
-            <Row style={{ paddingHorizontal: GUTTER, paddingVertical: 16, gap: 12 }}>
-              {[
-                { label: 'Average score', value: scored ? `${Math.round(data.summary.avgCompletionRate)}%` : '—' },
-                { label: 'Streak', value: streak ? `${streak.current}d` : '—' },
-                { label: 'Best streak', value: streak ? `${streak.best}d` : '—' },
-              ].map(({ label, value }) => (
-                <View key={label} style={{ flex: 1, gap: 2 }}>
-                  <T variant="heading" numberOfLines={1} adjustsFontSizeToFit>{value}</T>
-                  <T variant="caption">{label}</T>
-                </View>
-              ))}
-            </Row>
-            <Divider />
-            {data.heatmap?.length || weekdays.length ? (
-              <DetailRow title="Consistency">
-                {data.heatmap?.length ? (
-                  <>
-                    <Divider />
-                    <Section title="90-day consistency">
-                      <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                        <Heatmap cells={data.heatmap} />
-                      </View>
-                    </Section>
-                  </>
-                ) : null}
+            <View style={{ paddingHorizontal: GUTTER, paddingTop: 8, paddingBottom: 16, gap: 8 }}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <TrendBadge delta={data.summary.netDelta} />
+                <T variant="caption">Net change in this range</T>
+              </Row>
+              <Row style={{ flexWrap: 'wrap' }}>
+                <Stat label="Momentum Index" value={data.summary.currentIndex.toFixed(1)} />
+                <Stat label="Average score" value={scored ? `${Math.round(data.summary.avgCompletionRate)}%` : '—'} />
+                <Stat label="Current streak" value={streak ? `🔥 ${streak.current}d` : '—'} />
+                <Stat label="Best streak" value={streak ? `${streak.best}d` : '—'} />
+              </Row>
+            </View>
 
-                {weekdays.length > 0 ? (
-                  <>
-                    <Divider />
-                    <Section title="Day of week">
-                      <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                        {weekdays.every((day) => day.avgCompletionRate === null) ? (
-                          <EmptyState text="Nothing scored in this range yet." />
-                        ) : (
-                          <>
-                            <T variant="label">{weekdayHeadline(weekdays, weekdayIndex)}</T>
-                            <BarChart
-                              height={170}
-                              values={weekdays.map((day) => day.avgCompletionRate)}
-                              labels={weekdays.map((day) => day.label)}
-                              max={100}
-                              barColor={scoreBar}
-                              selected={weekdayIndex}
-                              onSelect={setWeekdayIndex}
-                              accessibilityLabel="Average score for each day of the week, Monday to Sunday"
-                            />
-                          </>
-                        )}
-                      </View>
-                    </Section>
-                  </>
-                ) : null}
-              </DetailRow>
-            ) : null}
-            {comparison.length ? (
+            {data.heatmap?.length ? (
               <>
-                <ListRow title="Collections" onPress={() => setComparing(true)} />
-                {comparing ? (
-                  <Sheet visible title="Collections" onClose={() => setComparing(false)}>
-                    <View style={{ marginHorizontal: -GUTTER }}>
-                      <CollectionBars
-                        collections={comparison}
-                        selected={selected}
-                        onOpen={(id) => {
-                          setComparing(false);
-                          router.push(`/collection/${encodeURIComponent(id)}`);
-                        }}
-                      />
-                    </View>
-                  </Sheet>
-                ) : null}
+                <Divider />
+                <Section title="90-day consistency">
+                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
+                    <Heatmap cells={data.heatmap} />
+                  </View>
+                </Section>
               </>
             ) : null}
-            <DetailRow title="Outcomes">
-              {outcomes ? (
-                <>
-                  <Divider />
-                  <Section title="Weighted outcomes">
-                    <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                      {outcomes.doneCount + outcomes.semiDoneCount + outcomes.notDoneCount === 0 ? (
-                        <EmptyState text="Nothing scored in this range yet." />
-                      ) : (
-                        <OutcomeBar outcomes={outcomes} />
-                      )}
-                    </View>
-                  </Section>
-                </>
-              ) : null}
 
-              <Divider />
-              <Section title="By cadence">
-                <CadenceRow label="Daily" data={data.summary.cadenceBreakdown.daily} />
-                <Divider inset={GUTTER} />
-                <CadenceRow label="Weekly" data={data.summary.cadenceBreakdown.weekly} />
-                <Divider inset={GUTTER} />
-                <CadenceRow label="Monthly" data={data.summary.cadenceBreakdown.monthly} />
-              </Section>
-            </DetailRow>
+            {comparison.length > 0 ? (
+              <>
+                <Divider />
+                <Section title="Collections compared">
+                  <CollectionBars collections={comparison} selected={selected} />
+                </Section>
+              </>
+            ) : null}
+
+            {weekdays.length > 0 ? (
+              <>
+                <Divider />
+                <Section title="Day of week">
+                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
+                    {weekdays.every((day) => day.avgCompletionRate === null) ? (
+                      <EmptyState text="Nothing scored in this range yet." />
+                    ) : (
+                      <>
+                        <T variant="label">{weekdayHeadline(weekdays, weekdayIndex)}</T>
+                        <BarChart
+                          height={170}
+                          values={weekdays.map((day) => day.avgCompletionRate)}
+                          labels={weekdays.map((day) => day.label)}
+                          max={100}
+                          barColor={scoreBar}
+                          selected={weekdayIndex}
+                          onSelect={setWeekdayIndex}
+                          accessibilityLabel="Average score for each day of the week, Monday to Sunday"
+                        />
+                      </>
+                    )}
+                  </View>
+                </Section>
+              </>
+            ) : null}
+
+            {outcomes ? (
+              <>
+                <Divider />
+                <Section title="Weighted outcomes">
+                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
+                    {outcomes.doneCount + outcomes.semiDoneCount + outcomes.notDoneCount === 0 ? (
+                      <EmptyState text="Nothing scored in this range yet." />
+                    ) : (
+                      <OutcomeBar outcomes={outcomes} />
+                    )}
+                  </View>
+                </Section>
+              </>
+            ) : null}
+
+            <Divider />
+            <Section title="By cadence">
+              <CadenceRow label="Daily" data={data.summary.cadenceBreakdown.daily} />
+              <Divider inset={GUTTER} />
+              <CadenceRow label="Weekly" data={data.summary.cadenceBreakdown.weekly} />
+              <Divider inset={GUTTER} />
+              <CadenceRow label="Monthly" data={data.summary.cadenceBreakdown.monthly} />
+            </Section>
+
             {showNutrition ? (
-              <DetailRow title="Nutrition">
+              <>
+                <Divider />
                 <Section title="Calories vs target">
                   <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
                     {logged.length === 0 ? (
@@ -320,24 +296,27 @@ export default function Analytics() {
                     )}
                   </View>
                 </Section>
-              </DetailRow>
+              </>
             ) : null}
-            <DetailRow title="Journal">
-              {notes.length === 0 ? (
-                <EmptyState text="No entries in this range." />
+
+            <Divider />
+            <Section title="Recent reflections">
+              {data.dailyNotes.filter((note) => note.content.trim()).length === 0 ? (
+                <EmptyState text="Your daily reflections will collect here." />
               ) : (
-                notes.map((note) => (
-                  <View key={note.dateKey}>
-                    <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
-                      <T variant="label">{longDate(note.dateKey)}</T>
-                      {note.content.trim() ? <T>{note.content}</T> : null}
-                      {note.gratitude?.trim() ? <T muted>Grateful for {note.gratitude}</T> : null}
+                data.dailyNotes
+                  .filter((note) => note.content.trim())
+                  .map((note) => (
+                    <View key={note.dateKey}>
+                      <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
+                        <T variant="label">{longDate(note.dateKey)}</T>
+                        <T>{note.content}</T>
+                      </View>
+                      <Divider inset={GUTTER} />
                     </View>
-                    <Divider inset={GUTTER} />
-                  </View>
-                ))
+                  ))
               )}
-            </DetailRow>
+            </Section>
           </>
         )}
       </Screen>

@@ -110,7 +110,6 @@ function Conversation({ initialId }: { initialId?: string }) {
   const { state, loading, send, resolve, stop } = useAssistantChat(initialId);
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<ChatPhoto[]>([]);
-  const [suggestions, setSuggestions] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const scroll = useRef<ScrollView>(null);
   // Follows new text only while you are at the bottom, so scrolling up to read is never yanked back.
@@ -166,17 +165,16 @@ function Conversation({ initialId }: { initialId?: string }) {
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: GUTTER, paddingTop: SPACE.md, paddingBottom: SPACE.xl, gap: SPACE.xxl }}
       >
         {empty ? (
-          <View style={{ flex: 1, justifyContent: 'flex-end', gap: SPACE.md }}>
-            <T muted style={{ textAlign: 'center' }}>
-              I can read your data. Changes need your confirmation.
-            </T>
-            {suggestions ? <Suggestions onPick={submit} /> : null}
-            <Button
-              small
-              variant="ghost"
-              label={suggestions ? 'Hide suggestions' : 'Show suggestions'}
-              onPress={() => setSuggestions((shown) => !shown)}
-            />
+          <View style={{ flex: 1, justifyContent: 'flex-end', gap: SPACE.xxl }}>
+            <View style={{ flex: 1, justifyContent: 'center', gap: SPACE.sm }}>
+              <T variant="title" style={{ textAlign: 'center' }}>
+                What can I help with?
+              </T>
+              <T muted style={{ textAlign: 'center' }}>
+                I can read your data and suggest changes. Nothing is saved until you confirm.
+              </T>
+            </View>
+            <Suggestions onPick={submit} />
           </View>
         ) : (
           state.messages.map((message) => <MessageItem key={message.seq} message={message} />)

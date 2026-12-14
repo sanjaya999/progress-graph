@@ -6,17 +6,20 @@ import { useTheme } from '../../lib/theme';
 import { collectionColor } from './shared';
 
 const ALL = 'all';
+const NEW = '+new';
 
-/** `All` · each active collection. `value` is undefined for All. */
+/** `All` · each active collection · `+ New`. `value` is undefined for All. */
 export function CollectionFilter({
   collections,
   value,
   onChange,
+  onNew,
 }: {
   /** Undefined while loading. */
   collections: readonly Collection[] | undefined;
   value: string | undefined;
   onChange: (collectionId: string | undefined) => void;
+  onNew?: () => void;
 }) {
   const { colors } = useTheme();
   const gone = Boolean(value && collections && !collections.some((c) => c.id === value));
@@ -26,16 +29,18 @@ export function CollectionFilter({
     if (gone) onChange(undefined);
   }, [gone, onChange]);
 
-  if (!collections?.length) return null;
-
   return (
     <PillRow
       options={[
         { value: ALL, label: 'All' },
-        ...collections.map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
+        ...(collections ?? []).map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
+        ...(onNew ? [{ value: NEW, label: '+ New' }] : []),
       ]}
       value={value ?? ALL}
-      onChange={(next) => onChange(next === ALL ? undefined : next)}
+      onChange={(next) => {
+        if (next === NEW) onNew?.();
+        else onChange(next === ALL ? undefined : next);
+      }}
     />
   );
 }

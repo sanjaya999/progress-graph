@@ -4,9 +4,6 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
-### Changed
-- The four tabs are Overview, Plans, Analytics and Profile. Today puts goal check-ins first. Manage collections in Plans and open enabled modules from Profile.
-- Tap momentum for the full chart or Journal for reflection and gratitude. Gym, Nutrition, Screen Time and Analytics now keep everyday actions in view and open detailed reports and settings in sheets.
 
 ## [1.7.0] - 2026-12-14
 ### Added

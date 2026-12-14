@@ -39,7 +39,7 @@ export const CollectionRow = memo(function CollectionRow({ collection }: { colle
           {detail}
         </T>
       </View>
-      <T variant="label">{`${collection.streakDays}d`}</T>
+      <T variant="label">{`🔥 ${collection.streakDays}d`}</T>
       <T variant="strong" color={ink} style={{ minWidth: 48, textAlign: 'right' }}>
         {signedDelta(collection.netDelta)}
       </T>

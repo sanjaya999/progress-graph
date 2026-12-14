@@ -14,12 +14,10 @@ import {
   Loading,
   PillRow,
   Row,
-  Section,
   T,
 } from '../../src/components/ui';
 import { CollectionEditor } from '../../src/features/collections/CollectionEditor';
 import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
-import { CollectionRow } from '../../src/features/collections/CollectionRow';
 import { CollectionDot, SprintProgress } from '../../src/features/collections/shared';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalEditor } from '../../src/features/GoalEditor';
@@ -65,9 +63,6 @@ export default function Plans() {
     const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
     // Under a collection filter the name would repeat on every row.
     const groupName = selected ? undefined : groups?.find((c) => c.id === goal.collectionId)?.name;
-    const detail = [auto.has(goal.id) ? 'Auto' : null, groupName, goal.category === 'General' ? null : goal.category]
-      .filter(Boolean)
-      .join(' · ');
     return (
       <Pressable
         accessibilityRole="button"
@@ -81,7 +76,9 @@ export default function Plans() {
           <T variant="strong" muted={Boolean(goal.archivedAt)}>
             {goal.title}
           </T>
-          {detail ? <T variant="caption" numberOfLines={1}>{detail}</T> : null}
+          <T variant="caption" numberOfLines={1}>
+            {[auto.has(goal.id) ? 'Auto' : null, groupName, goal.category, goal.description].filter(Boolean).join(' · ')}
+          </T>
         </View>
         {reminder ? (
           <Row style={{ gap: 4 }}>
@@ -103,7 +100,12 @@ export default function Plans() {
           collections.reload();
         }}
       >
-        <CollectionFilter collections={groups} value={selected} onChange={setSelected} />
+        <CollectionFilter
+          collections={groups}
+          value={selected}
+          onChange={setSelected}
+          onNew={() => setCollectionEditor({})}
+        />
         <ErrorBanner message={collections.error} onRetry={collections.reload} />
         {collection ? (
           <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 12 }}>
@@ -140,7 +142,8 @@ export default function Plans() {
           value={cadence}
           onChange={setCadence}
         />
-        <Row style={{ justifyContent: 'flex-end', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
+          <T variant="label">{`${visible.length} active`}</T>
           <Button small icon={Plus} label="New goal" onPress={() => setEditing({})} disabled={!goals.data} />
         </Row>
         <ErrorBanner message={goals.error} onRetry={goals.reload} />
@@ -176,17 +179,6 @@ export default function Plans() {
               : null}
           </View>
         ) : null}
-        <Section
-          title="Collections"
-          action={<Button small variant="ghost" icon={Plus} label="New collection" onPress={() => setCollectionEditor({})} />}
-        >
-          {groups?.map((item) => (
-            <View key={item.id}>
-              <Divider inset={GUTTER} />
-              <CollectionRow collection={item} />
-            </View>
-          ))}
-        </Section>
       </Screen>
       {editing ? (
         <GoalEditor

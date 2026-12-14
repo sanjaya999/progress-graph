@@ -1,4 +1,4 @@
-/** Keep /phone available to existing links. */
+/** The Screen time tab, shown when Screen Time is switched on in Profile and fits the bar. */
 import { Screen } from '../../src/components/Screen';
 import { ScreenTimeContent } from '../../src/features/screenTime/ScreenTimeContent';
 import { useScreenTime } from '../../src/features/screenTime/useScreenTime';
