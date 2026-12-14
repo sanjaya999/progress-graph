@@ -35,6 +35,7 @@ import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
+import { syncAutoGoals } from '../../src/features/syncAutoGoals';
 import { api, errorMessage } from '../../src/lib/api';
 import type { NutritionDay, ServerCalorieLog, ServerWaterLog } from '../../src/lib/api';
 import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
@@ -77,6 +78,7 @@ function Nutrition() {
   };
 
   const changed = () => {
+    void syncAutoGoals();
     day.reload();
     scheduleWidgetRefresh();
   };

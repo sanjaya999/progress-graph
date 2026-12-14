@@ -7,11 +7,12 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 
 import { Loading } from '../src/components/ui';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
-import { syncLimitGoal } from '../src/features/screenTime/limitGoal';
+import { syncAutoGoals } from '../src/features/syncAutoGoals';
 import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
+import { useToday } from '../src/lib/hooks';
 import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
-import { outbox } from '../src/lib/sync';
+import { outbox, subscribeInvalidation } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
@@ -40,23 +41,29 @@ function useReminderLinks(ready: boolean) {
 }
 
 /** Sends queued changes and picks up reminder and data changes made elsewhere when the app comes back. */
-function useForegroundSync(signedIn: boolean) {
+function useForegroundSync(accountId: string | undefined) {
   const lastSync = useRef(0);
+  const today = useToday();
   useEffect(() => {
-    if (!signedIn) return;
-    // A goal linked to the screen time limit is checked in from the phone's own record.
-    void syncLimitGoal();
+    if (!accountId) return;
+    const unsubscribe = subscribeInvalidation((ops) => {
+      if (ops.some((op) => /^(workout|weight|nutrition|water)\./.test(op.kind))) void syncAutoGoals();
+    });
+    void syncAutoGoals();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       void outbox.drain();
-      void syncLimitGoal();
+      void syncAutoGoals();
       refreshWidgets();
       if (Date.now() - lastSync.current < RESYNC_INTERVAL_MS) return;
       lastSync.current = Date.now();
       syncReminders().catch(() => {});
     });
-    return () => subscription.remove();
-  }, [signedIn]);
+    return () => {
+      unsubscribe();
+      subscription.remove();
+    };
+  }, [accountId, today]);
 }
 
 function Navigator() {
@@ -64,7 +71,7 @@ function Navigator() {
   const { surfaces, mode } = useTheme();
   const signedIn = inSession(status);
   useReminderLinks(signedIn);
-  useForegroundSync(signedIn);
+  useForegroundSync(account?.id);
 
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>

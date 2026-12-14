@@ -9,11 +9,9 @@ import {
   dayRanges,
   dayStats,
   dailyCompletion,
-  dateKeyOf,
   formatClock,
   habits,
   impact,
-  limitCheckIns,
   rememberDays,
   formatDuration,
   hourLabel,
@@ -293,26 +291,6 @@ test('finished days are kept past Android\'s week, today is not', () => {
   const kept = rememberDays({ '2026-12-01': { totalMs: 5, unlocks: 1 } }, days, at(12));
   assert.deepEqual(Object.keys(kept), ['2026-12-01', '2026-12-11']);
   assert.equal(kept['2026-12-11'].totalMs, HOUR);
-});
-
-test('a goal linked to the limit gets done for calm days and miss as soon as a day goes over', () => {
-  const ranges = dayRanges(new Date(2026, 11, 12), 4);
-  const minutes = [30, 30, 150, 130];
-  const events: Event[] = ranges.flatMap((range, index): Event[] => [
-    [EVENT.resumed, range.start + 9 * HOUR, 'yt', 'Main'],
-    [EVENT.paused, range.start + 9 * HOUR + minutes[index] * MIN, 'yt', 'Main'],
-  ]);
-  const days = weekStats(usage(events, at(12)), ranges, at(12)).days;
-  const linkedAt = ranges[1].start + HOUR;
-  assert.deepEqual(limitCheckIns(days, 120 * MIN, at(12), linkedAt, new Set([dateKeyOf(ranges[2].start)])), [
-    { dateKey: '2026-12-10', status: 'done' },
-    { dateKey: '2026-12-12', status: 'not_done' },
-  ]);
-});
-
-test('today under the limit waits for the day to end', () => {
-  const day = dayStats(usage([[EVENT.resumed, at(9), 'yt', 'Main'], [EVENT.paused, at(9, 30), 'yt', 'Main']], at(12)), DAY);
-  assert.deepEqual(limitCheckIns([day], 120 * MIN, at(12), 0, new Set()), []);
 });
 
 test('impact compares goal completion on calmer and busier days, once each side has three', () => {

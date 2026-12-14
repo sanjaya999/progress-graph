@@ -24,6 +24,7 @@ import { GoalEditor } from '../../src/features/GoalEditor';
 import { PriorityBadge } from '../../src/features/GoalCheckInRow';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
+import { useGoalLinks } from '../../src/lib/goalLinks';
 import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
@@ -49,6 +50,7 @@ export default function Plans() {
     return { list, reminders };
   });
 
+  const auto = new Set(useGoalLinks().map((link) => link.goalId));
   const all = goals.data?.list ?? [];
   const reminders = goals.data?.reminders ?? [];
   const scoped = selected ? all.filter((goal) => goal.collectionId === selected) : all;
@@ -75,7 +77,7 @@ export default function Plans() {
             {goal.title}
           </T>
           <T variant="caption" numberOfLines={1}>
-            {[groupName, goal.category, goal.description].filter(Boolean).join(' · ')}
+            {[auto.has(goal.id) ? 'Auto' : null, groupName, goal.category, goal.description].filter(Boolean).join(' · ')}
           </T>
         </View>
         {reminder ? (

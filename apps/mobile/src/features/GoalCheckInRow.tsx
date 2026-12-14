@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T, segmentStyles } from '../components/ui';
+import { useGoalLinks } from '../lib/goalLinks';
 import { useTheme } from '../lib/theme';
 import { CONTROL, GUTTER, RADIUS, SPACE } from '../lib/tokens';
 
@@ -52,6 +53,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   onEdit?: (goal: G) => void;
 }) {
   const { colors, surfaces } = useTheme();
+  const auto = useGoalLinks().some((link) => link.goalId === goal.id);
 
   return (
     <View style={styles.row}>
@@ -68,7 +70,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
             {goal.title}
           </T>
           <T variant="caption" numberOfLines={1}>
-            {`${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}
+            {`${auto ? 'Auto · ' : ''}${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}
           </T>
         </View>
       </Pressable>
