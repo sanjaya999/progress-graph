@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  bsAdSuffix,
   cameraSize,
   cleanFields,
   cropRect,
   copyText,
   dueSoon,
   expiryText,
+  formatBsField,
   frameRect,
   groups,
   parseDate,
   parseVault,
+  parseVaultDate,
   pdfHtml,
   pdfName,
   search,
@@ -85,16 +88,46 @@ test('dates parse in the common written forms, day first', () => {
   assert.equal(parseDate('soon'), null);
 });
 
-test('expiries within 60 days come first, past ones included', () => {
+test('BS dates parse with an explicit suffix or implicit 2070–2100 year and convert to AD', () => {
+  const day = (d: Date | null) => d && [d.getFullYear(), d.getMonth() + 1, d.getDate()];
+  assert.deepEqual(day(parseDate('2082-05-10 BS')), [2025, 8, 26]);
+  assert.deepEqual(day(parseDate('2082/05/10 BS')), [2025, 8, 26]);
+  assert.deepEqual(day(parseDate('10/05/2082 BS')), [2025, 8, 26]);
+  assert.deepEqual(day(parseDate('2082-05-10')), [2025, 8, 26]);
+  assert.deepEqual(day(parseDate('2081-01-01')), [2024, 4, 13]);
+  assert.deepEqual(day(parseDate('2081-02-32')), [2024, 6, 14]);
+  // Invalid BS day in 2070–2100 must not silently fall back to AD.
+  assert.equal(parseDate('2081-09-30'), null);
+  assert.equal(parseDate('1999-01-01 BS'), null);
+
+  const explicit = parseVaultDate('2082-05-10 BS');
+  assert.equal(explicit?.calendar, 'bs');
+  assert.equal(formatBsField('2082-05-10 BS', explicit!.date), '2082-05-10 BS · 26 Aug 2025');
+  assert.equal(bsAdSuffix('2082-05-10 BS', explicit!.date), ' · 26 Aug 2025');
+  assert.equal(formatBsField('2082-05-10', explicit!.date), '2082-05-10 BS · 26 Aug 2025');
+  assert.equal(bsAdSuffix('2082-05-10', explicit!.date), ' BS · 26 Aug 2025');
+  assert.equal(parseVaultDate('2027-03-14')?.calendar, 'ad');
+});
+
+test('expiries within 60 days come first, past ones included, including BS dates', () => {
   const now = new Date(2026, 11, 14, 15);
-  const due = dueSoon([license, bike, mom], now);
+  const bluebook = item({
+    id: 'd',
+    kind: 'vehicle',
+    title: 'Bluebook',
+    fields: [{ label: 'Registration expires', value: '2083-09-10 BS' }],
+  });
+  // BS 2083-08-28 = AD 2026-12-14; Mangsir 2083 has 29 days, so 2083-09-10 = 2026-12-25 (+11 days).
+  const due = dueSoon([license, bike, mom, bluebook], now);
   assert.deepEqual(
-    due.map((e) => [e.item.id, e.label, e.days]),
+    due.map((e) => [e.item.id, e.label, e.days, e.calendar]),
     [
-      ['b', 'Insurance expires', -13],
-      ['a', 'Expires', 37],
+      ['b', 'Insurance expires', -13, 'ad'],
+      ['d', 'Registration expires', 11, 'bs'],
+      ['a', 'Expires', 37, 'ad'],
     ],
   );
+  assert.equal(formatBsField(due[1].value, due[1].date), '2083-09-10 BS · 25 Dec 2026');
   assert.equal(expiryText(-13), 'Expired 13 days ago');
   assert.equal(expiryText(0), 'Expires today');
   assert.equal(expiryText(37), 'Expires in 37 days');

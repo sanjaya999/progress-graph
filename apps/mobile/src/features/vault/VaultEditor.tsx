@@ -198,7 +198,7 @@ export function VaultEditor({
             multiline={field.label === 'Address' || kind === 'other'}
             keyboardType={/phone/i.test(field.label) ? 'phone-pad' : 'default'}
             autoCapitalize={/number|plate|no\.|policy/i.test(field.label) ? 'characters' : 'sentences'}
-            placeholder={/expire|issued|date of/i.test(field.label) ? 'DD/MM/YYYY' : undefined}
+            placeholder={/expire|issued|date of/i.test(field.label) ? 'DD/MM/YYYY or YYYY-MM-DD BS' : undefined}
           />
         ),
       )}
