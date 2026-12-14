@@ -22,6 +22,7 @@ export type ScreenTimeState =
       apps: Record<string, NativeAppInfo>;
       now: number;
       nights: Nights;
+      recheckAt: number | null;
       /** Every finished day kept on the phone, older than Android's record included. */
       history: Record<string, DaySummary>;
     };
@@ -32,11 +33,11 @@ const appCache = new Map<string, NativeAppInfo>();
 async function load(): Promise<ScreenTimeState> {
   if (!ScreenTime.available) return { status: 'unavailable' };
   if (!ScreenTime.hasAccess()) return { status: 'noAccess' };
-  const { usage, now, history, nights } = await phoneHistory();
+  const { usage, now, history, nights, recheckAt } = await phoneHistory();
   const missing = [...new Set(usage.visits.map((visit) => visit.app))].filter((app) => !appCache.has(app));
   const fetched = await ScreenTime.apps(missing);
   for (const [app, info] of Object.entries(fetched)) appCache.set(app, info);
-  return { status: 'ready', usage, apps: Object.fromEntries(appCache), now, history, nights };
+  return { status: 'ready', usage, apps: Object.fromEntries(appCache), now, history, nights, recheckAt };
 }
 
 export function useScreenTime(): { state: ScreenTimeState; reload: () => void } {
@@ -63,6 +64,15 @@ export function useScreenTime(): { state: ScreenTimeState; reload: () => void } 
     });
     return () => subscription.remove();
   }, [reload]);
+
+  const recheckAt = state.status === 'ready' ? state.recheckAt : null;
+  useEffect(() => {
+    if (!recheckAt) return;
+    const timer = setTimeout(() => {
+      if (AppState.currentState === 'active') reload();
+    }, Math.max(0, recheckAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [recheckAt, reload]);
 
   return { state, reload };
 }

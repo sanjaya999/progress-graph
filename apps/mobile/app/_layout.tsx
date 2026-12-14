@@ -9,6 +9,7 @@ import { Loading } from '../src/components/ui';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
 import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
+import { useToday } from '../src/lib/hooks';
 import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox, subscribeInvalidation } from '../src/lib/sync';
@@ -42,6 +43,7 @@ function useReminderLinks(ready: boolean) {
 /** Sends queued changes and picks up reminder and data changes made elsewhere when the app comes back. */
 function useForegroundSync(accountId: string | undefined) {
   const lastSync = useRef(0);
+  const today = useToday();
   useEffect(() => {
     if (!accountId) return;
     const unsubscribe = subscribeInvalidation((ops) => {
@@ -61,7 +63,7 @@ function useForegroundSync(accountId: string | undefined) {
       unsubscribe();
       subscription.remove();
     };
-  }, [accountId]);
+  }, [accountId, today]);
 }
 
 function Navigator() {

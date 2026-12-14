@@ -10,7 +10,7 @@ const key = '2026-12-12';
 const { resumed, screenOff, screenOn, keyguardHidden, shutdown, startup } = EVENT;
 type Row = [number, number, string?];
 
-function read(rows: Row[], now = at(17)) {
+function estimate(rows: Row[], now = at(17)) {
   return estimateNights({
     times: rows.map(([time]) => time),
     types: rows.map(([, type]) => type),
@@ -19,6 +19,16 @@ function read(rows: Row[], now = at(17)) {
     classes: [], classNames: [],
   }, now, new Set(['launcher']));
 }
+
+const read = (rows: Row[], now?: number) => estimate(rows, now).nights;
+
+test('an unconfirmed pickup rechecks once after one minute and cancels on screen-off', () => {
+  const events: Row[] = [[at(-1), screenOff], [at(7), screenOn]];
+  assert.equal(estimate(events, at(7) + 20_000).recheckAt, at(7, 1));
+  assert.equal(estimate(events, at(7, 1)).recheckAt, null);
+  assert.equal(estimate([...events, [at(7) + 30_000, screenOff]], at(7, 1)).recheckAt, null);
+  assert.equal(estimate([[at(6), screenOff], [at(7), screenOn]], at(7)).recheckAt, null);
+});
 
 test('joins short checks, uses the first on event and keeps the app before bed', () => {
   const result = read([

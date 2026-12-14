@@ -20,12 +20,13 @@ async function load() {
   const usage = buildUsage(raw, { now, hidden });
   const days = ranges.map((range) => dayStats(usage, range));
   const history = rememberDays(previousDays ?? {}, days, now);
-  const nights = rememberNights(previousNights ?? {}, estimateNights(raw, now, hidden), now);
+  const { nights: fresh, recheckAt } = estimateNights(raw, now, hidden);
+  const nights = rememberNights(previousNights ?? {}, fresh, now);
   await Promise.all([
     writeJson(STORAGE_KEYS.screenTimeDays, history),
     writeJson(STORAGE_KEYS.screenTimeNights, nights),
   ]);
-  return { usage, days, history, nights, now };
+  return { usage, days, history, nights, now, recheckAt };
 }
 
 // The foreground sync and the visible tab can request the same record at once.

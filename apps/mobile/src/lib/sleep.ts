@@ -33,7 +33,7 @@ export function bedtimeMinutes(time: number): number {
  * inside 8 PM to noon, and reject gaps over 16 hours (missing records). Keep
  * the actual endpoints, including an early bedtime or a late wake-up.
  */
-export function estimateNights(raw: RawUsageEvents, now: number, hidden: ReadonlySet<string>): Nights {
+export function estimateNights(raw: RawUsageEvents, now: number, hidden: ReadonlySet<string>) {
   const nights: Nights = {};
   let down: PhoneDown | null = null;
   let pickup: number | null = null;
@@ -83,9 +83,13 @@ export function estimateNights(raw: RawUsageEvents, now: number, hidden: Readonl
       pickup ??= time;
     }
   }
-  // Don't record a check in progress as the end of a night.
-  if (down && pickup !== null && now - pickup >= MINUTE) finish(down, pickup);
-  return nights;
+  // If this app is the first pickup, revisit it once it can be distinguished from a check.
+  let recheckAt: number | null = null;
+  if (down && pickup !== null) {
+    if (now - pickup >= MINUTE) finish(down, pickup);
+    else if (pickup - down.time >= 2 * HOUR) recheckAt = pickup + MINUTE;
+  }
+  return { nights, recheckAt };
 }
 
 export function rememberNights(kept: Nights, fresh: Nights, now: number): Nights {

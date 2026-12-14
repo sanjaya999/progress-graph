@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+
 import { api } from '../lib/api';
 import { catchUpStart, evaluatePeriods, openPeriods } from '../lib/autoGoals';
 import type { DayFacts, GoalSource } from '../lib/autoGoals';
@@ -12,9 +14,17 @@ type Kind = GoalSource['kind'];
 const nutritionKinds: Kind[] = ['protein', 'calories', 'waterMl', 'weight'];
 const phoneKinds: Kind[] = ['screen', 'sleep', 'bedtime'];
 
+let pickupTimer: ReturnType<typeof setTimeout> | undefined;
+
 async function readPhone(facts: Record<string, DayFacts>) {
   if (!ScreenTime.available || !ScreenTime.hasAccess()) return;
-  const { usage, days, nights } = await phoneHistory();
+  const { usage, days, nights, recheckAt } = await phoneHistory();
+  clearTimeout(pickupTimer);
+  if (recheckAt && goalLinks().some(({ source }) => source.kind === 'sleep' || source.kind === 'bedtime')) {
+    pickupTimer = setTimeout(() => {
+      if (AppState.currentState === 'active') void syncAutoGoals();
+    }, Math.max(0, recheckAt - Date.now()));
+  }
   const limitMs = ScreenTime.getDailyLimit();
   const scope = ScreenTime.getLimitScope();
   const categories = scope === 'all' ? {} : ScreenTime.categories([...new Set(usage.visits.map((visit) => visit.app))]);
