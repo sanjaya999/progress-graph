@@ -38,6 +38,10 @@ export async function pickDocument(): Promise<PickedDocument | null> {
   const asset = result.canceled ? null : result.assets?.[0];
   if (!asset) return null;
 
+  return prepareDocument(asset);
+}
+
+export async function prepareDocument(asset: { name: string; uri: string; size?: number }): Promise<PickedDocument> {
   const kind = kindForFilename(asset.name);
   if (!kind) {
     const extension = asset.name.split('.').pop()?.toLowerCase() ?? '';

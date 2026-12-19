@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-19
+### Added
+- **Share to Documents on Android**. Select Progress Graph in Android’s share sheet to upload PDFs, PowerPoint, Word, Excel or EPUB files to the top level of Documents. Requires sign-in, Documents enabled and the new APK with runtime `1.1.23`.
+
 ## [1.7.0] - 2026-12-14
 ### Added
 - **Material 3 Expressive wavy loading indicator (Android & iOS)**: Loading screens, buttons, sign-in, documents and the vault camera show Material's indeterminate circular wavy indicator instead of the platform spinner: a round-capped arc in the theme's primary color whose edge follows a travelling sine wave (4 dp stroke, 1.6 dp waves every 15 dp at 48 dp), growing to three quarters of the circle and back as it spins, over a faint flat track with a gap at each end. Below 36 dp, as in buttons, the wave flattens. `LoadingIndicator` draws it with `react-native-svg`, setting both paths once per display frame; the geometry is in `src/lib/wavyLoader.ts` and unit-tested. Pull-to-refresh keeps the system spinner. JavaScript only, so it ships over the air.
