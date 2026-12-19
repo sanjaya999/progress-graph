@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { describe, test } from 'node:test';
 
 import { cacheFileName, uploadFailureMessage, withExtension } from '../documentFiles.ts';
@@ -36,5 +37,19 @@ describe('cacheFileName', () => {
     assert.equal(cacheFileName('a/b\\c:d.pdf'), 'a_b_c_d.pdf');
     assert.equal(cacheFileName('..'), 'document');
     assert.equal(cacheFileName('  '), 'document');
+  });
+});
+
+describe('Android share targets', () => {
+  test('advertises every supported type for single and multiple shares', async () => {
+    const { getConfig }: typeof import('expo/config') = createRequire(import.meta.url)('expo/config');
+    const { DOCUMENT_MIME } = await import('../../../../../packages/core/src/documents.ts');
+    const filters = getConfig(process.cwd()).exp.android?.intentFilters ?? [];
+    for (const action of ['SEND', 'SEND_MULTIPLE']) {
+      const filter = filters.find((item) => item.action === action);
+      assert.deepEqual(filter?.category, ['DEFAULT']);
+      assert.ok(Array.isArray(filter?.data));
+      assert.deepEqual(filter.data.map((entry) => entry.mimeType).sort(), [...Object.values(DOCUMENT_MIME), 'application/octet-stream'].sort());
+    }
   });
 });

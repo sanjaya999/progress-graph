@@ -6,6 +6,7 @@ import { AppState, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../src/components/ui';
+import { useDocumentShare } from '../src/features/documents/useDocumentShare';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
 import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
@@ -70,6 +71,7 @@ function Navigator() {
   const { status, account } = useAuth();
   const { surfaces, mode } = useTheme();
   const signedIn = inSession(status);
+  useDocumentShare();
   useReminderLinks(signedIn);
   useForegroundSync(account?.id);
 

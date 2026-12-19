@@ -81,6 +81,18 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       // hands to this app once it checks the site's assetlinks.json. Only /open:
       // every other page of the site still opens in the browser.
       intentFilters: [
+        ...['SEND', 'SEND_MULTIPLE'].map((action) => ({
+          action,
+          category: ['DEFAULT'],
+          data: [
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/epub+zip',
+            'application/octet-stream',
+          ].map((mimeType) => ({ mimeType })),
+        })),
         {
           action: 'VIEW',
           autoVerify: true,
