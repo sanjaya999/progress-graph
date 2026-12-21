@@ -2,7 +2,7 @@
  * Everything under the Vault title: the lock, the list, one item's page and the editor.
  * Shared by the Vault tab and Profile → Vault, which each own the frame.
  */
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as ScreenCapture from 'expo-screen-capture';
 import type { LucideIcon } from 'lucide-react-native';
@@ -74,6 +74,7 @@ export function VaultContent() {
     if (!locked) return;
     setOpen(null);
     setEditing(null);
+    setChoosing(false);
     void clearShared();
   }, [locked]);
 
@@ -131,7 +132,7 @@ export function VaultContent() {
       ) : (
         <VaultList data={data} onOpen={setOpen} onAdd={(kind) => (kind ? setEditing({ kind, item: null }) : setChoosing(true))} />
       )}
-      <Sheet visible={choosing} title="Add" onClose={() => setChoosing(false)} scroll={false}>
+      <Sheet visible={choosing} title="Add" onClose={() => setChoosing(false)}>
         <View style={{ paddingBottom: SPACE.md }}>
           {KINDS.map((kind) => (
             <ListRow
@@ -189,7 +190,7 @@ function VaultList({
           <T variant="label">Encrypted on this phone</T>
           <VaultInfoButton />
         </Row>
-        {KINDS.slice(0, 4).map((kind) => (
+        {KINDS.map((kind) => (
           <ListRow key={kind} icon={KIND_ICONS[kind]} title={`Add ${TEMPLATES[kind].label.toLowerCase()}`} onPress={() => onAdd(kind)} />
         ))}
       </View>
@@ -314,36 +315,10 @@ function ItemPage({
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [sharing, setSharing] = useState(false);
-  const [viewing, setViewing] = useState<string | null>(null);
   const [markOpen, setMarkOpen] = useState(false);
   const [mark, setMark] = useState(data.watermark);
   const expiry = useMemo(() => expiries([item], new Date())[0], [item]);
   const photoWidth = item.photos.length > 1 ? (width - GUTTER * 2 - SPACE.sm) / 2 : width - GUTTER * 2;
-
-  // Android Back closes a photo before it leaves the item.
-  useFocusEffect(
-    useCallback(() => {
-      if (!viewing) return;
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        setViewing(null);
-        return true;
-      });
-      return () => sub.remove();
-    }, [viewing]),
-  );
-
-  if (viewing) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close photo"
-        onPress={() => setViewing(null)}
-        style={{ backgroundColor: '#000000', paddingVertical: SPACE.lg }}
-      >
-        <VaultPhoto id={viewing} contain style={{ width, height: width * 1.4 }} />
-      </Pressable>
-    );
-  }
 
   const share = async () => {
     setSharing(true);
@@ -377,7 +352,12 @@ function ItemPage({
       {item.photos.length ? (
         <Row style={{ gap: SPACE.sm, paddingHorizontal: GUTTER, paddingBottom: SPACE.lg, flexWrap: 'wrap' }}>
           {item.photos.map((id) => (
-            <Pressable key={id} onPress={() => setViewing(id)} accessibilityRole="imagebutton" accessibilityLabel="View photo">
+            <Pressable
+              key={id}
+              onPress={() => router.push({ pathname: '/vault-photo', params: { id } })}
+              accessibilityRole="imagebutton"
+              accessibilityLabel="View photo full screen"
+            >
               <VaultPhoto id={id} style={{ width: photoWidth, height: photoWidth * 0.63, borderRadius: RADIUS.md }} />
             </Pressable>
           ))}

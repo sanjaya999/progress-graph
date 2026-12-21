@@ -12,6 +12,7 @@ import {
   formatBsField,
   frameRect,
   groups,
+  hasVaultPhoto,
   parseDate,
   parseVault,
   parseVaultDate,
@@ -205,4 +206,13 @@ test('the capture size is 4:3 and near 3000 px, not the full sensor', () => {
   assert.equal(cameraSize(['8160x6120', '4000x3000', '3264x2448', '1920x1080', '1280x960']), '3264x2448');
   assert.equal(cameraSize(['1920x1080', '640x480']), undefined);
   assert.equal(cameraSize(['Photo', 'High']), undefined);
+});
+
+test('the viewer only accepts photos attached to current Vault entries', () => {
+  const entries = [item({ photos: ['front', 'back'] }), item({ id: 'b', photos: ['permit'] })];
+  assert.equal(hasVaultPhoto(entries, 'back'), true);
+  assert.equal(hasVaultPhoto(entries, 'permit'), true);
+  assert.equal(hasVaultPhoto(entries.slice(0, 1), 'permit'), false);
+  assert.equal(hasVaultPhoto(entries, '../private'), false);
+  assert.equal(hasVaultPhoto(entries, ['front']), false);
 });
