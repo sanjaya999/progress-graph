@@ -33,6 +33,10 @@ export interface VaultData {
 
 export const EMPTY_VAULT: VaultData = { version: 1, items: [], watermark: '' };
 
+export function hasVaultPhoto(items: readonly VaultItem[], id: unknown): id is string {
+  return typeof id === 'string' && items.some((item) => item.photos.includes(id));
+}
+
 export const MAX_PHOTOS = 4;
 
 interface Template {

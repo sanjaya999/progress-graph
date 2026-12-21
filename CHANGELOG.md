@@ -5,6 +5,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-21
+### Fixed
+- Vault shows all five entry types before and after the first save. The Add menu scrolls on smaller screens.
+- Tap a saved Vault photo to see the whole image full screen. Rotate it or tap to hide the controls.
+
 ## [1.7.1] - 2026-12-19
 ### Added
 - **Share to Documents on Android**. Select Progress Graph in Android’s share sheet to upload PDFs, PowerPoint, Word, Excel or EPUB files to the top level of Documents. Requires sign-in, Documents enabled and the new APK with runtime `1.1.23`.

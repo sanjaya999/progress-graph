@@ -91,6 +91,7 @@ function Navigator() {
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
           <Stack.Screen name="vault" options={DRAWER_ROUTE} />
+          <Stack.Screen name="vault-photo" options={{ animation: 'none', contentStyle: { backgroundColor: '#000000' } }} />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
