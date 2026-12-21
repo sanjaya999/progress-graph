@@ -6,8 +6,9 @@
 import { useFocusEffect } from 'expo-router';
 import { ArrowLeft, Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, BackHandler, Pressable, View } from 'react-native';
+import { Alert, AppState, BackHandler, Pressable, View } from 'react-native';
 
+import { vaultOcr } from '../../../modules/vault-ocr';
 import { Button, Field, IconButton, Pill, Row, T } from '../../components/ui';
 import { haptics, toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
@@ -15,7 +16,8 @@ import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { MAX_PHOTOS, TEMPLATES, cleanFields } from '../../lib/vault';
 import type { VaultData, VaultItem, VaultKind } from '../../lib/vault';
-import { addLibraryPhoto, deletePhotos, save } from './store';
+import { vaultSuggestions } from '../../lib/vaultOcr';
+import { addLibraryPhoto, deletePhotos, photo, save } from './store';
 import { VaultCamera } from './VaultCamera';
 import { VaultPhoto } from './VaultPhoto';
 
@@ -59,6 +61,52 @@ export function VaultEditor({
   const [added, setAdded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [camera, setCamera] = useState(false);
+  const [canScan] = useState(() => vaultOcr?.available() ?? false);
+  const [scanning, setScanning] = useState<string | null>(null);
+  const [review, setReview] = useState<{ id: string; fields: VaultItem['fields'] } | null>(null);
+  const scanToken = useRef<symbol | null>(null);
+
+  const stopScan = useCallback(() => {
+    if (scanToken.current) vaultOcr?.cancel();
+    scanToken.current = null;
+    setScanning(null);
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    if (!canScan) return;
+    const listener = AppState.addEventListener('change', (status) => {
+      if (status !== 'active') stopScan();
+    });
+    return () => {
+      listener.remove();
+      stopScan();
+    };
+  }, [canScan, stopScan]));
+
+  const scan = async (id: string) => {
+    if (!vaultOcr || scanToken.current || busy) return;
+    const token = Symbol();
+    scanToken.current = token;
+    setScanning(id);
+    setReview(null);
+    try {
+      const uri = await photo(id);
+      if (scanToken.current !== token) return;
+      const text = await vaultOcr.scan(uri.slice(uri.indexOf(',') + 1));
+      if (scanToken.current !== token) return;
+      const suggestions = vaultSuggestions(kind, text).filter(({ label }) =>
+        fields.some((field) => !field.custom && field.label === label && !field.value.trim()));
+      if (suggestions.length) setReview({ id, fields: suggestions });
+      else toast(text ? 'No matching empty fields found.' : 'Scan unavailable. Check battery, heat and photo clarity, then retry.');
+    } catch {
+      if (scanToken.current === token) toast('Couldn’t scan this photo.', { alert: true });
+    } finally {
+      if (scanToken.current === token) {
+        scanToken.current = null;
+        setScanning(null);
+      }
+    }
+  };
   /** Photos added in this draft, for deleting them if it is abandoned. */
   const addedRef = useRef(added);
   addedRef.current = added;
@@ -217,11 +265,24 @@ export function VaultEditor({
           {photos.map((id) => (
             <View key={id}>
               <VaultPhoto id={id} style={{ width: 96, height: 64, borderRadius: RADIUS.sm }} />
+              {canScan ? (
+                <Button
+                  label={scanning === id ? 'Cancel' : 'Scan'}
+                  small
+                  variant="secondary"
+                  disabled={busy || (!!scanning && scanning !== id)}
+                  onPress={() => scanning === id ? stopScan() : void scan(id)}
+                />
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Remove photo"
                 hitSlop={8}
-                onPress={() => setPhotos((list) => list.filter((p) => p !== id))}
+                onPress={() => {
+                  if (scanning === id) stopScan();
+                  if (review?.id === id) setReview(null);
+                  setPhotos((list) => list.filter((p) => p !== id));
+                }}
                 style={{
                   position: 'absolute',
                   top: 4,
@@ -239,10 +300,34 @@ export function VaultEditor({
             </View>
           ))}
         </Row>
+        {canScan && photos.length ? (
+          <T variant="caption" color={colors.ink2}>
+            {scanning ? 'Scanning on this phone…' : 'Scan on this phone to suggest values for empty fields.'}
+          </T>
+        ) : null}
+        {review ? (
+          <View style={{ gap: SPACE.sm }}>
+            <T variant="label">Check suggestions against the photo</T>
+            {review.fields.map(({ label, value }) => (
+              <T key={label}>{label} · {value}</T>
+            ))}
+            <Row style={{ gap: SPACE.sm }}>
+              <Button label="Dismiss" small variant="secondary" onPress={() => setReview(null)} />
+              <Button label="Fill empty fields" small onPress={() => {
+                setFields((current) => current.map((field) => {
+                  if (field.custom || field.value.trim()) return field;
+                  const match = review.fields.find(({ label }) => field.label === label);
+                  return match ? { ...field, value: match.value } : field;
+                }));
+                setReview(null);
+              }} />
+            </Row>
+          </View>
+        ) : null}
         {photos.length < MAX_PHOTOS ? (
           <Row style={{ gap: SPACE.sm }}>
-            <Button variant="secondary" small icon={Camera} label="Camera" onPress={() => setCamera(true)} />
-            <Button variant="secondary" small icon={ImageIcon} label="Gallery" onPress={pickFromGallery} />
+            <Button variant="secondary" small icon={Camera} disabled={!!scanning} label="Camera" onPress={() => setCamera(true)} />
+            <Button variant="secondary" small icon={ImageIcon} disabled={!!scanning} label="Gallery" onPress={pickFromGallery} />
           </Row>
         ) : (
           <T variant="caption" color={colors.ink2}>
@@ -252,7 +337,7 @@ export function VaultEditor({
       </View>
       <Row style={{ gap: SPACE.sm, paddingTop: SPACE.sm }}>
         {item ? <Button variant="danger" label="Delete" onPress={remove} style={{ flex: 1 }} /> : null}
-        <Button label="Save" loading={busy} onPress={submit} style={{ flex: 2 }} />
+        <Button label="Save" disabled={!!scanning} loading={busy} onPress={submit} style={{ flex: 2 }} />
       </Row>
     </View>
   );
