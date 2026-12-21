@@ -17,7 +17,7 @@ const POINTS: Array<{ icon: LucideIcon; title: string; detail: string }> = [
     ? [{ icon: EyeOff, title: 'No screenshots', detail: 'Blocked on Vault screens, and hidden in recent apps.' }]
     : []),
   { icon: Clipboard, title: 'Copies clear in 1 minute', detail: 'Your keyboard’s clipboard history may keep them longer.' },
-  { icon: FileText, title: 'PDFs are watermarked', detail: 'Your text and the date on every page.' },
+  { icon: FileText, title: 'Sharing photos', detail: 'One photo per A4 page. Turn off the watermark before sharing if needed.' },
 ];
 
 const LIMITS = ['Anyone with your phone PIN can open it.', 'Uninstalling or resetting the phone erases it. No backup yet.'];
