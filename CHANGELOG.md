@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 
 ## [1.7.2] - 2026-12-21
+### Added
+- Optional offline Vault photo scanning on supported flagship Android phones. Review English and Nepali suggestions before filling empty fields. Requires the new APK with runtime `1.1.24`.
 ### Fixed
 - Vault shows all five entry types before and after the first save. The Add menu scrolls on smaller screens.
 - Tap a saved Vault photo to see the whole image full screen. Rotate it or tap to hide the controls.
