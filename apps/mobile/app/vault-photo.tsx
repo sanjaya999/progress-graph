@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeModal } from '../src/components/ModalScreen';
 import { useVault } from '../src/features/vault/store';
 import { VaultPhoto } from '../src/features/vault/VaultPhoto';
+import { RADIUS } from '../src/lib/tokens';
 import { hasVaultPhoto } from '../src/lib/vault';
 
 export default function VaultPhotoScreen() {
@@ -66,5 +67,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000000', overflow: 'hidden' },
   frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   actions: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between' },
-  button: { width: 48, height: 48, borderRadius: 9999, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.65)' },
+  button: { width: 48, height: 48, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.65)' },
 });
