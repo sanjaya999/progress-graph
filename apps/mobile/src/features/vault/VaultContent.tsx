@@ -25,7 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { Button, Divider, Field, IconButton, ListRow, Row, Sheet, T } from '../../components/ui';
+import { Button, Divider, Field, IconButton, ListRow, Row, Sheet, T, Toggle } from '../../components/ui';
 import { toast } from '../../lib/haptics';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, RADIUS, SPACE } from '../../lib/tokens';
@@ -200,7 +200,7 @@ function VaultList({
   const shareEmergency = async () => {
     setSharing(true);
     try {
-      await sharePdf(emergency, 'Emergency info', data.watermark);
+      await sharePdf(emergency, 'Emergency info', data.watermark, true);
     } catch {
       toast('Couldn’t make the PDF.', { alert: true });
     } finally {
@@ -315,6 +315,7 @@ function ItemPage({
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [sharing, setSharing] = useState(false);
+  const [includeMark, setIncludeMark] = useState(true);
   const [markOpen, setMarkOpen] = useState(false);
   const [mark, setMark] = useState(data.watermark);
   const expiry = useMemo(() => expiries([item], new Date())[0], [item]);
@@ -323,7 +324,7 @@ function ItemPage({
   const share = async () => {
     setSharing(true);
     try {
-      await sharePdf([item], item.title, data.watermark);
+      await sharePdf([item], item.title, includeMark ? data.watermark : null);
     } catch {
       toast('Couldn’t make the PDF.', { alert: true });
     } finally {
@@ -404,11 +405,20 @@ function ItemPage({
           <Button icon={Share2} label="Share PDF" loading={sharing} onPress={share} style={{ flex: 1 }} />
           <Button variant="secondary" icon={Copy} label="Copy all" onPress={() => void copy(copyText(item), 'Details')} style={{ flex: 1 }} />
         </Row>
-        <Pressable onPress={() => setMarkOpen(true)} hitSlop={8} accessibilityRole="button" style={{ alignSelf: 'center', paddingTop: SPACE.sm }}>
-          <T variant="caption">
-            Watermark: {watermarkText(data.watermark, new Date())} <T variant="caption" color={colors.ink} style={{ textDecorationLine: 'underline' }}>Edit</T>
-          </T>
-        </Pressable>
+        <Row style={{ justifyContent: 'space-between', gap: SPACE.md, paddingTop: SPACE.sm }}>
+          <View style={{ flex: 1 }}>
+            <T>Watermark</T>
+            {includeMark ? (
+              <Pressable onPress={() => setMarkOpen(true)} hitSlop={8} accessibilityRole="button">
+                <T variant="caption">
+                  {watermarkText(data.watermark, new Date())} <T variant="caption" color={colors.ink} style={{ textDecorationLine: 'underline' }}>Edit</T>
+                </T>
+              </Pressable>
+            ) : null}
+          </View>
+          <Toggle label="Include watermark in PDF" value={includeMark} onChange={setIncludeMark} />
+        </Row>
+        {item.photos.length > 0 ? <T variant="caption" muted>Photos only · One per A4 page</T> : null}
       </View>
 
       <Sheet

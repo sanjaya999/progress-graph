@@ -145,6 +145,7 @@ test('the PDF escapes values and carries the watermark on every page', () => {
       { item: mom, photos: [] },
     ],
     watermarkText('For KYC only', new Date(2026, 11, 14)),
+    true,
   );
   assert.ok(html.includes('&lt;b&gt;ID&lt;/b&gt;'));
   assert.ok(html.includes('<td>A&amp;B</td>'));
@@ -215,4 +216,16 @@ test('the viewer only accepts photos attached to current Vault entries', () => {
   assert.equal(hasVaultPhoto(entries.slice(0, 1), 'permit'), false);
   assert.equal(hasVaultPhoto(entries, '../private'), false);
   assert.equal(hasVaultPhoto(entries, ['front']), false);
+});
+
+test('photo PDFs include both sides in order, without fields, captions or a forced watermark', () => {
+  const entries = [{ item: bike, photos: ['data:image/jpeg;base64,AA', 'data:image/jpeg;base64,BB'] }];
+  const plain = pdfHtml(entries, null);
+  const body = plain.split('<body>')[1];
+  assert.equal(body.match(/<section/g)?.length, 2);
+  assert.equal(body.match(/<img/g)?.length, 2);
+  assert.ok(body.indexOf('base64,AA') < body.indexOf('base64,BB'));
+  assert.doesNotMatch(body, /Bike|Plate|<footer|<table|class="mark"|<h1/);
+  assert.equal(pdfHtml(entries, 'Copy').match(/class="mark"/g)?.length, 2);
+  assert.ok(pdfHtml([{ item: bike, photos: [] }], null).includes('Plate'));
 });

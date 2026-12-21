@@ -1,4 +1,4 @@
-/** Copying a value and sharing items as a watermarked PDF. */
+/** Copying a value and sharing items as a PDF with an optional watermark. */
 import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
@@ -35,10 +35,10 @@ export const clearShared = () => FileSystem.deleteAsync(SHARE_DIR, { idempotent:
 /** A4 at 72 points per inch. */
 const A4 = { width: 595, height: 842 };
 
-export async function sharePdf(items: VaultItem[], title: string, watermark: string) {
+export async function sharePdf(items: VaultItem[], title: string, watermark: string | null, emergency = false) {
   const entries = await Promise.all(items.map(async (item) => ({ item, photos: await Promise.all(item.photos.map(photo)) })));
   const { uri } = await Print.printToFileAsync({
-    html: pdfHtml(entries, watermarkText(watermark, new Date())),
+    html: pdfHtml(entries, watermark === null ? null : watermarkText(watermark, new Date()), emergency),
     ...A4,
     margins: { left: 0, top: 0, right: 0, bottom: 0 },
   });

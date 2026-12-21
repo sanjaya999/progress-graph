@@ -27,7 +27,7 @@ export interface VaultItem {
 export interface VaultData {
   version: 1;
   items: VaultItem[];
-  /** Watermark printed across every shared PDF. */
+  /** Default watermark for exports. */
   watermark: string;
 }
 
@@ -270,27 +270,29 @@ export interface PdfItem {
   photos: string[];
 }
 
-/**
- * One A4 page per item: title, a table of fields, then the photos, with the
- * watermark tiled across the page and repeated in the footer.
- */
-export function pdfHtml(entries: PdfItem[], watermark: string): string {
-  const mark = escape(watermark);
-  const tile = Array.from({ length: 28 }, () => `<span>${mark}</span>`).join('');
+/** Individual documents share only their photos. Emergency summaries retain their fields. */
+export function pdfHtml(entries: PdfItem[], watermark: string | null, emergency = false): string {
+  const mark = watermark ? escape(watermark) : '';
+  const tile = mark ? '<div class="mark">' + Array.from({ length: 28 }, () => `<span>${mark}</span>`).join('') + '</div>' : '';
   const pages = entries
     .map(({ item, photos }) => {
+      if (photos.length && !emergency) {
+        return photos.map((src) =>
+          `<section class="document">${tile}<img src="${escape(src)}" /></section>`
+        ).join('');
+      }
       const rows = item.fields
         .filter((f) => f.value)
         .map((f) => `<tr><th>${escape(f.label)}</th><td>${escape(f.value)}</td></tr>`)
         .join('');
       const images = photos.map((src) => `<img src="${src}" />`).join('');
       return `<section>
-  <div class="mark">${tile}</div>
+  ${tile}
   <p class="kind">${escape(TEMPLATES[item.kind].label)}</p>
   <h1>${escape(item.title)}</h1>
   ${rows ? `<table>${rows}</table>` : ''}
   ${images ? `<div class="photos">${images}</div>` : ''}
-  <footer>${mark}</footer>
+  ${mark ? `<footer>${mark}</footer>` : ''}
 </section>`;
     })
     .join('');
@@ -299,6 +301,8 @@ export function pdfHtml(entries: PdfItem[], watermark: string): string {
 * { box-sizing: border-box; }
 body { margin: 0; font-family: -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; color: #222; }
 section { position: relative; width: 210mm; height: 296mm; padding: 22mm 20mm; overflow: hidden; page-break-after: always; }
+section.document { width: 100%; height: 295mm; padding: 10mm; break-inside: avoid; }
+.document img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
 section:last-child { page-break-after: auto; }
 .mark { position: absolute; top: -40mm; right: -40mm; bottom: -40mm; left: -40mm; display: flex; flex-wrap: wrap; gap: 26mm 18mm; align-content: center; justify-content: center; transform: rotate(-30deg); pointer-events: none; z-index: 2; }
 .mark span { font-size: 15pt; font-weight: 600; color: rgba(0, 0, 0, 0.09); white-space: nowrap; }

@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 
 ## [1.7.2] - 2026-12-21
+### Changed
+- Vault shares photos one per A4 page without the item title or typed fields. Turn off Watermark to omit the stamp and date.
 ### Added
 - Optional offline Vault photo scanning on supported flagship Android phones. Review English and Nepali suggestions before filling empty fields. Requires the new APK with runtime `1.1.24`.
 ### Fixed
