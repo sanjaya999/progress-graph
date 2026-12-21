@@ -41,6 +41,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check Vault OCR chip eligibility
+        working-directory: apps/mobile/modules/vault-ocr
+        run: |
+          kotlinc android/src/main/java/expo/modules/vaultocr/ScanChip.kt ScanChipCheck.kt -include-runtime -d "$RUNNER_TEMP/scan-chip.jar"
+          java -jar "$RUNNER_TEMP/scan-chip.jar"
+
       - name: Typecheck core and mobile
         run: |
           pnpm --filter @progress-graph/core typecheck

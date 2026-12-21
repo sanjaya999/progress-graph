@@ -5,6 +5,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-21
+### Changed
+- Android Vault recognizes Snapdragon 8s Gen 4 and more flagship and upper-tier chips. Scan eligibility depends only on the chip. Temporary power and temperature limits are shown on tap. Requires APK runtime `1.1.25`.
+- Vault shows photos above the entry fields. Android explains how to scan or why scanning is unavailable.
+
 ## [1.7.2] - 2026-12-21
 ### Changed
 - Vault shares photos one per A4 page without the item title or typed fields. Turn off Watermark to omit the stamp and date.
