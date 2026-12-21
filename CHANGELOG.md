@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-21
+### Fixed
+- Vault scans recognize more English and Nepali labels. Tap a recognized line to correct it and fill an empty field when automatic matching misses.
+
 ## [1.7.3] - 2026-12-21
 ### Changed
 - Android Vault recognizes Snapdragon 8s Gen 4 and more flagship and upper-tier chips. Scan eligibility depends only on the chip. Temporary power and temperature limits are shown on tap. Requires APK runtime `1.1.25`.
