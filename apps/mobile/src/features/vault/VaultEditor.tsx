@@ -6,7 +6,7 @@
 import { useFocusEffect } from 'expo-router';
 import { ArrowLeft, Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Pressable, View } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, Pressable, View } from 'react-native';
 
 import { vaultOcr } from '../../../modules/vault-ocr';
 import { Button, Field, IconButton, Pill, Row, T } from '../../components/ui';
@@ -64,6 +64,15 @@ export function VaultEditor({
   const [canScan] = useState(() => vaultOcr?.available() ?? false);
   const [scanning, setScanning] = useState<string | null>(null);
   const [review, setReview] = useState<{ id: string; fields: VaultItem['fields'] } | null>(null);
+  const scanHint = !vaultOcr
+    ? 'Scan unavailable. Install the latest Android APK to get the scanner.'
+    : !canScan
+      ? 'Scan unavailable. This phone’s processor wasn’t recognized as a supported chip.'
+      : scanning
+        ? 'Scanning on this phone…'
+        : photos.length
+          ? 'Tap Scan under a photo to review suggestions for empty fields.'
+          : 'Add a photo with Camera or Gallery, then tap Scan to autofill.';
   const scanToken = useRef<symbol | null>(null);
 
   const stopScan = useCallback(() => {
@@ -84,7 +93,18 @@ export function VaultEditor({
   }, [canScan, stopScan]));
 
   const scan = async (id: string) => {
-    if (!vaultOcr || scanToken.current || busy) return;
+    if (!canScan || !vaultOcr || scanToken.current || busy) return;
+    const blocked = vaultOcr.blocked();
+    if (blocked) {
+      toast({
+        battery: 'Charge to at least 26% to scan.',
+        saver: 'Scanning is paused while Battery Saver is on.',
+        heat: 'Let the phone cool down before scanning.',
+        inactive: 'Open Vault to scan.',
+        cooldown: 'Wait five seconds between scans.',
+      }[blocked]);
+      return;
+    }
     const token = Symbol();
     scanToken.current = token;
     setScanning(id);
@@ -221,6 +241,85 @@ export function VaultEditor({
         </Row>
       ) : null}
 
+      <View style={{ gap: SPACE.sm }}>
+        <T variant="label">{Platform.OS === 'android' ? 'Photos & autofill' : 'Photos'}</T>
+        {Platform.OS === 'android' ? (
+          <T variant="caption" color={colors.ink2}>
+            {scanHint}
+          </T>
+        ) : null}
+        {photos.length > 0 ? (
+          <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
+            {photos.map((id) => (
+              <View key={id}>
+                <VaultPhoto id={id} style={{ width: 96, height: 64, borderRadius: RADIUS.sm }} />
+                {canScan ? (
+                  <Button
+                    label={scanning === id ? 'Cancel' : 'Scan'}
+                    small
+                    variant="secondary"
+                    disabled={busy || (!!scanning && scanning !== id)}
+                    onPress={() => scanning === id ? stopScan() : void scan(id)}
+                  />
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove photo"
+                  hitSlop={8}
+                  onPress={() => {
+                    if (scanning === id) stopScan();
+                    if (review?.id === id) setReview(null);
+                    setPhotos((list) => list.filter((p) => p !== id));
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: 4,
+                    right: 4,
+                    width: 22,
+                    height: 22,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: 'rgba(0,0,0,0.6)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <X size={14} color="#FFFFFF" strokeWidth={2.4} />
+                </Pressable>
+              </View>
+            ))}
+          </Row>
+        ) : null}
+        {review ? (
+          <View style={{ gap: SPACE.sm }}>
+            <T variant="label">Check suggestions against the photo</T>
+            {review.fields.map(({ label, value }) => (
+              <T key={label}>{label} · {value}</T>
+            ))}
+            <Row style={{ gap: SPACE.sm }}>
+              <Button label="Dismiss" small variant="secondary" onPress={() => setReview(null)} />
+              <Button label="Fill empty fields" small onPress={() => {
+                setFields((current) => current.map((field) => {
+                  if (field.custom || field.value.trim()) return field;
+                  const match = review.fields.find(({ label }) => field.label === label);
+                  return match ? { ...field, value: match.value } : field;
+                }));
+                setReview(null);
+              }} />
+            </Row>
+          </View>
+        ) : null}
+        {photos.length < MAX_PHOTOS ? (
+          <Row style={{ gap: SPACE.sm }}>
+            <Button variant="secondary" small icon={Camera} disabled={!!scanning} label="Camera" onPress={() => setCamera(true)} />
+            <Button variant="secondary" small icon={ImageIcon} disabled={!!scanning} label="Gallery" onPress={pickFromGallery} />
+          </Row>
+        ) : (
+          <T variant="caption" color={colors.ink2}>
+            Up to {MAX_PHOTOS} photos
+          </T>
+        )}
+      </View>
+
       {fields.map((field, index) =>
         field.custom ? (
           <View key={index} style={{ gap: SPACE.sm }}>
@@ -259,82 +358,6 @@ export function VaultEditor({
         style={{ alignSelf: 'flex-start' }}
       />
 
-      <View style={{ gap: SPACE.sm }}>
-        <T variant="label">Photos</T>
-        <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
-          {photos.map((id) => (
-            <View key={id}>
-              <VaultPhoto id={id} style={{ width: 96, height: 64, borderRadius: RADIUS.sm }} />
-              {canScan ? (
-                <Button
-                  label={scanning === id ? 'Cancel' : 'Scan'}
-                  small
-                  variant="secondary"
-                  disabled={busy || (!!scanning && scanning !== id)}
-                  onPress={() => scanning === id ? stopScan() : void scan(id)}
-                />
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Remove photo"
-                hitSlop={8}
-                onPress={() => {
-                  if (scanning === id) stopScan();
-                  if (review?.id === id) setReview(null);
-                  setPhotos((list) => list.filter((p) => p !== id));
-                }}
-                style={{
-                  position: 'absolute',
-                  top: 4,
-                  right: 4,
-                  width: 22,
-                  height: 22,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: 'rgba(0,0,0,0.6)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={14} color="#FFFFFF" strokeWidth={2.4} />
-              </Pressable>
-            </View>
-          ))}
-        </Row>
-        {canScan && photos.length ? (
-          <T variant="caption" color={colors.ink2}>
-            {scanning ? 'Scanning on this phone…' : 'Scan on this phone to suggest values for empty fields.'}
-          </T>
-        ) : null}
-        {review ? (
-          <View style={{ gap: SPACE.sm }}>
-            <T variant="label">Check suggestions against the photo</T>
-            {review.fields.map(({ label, value }) => (
-              <T key={label}>{label} · {value}</T>
-            ))}
-            <Row style={{ gap: SPACE.sm }}>
-              <Button label="Dismiss" small variant="secondary" onPress={() => setReview(null)} />
-              <Button label="Fill empty fields" small onPress={() => {
-                setFields((current) => current.map((field) => {
-                  if (field.custom || field.value.trim()) return field;
-                  const match = review.fields.find(({ label }) => field.label === label);
-                  return match ? { ...field, value: match.value } : field;
-                }));
-                setReview(null);
-              }} />
-            </Row>
-          </View>
-        ) : null}
-        {photos.length < MAX_PHOTOS ? (
-          <Row style={{ gap: SPACE.sm }}>
-            <Button variant="secondary" small icon={Camera} disabled={!!scanning} label="Camera" onPress={() => setCamera(true)} />
-            <Button variant="secondary" small icon={ImageIcon} disabled={!!scanning} label="Gallery" onPress={pickFromGallery} />
-          </Row>
-        ) : (
-          <T variant="caption" color={colors.ink2}>
-            Up to {MAX_PHOTOS} photos
-          </T>
-        )}
-      </View>
       <Row style={{ gap: SPACE.sm, paddingTop: SPACE.sm }}>
         {item ? <Button variant="danger" label="Delete" onPress={remove} style={{ flex: 1 }} /> : null}
         <Button label="Save" disabled={!!scanning} loading={busy} onPress={submit} style={{ flex: 2 }} />

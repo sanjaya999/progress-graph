@@ -1,6 +1,5 @@
 package expo.modules.vaultocr
 
-import android.app.ActivityManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.BatteryManager
@@ -9,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.Process
 import android.util.Base64
 import com.googlecode.tesseract.android.TessBaseAPI
 import expo.modules.kotlin.modules.Module
@@ -21,28 +19,26 @@ class VaultOcrModule : Module() {
   private val guard = Any()
   private var active: Runnable? = null
   private var engine: TessBaseAPI? = null
-  private var nextScan = 0L
+  @Volatile private var nextScan = 0L
   @Volatile private var cancelled = false
   @Volatile private var foreground = true
 
-  private fun supported(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < 31 || !Process.is64Bit()) return false
-    val chip = Build.SOC_MODEL.uppercase().substringBefore("-").trim()
-    if (chip !in setOf("SM8550", "SM8650", "SM8750", "SM8850", "MT6989", "MT6991", "MT6993",
-        "EXYNOS 2400", "EXYNOS 2500", "TENSOR G4", "TENSOR G5")) return false
-    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val memory = ActivityManager.MemoryInfo()
-    manager.getMemoryInfo(memory)
-    return !manager.isLowRamDevice &&
-      memory.totalMem >= 6656L * 1024 * 1024
+  private val supported by lazy {
+    (Build.VERSION.SDK_INT >= 31 && ScanChip.supported(Build.SOC_MODEL)) ||
+      ScanChip.supported(Build.HARDWARE) || ScanChip.supported(Build.BOARD)
   }
 
-  private fun ready(context: Context): Boolean {
+  private fun blocked(context: Context): String? {
     val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-    return foreground && power.isInteractive && !power.isPowerSaveMode &&
-      power.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE &&
-      battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 26..100
+    return when {
+      !foreground || !power.isInteractive -> "inactive"
+      battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) !in 26..100 -> "battery"
+      power.isPowerSaveMode -> "saver"
+      Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus != PowerManager.THERMAL_STATUS_NONE -> "heat"
+      SystemClock.elapsedRealtime() < nextScan -> "cooldown"
+      else -> null
+    }
   }
 
   private fun cancelScan() {
@@ -54,7 +50,8 @@ class VaultOcrModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("VaultOcr")
-    Function("available") { appContext.reactContext?.let { supported(it) } ?: false }
+    Function("available") { supported }
+    Function("blocked") { appContext.reactContext?.let { blocked(it) } }
     Function("cancel") { cancelScan() }
     OnActivityEntersBackground {
       foreground = false
@@ -71,13 +68,13 @@ class VaultOcrModule : Module() {
   @Synchronized
   private fun scan(context: Context, jpeg: String): String {
     cancelled = false
-    if (!supported(context) || !ready(context) || SystemClock.elapsedRealtime() < nextScan) return ""
+    if (!supported || blocked(context) != null) return ""
     val deadline = SystemClock.elapsedRealtime() + 8000
     val watchdog = object : Runnable {
       override fun run() {
         synchronized(guard) {
           if (active !== this || cancelled) return
-          if (!ready(context) || SystemClock.elapsedRealtime() >= deadline) cancelScan()
+          if (blocked(context) != null || SystemClock.elapsedRealtime() >= deadline) cancelScan()
           else handler.postDelayed(this, 250)
         }
       }
@@ -86,7 +83,7 @@ class VaultOcrModule : Module() {
     handler.postDelayed(watchdog, 250)
     try {
       val text = recognize(context, jpeg)
-      return if (!cancelled && ready(context) && SystemClock.elapsedRealtime() < deadline) text else ""
+      return if (!cancelled && blocked(context) == null && SystemClock.elapsedRealtime() < deadline) text else ""
     } finally {
       synchronized(guard) { active = null }
       handler.removeCallbacks(watchdog)
@@ -121,7 +118,7 @@ class VaultOcrModule : Module() {
         tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
         tess.setImage(bitmap)
         synchronized(guard) {
-          if (cancelled || !ready(context)) return ""
+          if (cancelled || blocked(context) != null) return ""
           engine = tess
         }
         // Only the monitored recognition entry point honors stop(). Read its cached result.
