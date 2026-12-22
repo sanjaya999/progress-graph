@@ -13,7 +13,7 @@ export function useLocalModel() {
 export function localFailure(error: unknown) {
   const code = (error as { code?: string })?.code;
   switch (code) {
-    case 'storage': return 'Free at least 3.1 GB before downloading.';
+    case 'storage': return 'Free at least 3.2 GB before downloading.';
     case 'integrity': return 'The file failed verification and was removed. Download it again.';
     case 'memory': return 'Not enough free memory. Close other apps before trying again.';
     case 'cooldown': return 'Wait a few seconds between requests.';

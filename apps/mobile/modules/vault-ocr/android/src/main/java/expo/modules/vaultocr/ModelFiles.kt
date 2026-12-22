@@ -10,9 +10,9 @@ internal class ModelFiles(context: Context) {
   private val root = File(context.noBackupFilesDir, "gemma4-e2b")
   val model = File(root, "gemma-4-E2B-it.litertlm")
   private val partial = File(root, "download.part")
-  val size = 2481831936L
-  private val sha = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
-  private val source = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm"
+  val size = 2588147712L
+  private val sha = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
+  private val source = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm"
 
   fun installed() = model.length() == size
   fun received() = if (installed()) size else partial.length()
