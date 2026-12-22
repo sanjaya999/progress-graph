@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-12-22
+### Added
+- Android users can download Gemma 4 E2B in AI assistant settings and enable it separately for local chat and Vault Smart Scan. Requires the new 64-bit ARM APK runtime `1.1.26`. Local chats stay in memory. Saved history and change confirmations remain available in API mode.
+- Downloads support pause, resume and removal. The app checks the file before activation and warns about heat, battery drain and memory pressure.
+### Changed
+- Standard Android Vault scanning uses bundled ML Kit English and Devanagari recognition. Review extracted values before saving.
+
 ## [1.7.4] - 2026-12-21
 ### Fixed
 - Vault scans recognize more English and Nepali labels. Tap a recognized line to correct it and fill an empty field when automatic matching misses.
