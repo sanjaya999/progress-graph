@@ -57,6 +57,9 @@ jobs:
           pnpm --filter @progress-graph/core lint
           pnpm --filter @progress-graph/mobile lint
 
+      - name: Run core unit tests
+        run: pnpm --filter @progress-graph/core test
+
       - name: Run mobile offline & cache unit tests
         run: pnpm --filter @progress-graph/mobile test
 

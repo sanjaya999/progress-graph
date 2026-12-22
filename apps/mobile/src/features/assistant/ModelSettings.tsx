@@ -71,6 +71,7 @@ export function ModelSettings() {
           <T variant="strong">Warning · Battery and memory</T>
         </Row>
         <T>{WARNING}</T>
+        <T variant="caption" muted>One request at a time, up to 60 seconds. Stops at 25% battery or below, in Battery Saver, or when the phone gets warm.</T>
         {!model.compatible ? <T muted>Local AI requires a 64-bit ARM Android installation.</T> : model.installed ? (
           <>
             <Row style={{ justifyContent: 'space-between' }}>
