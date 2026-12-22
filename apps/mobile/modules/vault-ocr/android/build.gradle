@@ -31,3 +31,12 @@ dependencies {
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
   kotlinOptions.freeCompilerArgs += ["-Xskip-metadata-version-check"]
 }
+
+// React Native aligns subprojects to JDK 17. LiteRT's Java classes need a
+// Java 21 reader, while Android still expects Java 17 bytecode from this module.
+kotlin.jvmToolchain(21)
+android.kotlinOptions.jvmTarget = "17"
+def gemmaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+tasks.withType(JavaCompile).configureEach {
+  javaCompiler.set(gemmaCompiler)
+}
