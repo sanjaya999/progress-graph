@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-22
+### Fixed
+- Vault recognizes more Nepali and English national ID labels and keeps extra scanned lines available after filling fields. Smart Scan compares readings with standard OCR on supported phones and leaves conflicting fields for manual review.
+
 ## [1.7.5] - 2026-12-22
 ### Added
 - Android users can download Gemma 4 E2B in AI assistant settings and enable it separately for local chat and Vault Smart Scan. Requires the new 64-bit ARM APK runtime `1.1.26`. Local chats stay in memory. Saved history and change confirmations remain available in API mode.
