@@ -13,8 +13,10 @@ test('local prompts limit history and omit image URLs and unrequested records', 
   assert.ok(prompt.endsWith('What changed?'));
 });
 
-test('smart scan requests only template labels and skips missing values', () => {
+test('smart scan requests NID and extra labels and skips missing values', () => {
   const prompt = scanPrompt(['Number', 'Full name']);
   assert.match(prompt, /Number, Full name/);
+  assert.match(prompt, /NID/);
+  assert.match(prompt, /other fields/);
   assert.match(prompt, /Omit missing/);
 });

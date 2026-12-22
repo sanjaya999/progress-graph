@@ -18,7 +18,7 @@ import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { MAX_PHOTOS, TEMPLATES, cleanFields } from '../../lib/vault';
 import type { VaultData, VaultItem, VaultKind } from '../../lib/vault';
-import { scanLines, vaultSuggestions } from '../../lib/vaultOcr';
+import { scanReview } from '../../lib/vaultOcr';
 import { addLibraryPhoto, deletePhotos, photo, save } from './store';
 import { VaultCamera } from './VaultCamera';
 import { VaultPhoto } from './VaultPhoto';
@@ -68,7 +68,7 @@ export function VaultEditor({
   const [basic] = useState(() => vaultOcr?.available() ?? false);
   const canScan = smart || basic;
   const [scanning, setScanning] = useState<string | null>(null);
-  const [review, setReview] = useState<{ id: string; lines: string[]; fields: VaultItem['fields'] } | null>(null);
+  const [review, setReview] = useState<{ id: string } & ReturnType<typeof scanReview> | null>(null);
   const scanHint = !vaultOcr
     ? 'Scan unavailable. Install the latest Android APK to get the scanner.'
     : !canScan
@@ -120,14 +120,24 @@ export function VaultEditor({
       const uri = await photo(id);
       if (scanToken.current !== token) return;
       const jpeg = uri.slice(uri.indexOf(',') + 1);
-      const text = smart
-        ? await vaultOcr.generate(scanPrompt(template.fields), jpeg)
-        : await vaultOcr.scan(jpeg);
+      const generated = smart ? await vaultOcr.generate(scanPrompt(template.fields), jpeg) : '';
       if (scanToken.current !== token) return;
-      const suggestions = vaultSuggestions(kind, text).filter(({ label }) =>
-        fields.some((field) => !field.custom && field.label === label && !field.value.trim()));
-      const lines = scanLines(text);
-      if (lines.length) setReview({ id, lines, fields: suggestions });
+      let original = '';
+      if (basic) {
+        if (smart && vaultOcr.blocked() === 'cooldown') {
+          // Respect the native two-second cooldown after Gemma releases the image.
+          await new Promise((resolve) => setTimeout(resolve, 2050));
+          if (scanToken.current !== token) return;
+        }
+        try {
+          if (!vaultOcr.blocked()) original = await vaultOcr.scan(jpeg);
+        } catch (error) {
+          if (!generated.trim()) throw error;
+        }
+      }
+      if (scanToken.current !== token) return;
+      const result = scanReview(kind, original, generated);
+      if (result.original.length || result.generated.length) setReview({ id, ...result });
       else toast('No readable text. Try an upright, well-lit close-up without glare.');
     } catch (failure) {
       if (scanToken.current === token) toast(smart ? localFailure(failure) : 'Couldn’t scan this photo.', { alert: true });
@@ -312,7 +322,6 @@ export function VaultEditor({
                 const match = review.fields.find(({ label }) => field.label === label);
                 return match ? { ...field, value: match.value } : field;
               }));
-              setReview(null);
             }}
           />
         ) : null}
@@ -342,11 +351,12 @@ export function VaultEditor({
                 onPress={() => setFields((list) => list.filter((_, i) => i !== index))}
               />
             </Row>
-            <Field value={field.value} onChangeText={(value) => update(index, { value })} placeholder="Value" />
+            <Field autoCorrect={false} value={field.value} onChangeText={(value) => update(index, { value })} placeholder="Value" />
           </View>
         ) : (
           <Field
             key={index}
+            autoCorrect={false}
             label={field.label}
             value={field.value}
             onChangeText={(value) => update(index, { value })}
@@ -375,13 +385,14 @@ export function VaultEditor({
 }
 
 function ScanReview({ review, fields, onAssign, onDismiss, onFill }: {
-  review: { lines: string[]; fields: VaultItem['fields'] };
+  review: ReturnType<typeof scanReview>;
   fields: Draft[];
   onAssign: (index: number, patch: Partial<Draft>) => void;
   onDismiss: () => void;
   onFill: () => void;
 }) {
-  const [expanded, setExpanded] = useState(!review.fields.length);
+  const [expanded, setExpanded] = useState(!review.fields.length || !!review.conflicts.length);
+  const lines = [...review.original, ...review.generated];
   const [selected, setSelected] = useState<{ index: number; value: string } | null>(null);
   const empty = fields.map((field, index) => ({ ...field, index }))
     .filter((field) => field.label.trim() && !field.value.trim());
@@ -392,13 +403,16 @@ function ScanReview({ review, fields, onAssign, onDismiss, onFill }: {
         <T variant="label">{suggestions.length ? 'Check against the photo' : 'Scanned text'}</T>
         <IconButton icon={X} label="Dismiss scan" plain onPress={onDismiss} />
       </Row>
+      {review.conflicts.length ? (
+        <T variant="caption">Different readings for {review.conflicts.join(', ')}. Check the photo and choose the correct text below.</T>
+      ) : null}
       {suggestions.map(({ label, value }) => <T key={label}>{label} · {value}</T>)}
       {suggestions.length ? (
         <Button label="Fill empty fields" small onPress={onFill} />
       ) : null}
       {suggestions.length || !expanded ? (
         <Button
-          label={expanded ? 'Hide scanned text' : 'Choose from scanned text'}
+          label={expanded ? 'Hide scanned text' : 'Show all scanned text'}
           small
           variant="secondary"
           onPress={() => setExpanded(!expanded)}
@@ -409,36 +423,42 @@ function ScanReview({ review, fields, onAssign, onDismiss, onFill }: {
           <T variant="caption" muted>
             {empty.length ? 'Tap a line, check the text, then choose an empty field.' : 'All fields are filled. Clear a field or add one below to use this text.'}
           </T>
-          {review.lines.map((line, index) => selected?.index === index ? (
-            <View key={index} style={{ gap: SPACE.sm }}>
-              <Field
-                label="Check text"
-                value={selected.value}
-                autoCorrect={false}
-                onChangeText={(value) => setSelected({ index, value })}
-              />
-              <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
-                {empty.map((field) => (
-                  <Pill
-                    key={field.index}
-                    label={field.label}
-                    selected={false}
-                    disabled={!selected.value.trim()}
-                    onPress={() => {
-                      onAssign(field.index, { value: selected.value.trim() });
-                      setSelected(null);
-                      toast('Filled ' + field.label);
-                    }}
+          {lines.map((line, index) => (
+            <View key={index}>
+              {index === 0 && review.original.length ? <T variant="label">On-device OCR</T> : null}
+              {index === review.original.length ? <T variant="label">Gemma</T> : null}
+              {selected?.index === index ? (
+                <View style={{ gap: SPACE.sm }}>
+                  <Field
+                    label="Check text"
+                    value={selected.value}
+                    autoCorrect={false}
+                    onChangeText={(value) => setSelected({ index, value })}
                   />
-                ))}
-              </Row>
+                  <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
+                    {empty.map((field) => (
+                      <Pill
+                        key={field.index}
+                        label={field.label}
+                        selected={false}
+                        disabled={!selected.value.trim()}
+                        onPress={() => {
+                          onAssign(field.index, { value: selected.value.trim() });
+                          setSelected(null);
+                          toast('Filled ' + field.label);
+                        }}
+                      />
+                    ))}
+                  </Row>
+                </View>
+              ) : (
+                <Pressable accessibilityRole="button" disabled={!empty.length}
+                  onPress={() => setSelected({ index, value: line })}
+                  style={({ pressed }) => ({ paddingVertical: SPACE.sm, opacity: pressed ? 0.6 : 1 })}>
+                  <T>{line}</T>
+                </Pressable>
+              )}
             </View>
-          ) : (
-            <Pressable key={index} accessibilityRole="button" disabled={!empty.length}
-              onPress={() => setSelected({ index, value: line })}
-              style={({ pressed }) => ({ paddingVertical: SPACE.sm, opacity: pressed ? 0.6 : 1 })}>
-              <T>{line}</T>
-            </Pressable>
           ))}
         </>
       ) : null}
