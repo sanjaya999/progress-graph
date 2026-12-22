@@ -1,0 +1,58 @@
+name: Gemma inference smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  infer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check real model with production Java adapter
+        run: |
+          set -euo pipefail
+          SRC=apps/mobile/modules/vault-ocr/android/src/main/java/expo/modules/vaultocr
+          cp "$SRC"/{Gemma.java,ModelFiles.kt} "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          mkdir deps
+          cd deps
+          curl -fLsS --retry 2 -o lite.jar https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-jvm/0.13.1/litertlm-jvm-0.13.1.jar
+          for path in org/jetbrains/kotlin/kotlin-stdlib/1.9.25/kotlin-stdlib-1.9.25 org/jetbrains/kotlin/kotlin-reflect/1.9.25/kotlin-reflect-1.9.25 org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0 com/google/code/gson/gson/2.13.2/gson-2.13.2; do
+            curl -fLsS --retry 2 -O "https://repo.maven.apache.org/maven2/$path.jar"
+          done
+          cd ..
+          cat > Smoke.java <<'JAVA'
+          package expo.modules.vaultocr;
+          import java.io.*;
+          import java.awt.*;
+          import java.awt.image.BufferedImage;
+          import javax.imageio.ImageIO;
+          class Smoke {
+            public static void main(String[] args) throws Exception {
+              File model = new File("gemma.litertlm").getAbsoluteFile();
+              String chat = new Gemma().run(model, "Reply with just the number. What is six times seven?", null);
+              System.out.println("Chat: " + chat);
+              if (!chat.contains("42")) throw new AssertionError("Chat");
+              BufferedImage image = new BufferedImage(720, 350, BufferedImage.TYPE_INT_RGB);
+              Graphics2D g = image.createGraphics();
+              g.setColor(Color.WHITE); g.fillRect(0,0,720,350);
+              g.setColor(Color.BLACK); g.setFont(new Font("SansSerif", Font.BOLD, 44));
+              g.drawString("TEST DOCUMENT", 30,80);
+              g.drawString("Number: 829156",30,210); g.dispose();
+              ByteArrayOutputStream out = new ByteArrayOutputStream();
+              ImageIO.write(image, "jpg", out);
+              String answer = new Gemma().run(model, "Read the document number. Reply with only its digits.", out.toByteArray());
+              System.out.println("Scan: " + answer);
+              if (!answer.contains("829156")) throw new AssertionError("Scan");
+            }
+          }
+          JAVA
+          javac -cp 'deps/*' -d . Gemma.java Smoke.java
+          curl -fLsS --retry 2 -o gemma.litertlm "$(awk -F'"' '/private val source =/{print $2}' ModelFiles.kt)"
+          echo "$(awk -F'"' '/private val sha =/{print $2}' ModelFiles.kt)  gemma.litertlm" | sha256sum -c -
+          java -cp 'deps/*:.' expo.modules.vaultocr.Smoke
