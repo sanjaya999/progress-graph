@@ -19,5 +19,9 @@ android {
 }
 
 dependencies {
-  implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+  implementation("com.google.ai.edge.litertlm:litertlm-android:0.13.1") { transitive = false }
+  implementation "com.google.code.gson:gson:2.13.2"
+  runtimeOnly "org.jetbrains.kotlin:kotlin-reflect:2.2.21"
+  implementation "com.google.mlkit:text-recognition:16.0.1"
+  implementation "com.google.mlkit:text-recognition-devanagari:16.0.1"
 }
