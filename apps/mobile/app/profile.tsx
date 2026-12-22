@@ -48,7 +48,6 @@ export default function Profile() {
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
   if (!inSession(auth.status)) return <Redirect href="/login" />;
-  // Offline mode has no server: no assistant, Documents, server address or account to sign out of.
   const offline = auth.status === 'offline' ? auth.profile : null;
 
   return (
@@ -153,7 +152,7 @@ export default function Profile() {
             />
           }
         />
-        {offline ? null : (
+        {offline && Platform.OS !== 'android' ? null : (
           <>
             <Divider inset={GUTTER} />
             <ListRow
@@ -258,11 +257,11 @@ export default function Profile() {
           <ListRow
             icon={SlidersHorizontal}
             title="AI assistant settings"
-            detail="Your model, key and prompt cache"
+            detail={Platform.OS === 'android' ? 'Gemma download and model settings' : 'Your model, key and prompt cache'}
             onPress={() => router.push('/assistant-settings')}
           />
           <Divider inset={GUTTER} />
-          <ListRow icon={Server} title="Server URL" onPress={() => setShowServer((value) => !value)} />
+          {offline ? null : <ListRow icon={Server} title="Server URL" onPress={() => setShowServer((value) => !value)} />}
           {showServer ? (
             <View style={{ paddingHorizontal: GUTTER, paddingBottom: 16 }}>
               <ServerUrlForm />

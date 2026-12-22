@@ -11,6 +11,8 @@ import { Alert, AppState, BackHandler, Platform, Pressable, View } from 'react-n
 import { vaultOcr } from '../../../modules/vault-ocr';
 import { Button, Field, IconButton, Pill, Row, T } from '../../components/ui';
 import { haptics, toast } from '../../lib/haptics';
+import { scanPrompt } from '../../lib/localPrompt';
+import { localFailure, useLocalModel } from '../assistant/localModel';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
@@ -61,16 +63,21 @@ export function VaultEditor({
   const [added, setAdded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [camera, setCamera] = useState(false);
-  const [canScan] = useState(() => vaultOcr?.available() ?? false);
+  const model = useLocalModel();
+  const smart = !!model?.installed && model.smart;
+  const [basic] = useState(() => vaultOcr?.available() ?? false);
+  const canScan = smart || basic;
   const [scanning, setScanning] = useState<string | null>(null);
   const [review, setReview] = useState<{ id: string; lines: string[]; fields: VaultItem['fields'] } | null>(null);
   const scanHint = !vaultOcr
     ? 'Scan unavailable. Install the latest Android APK to get the scanner.'
     : !canScan
-      ? 'Scan unavailable. This phone’s processor wasn’t recognized as a supported chip.'
+      ? 'Standard scanning is unavailable on this chip. Check AI assistant settings for Smart Scan.'
       : scanning
         ? 'Scanning on this phone…'
-        : photos.length
+        : smart
+          ? 'Gemma reads the photo on this phone. Check every suggestion before saving.'
+          : photos.length
           ? 'Tap Scan under a photo to review suggestions for empty fields.'
           : 'Add a photo with Camera or Gallery, then tap Scan to autofill.';
   const scanToken = useRef<symbol | null>(null);
@@ -112,15 +119,18 @@ export function VaultEditor({
     try {
       const uri = await photo(id);
       if (scanToken.current !== token) return;
-      const text = await vaultOcr.scan(uri.slice(uri.indexOf(',') + 1));
+      const jpeg = uri.slice(uri.indexOf(',') + 1);
+      const text = smart
+        ? await vaultOcr.generate(scanPrompt(template.fields), jpeg)
+        : await vaultOcr.scan(jpeg);
       if (scanToken.current !== token) return;
       const suggestions = vaultSuggestions(kind, text).filter(({ label }) =>
         fields.some((field) => !field.custom && field.label === label && !field.value.trim()));
       const lines = scanLines(text);
       if (lines.length) setReview({ id, lines, fields: suggestions });
       else toast('No readable text. Try an upright, well-lit close-up without glare.');
-    } catch {
-      if (scanToken.current === token) toast('Couldn’t scan this photo.', { alert: true });
+    } catch (failure) {
+      if (scanToken.current === token) toast(smart ? localFailure(failure) : 'Couldn’t scan this photo.', { alert: true });
     } finally {
       if (scanToken.current === token) {
         scanToken.current = null;
@@ -256,7 +266,7 @@ export function VaultEditor({
                 <VaultPhoto id={id} style={{ width: 96, height: 64, borderRadius: RADIUS.sm }} />
                 {canScan ? (
                   <Button
-                    label={scanning === id ? 'Cancel' : 'Scan'}
+                    label={scanning === id ? 'Cancel' : smart ? 'Smart Scan' : 'Scan'}
                     small
                     variant="secondary"
                     disabled={busy || (!!scanning && scanning !== id)}

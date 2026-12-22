@@ -1,6 +1,6 @@
 /** Chat with the assistant: streamed replies, read captions and confirmation cards for proposed changes. */
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, MessagesSquare, SquarePen } from 'lucide-react-native';
+import { ChevronLeft, MessagesSquare, Settings, SquarePen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ASSISTANT_MAX_IMAGES } from '@progress-graph/core';
@@ -8,7 +8,7 @@ import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, ErrorBanner, IconButton, Loading, Row, T } from '../../src/components/ui';
+import { Button, ErrorBanner, IconButton, Loading, Row, T, Toggle } from '../../src/components/ui';
 import {
   Composer,
   ConfirmationCard,
@@ -19,6 +19,8 @@ import {
 } from '../../src/features/assistant/ChatParts';
 import { pickPhotos, PhotoError } from '../../src/features/assistant/photos';
 import type { ChatPhoto, PhotoSource } from '../../src/features/assistant/photos';
+import { useLocalModel } from '../../src/features/assistant/localModel';
+import { useLocalChat } from '../../src/features/assistant/useLocalChat';
 import { useAssistantChat } from '../../src/features/assistant/useAssistantChat';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
@@ -29,7 +31,27 @@ import { useInTab } from '../../src/lib/useBarTabs';
 import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 export default function AssistantScreen() {
-  const { status } = useAuth();
+  const { status, account } = useAuth();
+  const model = useLocalModel();
+  const [key, reset] = useState(0);
+  if (status !== 'signedIn' && status !== 'offline') return <Redirect href="/login" />;
+  if (model?.local || status === 'offline') {
+    const ready = !!model?.installed && !!model.local;
+    return (
+      <Shell local model={ready ? 'Gemma 4 E2B · On device' : 'On device'} onNewChat={() => reset((n) => n + 1)}>
+        {ready ? <LocalConversation key={String(account?.id ?? status) + ':' + key} /> : (
+          <View style={{ padding: GUTTER, gap: SPACE.md }}>
+            <T>Download Gemma and enable local chat in AI assistant settings.</T>
+            <Button label="AI assistant settings" onPress={() => router.push('/assistant-settings')} />
+          </View>
+        )}
+      </Shell>
+    );
+  }
+  return <ApiAssistant />;
+}
+
+function ApiAssistant() {
   // `at` marks each pick from history, so opening a chat (or a new one) always remounts the conversation.
   const { id, at } = useLocalSearchParams<{ id?: string; at?: string }>();
   const [session, setSession] = useState({ key: 0, id });
@@ -37,10 +59,6 @@ export default function AssistantScreen() {
     if (at) setSession((current) => ({ key: current.key + 1, id }));
   }, [id, at]);
   const settings = useResource('assistant-settings', () => api.assistant.settings());
-
-  // The assistant and Documents live on the server; offline mode has neither.
-  if (status === 'offline') return <Redirect href="/" />;
-  if (status !== 'signedIn') return <Redirect href="/login" />;
 
   const configured = settings.data?.settings.configured;
   return (
@@ -62,7 +80,7 @@ export default function AssistantScreen() {
   );
 }
 
-function Shell({ children, model, onNewChat }: { children: ReactNode; model: string | null; onNewChat: () => void }) {
+function Shell({ children, model, onNewChat, local = false }: { local?: boolean; children: ReactNode; model: string | null; onNewChat: () => void }) {
   const { surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const inTab = useInTab();
@@ -82,7 +100,8 @@ function Shell({ children, model, onNewChat }: { children: ReactNode; model: str
             </T>
           ) : null}
         </View>
-        <IconButton icon={MessagesSquare} label="Chat history" onPress={() => router.push('/assistant/history')} />
+        <IconButton icon={Settings} label="AI assistant settings" onPress={() => router.push('/assistant-settings')} />
+        {!local ? <IconButton icon={MessagesSquare} label="Chat history" onPress={() => router.push('/assistant/history')} /> : null}
         <IconButton icon={SquarePen} label="New chat" onPress={onNewChat} />
       </Row>
       {children}
@@ -104,10 +123,24 @@ function ConnectModel() {
 }
 
 function Conversation({ initialId }: { initialId?: string }) {
+  const chat = useAssistantChat(initialId);
+  return <ChatBody chat={chat} />;
+}
+
+function LocalConversation() {
+  const [progress, setProgress] = useState(false);
+  const chat = useLocalChat(progress);
+  return <ChatBody chat={chat} local={{ progress, setProgress }} />;
+}
+
+function ChatBody({ chat, local }: {
+  chat: ReturnType<typeof useAssistantChat>;
+  local?: { progress: boolean; setProgress: (enabled: boolean) => void };
+}) {
   const insets = useSafeAreaInsets();
   // The tab bar sits under the composer and already clears the gesture area.
   const bottom = useInTab() ? 0 : insets.bottom;
-  const { state, loading, send, resolve, stop } = useAssistantChat(initialId);
+  const { state, loading, send, resolve, stop } = chat;
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<ChatPhoto[]>([]);
   const [choosing, setChoosing] = useState(false);
@@ -116,6 +149,7 @@ function Conversation({ initialId }: { initialId?: string }) {
   const pinned = useRef(true);
   const waiting = state.pending.length > 0;
 
+  const photoLimit = local ? 1 : ASSISTANT_MAX_IMAGES;
   const submit = (value = text) => {
     const message = value.trim();
     if ((!message && photos.length === 0) || state.busy || waiting) return;
@@ -134,10 +168,10 @@ function Conversation({ initialId }: { initialId?: string }) {
 
   const addPhotos = async (source: PhotoSource) => {
     try {
-      const picked = await pickPhotos(source, ASSISTANT_MAX_IMAGES - photos.length);
+      const picked = await pickPhotos(source, photoLimit - photos.length);
       if (picked.length === 0) return;
       haptics.tap();
-      setPhotos((current) => [...current, ...picked].slice(0, ASSISTANT_MAX_IMAGES));
+      setPhotos((current) => [...current, ...picked].slice(0, photoLimit));
     } catch (error) {
       haptics.error();
       Alert.alert('Couldn’t add the photo', error instanceof PhotoError ? error.message : 'Try again.');
@@ -171,10 +205,10 @@ function Conversation({ initialId }: { initialId?: string }) {
                 What can I help with?
               </T>
               <T muted style={{ textAlign: 'center' }}>
-                I can read your data and suggest changes. Nothing is saved until you confirm.
+                {local ? 'This chat stays on your phone until closed. Attach one photo or include today’s summary. For saved history and actions, switch to API chat.' : 'I can read your data and suggest changes. Nothing is saved until you confirm.'}
               </T>
             </View>
-            <Suggestions onPick={submit} />
+            {local ? null : <Suggestions onPick={submit} />}
           </View>
         ) : (
           state.messages.map((message) => <MessageItem key={message.seq} message={message} />)
@@ -190,6 +224,12 @@ function Conversation({ initialId }: { initialId?: string }) {
         ) : null}
       </ScrollView>
       <ErrorBanner message={state.error} />
+      {local ? (
+        <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.xs, justifyContent: 'space-between' }}>
+          <T variant="caption">Include today’s progress</T>
+          <Toggle label="Include today’s progress" value={local.progress} onChange={local.setProgress} />
+        </Row>
+      ) : null}
       <View style={{ paddingTop: SPACE.xs, paddingBottom: bottom + SPACE.sm }}>
         <Composer
           value={text}
@@ -197,7 +237,7 @@ function Conversation({ initialId }: { initialId?: string }) {
           onSend={() => submit()}
           onStop={stop}
           photos={photos}
-          onAddPhoto={() => {
+          onAddPhoto={photos.length >= photoLimit ? undefined : () => {
             haptics.tap();
             setChoosing(true);
           }}

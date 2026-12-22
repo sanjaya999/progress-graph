@@ -8,6 +8,7 @@ import { Alert, ScrollView, View } from 'react-native';
 
 import { closeModal, ModalScreen } from '../src/components/ModalScreen';
 import { Button, Divider, ErrorBanner, Field, ListRow, Loading, Pill, PillRow, Row, Section, T } from '../src/components/ui';
+import { ModelSettings } from '../src/features/assistant/ModelSettings';
 import { api, errorMessage } from '../src/lib/api';
 import { useAuth } from '../src/lib/auth';
 import { haptics, toast } from '../src/lib/haptics';
@@ -30,22 +31,20 @@ function formatTokens(count: number) {
 
 export default function AssistantSettingsScreen() {
   const { status } = useAuth();
-  const resource = useResource('assistant-settings', () => api.assistant.settings());
-  // The assistant and Documents live on the server; offline mode has neither.
-  if (status === 'offline') return <Redirect href="/" />;
-  if (status !== 'signedIn') return <Redirect href="/login" />;
-  const settings = resource.data?.settings;
+  if (status !== 'signedIn' && status !== 'offline') return <Redirect href="/login" />;
   return (
     <ModalScreen title="AI assistant">
-      {settings ? (
-        <SettingsForm settings={settings} onSaved={() => void resource.reload()} />
-      ) : resource.error ? (
-        <ErrorBanner message={resource.error} onRetry={resource.reload} />
-      ) : (
-        <Loading />
-      )}
+      <ModelSettings />
+      {status === 'signedIn' ? <ApiSettings /> : null}
     </ModalScreen>
   );
+}
+
+function ApiSettings() {
+  const resource = useResource('assistant-settings', () => api.assistant.settings());
+  const settings = resource.data?.settings;
+  if (settings) return <SettingsForm settings={settings} onSaved={() => void resource.reload()} />;
+  return resource.error ? <ErrorBanner message={resource.error} onRetry={resource.reload} /> : <Loading />;
 }
 
 function SettingsForm({ settings, onSaved }: { settings: AssistantSettings; onSaved: () => void }) {
