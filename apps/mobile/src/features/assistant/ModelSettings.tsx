@@ -86,10 +86,10 @@ export function ModelSettings() {
           </>
         ) : (
           <>
-            <T muted>Optional 2.48 GB download from Hugging Face. Use Wi-Fi and keep this screen open. Leaving pauses the download.</T>
+            <T muted>Optional 2.59 GB download from Hugging Face. Use Wi-Fi and keep this screen open. Leaving pauses the download.</T>
             {model.bytes > 0 && <T>{progress === 100 && downloading ? 'Verifying download…' : progress + '% downloaded'}</T>}
             <Button
-              label={downloading ? 'Pause' : model.bytes ? 'Resume download' : 'Download Gemma · 2.48 GB'}
+              label={downloading ? 'Pause' : model.bytes ? 'Resume download' : 'Download Gemma · 2.59 GB'}
               onPress={() => downloading ? native.cancel() : confirm('Download on-device AI?', 'Download', () => void download())}
             />
           </>
