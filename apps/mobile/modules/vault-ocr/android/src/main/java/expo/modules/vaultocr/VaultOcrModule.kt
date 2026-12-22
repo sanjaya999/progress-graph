@@ -9,16 +9,28 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
-import com.googlecode.tesseract.android.TessBaseAPI
+import android.app.ActivityManager
+import android.os.Process
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import expo.modules.kotlin.Promise
+import java.util.concurrent.atomic.AtomicBoolean
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.io.File
+
 
 class VaultOcrModule : Module() {
   private val handler = Handler(Looper.getMainLooper())
   private val guard = Any()
   private var active: Runnable? = null
-  private var engine: TessBaseAPI? = null
+  private var engine: Gemma? = null
+  private val busy = AtomicBoolean(false)
+  private val context: Context get() = requireNotNull(appContext.reactContext).applicationContext
+  private val files by lazy { ModelFiles(context) }
+  private val prefs by lazy { context.getSharedPreferences("local-model", Context.MODE_PRIVATE) }
   @Volatile private var nextScan = 0L
   @Volatile private var cancelled = false
   @Volatile private var foreground = true
@@ -44,92 +56,131 @@ class VaultOcrModule : Module() {
   private fun cancelScan() {
     synchronized(guard) {
       cancelled = true
-      engine?.stop()
+      runCatching { engine?.cancel() }
     }
   }
 
   override fun definition() = ModuleDefinition {
     Name("VaultOcr")
     Function("available") { supported }
-    Function("blocked") { appContext.reactContext?.let { blocked(it) } }
+    Function("blocked") { blocked(context) }
     Function("cancel") { cancelScan() }
+    Function("modelStatus") {
+      mapOf("installed" to files.installed(), "bytes" to files.received().toDouble(),
+        "size" to files.size.toDouble(), "compatible" to (Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && Process.is64Bit()),
+        "local" to prefs.getBoolean("local", false), "smart" to prefs.getBoolean("smart", false))
+    }
+    Function("select") { local: Boolean, smart: Boolean ->
+      check((!local && !smart) || files.installed())
+      prefs.edit().putBoolean("local", local).putBoolean("smart", smart).apply()
+    }
+    Function("remove") {
+      check(!busy.get())
+      check(files.remove())
+      prefs.edit().clear().apply()
+    }
+    AsyncFunction("download") { promise: Promise ->
+      launch(promise, 0L) {
+        files.download { check(!cancelled && foreground) }
+        "ready"
+      }
+    }
+    AsyncFunction("generate") { prompt: String, jpeg: String?, promise: Promise ->
+      launch(promise, 60000L) {
+        check(files.installed() && prompt.length <= 12000)
+        val memory = ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+        if (memory.lowMemory || memory.availMem < 2_000_000_000L) error("memory")
+        val runner = Gemma()
+        synchronized(guard) {
+          check(!cancelled)
+          engine = runner
+        }
+        val bytes = jpeg?.let { Base64.decode(it, Base64.DEFAULT) }
+        try { runner.run(files.model, prompt, bytes) }
+        finally { bytes?.fill(0) }
+      }
+    }
+    AsyncFunction("scan") { jpeg: String, promise: Promise ->
+      launch(promise, 12000L) {
+        check(supported)
+        recognize(jpeg)
+      }
+    }
     OnActivityEntersBackground {
       foreground = false
       cancelScan()
     }
     OnActivityEntersForeground { foreground = true }
     OnDestroy { cancelScan() }
-    AsyncFunction("scan") { jpeg: String ->
-      val context = requireNotNull(appContext.reactContext)
-      scan(context, jpeg)
-    }
   }
 
-  @Synchronized
-  private fun scan(context: Context, jpeg: String): String {
+  private fun launch(promise: Promise, limit: Long, task: () -> String) {
+    if (!busy.compareAndSet(false, true)) {
+      promise.reject("busy", "Another task is running.", null)
+      return
+    }
     cancelled = false
-    if (!supported || blocked(context) != null) return ""
-    val deadline = SystemClock.elapsedRealtime() + 8000
+    val deadline = SystemClock.elapsedRealtime() + limit
     val watchdog = object : Runnable {
       override fun run() {
         synchronized(guard) {
           if (active !== this || cancelled) return
           if (blocked(context) != null || SystemClock.elapsedRealtime() >= deadline) cancelScan()
-          else handler.postDelayed(this, 250)
+          else handler.postDelayed(this, 500)
         }
       }
     }
-    synchronized(guard) { active = watchdog }
-    handler.postDelayed(watchdog, 250)
-    try {
-      val text = recognize(context, jpeg)
-      return if (!cancelled && blocked(context) == null && SystemClock.elapsedRealtime() < deadline) text else ""
-    } finally {
-      synchronized(guard) { active = null }
+    if (limit > 0) {
+      synchronized(guard) { active = watchdog }
+      handler.postDelayed(watchdog, 500)
+    }
+    kotlin.concurrent.thread(name = "VaultLocalTask") {
+      val result = runCatching {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        check(!cancelled && foreground)
+        if (limit > 0) blocked(context)?.let { error(it) }
+        val text = task()
+        check(!cancelled && foreground)
+        if (limit > 0) {
+          check(SystemClock.elapsedRealtime() < deadline)
+          nextScan = SystemClock.elapsedRealtime() + if (limit > 12000L) 2000L else 5000L
+        }
+        text
+      }
+      synchronized(guard) { active = null; engine = null }
       handler.removeCallbacks(watchdog)
-      nextScan = SystemClock.elapsedRealtime() + 5000
+      busy.set(false)
+      result.fold({ promise.resolve(it) }, { failure ->
+        val code = when {
+          cancelled -> "stopped"
+          failure.message in listOf("memory", "storage", "integrity", "heat", "battery", "saver", "cooldown") -> failure.message!!
+          else -> "failed"
+        }
+        promise.reject(code, "Local processing did not finish.", null)
+      })
     }
   }
 
-  private fun recognize(context: Context, jpeg: String): String {
-    val root = File(context.noBackupFilesDir, "vault-ocr-87416418")
-    val data = File(root, "tessdata")
-    check(data.isDirectory || data.mkdirs())
-    for (name in listOf("eng.traineddata", "nep.traineddata")) {
-      val target = File(data, name)
-      if (target.isFile) continue
-      val tmp = File(data, "$name.tmp")
-      context.assets.open("vaultmodels/$name").use { input ->
-        tmp.outputStream().use { output -> input.copyTo(output) }
-      }
-      check(tmp.renameTo(target))
-    }
-    if (cancelled) return ""
+  private fun recognize(jpeg: String): String {
     val bytes = Base64.decode(jpeg, Base64.DEFAULT)
     val bitmap = try {
       requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-    } finally {
-      bytes.fill(0)
-    }
+    } finally { bytes.fill(0) }
     try {
-      val tess = TessBaseAPI()
-      try {
-        check(tess.init(root.absolutePath, "eng+nep"))
-        tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
-        tess.setImage(bitmap)
-        synchronized(guard) {
-          if (cancelled || blocked(context) != null) return ""
-          engine = tess
-        }
-        // Only the monitored recognition entry point honors stop(). Read its cached result.
-        if (tess.getHOCRText(0).isNullOrBlank() || cancelled) return ""
-        return tess.getUTF8Text().orEmpty()
-      } finally {
-        synchronized(guard) { engine = null }
-        tess.recycle()
+      val image = InputImage.fromBitmap(bitmap, 0)
+      val lines = linkedSetOf<String>()
+      for (options in listOf(TextRecognizerOptions.DEFAULT_OPTIONS, DevanagariTextRecognizerOptions.Builder().build())) {
+        if (cancelled) break
+        val reader = TextRecognition.getClient(options)
+        try {
+          val result = Tasks.await(reader.process(image))
+          for (block in result.textBlocks) for (line in block.lines) {
+            if (options is TextRecognizerOptions || line.text.any { it in '\u0900'..'\u097f' }) lines.add(line.text)
+          }
+        } finally { reader.close() }
       }
-    } finally {
-      bitmap.recycle()
-    }
+      return lines.joinToString("\n")
+    } finally { bitmap.recycle() }
   }
 }
