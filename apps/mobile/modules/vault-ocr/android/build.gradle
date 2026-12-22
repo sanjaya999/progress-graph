@@ -21,7 +21,13 @@ android {
 dependencies {
   implementation("com.google.ai.edge.litertlm:litertlm-android:0.13.1") { transitive = false }
   implementation "com.google.code.gson:gson:2.13.2"
-  runtimeOnly "org.jetbrains.kotlin:kotlin-reflect:2.2.21"
+  runtimeOnly "org.jetbrains.kotlin:kotlin-reflect:1.9.25"
   implementation "com.google.mlkit:text-recognition:16.0.1"
   implementation "com.google.mlkit:text-recognition-devanagari:16.0.1"
+}
+
+// LiteRT exposes newer Kotlin metadata. Only Gemma.java calls its Java ABI.
+// Keep this exception local to this module and the app on Expo's Kotlin runtime.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  kotlinOptions.freeCompilerArgs += ["-Xskip-metadata-version-check"]
 }
