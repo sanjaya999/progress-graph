@@ -165,12 +165,15 @@ export const messageBodySchema: z.ZodType<MessageBody> = z.object({
   }).optional(),
 });
 
+const signalStamp = { n: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(), toDeviceId: z.string().max(200).optional() };
 export const callSignalSchema: z.ZodType<CallSignal> = z.discriminatedUnion('type', [
   z.object({
+    ...signalStamp,
     type: z.literal('description'),
     description: z.object({ type: z.enum(['offer', 'answer', 'rollback', 'pranswer']), sdp: z.string().max(40_000) }),
   }),
   z.object({
+    ...signalStamp,
     type: z.literal('candidate'),
     candidate: z.object({
       candidate: z.string().max(2_000),
@@ -178,7 +181,7 @@ export const callSignalSchema: z.ZodType<CallSignal> = z.discriminatedUnion('typ
       sdpMLineIndex: z.number().int().min(0).max(64).nullable(),
     }).nullable(),
   }),
-  z.object({ type: z.literal('media'), audio: z.boolean(), video: z.boolean() }),
+  z.object({ ...signalStamp, type: z.literal('media'), audio: z.boolean(), video: z.boolean() }),
 ]);
 
 const passSchema = z.string().min(1).max(8_000);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callLine, callTime, createCallController, createCallSession, tuneOpus, videoStep } from '../social';
-import type { CallBridge, CallConnection, CallEnd, CallPlatform, CallSession, CallSignal, CallStream, CallSummary, CallTrack } from '../social';
+import type { CallBridge, CallConnection, CallEnd, CallPlatform, CallSession, CallSignal, CallStream, CallSummary, CallTrack, PeerTrust } from '../social';
 
 // ---------------------------------------------------------------------------
 // A clock, a network and a WebRTC in memory
@@ -58,6 +58,9 @@ class FakeConnection implements CallConnection {
   hasCandidate = false;
   isDown = false;
   restarts = 0;
+  /** Addresses it was given to try. */
+  tried = 0;
+  heard: CallTrack[] = [];
   stats: unknown[] = [];
   tracks: Array<CallTrack | null> = [];
   encodings: Array<Record<string, unknown>> = [];
@@ -156,12 +159,15 @@ class FakeConnection implements CallConnection {
       if (!name || this.seen.has(name)) continue;
       this.seen.add(name);
       const [kind, id] = name.split(':');
-      this.ontrack?.({ track: track(id, kind), streams: [{ id: `stream ${origin}` }] });
+      const got = track(id, kind);
+      this.heard.push(got);
+      this.ontrack?.({ track: got, streams: [{ id: `stream ${origin}` }] });
     }
     this.link();
   }
 
   async addIceCandidate({ candidate }: { candidate: string }) {
+    this.tried++;
     await Promise.resolve();
     if (!this.remoteOrigin) throw new Error('no remote description');
     if (candidate !== `from ${this.remoteOrigin}`) throw new Error('unknown candidate');
@@ -220,6 +226,7 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
   /** When each device told the server it is still there. */
   const beats: Array<{ userId: string; at: number }> = [];
   let refusal: unknown = null;
+  const trust = new Map<string, PeerTrust>();
   /** What the network does with a signal: the delays of every copy that arrives. */
   let route: (post: Post) => number[] = () => [20];
   const call: CallSummary = {
@@ -279,11 +286,16 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
           });
         }
       },
-      refresh: async () => {
+      stillHere: async () => {
         beats.push({ userId, at: clock.now() });
         if (refusal) throw refusal;
-        return copy();
+        const mine = call.participants.find((person) => person.userId === userId);
+        if (!mine || call.status === 'ended') return 'ended';
+        return mine.deviceId === deviceId ? 'here' : 'moved';
       },
+      reread: () => void Promise.resolve().then(() => session.update(copy())),
+      trust: (person) => trust.get(person) ?? 'known',
+      newest: new Map(),
       onChange: () => {},
       onEnd: (reason) => void ends.push(reason),
     });
@@ -299,6 +311,7 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
     refuse(error: unknown) {
       refusal = error;
     },
+    trust,
     call,
     enter,
     tell,
@@ -554,9 +567,32 @@ describe('people coming and going', () => {
     await world.clock.advance(30_000);
     expect(beats()).toBe(failed + 2);
     expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
-    world.refuse(Object.assign(new Error('over'), { status: 409 }));
+    world.refuse(null);
+    world.call.status = 'ended';
     await world.clock.advance(15_000);
     expect(ana.ends).toEqual(['ended']);
+  });
+
+  it('learns which of two devices that answered at once has the call', async () => {
+    const { world, ana, bo } = await pair();
+    const tablet = await world.join('bo', 'bo2');
+    bo.session.update({ ...world.call });
+    expect(bo.ends).toEqual([]);
+    await world.clock.advance(5_000);
+    expect(bo.ends).toEqual(['elsewhere']);
+    expect(bo.open.size).toBe(0);
+    expect([ana.ends, tablet.ends]).toEqual([[], []]);
+    expect([links(ana), links(tablet)]).toEqual([['connected'], ['connected']]);
+  });
+
+  it('ends by itself when nobody else is there', async () => {
+    const world = createWorld(['ana'], { isGroup: true });
+    const ana = await world.enter('ana');
+    await world.clock.advance(59_000);
+    expect(ana.ends).toEqual([]);
+    await world.clock.advance(2_000);
+    expect(ana.ends).toEqual(['ended']);
+    expect(ana.open.size).toBe(0);
   });
 
   it('talks on while the live socket closes and returns', async () => {
@@ -581,12 +617,14 @@ describe('people coming and going', () => {
 });
 
 describe('hostile signals', () => {
+  /** Sealed for `to` by someone who knows the call's key. */
+  const stamped = (clock: Clock, to: string, signal: CallSignal, later = 0): CallSignal => ({ ...signal, n: clock.now() + later, toDeviceId: to });
   const offer: CallSignal = { type: 'description', description: { type: 'offer', sdp: 'v=0\r\no=- 999 1 IN IP4 6.6.6.6\r\na=x-tracks:audio:evil\r\na=candidate:from 999\r\n' } };
 
   it('never opens a connection for someone who is not in the call', async () => {
     const { world, ana } = await pair();
-    for (let i = 0; i < 500; i++) ana.session.receive({ userId: `mallory${i % 20}`, deviceId: 'm', callId: 'call' }, offer);
-    ana.session.receive({ userId: 'bo', deviceId: 'another', callId: 'call' }, offer);
+    for (let i = 0; i < 500; i++) ana.session.receive({ userId: `mallory${i % 20}`, deviceId: 'm', callId: 'call' }, stamped(world.clock, 'ana1', offer, i));
+    ana.session.receive({ userId: 'bo', deviceId: 'another', callId: 'call' }, stamped(world.clock, 'ana1', offer));
     await world.clock.advance(20_000);
     expect(ana.connections).toHaveLength(1);
     expect(ana.session.view().peers.map(({ userId }) => userId)).toEqual(['bo']);
@@ -595,8 +633,8 @@ describe('hostile signals', () => {
 
   it('drops signals for another call and from this person’s own id', async () => {
     const { world, ana } = await pair();
-    ana.session.receive({ userId: 'bo', deviceId: 'bo1', callId: 'other' }, { type: 'media', audio: false, video: true });
-    ana.session.receive({ userId: 'ana', deviceId: 'ana2', callId: 'call' }, offer);
+    ana.session.receive({ userId: 'bo', deviceId: 'bo1', callId: 'other' }, stamped(world.clock, 'ana1', { type: 'media', audio: false, video: true }));
+    ana.session.receive({ userId: 'ana', deviceId: 'ana2', callId: 'call' }, stamped(world.clock, 'ana1', offer));
     await world.clock.advance(3_000);
     expect(ana.session.view().peers[0].audio).toBe(true);
     expect(ana.connections).toHaveLength(1);
@@ -605,18 +643,112 @@ describe('hostile signals', () => {
   it('outlives nonsense from someone in the call', async () => {
     const { world, ana, bo } = await pair();
     const from = { userId: 'bo', deviceId: 'bo1', callId: 'call' };
-    ana.session.receive(from, { type: 'description', description: { type: 'answer', sdp: 'nonsense' } });
-    ana.session.receive(from, { type: 'description', description: { type: 'rollback', sdp: '' } });
-    ana.session.receive(from, { type: 'candidate', candidate: { candidate: 'nonsense', sdpMid: null, sdpMLineIndex: null } });
-    ana.session.receive(from, { type: 'candidate', candidate: null });
+    const nonsense: CallSignal[] = [
+      { type: 'description', description: { type: 'answer', sdp: 'nonsense' } },
+      { type: 'description', description: { type: 'rollback', sdp: '' } },
+      { type: 'candidate', candidate: { candidate: 'nonsense', sdpMid: null, sdpMLineIndex: null } },
+      { type: 'candidate', candidate: null },
+    ];
+    nonsense.forEach((signal, index) => ana.session.receive(from, stamped(world.clock, 'ana1', signal, index)));
+    await world.clock.advance(100);
     await bo.session.setVideo(true);
     await world.clock.advance(2_000);
     expect(links(ana)).toEqual(['connected']);
     expect(ana.session.view().peers[0].video).toBe(true);
   });
+
+  it('refuses a signal that is repeated, unstamped or meant for another device', async () => {
+    const { world, ana, bo } = await pair();
+    const from = { userId: 'bo', deviceId: 'bo1', callId: 'call' };
+    await bo.session.setAudio(false);
+    await world.clock.advance(100);
+    await bo.session.setAudio(true);
+    await world.clock.advance(100);
+    expect(ana.session.view().peers[0].audio).toBe(true);
+    for (const { from: sender, signal } of [...world.posts]) if (sender === 'bo') ana.session.receive(from, signal);
+    const mute: CallSignal = { type: 'media', audio: false, video: false };
+    ana.session.receive(from, mute);
+    ana.session.receive(from, stamped(world.clock, 'ana2', mute));
+    await world.clock.advance(3_000);
+    expect(ana.session.view().peers[0].audio).toBe(true);
+    expect(links(ana)).toEqual(['connected']);
+    expect(ana.connections).toHaveLength(1);
+  });
+
+  it('gives one person only so many connections and addresses', async () => {
+    const { world, ana } = await pair();
+    const from = { userId: 'bo', deviceId: 'bo1', callId: 'call' };
+    for (let i = 0; i < 100; i++) {
+      const sdp = `v=0\r\no=- 9${i} 1 IN IP4 6.6.6.6\r\na=x-tracks:audio:evil\r\n`;
+      ana.session.receive(from, stamped(world.clock, 'ana1', { type: 'description', description: { type: 'offer', sdp } }));
+      await world.clock.advance(40);
+    }
+    expect(ana.connections.length).toBeLessThanOrEqual(4);
+    for (let i = 0; i < 1_000; i++) {
+      const candidate = { candidate: `10.0.0.${i}`, sdpMid: '0', sdpMLineIndex: 0 };
+      ana.session.receive(from, stamped(world.clock, 'ana1', { type: 'candidate', candidate }, i));
+    }
+    await world.clock.advance(100);
+    expect(ana.connections.reduce((sum, { tried }) => sum + tried, 0)).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('a security key that changed', () => {
+  it('connects to them only once this person has accepted it', async () => {
+    const world = createWorld(['ana', 'bo']);
+    world.trust.set('bo', 'changed');
+    const ana = await world.enter('ana');
+    const bo = await world.enter('bo');
+    await world.clock.advance(10_000);
+    expect(ana.connections).toHaveLength(0);
+    expect(ana.session.view().peers).toMatchObject([{ userId: 'bo', trust: 'changed', link: 'connecting', stream: null }]);
+    // Nothing of this device, its addresses included, went to them.
+    expect(world.posts.filter(({ from }) => from === 'ana')).toEqual([]);
+    world.trust.set('bo', 'known');
+    await world.clock.advance(8_000);
+    expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
+  });
+
+  it('cuts them off when it changes during the call', async () => {
+    const { world, ana } = await pair();
+    world.trust.set('bo', 'changed');
+    await world.clock.advance(1_000);
+    expect(live(ana)).toHaveLength(0);
+    expect(ana.session.view().peers).toMatchObject([{ userId: 'bo', trust: 'changed' }]);
+  });
+
+  it('waits for a key it does not know yet, and keeps what they sent meanwhile', async () => {
+    const world = createWorld(['ana', 'bo']);
+    world.trust.set('ana', 'unknown');
+    const ana = await world.enter('ana');
+    const bo = await world.enter('bo');
+    await world.clock.advance(500);
+    expect(bo.connections).toHaveLength(0);
+    world.trust.set('ana', 'known');
+    await world.clock.advance(1_500);
+    expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
+  });
 });
 
 describe('sound and picture', () => {
+  it('neither sends nor plays anything during a phone call, and returns as it was', async () => {
+    const { world, ana, bo } = await pair();
+    ana.session.setHeld(true);
+    await world.clock.advance(100);
+    expect(bo.session.view().peers[0].audio).toBe(false);
+    expect([...ana.open].map(({ enabled }) => enabled)).toEqual([false]);
+    expect(ana.connections[0].heard.map(({ enabled }) => enabled)).toEqual([false]);
+    // Muting meanwhile counts for afterwards.
+    await ana.session.setAudio(false);
+    expect(ana.session.view()).toMatchObject({ audio: false, isHeld: true });
+    await ana.session.setAudio(true);
+    expect([...ana.open][0].enabled).toBe(false);
+    ana.session.setHeld(false);
+    await world.clock.advance(100);
+    expect(bo.session.view().peers[0].audio).toBe(true);
+    expect(ana.connections[0].heard[0].enabled).toBe(true);
+  });
+
   it('mutes without closing the microphone, and says so', async () => {
     const { world, ana, bo } = await pair();
     await ana.session.setAudio(false);
@@ -666,6 +798,11 @@ function createPhone(clock: Clock = createClock()) {
     start: async () => make({ startedBy: 'me', participants: [me] }),
     join: async () => make({ status: 'active', participants: [{ userId: 'ana', deviceId: 'ana1' }, me] }),
     leave: async () => {},
+    here: async (): Promise<'here' | 'moved' | 'ended'> => 'here',
+    servers: async (): Promise<[]> => {
+      throw new Error('offline');
+    },
+    mayRing: (): boolean | Promise<boolean> => true,
   };
   const bridge: CallBridge = {
     deviceId: async () => 'phone',
@@ -689,9 +826,13 @@ function createPhone(clock: Clock = createClock()) {
       return answers.leave();
     },
     declineCall: async () => void log.push('decline'),
+    stillHere: async () => {
+      log.push('here');
+      return answers.here();
+    },
     iceServers: async () => {
       log.push('servers');
-      throw new Error('offline');
+      return answers.servers();
     },
   };
   const keep = async (opening: Promise<CallTrack>) => {
@@ -708,6 +849,9 @@ function createPhone(clock: Clock = createClock()) {
     closeTrack: (closed) => void open.delete(closed),
     schedule: clock.schedule,
     now: clock.now,
+    trust: () => 'known',
+    reread: () => {},
+    mayRing: () => answers.mayRing(),
   });
   controller.setUser('me');
   return { clock, controller, log, open, answers, make, me, emit: (call: CallSummary) => events.forEach((listener) => listener({ call })) };
@@ -840,6 +984,168 @@ describe('the call a device is in', () => {
     expect(phone.open.size).toBe(0);
     await phone.clock.advance(3_000);
     expect(phone.controller.view()).toBeNull();
+  });
+
+  it('closes the microphone the moment they hang up or sign out, whatever still waits', async () => {
+    const never = () => new Promise<never>(() => {});
+    for (const stop of [
+      (phone: ReturnType<typeof createPhone>) => phone.controller.hangUp(),
+      (phone: ReturnType<typeof createPhone>) => phone.controller.setUser(null),
+      (phone: ReturnType<typeof createPhone>) => void phone.controller.leaveNow(),
+    ]) {
+      for (const slow of ['join', 'servers'] as const) {
+        const phone = createPhone();
+        phone.answers[slow] = never;
+        void phone.controller.join(ringing, true);
+        await settle();
+        expect(phone.open.size).toBe(2);
+        stop(phone);
+        expect(phone.open.size).toBe(0);
+        expect(phone.log.at(-1)).toBe('leave');
+      }
+    }
+  });
+
+  it('closes a microphone that opens after they hung up', async () => {
+    const phone = createPhone();
+    let open = (_: CallTrack) => {};
+    phone.answers.microphone = () => new Promise((resolve) => (open = resolve));
+    phone.answers.join = () => new Promise(() => {});
+    void phone.controller.join(ringing, true);
+    await settle();
+    phone.controller.hangUp();
+    open(track('mic', 'audio'));
+    await settle();
+    // The camera is not even asked for.
+    expect(phone.open.size).toBe(0);
+    await phone.clock.advance(3_000);
+    expect(phone.controller.view()).toBeNull();
+  });
+
+  it('gives up on a join after eight seconds, and leaves again if it went through after all', async () => {
+    const phone = createPhone();
+    let answer = (_: CallSummary) => {};
+    phone.answers.join = () => new Promise((resolve) => (answer = resolve));
+    void phone.controller.join(ringing);
+    await phone.clock.advance(7_900);
+    expect(phone.controller.view()?.phase).toBe('starting');
+    await phone.clock.advance(200);
+    expect(phone.controller.view()).toMatchObject({ phase: 'ended', end: 'failed' });
+    expect(phone.open.size).toBe(0);
+    expect(phone.log).toEqual(['join', 'leave']);
+    answer(phone.make({ status: 'active', participants: [phone.me] }));
+    await settle();
+    expect(phone.log).toEqual(['join', 'leave', 'leave']);
+  });
+
+  it('goes on without relays when they take too long', async () => {
+    const phone = createPhone();
+    phone.answers.servers = () => new Promise(() => {});
+    void phone.controller.join(ringing);
+    await phone.clock.advance(8_100);
+    expect(phone.controller.view()?.phase).toBe('active');
+  });
+
+  it('asks whether it is still in the call and never joins again', async () => {
+    const phone = createPhone();
+    phone.answers.join = async () => phone.make({ status: 'active', participants: [phone.me] });
+    await phone.controller.join(ringing);
+    await phone.clock.advance(60_000);
+    expect(phone.log.slice(0, 3)).toEqual(['join', 'servers', 'here']);
+    expect(phone.log.filter((step) => step === 'join')).toHaveLength(1);
+  });
+
+  it('says so and closes the microphone when another device has the call', async () => {
+    const phone = createPhone();
+    // Nobody to connect to in this test, so the call must not end for that first.
+    phone.answers.join = async () => phone.make({ status: 'active', participants: [phone.me] });
+    phone.answers.here = async () => 'moved';
+    await phone.controller.join(ringing);
+    await phone.clock.advance(59_000);
+    await phone.clock.advance(1_000);
+    expect(phone.controller.view()).toMatchObject({ phase: 'ended', end: 'elsewhere' });
+    expect(callLine(phone.controller.view()!, 0)).toBe('On another device');
+    expect(phone.open.size).toBe(0);
+    expect(phone.log).not.toContain('leave');
+  });
+
+  it('stays quiet for muted chats and blocked callers', async () => {
+    for (const isAllowed of [false, Promise.resolve(false)]) {
+      const phone = createPhone();
+      phone.answers.mayRing = () => isAllowed;
+      phone.emit(phone.make());
+      await settle();
+      expect(phone.controller.view()).toBeNull();
+    }
+    const phone = createPhone();
+    phone.answers.mayRing = async () => true;
+    phone.emit(phone.make());
+    await settle();
+    expect(phone.controller.view()?.phase).toBe('incoming');
+  });
+
+  it('does not ring for someone just declined, though others still do', async () => {
+    const phone = createPhone();
+    phone.emit(phone.make());
+    phone.controller.decline();
+    phone.emit(phone.make({ id: 'second' }));
+    expect(phone.controller.view()).toBeNull();
+    phone.emit(phone.make({ id: 'other', startedBy: 'bo', participants: [{ userId: 'bo', deviceId: 'bo1' }] }));
+    expect(phone.controller.view()).toMatchObject({ phase: 'incoming', callId: 'other' });
+    phone.controller.stopRinging('other');
+    await phone.clock.advance(60_000);
+    phone.emit(phone.make({ id: 'third' }));
+    expect(phone.controller.view()).toMatchObject({ phase: 'incoming', callId: 'third' });
+  });
+
+  it('stops a camera that opens after they left the app, and brings it back', async () => {
+    const phone = createPhone();
+    let answer = (_: CallSummary) => {};
+    phone.answers.join = () => new Promise((resolve) => (answer = resolve));
+    void phone.controller.join(ringing, true);
+    await settle();
+    phone.controller.setOnScreen(false);
+    answer(phone.make({ status: 'active', video: true, participants: [{ userId: 'ana', deviceId: 'ana1' }, phone.me] }));
+    await settle();
+    expect(phone.controller.view()).toMatchObject({ phase: 'active', video: true });
+    await phone.clock.advance(1_100);
+    expect(phone.controller.view()?.video).toBe(false);
+    expect(phone.open.size).toBe(1);
+    phone.controller.setOnScreen(true);
+    await settle();
+    expect(phone.controller.view()?.video).toBe(true);
+  });
+
+  it('joins a video call with the camera off and offers to turn it on', async () => {
+    const phone = createPhone();
+    phone.answers.join = async () => phone.make({ status: 'active', video: true, participants: [{ userId: 'ana', deviceId: 'ana1' }, phone.me] });
+    await phone.controller.join({ ...ringing, video: true }, false);
+    expect(phone.controller.view()).toMatchObject({ isVideo: true, video: false, isCameraOffered: true });
+    await phone.controller.setVideo(true);
+    expect(phone.controller.view()).toMatchObject({ video: true, isCameraOffered: false });
+  });
+
+  it('waits for the server before signing out, but not longer than two seconds', async () => {
+    const phone = createPhone();
+    let finish = () => {};
+    phone.answers.leave = () => new Promise((resolve) => (finish = () => resolve()));
+    await phone.controller.join(ringing);
+    let isDone = false;
+    void phone.controller.leaveNow().then(() => (isDone = true));
+    expect(phone.open.size).toBe(0);
+    await phone.clock.advance(1_000);
+    expect(isDone).toBe(false);
+    finish();
+    await settle();
+    expect(isDone).toBe(true);
+
+    const slow = createPhone();
+    slow.answers.leave = () => new Promise(() => {});
+    await slow.controller.join(ringing);
+    let isGone = false;
+    void slow.controller.leaveNow().then(() => (isGone = true));
+    await slow.clock.advance(2_100);
+    expect(isGone).toBe(true);
   });
 
   it('shows why a call could not start', async () => {

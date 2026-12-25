@@ -289,10 +289,19 @@ export interface IceServer {
 }
 
 /** What `encryptCallSignal` seals between two participants. */
-export type CallSignal =
-  | { type: 'description'; description: { type: 'offer' | 'answer' | 'rollback' | 'pranswer'; sdp: string } }
-  | { type: 'candidate'; candidate: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null } | null }
-  | { type: 'media'; audio: boolean; video: boolean };
+export type CallSignal = CallSignalStamp &
+  (
+    | { type: 'description'; description: { type: 'offer' | 'answer' | 'rollback' | 'pranswer'; sdp: string } }
+    | { type: 'candidate'; candidate: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null } | null }
+    | { type: 'media'; audio: boolean; video: boolean }
+  );
+
+/** Sealed with the signal, so the relay can neither repeat one nor hand it to another device. A call refuses one without. */
+export interface CallSignalStamp {
+  /** Rises with every signal of a device. */
+  n?: number;
+  toDeviceId?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Live socket

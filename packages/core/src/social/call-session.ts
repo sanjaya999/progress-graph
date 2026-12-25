@@ -86,9 +86,14 @@ export interface CallPlatform {
 // What a screen sees
 // ---------------------------------------------------------------------------
 
+/** Whether a person's security key is the one this device first saw, another one, or not known yet. */
+export type PeerTrust = 'known' | 'changed' | 'unknown';
+
 export interface CallPeer {
   userId: string;
   deviceId: string;
+  /** Nothing connects to them, and nothing they send counts, unless this is `known`. */
+  trust: PeerTrust;
   /** Their sound and picture. */
   stream: CallStream | null;
   /** Changes when a picture starts, so a view can attach again. */
@@ -107,6 +112,8 @@ export interface CallMedia {
   camera: CallTrack | null;
   /** The connection cannot carry the picture, so only sound is sent for now. */
   isAudioOnly: boolean;
+  /** Paused for a phone call: nobody hears or sees this person, and they hear nobody. */
+  isHeld: boolean;
   peers: CallPeer[];
 }
 
@@ -222,6 +229,8 @@ const RESEND_MS = 5_000;
 const DISCONNECTED_MS = 3_000;
 const RESTART_MS = 8_000;
 const LOST_MS = 45_000;
+/** In a group, with nobody else there. */
+const EMPTY_MS = 60_000;
 const REFRESH_GAP_MS = 5_000;
 /** The server drops a device it has not heard from for three minutes. */
 const HEARTBEAT_MS = 60_000;
@@ -232,6 +241,11 @@ const STRANGER_KEEP_MS = 15_000;
 /** News from before a move to this device may still arrive. */
 const MOVED_MS = 3_000;
 const MAX_HELD = 100;
+/** What one person may cost this device: each new connection and each address to try takes work. */
+const REOPEN_GAP_MS = 2_000;
+const MAX_CANDIDATES = 200;
+const CANDIDATE_WINDOW_MS = 60_000;
+const MAX_SENDERS = 200;
 
 export interface CallSessionDeps extends CallPlatform {
   userId: string;
@@ -243,8 +257,13 @@ export interface CallSessionDeps extends CallPlatform {
   camera: CallTrack | null;
   /** Rejects when it could not be sent. */
   send(to: CallParticipant, signal: CallSignal): Promise<void>;
-  /** Tells the server this device is still in the call and reads who else is. Rejects when it is over. */
-  refresh(): Promise<CallSummary>;
+  /** Tells the server this device is still in the call. It never joins again. Rejects when the server is out of reach. */
+  stillHere(): Promise<'here' | 'moved' | 'ended'>;
+  /** Reads who is in the call again. The answer comes through `update`. */
+  reread(): void;
+  trust(userId: string): PeerTrust;
+  /** The newest signal of each sender and kind in this call. It outlives a hang-up, so an old one cannot be repeated after joining again. */
+  newest: Map<string, number>;
   onChange(): void;
   /** Called once, after everything is closed. */
   onEnd(reason: CallEnd): void;
@@ -262,9 +281,13 @@ export function createCallSession(deps: CallSessionDeps) {
   let isStrained = false;
   let microphone = deps.microphone;
   let camera = deps.camera;
+  let isAudioWanted = true;
+  let isHeld = false;
   let hasSeenPeer = false;
 
   const peers = new Map<string, Peer>();
+  /** In the call, but not connected: their key is not one this person has accepted. */
+  const outsiders = new Map<string, { who: CallParticipant; trust: PeerTrust }>();
   const timers = new Set<() => void>();
   /** Signals that could not leave yet, in order. */
   let unsent: Array<{ peer: Peer; signal: CallSignal }> = [];
@@ -294,6 +317,7 @@ export function createCallSession(deps: CallSessionDeps) {
   // -------------------------------------------------------------------------
 
   let isFlushing = false;
+  let stamp = 0;
 
   function transmit(peer: Peer, signal: CallSignal) {
     if (isOver || peer.isClosed()) return;
@@ -301,7 +325,9 @@ export function createCallSession(deps: CallSessionDeps) {
       hold(peer, signal);
       return;
     }
-    deps.send(peer.who, signal).catch(() => hold(peer, signal));
+    // From the clock, so it also rises when the app starts over during a call.
+    stamp = Math.max(stamp + 1, deps.now());
+    deps.send(peer.who, { ...signal, n: stamp, toDeviceId: peer.who.deviceId }).catch(() => hold(peer, signal));
   }
 
   function hold(peer: Peer, signal: CallSignal) {
@@ -335,6 +361,8 @@ export function createCallSession(deps: CallSessionDeps) {
     /** Points the connection at a new track, or at none. */
     attach(kind: 'audio' | 'video', track: CallTrack | null): void;
     tell(): void;
+    /** Plays their sound, or keeps it quiet. */
+    listen(): void;
     tune(): void;
     measure(): void;
     /** Finds a new way through the network. */
@@ -365,7 +393,11 @@ export function createCallSession(deps: CallSessionDeps) {
     let connectedAt = 0;
     let stream: CallStream | null = null;
     let videoTrackId: string | null = null;
+    let received: CallTrack[] = [];
     let remote = { audio: true, video: false };
+    let reopenedAt = -Infinity;
+    let candidatesSince = -Infinity;
+    let candidateCount = 0;
     let isSpeaking = false;
     let isWeak = false;
 
@@ -417,6 +449,8 @@ export function createCallSession(deps: CallSessionDeps) {
         if (!isCurrent()) return;
         stream = streams[0] ?? stream;
         if (track.kind === 'video') videoTrackId = track.id;
+        received.push(track);
+        listen();
         changed();
       };
       next.onconnectionstatechange = () => {
@@ -438,7 +472,9 @@ export function createCallSession(deps: CallSessionDeps) {
       old.onnegotiationneeded = old.onicecandidate = old.onconnectionstatechange = old.ontrack = null;
       stream = null;
       videoTrackId = null;
+      received = [];
       link = 'connecting';
+      reopenedAt = deps.now();
       open();
       old.close();
     }
@@ -477,9 +513,11 @@ export function createCallSession(deps: CallSessionDeps) {
     async function accept(type: 'offer' | 'answer', sdp: string) {
       const from = originOf(sdp);
       const isNew = origin !== null && from !== origin;
+      // An app that starts over does so once. They repeat an offer that gets no answer.
+      const isTooSoon = isNew && deps.now() - reopenedAt < REOPEN_GAP_MS;
       if (type === 'answer') {
         // A second answer to one offer, or one that comes too late.
-        if (!hasOffered) return;
+        if (!hasOffered || isTooSoon) return;
         if (isNew) {
           // They began again and answered an offer meant for their old connection.
           isWaiting = false;
@@ -491,7 +529,7 @@ export function createCallSession(deps: CallSessionDeps) {
         cancelResend?.();
       } else {
         isIgnoring = hasOffered && !isPolite;
-        if (isIgnoring) return;
+        if (isIgnoring || isTooSoon) return;
         if (isNew) reopen();
         if (hasOffered) {
           await connection.setLocalDescription({ type: 'rollback', sdp: '' });
@@ -513,6 +551,14 @@ export function createCallSession(deps: CallSessionDeps) {
       await applyQuality();
     }
 
+    function isTooMany() {
+      if (deps.now() - candidatesSince > CANDIDATE_WINDOW_MS) {
+        candidatesSince = deps.now();
+        candidateCount = 0;
+      }
+      return ++candidateCount > MAX_CANDIDATES;
+    }
+
     function receive(signal: CallSignal) {
       if (signal.type === 'media') {
         remote = { audio: signal.audio, video: signal.video };
@@ -520,7 +566,7 @@ export function createCallSession(deps: CallSessionDeps) {
       } else if (signal.type === 'description') {
         const { type, sdp } = signal.description;
         if (type === 'offer' || type === 'answer') run(() => accept(type, sdp));
-      } else if (signal.candidate) {
+      } else if (signal.candidate && !isTooMany()) {
         const { candidate } = signal;
         run(async () => {
           if (isIgnoring) return;
@@ -555,7 +601,7 @@ export function createCallSession(deps: CallSessionDeps) {
         if (connection.connectionState === 'connected') return;
         restart();
         // They may be gone, and this device may have missed it.
-        refresh();
+        reread();
         restartIn(RESTART_MS);
       });
     }
@@ -582,7 +628,12 @@ export function createCallSession(deps: CallSessionDeps) {
       });
     }
 
-    const tell = () => transmit(peer, { type: 'media', audio: isAudioOn(), video: camera !== null && !isAudioOnly });
+    const tell = () => transmit(peer, { type: 'media', audio: microphone?.enabled === true, video: camera !== null && !isHeld && !isAudioOnly });
+
+    const listen = () =>
+      received.forEach((track) => {
+        track.enabled = !isHeld;
+      });
 
     const tune = () => run(applyQuality);
 
@@ -657,6 +708,7 @@ export function createCallSession(deps: CallSessionDeps) {
       who,
       view: () => ({
         ...who,
+        trust: 'known',
         stream,
         videoTrackId,
         audio: remote.audio,
@@ -671,6 +723,7 @@ export function createCallSession(deps: CallSessionDeps) {
       receive,
       attach,
       tell,
+      listen,
       tune,
       measure,
       restart,
@@ -711,7 +764,10 @@ export function createCallSession(deps: CallSessionDeps) {
 
     const mine = call.participants.find((person) => person.userId === userId);
     if (mine && mine.deviceId !== deviceId) {
-      if (deps.now() - joinedAt > MOVED_MS) end('elsewhere');
+      const age = deps.now() - joinedAt;
+      if (age > MOVED_MS) end('elsewhere');
+      // Old news, or two devices answered at once and this one lost. The server knows which.
+      else cancelMoved ??= after(MOVED_MS - age, () => void check());
       return;
     }
     const current = new Map(
@@ -727,62 +783,99 @@ export function createCallSession(deps: CallSessionDeps) {
       peer.close();
       hasChanged = true;
     }
+    for (const key of outsiders.keys()) if (!current.has(key)) hasChanged = outsiders.delete(key);
     for (const [key, who] of current) {
-      if (peers.has(key)) continue;
-      const peer = createPeer(who);
-      peers.set(key, peer);
+      if (peers.has(key) || outsiders.has(key)) continue;
+      const trust = deps.trust(who.userId);
+      if (trust === 'known') admit(key, who);
+      else outsiders.set(key, { who, trust });
       hasSeenPeer = hasChanged = true;
-      strangers.get(key)?.signals.forEach(peer.receive);
-      strangers.delete(key);
     }
-    if (hasChanged) {
-      peers.forEach((peer) => peer.tune());
-      watchConnection();
-      if (hasSeenPeer && peers.size === 0) return end('ended');
-    }
+    if (hasChanged) peers.forEach((peer) => peer.tune());
+    watchConnection();
+    if (hasSeenPeer && peers.size + outsiders.size === 0) return end('ended');
     changed();
   }
 
-  let refreshedAt = -Infinity;
-  let isRefreshing = false;
+  let cancelMoved: (() => void) | null = null;
 
-  /** Answers whether the server was reached. */
-  async function ask(): Promise<boolean> {
-    if (isRefreshing) return true;
-    isRefreshing = true;
-    refreshedAt = deps.now();
-    try {
-      update(await deps.refresh());
-      return true;
-    } catch (error) {
-      // Refused, not unreachable: this call no longer exists.
-      const status = (error as { status?: unknown } | null)?.status;
-      if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) end('ended');
-      return false;
-    } finally {
-      isRefreshing = false;
-    }
+  function admit(key: string, who: CallParticipant) {
+    const peer = createPeer(who);
+    peers.set(key, peer);
+    strangers.get(key)?.signals.forEach(peer.receive);
+    strangers.delete(key);
   }
 
+  /** A key may change, be accepted, or only become known, during a call. */
+  function checkTrust() {
+    let hasChanged = false;
+    for (const [key, peer] of peers) {
+      if (deps.trust(peer.who.userId) !== 'changed') continue;
+      peers.delete(key);
+      peer.close();
+      outsiders.set(key, { who: peer.who, trust: 'changed' });
+      hasChanged = true;
+    }
+    for (const [key, { who, trust: was }] of outsiders) {
+      const trust = deps.trust(who.userId);
+      if (trust === was) continue;
+      if (trust === 'known') {
+        outsiders.delete(key);
+        admit(key, who);
+      } else {
+        outsiders.set(key, { who, trust });
+      }
+      hasChanged = true;
+    }
+    if (!hasChanged) return;
+    peers.forEach((peer) => peer.tune());
+    watchConnection();
+    changed();
+  }
+
+  /** Answers whether the server was reached. Out of reach changes nothing. */
+  async function check(): Promise<boolean> {
+    const place = await deps.stillHere().catch(() => null);
+    if (place === 'moved') end('elsewhere');
+    else if (place === 'ended') end('ended');
+    return place !== null;
+  }
+
+  let rereadAt = -Infinity;
+
   /** Reads the list of people again, at most every few seconds. */
-  function refresh() {
-    if (!isOver && isOnline && deps.now() - refreshedAt >= REFRESH_GAP_MS) void ask();
+  function reread() {
+    if (isOver || !isOnline || deps.now() - rereadAt < REFRESH_GAP_MS) return;
+    rereadAt = deps.now();
+    deps.reread();
   }
 
   /** Runs without the live socket too: that one closes and returns during a long call. */
   const beat = async () => {
-    const isHeard = await ask();
+    const isHeard = await check();
     if (!isOver) after(isHeard ? HEARTBEAT_MS : HEARTBEAT_RETRY_MS, () => void beat());
   };
 
+  /** Each kind only moves forward, so a repeated or late signal cannot undo a newer one. */
+  function isNews(from: CallParticipant, { type, n, toDeviceId }: CallSignal): boolean {
+    const place = `${keyOf(from)}:${type}`;
+    const last = deps.newest.get(place);
+    if (toDeviceId !== deviceId || n === undefined || (last !== undefined && n <= last)) return false;
+    if (last === undefined && deps.newest.size >= MAX_SENDERS) return false;
+    deps.newest.set(place, n);
+    return true;
+  }
+
   function receive(from: CallParticipant & { callId: string }, signal: CallSignal) {
     if (isOver || from.callId !== callId || from.userId === userId) return;
+    const trust = deps.trust(from.userId);
+    if (trust === 'changed' || !isNews(from, signal)) return;
     const key = keyOf(from);
     const peer = peers.get(key);
-    if (peer) return peer.receive(signal);
+    if (peer) return trust === 'known' ? peer.receive(signal) : undefined;
 
-    // Not in the call as far as this device knows. Nothing they send reaches a connection unless
-    // the server confirms them.
+    // Not in the call as far as this device knows, or not known yet. Nothing they send reaches a
+    // connection unless the server confirms them and their key is the one this device knows.
     for (const [other, held] of strangers) if (deps.now() - held.at > STRANGER_KEEP_MS) strangers.delete(other);
     let held = strangers.get(key);
     if (!held) {
@@ -790,30 +883,34 @@ export function createCallSession(deps: CallSessionDeps) {
       held = { signals: [], at: deps.now() };
       strangers.set(key, held);
       after(STRANGER_MS, () => {
-        if (strangers.has(key)) refresh();
+        if (strangers.has(key)) reread();
       });
     }
     if (held.signals.length < MAX_HELD) held.signals.push(signal);
   }
 
-  let cancelLost: (() => void) | null = null;
+  let alone: 'lost' | 'ended' | null = null;
+  let cancelAlone: (() => void) | null = null;
 
-  /** Hangs up when nobody can be reached, so a dead call does not hold the microphone. */
+  /** Hangs up when nobody can be reached or nobody is there, so a dead call does not hold the microphone. */
   function watchConnection() {
-    const isAlone = peers.size > 0 && ![...peers.values()].some((peer) => peer.isConnected());
-    if (!isAlone) {
-      cancelLost?.();
-      cancelLost = null;
-    } else {
-      cancelLost ??= after(LOST_MS, () => end('lost'));
-    }
+    const isConnected = [...peers.values()].some((peer) => peer.isConnected());
+    // While it still rings, the ring has a limit of its own.
+    const next = isConnected ? null : peers.size ? 'lost' : isAnswered ? 'ended' : null;
+    if (next === alone) return;
+    alone = next;
+    cancelAlone?.();
+    cancelAlone = next && after(next === 'lost' ? LOST_MS : EMPTY_MS, () => end(next));
   }
 
   // -------------------------------------------------------------------------
   // This person's sound and picture
   // -------------------------------------------------------------------------
 
-  const isAudioOn = () => microphone?.enabled === true;
+  function applyDevices() {
+    if (microphone) microphone.enabled = isAudioWanted && !isHeld;
+    if (camera) camera.enabled = !isHeld;
+  }
   /** Opening a device takes a moment; a second tap waits for the first. */
   let media: Promise<void> = Promise.resolve();
 
@@ -831,19 +928,21 @@ export function createCallSession(deps: CallSessionDeps) {
   /** Rejects when the microphone is refused. */
   const setAudio = (on: boolean) =>
     change(async () => {
-      if (microphone) microphone.enabled = on;
-      else if (on) {
+      if (on && !microphone) {
         const track = await deps.openMicrophone();
         if (isOver) return deps.closeTrack(track);
         microphone = track;
         peers.forEach((peer) => peer.attach('audio', track));
       }
+      isAudioWanted = on;
+      applyDevices();
       announce();
     });
 
   function setCamera(track: CallTrack | null) {
     const old = camera;
     camera = track;
+    applyDevices();
     if (track !== old) {
       peers.forEach((peer) => peer.attach('video', track));
       if (old) deps.closeTrack(old);
@@ -880,8 +979,8 @@ export function createCallSession(deps: CallSessionDeps) {
       const track = await deps.openMicrophone();
       if (isOver) return deps.closeTrack(track);
       const old = microphone;
-      track.enabled = old?.enabled ?? true;
       microphone = track;
+      applyDevices();
       peers.forEach((peer) => peer.attach('audio', track));
       if (old) deps.closeTrack(old);
       announce();
@@ -898,6 +997,7 @@ export function createCallSession(deps: CallSessionDeps) {
     timers.clear();
     peers.forEach((peer) => peer.close());
     peers.clear();
+    outsiders.clear();
     strangers.clear();
     unsent = [];
     if (microphone) deps.closeTrack(microphone);
@@ -907,6 +1007,7 @@ export function createCallSession(deps: CallSessionDeps) {
   }
 
   const measureAll = () => {
+    checkTrust();
     peers.forEach((peer) => peer.measure());
     after(STATS_MS, measureAll);
   };
@@ -927,8 +1028,9 @@ export function createCallSession(deps: CallSessionDeps) {
       flush();
       // The network may be a different one now, and people may have come and gone meanwhile.
       peers.forEach((peer) => peer.restart());
-      refreshedAt = -Infinity;
-      refresh();
+      rereadAt = -Infinity;
+      reread();
+      void check();
     },
     setAudio,
     setVideo,
@@ -940,13 +1042,37 @@ export function createCallSession(deps: CallSessionDeps) {
       isStrained = on;
       peers.forEach((peer) => peer.tune());
     },
+    /** A phone call began or ended on this phone. */
+    setHeld(on: boolean) {
+      if (isOver || on === isHeld) return;
+      isHeld = on;
+      applyDevices();
+      peers.forEach((peer) => peer.listen());
+      announce();
+    },
     isAnswered: () => isAnswered,
     view: (): CallMedia => ({
-      audio: isAudioOn(),
+      audio: microphone !== null && isAudioWanted,
       video: camera !== null,
       camera,
       isAudioOnly: camera !== null && peers.size > 0 && [...peers.values()].every((peer) => peer.isAudioOnly()),
-      peers: [...peers.values()].map((peer) => peer.view()),
+      isHeld,
+      peers: [
+        ...[...peers.values()].map((peer) => peer.view()),
+        ...[...outsiders.values()].map(
+          ({ who, trust }): CallPeer => ({
+            ...who,
+            trust,
+            stream: null,
+            videoTrackId: null,
+            audio: true,
+            video: false,
+            speaking: false,
+            link: 'connecting',
+            isWeak: false,
+          }),
+        ),
+      ],
     }),
     end,
   };
