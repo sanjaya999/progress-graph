@@ -38,3 +38,21 @@ export function duration(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
+
+/** Noon, so no clock change moves a date key to the day before. */
+const dateOf = (key: string) => new Date(`${key}T12:00:00`);
+
+/** "Mon, Dec 14" */
+export function keyDay(key: string): string {
+  const date = dateOf(key);
+  return `${WEEKDAYS[date.getDay()].slice(0, 3)}, ${keyDate(key)}`;
+}
+
+/** "Dec 14" */
+export function keyDate(key: string): string {
+  const date = dateOf(key);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** "M" */
+export const keyLetter = (key: string) => WEEKDAYS[dateOf(key).getDay()][0];

@@ -255,7 +255,7 @@ const ROW_ACTIONS = [
 
 const bigSize = (count: number) => (count === 1 ? 56 : count <= 3 ? 44 : 30);
 
-export const mediaWord = (kind: ChatMedia['kind'] | undefined) => (kind === 'voice' ? 'Voice note' : kind === 'gif' ? 'GIF' : kind === 'photo' ? 'Photo' : 'Message');
+export const mediaWord = (kind: ChatMedia['kind'] | undefined) => (kind === 'voice' ? 'Voice message' : kind === 'gif' ? 'GIF' : kind === 'photo' ? 'Photo' : 'Message');
 
 const openLink = (url: string) => Linking.openURL(url).catch(() => toast('No app can open this link', { alert: true }));
 

@@ -193,18 +193,18 @@ function ApproveElsewhere({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Twelve digits in three groups, big enough to compare at arm's length. */
+/** Thirty digits as two lines of three groups, big enough to compare at arm's length. */
 export function CheckCode({ code }: { code: string }) {
+  const groups = code.split(' ');
+  const half = Math.ceil(groups.length / 2);
   return (
-    <T
-      variant="title"
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      accessibilityLabel={code.split('').join(' ')}
-      style={{ letterSpacing: 2, textAlign: 'center' }}
-    >
-      {code}
-    </T>
+    <View accessible accessibilityLabel={code.split('').join(' ')} style={{ gap: SPACE.xs, alignSelf: 'stretch' }}>
+      {[groups.slice(0, half), groups.slice(half)].map((line, index) => (
+        <T key={index} variant="heading" numberOfLines={1} adjustsFontSizeToFit style={{ letterSpacing: 1.5, textAlign: 'center' }}>
+          {line.join('  ')}
+        </T>
+      ))}
+    </View>
   );
 }
 

@@ -5,9 +5,11 @@ import type { SocialPerson } from '@progress-graph/core';
 
 import { buildRows, firstUnread, linkParts, newerThan } from '../../features/social/chat/rows.ts';
 import type { RowOptions } from '../../features/social/chat/rows.ts';
+import { fitted, pinch, REST, settle } from '../../features/social/chat/zoom.ts';
+import { nearestDay, plotLines } from '../../features/social/compare/plot.ts';
 import { gapText, headline, ordinal } from '../../features/social/compare/standing.ts';
 import { mediaGrid, smoothPath, spread, waveform, wavePath } from '../../features/social/geometry.ts';
-import { clockTime, dayLabel, duration, listTime } from '../../features/social/when.ts';
+import { clockTime, dayLabel, duration, keyDay, keyLetter, listTime } from '../../features/social/when.ts';
 import type { ChatMessage } from '../social/contract.ts';
 
 const person = (id: string): SocialPerson => ({ id, username: id, name: id, avatarUrl: null, bio: null, publicKey: null, keyVersion: 1 });
@@ -208,5 +210,56 @@ describe('who leads', () => {
     assert.equal(ordinal(11), '11th');
     assert.equal(ordinal(22), '22nd');
     assert.equal(gapText(0.34), '0.3');
+  });
+});
+
+describe('the lines of Compare', () => {
+  const box = { width: 300, height: 200, inset: { top: 20, bottom: 20, left: 10, right: 30 } };
+  const plot = (a: number[], b: number[], slots = 7) => plotLines([{ userId: 'a', points: a }, { userId: 'b', points: b }], slots, box, 30);
+
+  test('everyone starts from the same point and a better day is higher', () => {
+    const { lines, baseline } = plot([110, 120], [90, 80]);
+    assert.deepEqual(lines[0].points[0], lines[1].points[0]);
+    assert.equal(lines[0].points[0].y, baseline);
+    assert.ok(lines[0].points[2].y < lines[1].points[2].y);
+    for (const point of lines.flatMap((line) => line.points)) assert.ok(point.y >= 20 && point.y <= 180);
+  });
+
+  test('a line reaches the edge only on the last day', () => {
+    const { lines, days } = plot([100, 110], [100, 100]);
+    assert.equal(lines[0].face.x, days[1]);
+    assert.equal(days[6], 270);
+  });
+
+  test('faces of a close race stand apart', () => {
+    const { lines } = plot([110], [110]);
+    assert.ok(Math.abs(lines[0].face.y - lines[1].face.y) >= 30);
+  });
+
+  test('a finger finds the nearest day that has a value', () => {
+    assert.equal(nearestDay([10, 20, 30, 40], 24, 4), 1);
+    assert.equal(nearestDay([10, 20, 30, 40], 90, 2), 1);
+    assert.equal(nearestDay([10, 20], -5, 2), 0);
+  });
+
+  test('days read the same in any time zone', () => {
+    assert.equal(keyDay('2026-12-14'), 'Mon, Dec 14');
+    assert.equal(keyLetter('2026-12-20'), 'S');
+  });
+});
+
+describe('zooming a picture', () => {
+  const screen = { width: 400, height: 800 };
+
+  test('the point between the fingers stays under them', () => {
+    const zoom = pinch(REST, 2, { x: 50, y: 40 }, { x: 60, y: 40 });
+    assert.deepEqual(zoom, { scale: 2, x: -40, y: -40 });
+  });
+
+  test('letting go leaves no gap at an edge', () => {
+    const picture = fitted(1, screen);
+    assert.deepEqual(picture, { width: 400, height: 400 });
+    assert.deepEqual(settle({ scale: 2, x: 500, y: 90 }, picture, screen), { scale: 2, x: 200, y: 0 });
+    assert.deepEqual(settle({ scale: 0.8, x: 5, y: 5 }, picture, screen), REST);
   });
 });

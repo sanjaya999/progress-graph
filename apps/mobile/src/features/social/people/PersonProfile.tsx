@@ -16,11 +16,14 @@ import { openChat, openCompare, openedPerson, useAction } from '../kit';
 import { ReportSheet } from './ReportSheet';
 import { SecuritySheet } from './SecuritySheet';
 
-/** Compare's switch for a direct chat, with where the other person stands. */
-export function compareDetail(chat: Chat): string {
-  const [other] = chat.others;
-  if (!chat.me.compare) return 'Shares your line and percent. Never your goals.';
-  return other && !other.compare ? `Waiting for ${firstName(other.person.name)}` : 'On for both';
+export const COMPARE_SHARES = 'Shares your line and percent. Never your goals.';
+
+/** Under Compare's switch: what it shares, or where the others stand once mine is on. */
+export function compareDetail({ kind, me, others }: Chat): string {
+  if (!me.compare) return COMPARE_SHARES;
+  const on = others.filter((member) => member.compare).length;
+  if (kind === 'group') return on ? `On for ${on + 1} of ${others.length + 1}` : 'Nobody else yet';
+  return others[0] && !on ? `Waiting for ${firstName(others[0].person.name)}` : 'On for both';
 }
 
 export function PersonProfile({ id }: { id: string }) {
@@ -89,7 +92,7 @@ export function PersonProfile({ id }: { id: string }) {
         <>
           <ListRow
             title={`Compare with ${name}`}
-            detail={chat ? compareDetail(chat) : 'Shares your line and percent. Never your goals.'}
+            detail={chat ? compareDetail(chat) : COMPARE_SHARES}
             right={<Toggle label={`Compare with ${name}`} value={chat?.me.compare ?? false} onChange={(on) => void setCompare(on)} />}
           />
           <Divider inset={GUTTER} />

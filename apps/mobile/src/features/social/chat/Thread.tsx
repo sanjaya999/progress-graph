@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, FlatList, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, Loading, T } from '../../../components/ui';
 import { errorMessage } from '../../../lib/api';
@@ -238,11 +239,28 @@ function Thread({ chat }: { chat: Chat }) {
           />
           {leftAt ? <ToNewest count={newerThan(messages, leftAt)} onPress={() => toNewest(true)} /> : null}
         </View>
-        <Composer chatId={chat.id} height={height} context={context} onContext={setContext} onSent={onSent} />
+        {isClosed(chat) ? (
+          <Closed name={firstName(chat.title)} />
+        ) : (
+          <Composer chatId={chat.id} height={height} context={context} onContext={setContext} onSent={onSent} />
+        )}
       </Page>
       <MessageSheets message={pressed} chat={chat} people={people} onDone={release} onReply={reply} onEdit={edit} />
       <MediaViewer viewing={viewing} onClose={() => setViewing(null)} />
     </View>
+  );
+}
+
+/** A direct chat with someone who is no longer a friend: the server then sends only their name. */
+export const isClosed = (chat: Chat) => chat.kind === 'dm' && !chat.others[0]?.person.username;
+
+function Closed({ name }: { name: string }) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <T variant="label" style={{ textAlign: 'center', paddingHorizontal: SPACE.xxl, paddingTop: SPACE.lg, paddingBottom: insets.bottom + SPACE.lg, borderTopWidth: HAIRLINE, borderTopColor: colors.hairline }}>
+      {`You and ${name} aren’t friends now`}
+    </T>
   );
 }
 

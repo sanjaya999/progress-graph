@@ -76,6 +76,8 @@ export function MessageSheets({
 
   const canReact = shown.seq !== null && !shown.deleted && !shown.locked;
   const canEdit = canReact && shown.mine && shown.text !== '' && Date.now() - Date.parse(shown.createdAt) < EDIT_MS;
+  // An admin may delete anyone's message in a group.
+  const canDelete = !shown.deleted && shown.state !== 'sending' && (shown.mine || (chat.kind === 'group' && chat.me.role === 'admin'));
   const react = (emoji: string) => leave(andDone(() => void social.toggleReaction(shown.id, emoji).catch(fail)));
   const remove = () => {
     if (shown.seq === null) {
@@ -119,7 +121,7 @@ export function MessageSheets({
           ) : null}
           {canEdit ? <ListRow icon={Pencil} title="Edit" onPress={() => leave(andDone(() => onEdit(shown)))} /> : null}
           {shown.seq !== null ? <ListRow icon={Info} title="Details" onPress={() => leave(() => setStage('details'))} /> : null}
-          {shown.mine && !shown.deleted && shown.state !== 'sending' ? <ListRow icon={Trash2} title="Delete" color={colors.miss} onPress={() => leave(andDone(remove))} /> : null}
+          {canDelete ? <ListRow icon={Trash2} title="Delete" color={colors.miss} onPress={() => leave(andDone(remove))} /> : null}
         </View>
       </Sheet>
       <Sheet visible={stage === 'picker'} title="React" onClose={closed} full scroll={false}>
