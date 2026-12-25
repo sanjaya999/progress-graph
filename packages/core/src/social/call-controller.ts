@@ -423,3 +423,36 @@ export function createCallController(deps: CallControllerDeps) {
 }
 
 export type CallController = ReturnType<typeof createCallController>;
+
+/** "4:07", or "1:02:09" from an hour on. */
+export function callTime(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1_000));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const hours = Math.floor(seconds / 3_600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return hours ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`;
+}
+
+const END_LINES: Record<CallEnd, string> = {
+  left: 'Call ended',
+  ended: 'Call ended',
+  declined: 'Declined',
+  unanswered: 'No answer',
+  elsewhere: 'Answered on another device',
+  lost: 'Connection lost',
+  failed: 'Couldn’t connect',
+};
+
+/** The line under the name on a call screen. */
+export function callLine(view: CallView, now: number): string {
+  if (view.phase === 'incoming') return view.isVideo ? 'Video call' : 'Voice call';
+  if (view.phase === 'starting') return 'Connecting';
+  if (view.phase === 'calling') return 'Ringing';
+  if (view.phase === 'ended') return view.error ?? END_LINES[view.end ?? 'ended'];
+  if (!view.peers.some((peer) => peer.link === 'connected')) {
+    return view.peers.some((peer) => peer.link === 'reconnecting') ? 'Reconnecting' : 'Connecting';
+  }
+  if (view.isAudioOnly) return 'Weak connection, sound only';
+  const time = callTime(now - (view.answeredAt ?? now));
+  return view.peers.some((peer) => peer.isWeak) ? `${time} · Weak connection` : time;
+}

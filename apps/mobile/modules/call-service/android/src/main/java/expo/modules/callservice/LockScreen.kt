@@ -20,6 +20,7 @@ import java.lang.ref.WeakReference
 object LockScreen {
   /** The slowest start of the app on an old phone. */
   private const val COVER_MS = 20_000L
+  private const val FADE_MS = 1_000L
 
   private val handler = Handler(Looper.getMainLooper())
   private var activity = WeakReference<Activity>(null)
@@ -70,7 +71,8 @@ object LockScreen {
   fun uncover() {
     isCallScreen = true
     val target = activity.get() ?: return
-    target.runOnUiThread { removeCover() }
+    // The call screen fades in, and the app must not show through it.
+    target.runOnUiThread { handler.postDelayed({ if (isCallScreen) removeCover() }, FADE_MS) }
   }
 
   /** The call screen is gone. While locked, Android covers the app again. */
@@ -78,9 +80,10 @@ object LockScreen {
     isCallScreen = false
     val target = activity.get() ?: return
     target.runOnUiThread {
+      // Up while the call screen fades out, and gone once the lock screen is back.
+      if (isLocked(target)) addCover(target)
       set(target, false)
-      // Behind the lock screen again before the cover goes.
-      target.window.decorView.postDelayed({ removeCover() }, 300)
+      handler.postDelayed({ if (!isCallScreen) removeCover() }, FADE_MS)
     }
   }
 

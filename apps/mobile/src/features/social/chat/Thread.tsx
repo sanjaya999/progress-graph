@@ -15,6 +15,7 @@ import { social, useChat, useChats, useThread } from '../../../lib/social';
 import type { Chat, ChatMessage } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
+import { CallBanner, CallButtons } from '../../calls';
 import { loadDrafts } from '../drafts';
 import { ChatFace, Count, firstName } from '../Face';
 import { Page, PageHeader, SNAP } from '../kit';
@@ -209,9 +210,9 @@ function Thread({ chat }: { chat: Chat }) {
           leading={<ChatFace chat={chat} size={38} />}
           onPress={openInfo}
           pressLabel="chat info"
-          // CALLS: `right={<CallButtons chat={chat} />}` from features/calls.
+          right={<CallButtons chat={chat} />}
         />
-        {/* CALLS: `<CallBanner />` from features/calls. */}
+        <CallBanner />
         <View style={{ flex: 1 }}>
           <FlatList
             ref={list}

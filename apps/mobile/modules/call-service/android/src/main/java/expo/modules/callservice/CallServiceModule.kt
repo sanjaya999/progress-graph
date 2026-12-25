@@ -99,8 +99,9 @@ class CallServiceModule : Module() {
     }
 
     Function("stopAudio") {
-      audio?.stop()
+      val ended = audio
       audio = null
+      ended?.stop()
     }
 
     Function("getRoutes") { describeRoutes() }

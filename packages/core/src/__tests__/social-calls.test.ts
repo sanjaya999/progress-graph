@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCallController, createCallSession, tuneOpus, videoStep } from '../social';
+import { callLine, callTime, createCallController, createCallSession, tuneOpus, videoStep } from '../social';
 import type { CallBridge, CallConnection, CallEnd, CallPlatform, CallSession, CallSignal, CallStream, CallSummary, CallTrack } from '../social';
 
 // ---------------------------------------------------------------------------
@@ -712,6 +712,23 @@ function createPhone(clock: Clock = createClock()) {
   controller.setUser('me');
   return { clock, controller, log, open, answers, make, me, emit: (call: CallSummary) => events.forEach((listener) => listener({ call })) };
 }
+
+describe('what the screen says', () => {
+  it('writes the time of a call', () => {
+    expect([0, 7_900, 247_000, 3_729_000].map(callTime)).toEqual(['0:00', '0:07', '4:07', '1:02:09']);
+  });
+
+  it('follows a call from ringing to its end', async () => {
+    const phone = createPhone();
+    const line = () => callLine(phone.controller.view()!, phone.clock.now());
+    phone.emit(phone.make({ video: true }));
+    expect(line()).toBe('Video call');
+    await phone.controller.join({ callId: 'call', conversationId: 'chat', video: false });
+    expect(line()).toBe('Connecting');
+    phone.controller.hangUp();
+    expect(line()).toBe('Call ended');
+  });
+});
 
 describe('the call a device is in', () => {
   const ringing = { callId: 'call', conversationId: 'chat', video: false };

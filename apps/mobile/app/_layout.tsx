@@ -7,6 +7,7 @@ import { AppState, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../src/components/ui';
+import { CallHost } from '../src/features/calls';
 import { useDocumentShare } from '../src/features/documents/useDocumentShare';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
@@ -116,6 +117,7 @@ function Navigator() {
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}
+      {status === 'signedIn' ? <CallHost /> : null}
       {/* Data moved from offline mode is offered to the account signed in next. */}
       {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
     </View>
