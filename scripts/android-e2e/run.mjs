@@ -47,7 +47,11 @@ const part = async (number, name, task) => {
   const whole = `${number}. ${name}: whole part`;
   if (await step(whole, task)) results.splice(results.findIndex((result) => result.name === whole), 1);
   // Nothing after these means anything without an account and a friend.
-  if (number <= 2 && results.some(({ ok }) => !ok)) throw new Error('The run ends here: the rest needs this part');
+  if (number === 1 && results.some(({ ok }) => !ok)) throw new Error('The run ends here: the rest needs an account');
+  if (number === 2) {
+    await overview();
+    if (!(await has(/^Arjun/, 15_000))) throw new Error('The run ends here: the rest needs a friend');
+  }
 };
 
 /** Android's own question, when it is asked. */
@@ -177,16 +181,16 @@ try {
       await tap('Add');
       await find('Requested');
       await open(nima, '/people');
-      await nima.page.getByText('Accept', { exact: true }).click();
-      await nima.page.getByText('Message', { exact: true }).waitFor();
+      await nima.page.getByText('Accept', { exact: true }).first().click();
+      await nima.page.getByText('Message', { exact: true }).first().waitFor();
       await gone('Requested');
       note('accepted on the website, and the app showed it by itself');
     });
     await step('2b. a request comes in and is accepted', async () => {
       await overview();
       await open(arjun, `/people?add=${maya.username}`);
-      await arjun.page.getByText('Add', { exact: true }).click();
-      await arjun.page.getByText('Requested', { exact: true }).waitFor();
+      await arjun.page.getByText('Add', { exact: true }).first().click();
+      await arjun.page.getByText('Requested', { exact: true }).first().waitFor();
       note(`shown on Overview after ${await timed(() => find(/^Add friends, 1 waiting/))}`);
       await shot('overview_request_light');
       await tap(/^Add friends, 1 waiting/);
@@ -194,7 +198,7 @@ try {
       await shot('people_request_light');
       await tap('Accept');
       await gone('Accept');
-      await arjun.page.getByText('Message', { exact: true }).waitFor();
+      await arjun.page.getByText('Message', { exact: true }).first().waitFor();
       await shot('people_friends_light');
     });
     await step('2c. a wrong name is answered plainly', async () => {
@@ -228,11 +232,11 @@ try {
       await field(arjun).fill('');
       await gone('Arjun typing', 12_000);
       await write('Br');
-      await arjun.page.getByRole('img', { name: 'Maya typing' }).waitFor({ timeout: 8_000 });
+      await arjun.page.getByRole('img', { name: 'Maya typing' }).first().waitFor({ timeout: 8_000 });
       await phone.type('ing water');
       await tap('Send');
       await saying(arjun, 'Bring water').waitFor();
-      await arjun.page.getByRole('img', { name: 'Maya typing' }).waitFor({ state: 'detached', timeout: 12_000 });
+      await arjun.page.getByRole('img', { name: 'Maya typing' }).first().waitFor({ state: 'detached', timeout: 12_000 });
     });
     await step('3c. delivered, then seen', async () => {
       await open(arjun, '/plans');
@@ -399,7 +403,7 @@ try {
     });
     await step('4d. a voice note to the phone', async () => {
       await arjun.page.getByRole('button', { name: 'Record a voice note' }).click();
-      await arjun.page.getByRole('timer').waitFor();
+      await arjun.page.getByRole('timer').first().waitFor();
       await sleep(4_000);
       await arjun.page.getByRole('button', { name: 'Send', exact: true }).click();
       await until(async () => (await phone.nodes()).filter((node) => /voice note, /.test(node.desc)).length >= 2, 'the voice note on the phone', 40_000);
@@ -650,7 +654,7 @@ try {
       await shot('call_banner_light');
       await tap(/^Return to call/);
       await tap('End call');
-      await web.getByRole('dialog').waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
       await gone('End call');
       await released();
       await shot('chat_after_call_light');
@@ -684,7 +688,7 @@ try {
       await flowing(true);
       await shown('End call');
       await tap('End call');
-      await web.getByRole('dialog').waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
       await released();
     });
     await step('8d. voice, website to app', async () => {
@@ -711,7 +715,7 @@ try {
       await find('Decline', { timeout: 25_000 });
       await tap('Decline');
       await gone('Decline');
-      await web.getByRole('dialog').waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
       await released();
       await shot('chat_after_decline_light');
     });
