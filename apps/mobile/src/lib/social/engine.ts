@@ -68,9 +68,11 @@ import {
   applyLatest,
   applyLive,
   applyOlder,
+  countUnread,
   EMPTY_WINDOW,
   isNewer,
   mergeConversation,
+  myPosition,
   planPull,
   withMessage,
   withReceipt,
@@ -191,6 +193,8 @@ const REWATCH_MS = 50 * 60_000;
 /** While the socket cannot connect, the list is read this often instead. */
 const POLL_MS = 30_000;
 const LINK_POLL_MS = 3_000;
+/** Unread messages counted one by one; beyond that the server's number stands. */
+const RECOUNT_MAX = 200;
 const LINK_VALID_MS = 10 * 60_000;
 const RECHECK_ME_MS = 10 * 60_000;
 /** How long a server lets a call ring. */
@@ -909,9 +913,25 @@ export function createEngine(deps: EngineDeps) {
       if (thread && (plan.kind === 'latest' || !thread.ready)) await loadThread(thread);
       else patchThread(conversationId, applied.keep);
     }
+    await recount(conversationId);
     const row = rows.get(conversationId);
     if (row) markDelivered(row);
     await announce(conversationId);
+  }
+
+  /** A live message that overtook others leaves the unread count short; what is held says it exactly. */
+  async function recount(conversationId: string): Promise<void> {
+    for (;;) {
+      const row = rows.get(conversationId);
+      if (!alive || !row || (row.window.syncedRev ?? -1) < row.conversation.rev) return;
+      const seen = myPosition(row.conversation, userId);
+      if (row.window.oldestSeq > seen + 1 || row.conversation.lastSeq - seen > RECOUNT_MAX) return;
+      const unread = countUnread(await store.messages(conversationId, null, RECOUNT_MAX), seen, userId);
+      const latest = rows.get(conversationId);
+      if (latest?.conversation !== row.conversation) continue;
+      if (unread !== row.conversation.unread) setRow({ ...latest, conversation: { ...latest.conversation, unread } });
+      return;
+    }
   }
 
   /** Brings one chat up to its newest rev. Calls while it runs cause one more look. */

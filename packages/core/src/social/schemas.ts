@@ -20,9 +20,30 @@ export const usernameSchema = z.string().trim().toLowerCase()
   .regex(/^[a-z0-9](?:[a-z0-9._]*[a-z0-9])?$/, 'Use letters, numbers, dots and underscores')
   .refine((name) => !/[._]{2}/.test(name), 'Dots and underscores cannot repeat');
 
+/** Characters that draw nothing or turn text around, so one name can look like another. */
+const HIDDEN: ReadonlyArray<readonly [number, number]> = [
+  [0x00, 0x1f], [0x7f, 0x9f], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200b],
+  [0x200e, 0x200f], [0x202a, 0x202e], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0],
+  [0xfff9, 0xfffb], [0xe0000, 0xe007f],
+];
+
+/** A display name with only what can be seen, on one line. */
+export function cleanName(name: string): string {
+  const seen = [...name.replace(/\s+/g, ' ')].filter((char) => {
+    const code = char.codePointAt(0)!;
+    return !HIDDEN.some(([from, to]) => code >= from && code <= to);
+  });
+  // Nepali, Persian and joined emoji need the two joiners. Beside Latin letters they only hide.
+  const isPlain = (char: string | undefined) => char === undefined || char < '\u0250';
+  return seen
+    .filter((char, i) => (char !== '\u200c' && char !== '\u200d') || !(isPlain(seen[i - 1]) || isPlain(seen[i + 1])))
+    .join('')
+    .trim();
+}
+
 export const profileInputSchema = z.strictObject({
   username: usernameSchema.optional(),
-  name: z.string().trim().min(1).max(SOCIAL_LIMITS.displayName).optional(),
+  name: z.string().transform(cleanName).pipe(z.string().min(1).max(SOCIAL_LIMITS.displayName)).optional(),
   bio: z.string().trim().max(SOCIAL_LIMITS.bio).nullable().optional(),
   /** A key returned by the avatar upload; null goes back to the account's photo. */
   avatarKey: z.string().min(1).max(200).nullable().optional(),

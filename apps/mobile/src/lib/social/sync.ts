@@ -69,8 +69,12 @@ export function planPull(window: SyncWindow, rev: number): PullPlan {
 /** Whether `incoming` should replace the copy held. */
 export const isNewer = (incoming: SocialMessage, held: SocialMessage | undefined) => !held || incoming.rev >= held.rev;
 
-const myPosition = (conversation: Conversation, userId: string) =>
+export const myPosition = (conversation: Conversation, userId: string) =>
   conversation.members.find((member) => member.person.id === userId)?.seenSeq ?? 0;
+
+/** As the server counts: from others, after the last one seen, without system and deleted messages. */
+export const countUnread = (messages: readonly SocialMessage[], seenSeq: number, userId: string) =>
+  messages.filter((message) => message.seq > seenSeq && message.senderId !== userId && !message.system && !message.deletedAt).length;
 
 /** The conversation row after one of its messages changed. */
 export function withMessage(conversation: Conversation, message: SocialMessage, rev: number, userId: string): Conversation {

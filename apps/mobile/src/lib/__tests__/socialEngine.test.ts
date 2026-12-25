@@ -42,6 +42,16 @@ describe('messages', () => {
     assert.equal(chatOf(bo, id)?.unread, 0);
   });
 
+  test('count as unread even when a later one overtakes them', async () => {
+    const { asha, bo, id, clock, server } = await pair();
+    const room = server.rooms.get(id)!;
+    // Written without an event, as when it falls between a list being read and the socket opening.
+    room.messages.push({ ...room.messages[0], id: 'overtaken', seq: 2, rev: ++room.rev });
+    await asha.engine.actions.send(id, { text: 'last' });
+    await clock.pass(3_000);
+    assert.equal(chatOf(bo, id)?.unread, 3);
+  });
+
   test('a lost reply does not send twice', async () => {
     const { asha, bo, id, clock, server } = await pair();
     let lost = 0;
