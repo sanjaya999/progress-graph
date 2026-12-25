@@ -62,8 +62,13 @@ export const platform: Omit<CallPlatform, 'schedule' | 'now'> = {
   async openCamera(choice, current) {
     const next = (choice as Facing | undefined) ?? facing;
     if (current) {
-      await (current as unknown as MediaStreamTrack).applyConstraints(picture(next));
-      facing = next;
+      // A phone with one camera refuses, and keeps the one it has.
+      await (current as unknown as MediaStreamTrack).applyConstraints(picture(next)).then(
+        () => {
+          facing = next;
+        },
+        () => {},
+      );
       return current;
     }
     await allow(PermissionsAndroid.PERMISSIONS.CAMERA);
