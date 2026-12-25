@@ -107,13 +107,19 @@ export function mergeConversation(held: Conversation | undefined, incoming: Conv
       seenSeq: member.seenSeq === 0 && member.person.id !== userId ? 0 : Math.max(member.seenSeq, before.seenSeq),
     };
   });
-  const merged: Conversation = { ...incoming, members, epoch: Math.max(incoming.epoch, held.epoch) };
+  // What a chat is never changes: a direct chat cannot become a group with someone listening.
+  const merged: Conversation = { ...incoming, kind: held.kind, members, epoch: Math.max(incoming.epoch, held.epoch) };
   if (incoming.rev < held.rev) {
     merged.rev = held.rev;
     merged.lastSeq = held.lastSeq;
     merged.lastMessage = held.lastMessage;
     merged.unread = held.unread;
     merged.updatedAt = held.updatedAt;
+  }
+  // A very large last message comes without its text, which may be held already.
+  const { lastMessage } = merged;
+  if (lastMessage?.ciphertext === null && lastMessage.id === held.lastMessage?.id && lastMessage.rev === held.lastMessage.rev) {
+    merged.lastMessage = held.lastMessage;
   }
   if (myPosition(merged, userId) >= merged.lastSeq) merged.unread = 0;
   return merged;

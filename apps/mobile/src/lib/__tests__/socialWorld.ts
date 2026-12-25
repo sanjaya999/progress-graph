@@ -3,7 +3,7 @@ import './socialImports.ts';
 
 import { randomBytes } from 'node:crypto';
 
-import type { CallSummary, Conversation, EpochInput, KeyEnvelope, LiveServerEvent, SocialMessage, SystemEvent } from '@progress-graph/core';
+import type { CallSummary, Conversation, EpochInput, Identity, KeyEnvelope, LiveServerEvent, SocialMessage, SystemEvent } from '@progress-graph/core';
 
 import type { SocialApi } from '../social/api.ts';
 import type { Engine, EngineDeps, PreparedMedia } from '../social/engine.ts';
@@ -12,6 +12,7 @@ import type { MessageNotice } from '../social/notice.ts';
 import type { SocketLike } from '../social/socket.ts';
 import type { SocialStore, StoredConversation, StoredOutgoing, StoredPerson } from '../social/store.ts';
 
+const { createConversationKey, encryptMessage, sealConversationKey } = await import('@progress-graph/core');
 const { createEngine } = await import('../social/engine.ts');
 
 export const random = (length: number) => new Uint8Array(randomBytes(length));
@@ -98,6 +99,8 @@ export function createServer(clock: Clock) {
   const rooms = new Map<string, Room>();
   const sockets = new Map<string, Set<SocketLike>>();
   const requests: string[] = [];
+  /** How many chats or keys one page holds. */
+  let pageSize = Infinity;
   /** Runs before each request; throws to refuse it. */
   let intercept: (name: string, userId: string) => void = () => {};
   /** Runs after each request; throws to lose the reply. */
@@ -237,7 +240,13 @@ export function createServer(clock: Clock) {
       },
       recovery: async () => ({ recovery: account().recovery, publicKey: account().publicKey!, version: account().keyVersion }),
       friends: async () => ({ friends: [...accounts.keys()].filter((id) => id !== userId).map(person), incoming: [], outgoing: [] }),
-      conversations: async () => [...rooms.values()].filter((room) => room.members.has(userId)).map((room) => view(room, userId)),
+      conversations: async (before) => {
+        const mine = [...rooms.values()].filter((room) => room.members.has(userId));
+        const from = before === undefined ? 0 : mine.findIndex((room) => room.id === before) + 1;
+        const page = mine.slice(from, from + pageSize);
+        const hasMore = mine.length > from + pageSize;
+        return { conversations: page.map((room) => view(room, userId)), hasMore, next: hasMore ? page.at(-1)!.id : null };
+      },
       conversation: async (id) => view(roomFor(id, userId), userId),
       createConversation: async ({ id, kind, memberIds, keys }) => {
         const held = [...rooms.values()].find((room) => room.kind === 'dm' && kind === 'dm' && room.members.has(userId) && room.members.has(memberIds[0]));
@@ -259,10 +268,13 @@ export function createServer(clock: Clock) {
       updateConversation: async (id, { muted }) => {
         if (muted !== undefined) roomFor(id, userId).members.get(userId)!.muted = muted;
       },
-      keys: async (id) => {
+      keys: async (id, before = Infinity) => {
         const room = roomFor(id, userId);
         const { firstEpoch } = room.members.get(userId)!;
-        return copy(room.keys.filter((key) => key.userId === userId && key.epoch >= firstEpoch));
+        const found = room.keys
+          .filter((key) => key.userId === userId && key.epoch >= firstEpoch && key.epoch < before)
+          .sort((a, b) => b.epoch - a.epoch);
+        return copy({ keys: found.slice(0, pageSize).reverse(), hasMore: found.length > pageSize });
       },
       moveEpoch: async (id, keys) => {
         const room = roomFor(id, userId);
@@ -362,7 +374,30 @@ export function createServer(clock: Clock) {
     requests,
     apiFor,
     emit,
-    addAccount: (id: string, name: string) => accounts.set(id, { id, name, publicKey: null, keyVersion: 0, recovery: null }),
+    addAccount: (id: string, name: string, publicKey: string | null = null) =>
+      accounts.set(id, { id, name, publicKey, keyVersion: publicKey ? 1 : 0, recovery: null }),
+    account: (id: string) => accounts.get(id)!,
+    pageBy(size: number) {
+      pageSize = size;
+    },
+    /** What only a dishonest server does: makes the next epoch's key itself, "from" anyone. */
+    forgeEpoch(roomId: string, senderId: string, by: Identity, epoch: number): Uint8Array {
+      const room = rooms.get(roomId)!;
+      const key = createConversationKey(random);
+      for (const userId of room.members.keys()) {
+        const place = { conversationId: roomId, epoch, senderId, senderPublicKey: by.publicKey, recipientId: userId, recipientPublicKey: accounts.get(userId)!.publicKey! };
+        room.keys.push({ ...place, userId, sealed: sealConversationKey(key, by.privateKey, place, random) });
+      }
+      room.epoch = epoch;
+      emit(room.members.keys(), { t: 'conversation', conversationId: roomId });
+      return key;
+    },
+    /** A message nobody wrote. */
+    forgeMessage(roomId: string, senderId: string, key: Uint8Array, epoch: number, text: string) {
+      const id = `forged-${requests.length}`;
+      const place = { conversationId: roomId, epoch, senderId, messageId: id };
+      write(rooms.get(roomId)!, { id, senderId, epoch, ciphertext: encryptMessage(key, { v: 1, text }, place, random), system: null });
+    },
     /** Everything the server ever stored, as text. */
     dump: () => JSON.stringify([...rooms.values()].map((room) => ({ ...room, members: [...room.members] }))),
     beforeEach(check: typeof intercept) {
@@ -394,7 +429,12 @@ export function createServer(clock: Clock) {
         onclose: null,
         onerror: null,
         send(data) {
-          if (data === 'ping') queueMicrotask(() => socket.onmessage?.({ data: 'pong' }));
+          if (data === 'ping') return void queueMicrotask(() => socket.onmessage?.({ data: 'pong' }));
+          const event = JSON.parse(data) as { t: string; pass: string; callId: string; epoch: number; toUserId: string; data: string };
+          if (event.t !== 'signal') return;
+          const [fromUserId, conversationId] = event.pass.split(':');
+          const { callId, epoch, toUserId } = event;
+          emit([toUserId], { t: 'signal', conversationId, callId, epoch, fromUserId, fromDeviceId: `device-${fromUserId}`, data: event.data });
         },
         close: () => void sockets.get(userId)?.delete(socket),
       };

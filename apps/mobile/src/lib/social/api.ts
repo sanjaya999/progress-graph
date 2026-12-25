@@ -81,7 +81,9 @@ export const socialApi = {
   report: (body: { userId: string; reason: ReportReason; note?: string }) =>
     call<unknown>('/reports', { method: 'POST', body }),
 
-  conversations: async () => (await call<{ conversations: Conversation[] }>('/conversations')).conversations,
+  /** Newest first. A server without pages answers with everything and no `hasMore`. */
+  conversations: (before?: string) =>
+    call<{ conversations: Conversation[]; hasMore?: boolean; next?: string | null }>('/conversations', { query: { before } }),
   conversation: async (conversationId: string) =>
     (await call<{ conversation: Conversation }>(`/conversations/${id(conversationId)}`)).conversation,
   createConversation: async (body: { id: string; kind: 'dm' | 'group'; memberIds: string[]; keys: EpochInput }) =>
@@ -91,8 +93,11 @@ export const socialApi = {
     body: { muted?: boolean; compare?: boolean; title?: { epoch: number; ciphertext: string | null } },
   ) => call<unknown>(`/conversations/${id(conversationId)}`, { method: 'PATCH', body }),
   leaveConversation: (conversationId: string) => call<unknown>(`/conversations/${id(conversationId)}`, { method: 'DELETE' }),
-  keys: async (conversationId: string) =>
-    (await call<{ keys: KeyEnvelope[] }>(`/conversations/${id(conversationId)}/keys`)).keys,
+  /** The newest epochs below `before`. */
+  keys: (conversationId: string, before?: number) =>
+    call<{ keys: KeyEnvelope[]; hasMore?: boolean }>(`/conversations/${id(conversationId)}/keys`, {
+      query: { before: before === undefined ? undefined : String(before) },
+    }),
   moveEpoch: (conversationId: string, body: EpochInput) =>
     call<unknown>(`/conversations/${id(conversationId)}/keys`, { method: 'POST', body }),
   pass: (conversationId: string) =>

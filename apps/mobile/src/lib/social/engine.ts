@@ -223,7 +223,30 @@ export function createEngine(deps: EngineDeps) {
   /** Files this phone already has, by media id. */
   const localFiles = new Map<string, string>();
 
-  const keyring = createKeyring({ userId, api, store, sealer, random, identity: () => identity, now, yieldNow });
+  const keyring = createKeyring({ userId, api, store, sealer, random, identity: () => identity, isMember, now, yieldNow });
+
+  function isMember(conversationId: string, personId: string): boolean {
+    return !!rows.get(conversationId)?.conversation.members.some((member) => member.person.id === personId);
+  }
+
+  /**
+   * Why nothing goes out in a direct chat, or null. Only the two people it began with may read it,
+   * whoever else the server lists.
+   */
+  function closedReason({ conversation, partner }: StoredConversation): string | null {
+    if (conversation.kind !== 'dm') return null;
+    const others = conversation.members.filter((member) => member.person.id !== userId);
+    if (!others.length) return 'They left this chat';
+    return others.length > 1 || others[0].person.id !== partner ? 'Someone else is in this chat, so nothing is sent' : null;
+  }
+
+  /** The chat, if messages may go out in it. */
+  function openRow(conversationId: string): StoredConversation {
+    const row = rowOf(conversationId);
+    const reason = closedReason(row);
+    if (reason) throw new Error(`${reason}.`);
+    return row;
+  }
 
   const isReady = () => alive && status.state === 'ready';
 
@@ -251,15 +274,42 @@ export function createEngine(deps: EngineDeps) {
   // Decryption
   // -------------------------------------------------------------------------
 
-  /** `body` is null when it cannot be read: no key on this phone, or a broken client sent it. */
-  async function read(message: SocialMessage): Promise<{ body: MessageBody | null }> {
-    if (!message.ciphertext) return { body: null };
+  /** Newest epochs whose maker was already looked up again. */
+  const rechecks = new Map<string, Promise<void>>();
+
+  /**
+   * Reads the conversation once more before a new epoch's key is doubted: someone who just started
+   * over may write before this phone has heard of their new key.
+   */
+  function recheck(conversationId: string, epoch: number): Promise<void> {
+    const row = rows.get(conversationId);
+    if (row && epoch < row.conversation.epoch) return Promise.resolve();
+    const place = `${conversationId}:${epoch}`;
+    const held = rechecks.get(place);
+    if (held) return held;
+    keyring.expectNew(conversationId);
+    const run = refreshConversation(conversationId).catch(() => void rechecks.delete(place));
+    rechecks.set(place, run);
+    return run;
+  }
+
+  interface Opened {
+    /** Null when it cannot be read: no key on this phone, or a broken client sent it. */
+    body: MessageBody | null;
+    /** Whether the key came from someone who may make one. Otherwise the server could have written this. */
+    trusted: boolean;
+  }
+
+  async function read(message: SocialMessage): Promise<Opened> {
+    if (!message.ciphertext) return { body: null, trusted: true };
+    const held = await keyring.key(message.conversationId, message.epoch);
+    // Not remembered: the key may arrive later.
+    if (!held) return { body: null, trusted: true };
+    const { key, trusted } = held;
+    if (!trusted) void recheck(message.conversationId, message.epoch);
     const cacheKey = `${message.id}:${message.rev}`;
     const cached = bodies.get(cacheKey);
-    if (cached) return cached;
-    const key = await keyring.key(message.conversationId, message.epoch);
-    // Not remembered: the key may arrive later.
-    if (!key) return { body: null };
+    if (cached) return { ...cached, trusted };
     let body: MessageBody | null = null;
     try {
       const parsed = messageBodySchema.safeParse(
@@ -274,20 +324,20 @@ export function createEngine(deps: EngineDeps) {
     } catch {
       // Not authentic; shown as unreadable.
     }
-    const result = { body };
-    bodies.set(cacheKey, result);
-    return result;
+    bodies.set(cacheKey, { body });
+    return { body, trusted };
   }
 
   async function readReactions(message: SocialMessage): Promise<Array<{ id: string; emoji: string; userId: string }>> {
     const out: Array<{ id: string; emoji: string; userId: string }> = [];
     for (const reaction of message.reactions) {
+      const held = await keyring.key(message.conversationId, reaction.epoch);
+      // One the server could have made is left out.
+      if (!held?.trusted) continue;
       let emoji = emojis.get(reaction.id);
       if (emoji === undefined) {
-        const key = await keyring.key(message.conversationId, reaction.epoch);
-        if (!key) continue;
         try {
-          emoji = decryptReaction(key, reaction.ciphertext, { messageId: message.id, userId: reaction.userId });
+          emoji = decryptReaction(held.key, reaction.ciphertext, { messageId: message.id, userId: reaction.userId });
         } catch {
           continue;
         }
@@ -326,14 +376,15 @@ export function createEngine(deps: EngineDeps) {
   const othersOf = (conversation: Conversation) =>
     conversation.members.filter((member) => member.person.id !== userId).map((member) => memberView(member, conversation.id));
 
-  async function chatView({ conversation }: StoredConversation): Promise<Chat | null> {
+  async function chatView(row: StoredConversation): Promise<Chat | null> {
+    const { conversation } = row;
     const mine = conversation.members.find((member) => member.person.id === userId);
     if (!mine) return null;
     const unsent = outbox.list(conversation.id).at(-1);
     const last = conversation.lastMessage;
     const preview = unsent
       ? `You: ${bodyLine({ text: unsent.body.text, media: unsent.body.media.map((item) => item.attachment) })}`
-      : previewLine({ message: last, body: last ? (await read(last)).body : null, kind: conversation.kind, userId, nameOf });
+      : previewLine({ message: last, ...(last ? await read(last) : { body: null, trusted: true }), kind: conversation.kind, userId, nameOf });
     return {
       id: conversation.id,
       kind: conversation.kind,
@@ -344,6 +395,7 @@ export function createEngine(deps: EngineDeps) {
       lastAt: unsent?.createdAt ?? last?.createdAt ?? conversation.updatedAt,
       unread: conversation.unread,
       muted: conversation.muted,
+      closed: closedReason(row),
       call: conversation.call && conversation.call.status !== 'ended' ? conversation.call : null,
     };
   }
@@ -445,7 +497,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   async function messageView(message: SocialMessage, others: ChatMember[], seenBy: SocialPerson[]): Promise<ChatMessage> {
-    const { body } = await read(message);
+    const { body, trusted } = await read(message);
     const mine = message.senderId === userId;
     const deleted = message.deletedAt !== null;
     return {
@@ -469,6 +521,7 @@ export function createEngine(deps: EngineDeps) {
       state: mine && !message.system ? sendState(message.seq, others) : null,
       seenBy,
       system: message.system,
+      ...(body && !trusted ? { unverified: true } : {}),
     };
   }
 
@@ -477,6 +530,8 @@ export function createEngine(deps: EngineDeps) {
       thread.dirty = false;
       const row = rows.get(thread.id);
       const others = row ? othersOf(row.conversation) : [];
+      // A key accepted or a member gone can change whose messages are believed.
+      const circle = `${keyring.version()} ${others.map((member) => member.person.id).join()}`;
       const readers = row?.conversation.kind === 'group' ? readersBySeq(thread.rows, others) : null;
       const held = new Set(thread.rows.map((message) => message.id));
       const outgoing = outbox
@@ -504,6 +559,7 @@ export function createEngine(deps: EngineDeps) {
         const seenBy = readers?.get(message.seq) ?? [];
         const sig = [
           message.rev,
+          circle,
           message.senderId === userId ? sendState(message.seq, others) : '',
           seenBy.map((person) => person.id).join(),
           personOf(message.senderId).name,
@@ -685,7 +741,11 @@ export function createEngine(deps: EngineDeps) {
     const fresh = noticeMessages(latest, seen, userId);
     if (!fresh.some((message) => message.seq > notifiedSeq)) return;
     const messages: Array<{ senderName: string; body: MessageBody | null }> = [];
-    for (const message of fresh) messages.push({ senderName: nameOf(message.senderId), body: (await read(message)).body });
+    for (const message of fresh) {
+      if (!(await read(message)).trusted) await recheck(conversationId, message.epoch);
+      const { body, trusted } = await read(message);
+      messages.push({ senderName: nameOf(message.senderId), body: trusted ? body : null });
+    }
     const title = chatTitle(conversation, conversation.kind === 'group' ? await keyring.title(conversation) : null, userId);
     const notice = buildNotice({ id: conversationId, kind: conversation.kind, title, messages });
     if (notice && alive) await deps.notify(notice);
@@ -771,10 +831,13 @@ export function createEngine(deps: EngineDeps) {
       keyring.expectNew(incoming.id);
       passes.delete(incoming.id);
     }
+    const others = incoming.members.filter((member) => member.person.id !== userId);
+    const partner = held?.partner ?? (incoming.kind === 'dm' && others.length === 1 ? others[0].person.id : undefined);
     setRow({
       conversation: mergeConversation(held?.conversation, incoming, userId),
       window: held?.window ?? EMPTY_WINDOW,
       notifiedSeq: held?.notifiedSeq ?? 0,
+      ...(partner ? { partner } : {}),
     });
     void publishThread(incoming.id);
   }
@@ -806,7 +869,9 @@ export function createEngine(deps: EngineDeps) {
   async function refreshPeople(): Promise<void> {
     const list = await api.friends();
     if (!alive) return;
+    const before = keyring.version();
     keyring.remember([...list.friends, ...list.incoming, ...list.outgoing]);
+    if (keyring.version() !== before) publishThreads();
     people = { friends: list.friends, incoming: list.incoming, outgoing: list.outgoing };
     peopleLoading = false;
     setMeta('friends', people);
@@ -819,12 +884,25 @@ export function createEngine(deps: EngineDeps) {
   async function refreshChats(): Promise<void> {
     const startedAt = now();
     try {
-      const list = await api.conversations();
-      if (!alive) return;
-      const current = new Set(list.map((conversation) => conversation.id));
-      list.forEach(placeConversation);
+      const current = new Set<string>();
+      let before: string | undefined;
+      let pages = 0;
+      for (;;) {
+        const page = await api.conversations(before);
+        if (!alive) return;
+        pages++;
+        for (const conversation of page.conversations) {
+          current.add(conversation.id);
+          placeConversation(conversation);
+        }
+        if (!page.hasMore || !page.next || page.next === before) break;
+        before = page.next;
+      }
       for (const id of [...rows.keys()]) {
-        if (!current.has(id) && (addedAt.get(id) ?? 0) < startedAt) await dropConversation(id);
+        if (current.has(id) || (addedAt.get(id) ?? 0) >= startedAt) continue;
+        // A chat can move from one page to another while they are read, so it is asked for by name.
+        if (pages > 1) await refreshConversation(id).catch(() => {});
+        else await dropConversation(id);
       }
       if (!baselined) {
         // On a new phone everything is old news.
@@ -899,7 +977,7 @@ export function createEngine(deps: EngineDeps) {
   const membersOf = (conversation: Conversation) => conversation.members.map((member) => member.person);
 
   async function moveEpoch(conversationId: string): Promise<void> {
-    const { conversation } = rowOf(conversationId);
+    const { conversation } = openRow(conversationId);
     const epoch = conversation.epoch + 1;
     const title = conversation.kind === 'group' ? await keyring.title(conversation, true) : null;
     const { input, key } = await keyring.sealEpoch(conversationId, epoch, membersOf(conversation), title);
@@ -931,8 +1009,14 @@ export function createEngine(deps: EngineDeps) {
   function epochSource(conversationId: string): EpochSource {
     return {
       async current() {
-        const { conversation } = rowOf(conversationId);
-        const key = conversation.needsRotation ? null : await keyring.sendingKey(conversationId, conversation.epoch);
+        let { conversation } = openRow(conversationId);
+        const usable = () => (conversation.needsRotation ? null : keyring.sendingKey(conversationId, conversation.epoch));
+        let key = await usable();
+        if (!key && !conversation.needsRotation) {
+          await recheck(conversationId, conversation.epoch);
+          ({ conversation } = openRow(conversationId));
+          key = await usable();
+        }
         if (key) return { epoch: conversation.epoch, key };
         const run = moving.get(conversationId) ?? moveEpoch(conversationId).finally(() => moving.delete(conversationId));
         moving.set(conversationId, run);
@@ -962,6 +1046,7 @@ export function createEngine(deps: EngineDeps) {
     membersAfter: (conversation: Conversation) => SocialPerson[],
     request: (input: Parameters<SocialApi['moveEpoch']>[1]) => Promise<unknown>,
   ): Promise<void> {
+    if (rowOf(conversationId).conversation.kind !== 'group') throw new Error('Only a group can change its members.');
     const made = await withEpoch(
       {
         // The next epoch is made here, so the current key is not needed.
@@ -985,6 +1070,7 @@ export function createEngine(deps: EngineDeps) {
   // -------------------------------------------------------------------------
 
   async function sendItem(item: OutgoingItem<OutgoingBody>, update: (body: OutgoingBody) => Promise<void>): Promise<void> {
+    openRow(item.conversationId);
     let body = item.body;
     const change = async (index: number, entry: OutgoingMedia) => {
       body = { ...body, media: body.media.map((current, at) => (at === index ? entry : current)) };
@@ -1116,8 +1202,20 @@ export function createEngine(deps: EngineDeps) {
   }
 
   async function receiveSignal(event: Extract<LiveServerEvent, { t: 'signal' }>): Promise<void> {
-    const key = await keyring.key(event.conversationId, event.epoch);
-    if (!key) return;
+    const { conversationId, callId, fromUserId, fromDeviceId, epoch } = event;
+    const isCurrent = () => rows.get(conversationId)?.conversation.epoch === epoch;
+    if (!isCurrent()) await recheck(conversationId, epoch);
+    const usable = () => (isCurrent() ? keyring.sendingKey(conversationId, epoch) : null);
+    let key = await usable();
+    if (!key && isCurrent()) {
+      await recheck(conversationId, epoch);
+      key = await usable();
+    }
+    // Refused outright: with a key of the server's own, whoever holds it could answer for the other person.
+    const row = rows.get(conversationId);
+    if (!key || !row || !isCurrent() || closedReason(row)) return;
+    const from = row.conversation.members.find((member) => member.person.id === fromUserId)?.person;
+    if (!from) return;
     const parsed = callSignalSchema.safeParse(
       decryptCallSignal(key, event.data, {
         conversationId: event.conversationId,
@@ -1129,8 +1227,8 @@ export function createEngine(deps: EngineDeps) {
       }),
     );
     if (!parsed.success) return;
-    const { conversationId, callId, fromUserId, fromDeviceId } = event;
-    signalListeners.forEach((listener) => listener({ conversationId, callId, fromUserId, fromDeviceId, signal: parsed.data }));
+    const keyChanged = keyring.keyChanged(from);
+    signalListeners.forEach((listener) => listener({ conversationId, callId, fromUserId, fromDeviceId, keyChanged, signal: parsed.data }));
   }
 
   function receive(event: LiveServerEvent) {
@@ -1262,14 +1360,12 @@ export function createEngine(deps: EngineDeps) {
           avatarUrl: profile?.avatarUrl ?? suggested.avatarUrl,
         },
       });
+      pause();
       return;
     }
     if (!identity || identity.publicKey !== profile.publicKey) {
-      // Another device started over: this key opens nothing new.
-      if (identity) {
-        identity = null;
-        await deps.seed.clear().catch(() => {});
-      }
+      // Another device started over, or the server is wrong. The key stays until another takes its
+      // place: one false answer must not cost every old message.
       setStatus({ state: 'locked' });
       pause();
       return;
@@ -1316,7 +1412,9 @@ export function createEngine(deps: EngineDeps) {
 
   async function takeIdentity(next: Identity): Promise<void> {
     await deps.seed.write(next.seed);
+    const before = identity?.publicKey;
     identity = next;
+    if (before && before !== next.publicKey) keep(keyring.replaceOwn(personOf(userId), before, next.publicKey));
     identityChanges++;
   }
 
@@ -1416,6 +1514,10 @@ export function createEngine(deps: EngineDeps) {
       await refreshPeople();
       return make();
     });
+    const others = conversation.members.map((member) => member.person.id).filter((memberId) => memberId !== userId);
+    if (kind === 'dm' && (conversation.kind !== 'dm' || others.length !== 1 || others[0] !== memberIds[0])) {
+      throw new Error('This chat has someone else in it, so it wasn’t opened.');
+    }
     // An existing DM comes back under its own id, with keys of its own.
     if (conversation.id === id) keyring.adopt(id, 1, key);
     placeConversation(conversation);
@@ -1588,11 +1690,13 @@ export function createEngine(deps: EngineDeps) {
     async trustKey(id) {
       await keyring.trust(id);
       void publishChats();
+      publishThreads();
     },
 
     async openDirect(id) {
       const existing = [...rows.values()].find(
-        ({ conversation }) => conversation.kind === 'dm' && conversation.members.some((member) => member.person.id === id),
+        ({ conversation, partner }) =>
+          conversation.kind === 'dm' && (partner ? partner === id : conversation.members.some((member) => member.person.id === id)),
       );
       return existing ? existing.conversation.id : createConversation('dm', [id], null);
     },
@@ -1644,7 +1748,7 @@ export function createEngine(deps: EngineDeps) {
 
     async send(id, { text, attachments = [], replyTo }) {
       requireReady();
-      rowOf(id);
+      openRow(id);
       const trimmed = text.trim();
       if (!trimmed && !attachments.length) return;
       if (trimmed.length > SOCIAL_LIMITS.messageText) {
@@ -1665,8 +1769,8 @@ export function createEngine(deps: EngineDeps) {
     discard: (id) => keep(outbox.discard(id)),
     async edit(messageId, text) {
       const message = await findMessage(messageId);
-      const { body } = await read(message);
-      if (!body) throw new Error('This message can’t be edited.');
+      const { body, trusted } = await read(message);
+      if (!body || !trusted) throw new Error('This message can’t be edited.');
       const next = { ...body, text: text.trim() };
       if (!next.text && !next.media?.length) throw new Error('Write something, or delete the message.');
       const reply = await underEpoch(message.conversationId, (epoch, key) =>

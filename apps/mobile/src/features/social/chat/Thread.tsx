@@ -249,7 +249,7 @@ function Thread({ chat }: { chat: Chat }) {
           {leftAt ? <ToNewest count={newerThan(messages, leftAt)} onPress={() => toNewest(true)} /> : null}
         </View>
         {isClosed(chat) ? (
-          <Closed name={firstName(chat.title)} />
+          <Closed reason={chat.closed ?? `You and ${firstName(chat.title)} aren’t friends now`} />
         ) : (
           <Composer chatId={chat.id} height={height} context={context} onContext={setContext} onSent={onSent} />
         )}
@@ -260,15 +260,15 @@ function Thread({ chat }: { chat: Chat }) {
   );
 }
 
-/** A direct chat with someone who is no longer a friend: the server then sends only their name. */
-export const isClosed = (chat: Chat) => chat.kind === 'dm' && !chat.others[0]?.person.username;
+/** Nothing can be sent. With someone who is no longer a friend, the server sends only their name. */
+export const isClosed = (chat: Chat) => chat.closed !== null || (chat.kind === 'dm' && !chat.others[0]?.person.username);
 
-function Closed({ name }: { name: string }) {
+function Closed({ reason }: { reason: string }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <T variant="label" style={{ textAlign: 'center', paddingHorizontal: SPACE.xxl, paddingTop: SPACE.lg, paddingBottom: insets.bottom + SPACE.lg, borderTopWidth: HAIRLINE, borderTopColor: colors.hairline }}>
-      {`You and ${name} aren’t friends now`}
+      {reason}
     </T>
   );
 }

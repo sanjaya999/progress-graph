@@ -75,16 +75,18 @@ export interface PreviewInput {
   message: SocialMessage | null;
   /** Null when this phone has no key for it. */
   body: MessageBody | null;
+  /** False when the server could have written it. */
+  trusted?: boolean;
   kind: Conversation['kind'];
   userId: string;
   nameOf: (id: string) => string;
 }
 
 /** "You: photo", "Asha: on my way" in a group, the text alone from the other person in a DM. */
-export function previewLine({ message, body, kind, userId, nameOf }: PreviewInput): string {
+export function previewLine({ message, body, trusted = true, kind, userId, nameOf }: PreviewInput): string {
   if (!message) return '';
   if (message.system) return systemLine(message.system, message.senderId, userId, nameOf);
-  const line = message.deletedAt ? 'Deleted message' : body ? bodyLine(body) : 'Encrypted message';
+  const line = message.deletedAt ? 'Deleted message' : !body ? 'Encrypted message' : trusted ? bodyLine(body) : 'Not verified';
   if (message.senderId === userId) return `You: ${line}`;
   return kind === 'group' ? `${firstName(nameOf(message.senderId))}: ${line}` : line;
 }

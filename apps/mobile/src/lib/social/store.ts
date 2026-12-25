@@ -12,12 +12,16 @@ export interface StoredConversation {
   window: SyncWindow;
   /** Highest seq a notification was shown for or ruled out. */
   notifiedSeq: number;
+  /** In a direct chat, the person it was with when this phone first saw it. */
+  partner?: string;
 }
 
 export interface StoredPerson {
   person: SocialPerson;
   /** The first public key this phone saw for them, or the one the user accepted since. */
   pinnedKey: string | null;
+  /** Keys accepted before that one, for messages made with them. */
+  pastKeys?: string[];
 }
 
 export interface StoredOutgoing {

@@ -1,6 +1,8 @@
 /**
  * Conversation keys and the keys of people. A person's first public key is pinned; everything that
- * trusts a key compares it with the pin, because a dishonest server could hand out another.
+ * trusts a key compares it with the pin, because a dishonest server could hand out another. Whether
+ * a conversation key is trusted is worked out on every use and never stored: a false key shown only
+ * for a moment must not stay trusted.
  */
 import {
   createConversationKey,
@@ -16,6 +18,7 @@ import type { Conversation, EpochInput, Identity, KeyEnvelope, RandomBytes, Soci
 
 import { fromBase64, NONCE_BYTES, open, seal, toBase64 } from '../vaultCrypto';
 import type { SocialApi } from './api';
+import { createLru } from './emitter';
 import type { SocialStore, StoredPerson } from './store';
 
 /** Seals small values for this phone's own storage. */
@@ -50,6 +53,12 @@ interface StoredKey {
   p: string;
 }
 
+/** A key for reading. One that is not trusted may have been made by the server itself. */
+export interface HeldKey {
+  key: Uint8Array;
+  trusted: boolean;
+}
+
 export interface KeyringDeps {
   userId: string;
   api: Pick<SocialApi, 'keys'>;
@@ -57,6 +66,8 @@ export interface KeyringDeps {
   sealer: Sealer;
   random: RandomBytes;
   identity(): Identity | null;
+  /** Who is in the conversation now, this account included. */
+  isMember(conversationId: string, personId: string): boolean;
   now(): number;
   yieldNow(): Promise<void>;
 }
@@ -72,6 +83,10 @@ export function createKeyring(deps: KeyringDeps) {
   const envelopes = new Map<string, KeyEnvelope>();
   const missing = new Map<string, number>();
   const fetching = new Map<string, Promise<void>>();
+  /** Decrypted group names: the list of chats is rebuilt far more often than a name changes. */
+  const titles = createLru<string>(200);
+  /** Rises whenever a person's key changes or is accepted, since every message may look different then. */
+  let version = 0;
   const at = (conversationId: string, epoch: number) => `${conversationId}:${epoch}`;
 
   const pinOf = (id: string) => people.get(id)?.pinnedKey ?? null;
@@ -80,7 +95,10 @@ export function createKeyring(deps: KeyringDeps) {
     const changed: StoredPerson[] = [];
     for (const person of seen) {
       const known = people.get(person.id);
-      const next = { person, pinnedKey: known?.pinnedKey ?? person.publicKey };
+      // A chat with someone who is no longer a friend says only their name. What is held is worth more.
+      if (known && !person.username) continue;
+      const next: StoredPerson = { ...known, person, pinnedKey: known?.pinnedKey ?? person.publicKey };
+      if (next.pinnedKey !== known?.pinnedKey || person.publicKey !== known?.person.publicKey) version++;
       if (known && JSON.stringify(known) === JSON.stringify(next)) continue;
       people.set(person.id, next);
       changed.push(next);
@@ -118,15 +136,19 @@ export function createKeyring(deps: KeyringDeps) {
   function fetchKeys(conversationId: string): Promise<void> {
     const current = fetching.get(conversationId);
     if (current) return current;
-    const run = deps.api
-      .keys(conversationId)
-      .then((list) => {
-        for (const envelope of list) {
+    const run = (async () => {
+      let before: number | undefined;
+      for (;;) {
+        const page = await deps.api.keys(conversationId, before);
+        for (const envelope of page.keys) {
           const place = at(conversationId, envelope.epoch);
           if (!keys.has(place)) envelopes.set(place, envelope);
         }
-      })
-      .finally(() => fetching.delete(conversationId));
+        const oldest = Math.min(...page.keys.map((envelope) => envelope.epoch));
+        if (!page.hasMore || !(oldest < (before ?? Infinity))) return;
+        before = oldest;
+      }
+    })().finally(() => fetching.delete(conversationId));
     fetching.set(conversationId, run);
     return run;
   }
@@ -152,13 +174,30 @@ export function createKeyring(deps: KeyringDeps) {
   }
 
   /**
-   * Whether new messages may be sealed with this key: it must come from this account or from a key
-   * known for its sender. Otherwise the server could have made the key itself.
+   * Whether a key came from someone who may make one: this account, or a member with the key pinned
+   * for them or their current one. Otherwise the server could have made it itself. What is only read
+   * may also come from a key this phone accepted earlier, and from someone who has left since.
    */
-  function isTrusted(entry: EpochKey): boolean {
-    if (entry.senderId === userId) return entry.senderPublicKey === deps.identity()?.publicKey;
-    const sender = people.get(entry.senderId);
-    return !!sender && (entry.senderPublicKey === sender.pinnedKey || entry.senderPublicKey === sender.person.publicKey);
+  function isTrusted(conversationId: string, entry: EpochKey, use: 'reading' | 'sending'): boolean {
+    const { senderId, senderPublicKey } = entry;
+    const sender = people.get(senderId);
+    const isPast = use === 'reading' && !!sender?.pastKeys?.includes(senderPublicKey);
+    if (senderId === userId) return isPast || senderPublicKey === deps.identity()?.publicKey;
+    if (!sender) return false;
+    if (deps.isMember(conversationId, senderId)) {
+      return isPast || senderPublicKey === sender.pinnedKey || senderPublicKey === sender.person.publicKey;
+    }
+    return isPast || (use === 'reading' && senderPublicKey === sender.pinnedKey);
+  }
+
+  /** Accepts `publicKey` for someone and remembers the one before, whose messages stay theirs. */
+  async function pin(id: string, row: StoredPerson, publicKey: string | null): Promise<void> {
+    const { pinnedKey } = row;
+    const pastKeys = pinnedKey && pinnedKey !== publicKey ? [...new Set([...(row.pastKeys ?? []), pinnedKey])] : row.pastKeys;
+    const next: StoredPerson = { ...row, pinnedKey: publicKey, ...(pastKeys ? { pastKeys } : {}) };
+    people.set(id, next);
+    version++;
+    await store.putPeople([next]);
   }
 
   return {
@@ -167,6 +206,7 @@ export function createKeyring(deps: KeyringDeps) {
     },
     remember,
     person: (id: string): SocialPerson | null => people.get(id)?.person ?? null,
+    version: () => version,
 
     /** Their key is not the one this phone first saw. */
     keyChanged(person: SocialPerson): boolean {
@@ -176,21 +216,24 @@ export function createKeyring(deps: KeyringDeps) {
 
     async trust(id: string): Promise<void> {
       const row = people.get(id);
-      if (!row) return;
-      const next = { ...row, pinnedKey: row.person.publicKey };
-      people.set(id, next);
-      await store.putPeople([next]);
+      if (row) await pin(id, row, row.person.publicKey);
+    },
+
+    /** This account has another key from now on. What it made under the old one stays its own. */
+    async replaceOwn(me: SocialPerson, before: string, publicKey: string): Promise<void> {
+      await pin(userId, { ...(people.get(userId) ?? { person: me }), pinnedKey: before }, publicKey);
     },
 
     /** The key for reading, or null when this account has none for that epoch. */
-    async key(conversationId: string, epoch: number): Promise<Uint8Array | null> {
-      return (await find(conversationId, epoch, true).catch(() => null))?.key ?? null;
+    async key(conversationId: string, epoch: number): Promise<HeldKey | null> {
+      const entry = await find(conversationId, epoch, true).catch(() => null);
+      return entry && { key: entry.key, trusted: isTrusted(conversationId, entry, 'reading') };
     },
 
     /** The key for sealing new messages, or null when the epoch has to move first. Rejects without a connection. */
     async sendingKey(conversationId: string, epoch: number): Promise<Uint8Array | null> {
       const entry = await find(conversationId, epoch, true);
-      return entry && isTrusted(entry) ? entry.key : null;
+      return entry && isTrusted(conversationId, entry, 'sending') ? entry.key : null;
     },
 
     /** Forgets that keys were missing, after the conversation changed. */
@@ -206,9 +249,15 @@ export function createKeyring(deps: KeyringDeps) {
         if (strict) throw error;
         return null;
       });
-      if (!entry) return null;
+      // A name the server could have written is not shown.
+      if (!entry || !isTrusted(id, entry, 'reading')) return null;
+      const place = `${at(id, titleEpoch)}:${titleCiphertext}`;
+      const known = titles.get(place);
+      if (known !== undefined) return known;
       try {
-        return decryptTitle(entry.key, titleCiphertext, id, titleEpoch);
+        const title = decryptTitle(entry.key, titleCiphertext, id, titleEpoch);
+        titles.set(place, title);
+        return title;
       } catch {
         return null;
       }

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { createPhone, createWorld, Refusal } from './socialWorld.ts';
+import { createPhone, createWorld, random, Refusal } from './socialWorld.ts';
 import type { Phone } from './socialWorld.ts';
+
+const { createIdentity, encryptCallSignal, identityFromSeed } = await import('@progress-graph/core');
 
 const chatOf = (phone: Phone, id: string) => phone.engine.chats().find((chat) => chat.id === id);
 const texts = (phone: Phone, id: string) => phone.engine.thread(id).messages.map((message) => message.text);
@@ -174,9 +176,8 @@ describe('keys', () => {
     const { recoveryCode } = await fresh.engine.actions.startOver();
     assert.ok(recoveryCode.length > 20);
     await clock.pass(3_000);
-    // The phone with the old key hears about it and lets go of that key.
+    // The phone with the old key hears about it and stops.
     assert.equal(bo.engine.status().state, 'locked');
-    assert.equal(bo.seed.value, null);
 
     await asha.engine.actions.send(id, { text: 'new key' });
     await clock.pass(3_000);
@@ -248,6 +249,196 @@ describe('keys', () => {
     await clock.pass(60_000);
     assert.deepEqual(texts(bo, id), ['after', 'moved', 'hello there']);
     assert.equal(server.rooms.get(id)!.messages.filter((message) => message.senderId === 'asha').length, 2);
+  });
+});
+
+/** A DM and an account the server made up, which both phones have heard of. */
+async function attacked() {
+  const world = await pair();
+  const eve = createIdentity(random);
+  world.server.addAccount('eve', 'Eve', eve.publicKey);
+  await world.asha.engine.refresh();
+  await world.bo.engine.refresh();
+  return { ...world, eve };
+}
+
+describe('a dishonest server', () => {
+  test('cannot hand out the key new messages are sealed with', async () => {
+    const { asha, bo, id, clock, server, eve } = await attacked();
+    // From someone the phone knows, but who is not in the chat.
+    server.forgeEpoch(id, 'eve', eve, 2);
+    await clock.pass(500);
+    await asha.engine.actions.send(id, { text: 'for bo only' });
+    await clock.pass(3_000);
+    const sent = server.rooms.get(id)!.messages.at(-1)!;
+    assert.equal(sent.epoch, 3);
+    assert.ok(server.rooms.get(id)!.keys.every((key) => key.epoch !== 3 || key.senderId === 'asha'));
+    assert.equal(texts(bo, id)[0], 'for bo only');
+    assert.equal(bo.engine.thread(id).messages[0].unverified, undefined);
+  });
+
+  test('cannot write as a friend without the message saying so', async () => {
+    const { asha, id, clock, server, eve } = await attacked();
+    const key = server.forgeEpoch(id, 'bo', eve, 2);
+    server.forgeMessage(id, 'bo', key, 2, 'send me money');
+    server.forgeMessage(id, 'asha', key, 2, 'yes I will');
+    await clock.pass(3_000);
+    const [mine, theirs, real] = asha.engine.thread(id).messages;
+    assert.deepEqual([mine.unverified, theirs.unverified, real.unverified], [true, true, undefined]);
+    assert.equal(chatOf(asha, id)?.preview, 'You: Not verified');
+    assert.deepEqual(asha.notices.map((notice) => notice.body), ['New message']);
+    await assert.rejects(asha.engine.actions.edit(mine.id, 'changed'));
+    // It stays marked after the app was closed.
+    const again = await asha.restart();
+    again.engine.openThread(id);
+    await clock.pass(1_000);
+    assert.equal(again.engine.thread(id).messages[0].unverified, true);
+  });
+
+  test('cannot add a reader to a chat of two', async () => {
+    const { asha, id, clock, server } = await attacked();
+    server.offline();
+    await asha.engine.actions.send(id, { text: 'waiting' });
+    server.rooms.get(id)!.members.set('eve', { deliveredSeq: 0, seenSeq: 0, joinedSeq: 0, firstEpoch: 1, role: 'member', muted: false });
+    server.rooms.get(id)!.needsRotation = true;
+    server.rooms.get(id)!.kind = 'group';
+    server.online();
+    await clock.pass(120_000);
+    const chat = chatOf(asha, id);
+    assert.equal(chat?.kind, 'dm');
+    assert.equal(chat?.closed, 'Someone else is in this chat, so nothing is sent');
+    assert.equal(asha.engine.thread(id).messages[0].state, 'failed');
+    await assert.rejects(asha.engine.actions.send(id, { text: 'hello' }), /Someone else/);
+    await assert.rejects(asha.engine.callBridge.startCall(id, false), /Someone else/);
+    assert.equal(server.rooms.get(id)!.messages.length, 1);
+    assert.equal(server.rooms.get(id)!.epoch, 1);
+  });
+
+  test('cannot join a call: a signal counts only under the current key of a member', async () => {
+    const { asha, bo, id, clock, server, eve } = await attacked();
+    const heard: Array<{ from: string; keyChanged: boolean }> = [];
+    asha.engine.callBridge.onSignal(({ fromUserId, keyChanged }) => heard.push({ from: fromUserId, keyChanged }));
+    const signal = { type: 'media', audio: true, video: false } as const;
+    const to = { conversationId: id, callId: 'call-1', userId: 'asha', deviceId: 'device-asha' };
+    await bo.engine.callBridge.sendSignal(to, signal);
+    await clock.pass(500);
+    assert.deepEqual(heard, [{ from: 'bo', keyChanged: false }]);
+
+    const inject = (key: Uint8Array, epoch: number) => {
+      const place = { conversationId: id, epoch, callId: 'call-1', fromUserId: 'bo', fromDeviceId: 'device-bo' };
+      server.emit(['asha'], { t: 'signal', ...place, data: encryptCallSignal(key, signal, { ...place, toUserId: 'asha' }, random) });
+    };
+    // A key for an epoch that is not in use, then one the server also says is the current one.
+    const unused = server.forgeEpoch(id, 'bo', eve, 999);
+    server.rooms.get(id)!.epoch = 1;
+    inject(unused, 999);
+    await clock.pass(500);
+    server.rooms.get(id)!.epoch = 999;
+    server.emit(['asha'], { t: 'conversation', conversationId: id });
+    await clock.pass(500);
+    inject(unused, 999);
+    await clock.pass(500);
+    assert.equal(heard.length, 1);
+
+    // The friend's own next key works, also when its signal is the first this phone hears of it.
+    await bo.engine.refresh();
+    await bo.engine.callBridge.sendSignal(to, signal);
+    await clock.pass(500);
+    assert.equal(server.rooms.get(id)!.epoch, 1_000);
+    assert.equal(heard.length, 2);
+  });
+
+  test('cannot take the identity away with one false answer', async () => {
+    const { asha, id, clock, server, eve } = await attacked();
+    const real = server.account('asha').publicKey;
+    server.account('asha').publicKey = eve.publicKey;
+    server.emit(['asha'], { t: 'people' });
+    await clock.pass(500);
+    assert.equal(asha.engine.status().state, 'locked');
+    assert.ok(asha.seed.value);
+    server.account('asha').publicKey = real;
+    await asha.engine.refresh();
+    assert.equal(asha.engine.status().state, 'ready');
+    assert.deepEqual(texts(asha, id), ['hello there']);
+  });
+});
+
+describe('keys that change for a good reason', () => {
+  test('the first message after starting over is believed, and so are the old ones', async () => {
+    const { asha, bo, id, clock, server } = await pair();
+    server.rooms.get(id)!.needsRotation = true;
+    await bo.engine.refresh();
+    await bo.engine.actions.send(id, { text: 'from my old phone' });
+    await clock.pass(3_000);
+
+    // Asha's phone hears nothing of the new key until the message is there.
+    server.beforeEach((_name, userId) => {
+      if (userId === 'asha') throw new Refusal(0);
+    });
+    const fresh = await createPhone({ server, clock }, 'bo');
+    await fresh.engine.actions.startOver();
+    await clock.pass(3_000);
+    server.online();
+    asha.notices.length = 0;
+    await fresh.engine.actions.send(id, { text: 'from my new phone' });
+    await clock.pass(5_000);
+    const flags = () => asha.engine.thread(id).messages.map((message) => message.unverified);
+    assert.deepEqual(texts(asha, id), ['from my new phone', 'from my old phone', 'hello there']);
+    assert.deepEqual(flags(), [undefined, undefined, undefined]);
+    assert.match(asha.notices.at(-1)!.body, /from my new phone/);
+    assert.equal(chatOf(asha, id)?.others[0].keyChanged, true);
+    await asha.engine.actions.trustKey('bo');
+    await clock.pass(500);
+    assert.deepEqual(flags(), [undefined, undefined, undefined]);
+  });
+
+  test('someone who left is still believed for what they wrote, but not for a new key', async () => {
+    const { phones, clock, server } = await createWorld('asha', 'bo', 'cy');
+    const { asha, bo, cy } = phones;
+    const id = await asha.engine.actions.createGroup('Runners', ['bo', 'cy']);
+    await clock.pass(1_000);
+    server.rooms.get(id)!.needsRotation = true;
+    await bo.engine.refresh();
+    await bo.engine.actions.send(id, { text: 'see you' });
+    await clock.pass(2_000);
+    await asha.engine.actions.removeMember(id, 'bo');
+    await clock.pass(2_000);
+    cy.engine.openThread(id);
+    await clock.pass(1_000);
+    const written = cy.engine.thread(id).messages.find((message) => message.text === 'see you');
+    assert.ok(written && !written.unverified);
+
+    server.forgeEpoch(id, 'bo', identityFromSeed(bo.seed.value!), 9);
+    await clock.pass(500);
+    await cy.engine.actions.send(id, { text: 'without bo' });
+    await clock.pass(3_000);
+    assert.equal(server.rooms.get(id)!.epoch, 10);
+    assert.equal(server.rooms.get(id)!.messages.at(-1)!.epoch, 10);
+    assert.equal(chatOf(cy, id)?.title, 'Runners');
+  });
+
+  test('chats and keys that come in pages are all read, and none is dropped', async () => {
+    const { phones, clock, server } = await createWorld('asha', 'bo', 'cy');
+    const { asha } = phones;
+    const id = await asha.engine.actions.openDirect('bo');
+    for (const text of ['first', 'second', 'third']) {
+      await asha.engine.actions.send(id, { text });
+      await clock.pass(1_000);
+      server.rooms.get(id)!.needsRotation = true;
+      await asha.engine.refresh();
+    }
+    await asha.engine.actions.openDirect('cy');
+    await asha.engine.actions.createGroup('All', ['bo', 'cy']);
+    const code = await asha.engine.actions.newRecoveryCode();
+    server.pageBy(1);
+    const fresh = await createPhone({ server, clock }, 'asha');
+    await fresh.engine.actions.recover(code);
+    fresh.engine.openThread(id);
+    await clock.pass(3_000);
+    assert.equal(fresh.engine.chats().length, 3);
+    assert.deepEqual(texts(fresh, id), ['third', 'second', 'first']);
+    await fresh.engine.refresh();
+    assert.equal(fresh.engine.chats().length, 3);
   });
 });
 

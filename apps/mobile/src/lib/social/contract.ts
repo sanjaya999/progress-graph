@@ -54,6 +54,8 @@ export interface Chat {
   lastAt: string;
   unread: number;
   muted: boolean;
+  /** Why nothing can be sent in a direct chat, ready to show; null when it can. */
+  closed: string | null;
   call: CallSummary | null;
 }
 
@@ -88,6 +90,8 @@ export interface ChatMessage {
   system: SystemEvent | null;
   /** Why sending failed, when `state` is `failed`. */
   error?: string;
+  /** Its key came from neither the pinned nor the current key of a member, so it may not be from `sender`. */
+  unverified?: boolean;
 }
 
 export interface ChatMedia extends MediaRef {
@@ -185,8 +189,13 @@ export interface SocialActions {
 export interface SocialCallBridge {
   deviceId: () => Promise<string>;
   onEvent: (listener: (event: Extract<LiveServerEvent, { t: 'call' }>) => void) => () => void;
-  /** Already decrypted and validated. */
-  onSignal: (listener: (event: { conversationId: string; callId: string; fromUserId: string; fromDeviceId: string; signal: CallSignal }) => void) => () => void;
+  /**
+   * Already decrypted and validated, from a member, under a key a member made. `keyChanged` when
+   * the sender's key is not the one pinned for them: say that their security code changed.
+   */
+  onSignal: (
+    listener: (event: { conversationId: string; callId: string; fromUserId: string; fromDeviceId: string; keyChanged: boolean; signal: CallSignal }) => void,
+  ) => () => void;
   sendSignal: (to: { conversationId: string; callId: string; userId: string; deviceId: string }, signal: CallSignal) => Promise<void>;
   startCall: (conversationId: string, video: boolean) => Promise<CallSummary>;
   joinCall: (callId: string) => Promise<CallSummary>;

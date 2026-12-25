@@ -1,7 +1,7 @@
 /** One message and what stands above it: a new day, the "new" line. Redraws only when its row does. */
 import type { SocialPerson } from '@progress-graph/core';
 import { emojiOnly } from '@progress-graph/core';
-import { CornerUpLeft } from 'lucide-react-native';
+import { CornerUpLeft, ShieldAlert } from 'lucide-react-native';
 import { memo, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Linking, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -170,6 +170,7 @@ function Message({ row, people, isGroup, width, highlighted, actions }: { row: T
     mine ? 'You' : firstName(message.sender.name),
     message.deleted ? 'deleted message' : message.locked ? 'can’t be read on this phone' : message.text,
     message.edited && isPlain ? 'edited' : '',
+    message.unverified ? doubt(message) : '',
     time,
     row.state ? STATE_WORDS[row.state] : '',
   ]
@@ -241,6 +242,14 @@ function Message({ row, people, isGroup, width, highlighted, actions }: { row: T
           {message.reactions.length ? (
             <Reactions reactions={message.reactions} people={people} onToggle={(emoji) => actions.react(message, emoji)} onLongPress={longPress} />
           ) : null}
+          {message.unverified ? (
+            <View style={styles.foot}>
+              <ShieldAlert size={13} color={colors.ink} />
+              <T variant="caption" color={colors.ink} style={{ fontWeight: '600', flexShrink: 1 }}>
+                {doubt(message)}
+              </T>
+            </View>
+          ) : null}
           <Foot row={row} time={time} onRetry={() => actions.retry(message)} />
         </View>
       </View>
@@ -252,6 +261,8 @@ const ROW_ACTIONS = [
   { name: 'reply', label: 'Reply' },
   { name: 'longpress', label: 'Options' },
 ];
+
+const doubt = ({ mine, sender }: ChatMessage) => `May not be from ${mine ? 'you' : firstName(sender.name)}`;
 
 const bigSize = (count: number) => (count === 1 ? 56 : count <= 3 ? 44 : 30);
 
