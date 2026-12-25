@@ -119,7 +119,8 @@ class CallAudio(private val context: Context, private val onChange: () -> Unit, 
     val now = routes().keys
     // Something plugged in or paired during the call is meant to be used; one that went away cannot be.
     val isNew = (now - known).any { it == Route.BLUETOOTH || it == Route.WIRED }
-    if (isNew || chosen !in now) chosen = null
+    // The set is sorted, and a sorted set throws when it is asked for null.
+    if (isNew || chosen?.let { it in now } == false) chosen = null
     if (now != known) {
       known = now
       if (!isPhoneCall) apply()
