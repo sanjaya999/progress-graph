@@ -76,7 +76,9 @@ const myPosition = (conversation: Conversation, userId: string) =>
 export function withMessage(conversation: Conversation, message: SocialMessage, rev: number, userId: string): Conversation {
   const isNew = message.seq > conversation.lastSeq;
   const newest = message.seq >= conversation.lastSeq && isNewer(message, isNew ? undefined : (conversation.lastMessage ?? undefined));
-  const unread = isNew && message.senderId !== userId ? conversation.unread + 1 : conversation.unread;
+  // System messages do not count, as on the server.
+  const counts = isNew && message.senderId !== userId && !message.system && !message.deletedAt;
+  const unread = counts ? conversation.unread + 1 : conversation.unread;
   return {
     ...conversation,
     rev: Math.max(conversation.rev, rev),

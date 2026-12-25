@@ -1148,7 +1148,8 @@ export function createEngine(deps: EngineDeps) {
       case 'conversation':
         return keep(refreshConversation(event.conversationId).then(() => pull(event.conversationId)));
       case 'people':
-        return keep(Promise.all([refreshPeople(), refreshChats()]));
+        // It may be this account's own profile, or its key replaced by another device.
+        return keep(Promise.all([refreshMe(), refreshPeople(), refreshChats()]));
       case 'link':
         return keep(refreshLinks());
       case 'call':
