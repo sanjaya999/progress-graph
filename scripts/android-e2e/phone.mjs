@@ -1,0 +1,154 @@
+// Drives the app on the emulator: adb for input and state, and Appium's UiAutomator2 server (plain
+// HTTP) for reading the screen, because `uiautomator dump` waits for animations to stop.
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+
+export const APP = 'com.sanjaya.progressgraph.staging';
+export const OUT = process.env.OUT ?? 'shots';
+mkdirSync(OUT, { recursive: true });
+
+const exec = promisify(execFile);
+const BIG = { maxBuffer: 256 << 20 };
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const adb = async (...args) => (await exec('adb', args, BIG)).stdout;
+/** One shell line on the emulator. adb joins its arguments, so quote for the shell there. */
+export const shell = (line) => adb('shell', line);
+export const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
+/** The same, as root; output only, an exit code is not an error. */
+export const root = (line) => adb('shell', `su 0 sh -c ${quoted(line)} 2>&1 || true`);
+
+const PORT = 6790;
+let session = null;
+async function http(method, path, body) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30_000),
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(`driver ${path}: ${JSON.stringify(answer.value).slice(0, 200)}`);
+  return answer.value;
+}
+
+export async function startDriver() {
+  const folder = join(dirname(createRequire(import.meta.url).resolve('appium-uiautomator2-server/package.json')), 'apks');
+  for (const file of readdirSync(folder).filter((name) => name.endsWith('.apk'))) await adb('install', '-r', '-g', join(folder, file));
+  await adb('forward', `tcp:${PORT}`, `tcp:${PORT}`);
+  await connect();
+}
+
+async function connect() {
+  session = null;
+  spawn('adb', ['shell', 'am instrument -w -e disableAnalytics true io.appium.uiautomator2.server.test/androidx.test.runner.AndroidJUnitRunner'], { stdio: 'ignore' }).unref();
+  for (let attempt = 0; attempt < 60; attempt++) {
+    await sleep(1000);
+    if (await http('GET', '/status').then(() => true, () => false)) break;
+  }
+  session = (await http('POST', '/session', { capabilities: { alwaysMatch: {}, firstMatch: [{}] } })).sessionId;
+  await http('POST', `/session/${session}/appium/settings`, { settings: { waitForIdleTimeout: 0, waitForSelectorTimeout: 0, actionAcknowledgmentTimeout: 200, ignoreUnimportantViews: false } });
+}
+
+const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+const plain = (value) => value.replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, name) => (name[0] === '#'
+  ? String.fromCodePoint(name[1] === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)))
+  : ENTITIES[name] ?? whole));
+
+/** Everything on screen, in drawing order. */
+export async function nodes() {
+  let xml;
+  try {
+    xml = await http('GET', `/session/${session}/source`);
+  } catch {
+    // The driver can die with a killed app; start it once more.
+    await connect();
+    xml = await http('GET', `/session/${session}/source`);
+  }
+  return [...xml.matchAll(/<([\w.$-]+)((?:\s+[\w:-]+="[^"]*")+)\s*\/?>/g)].flatMap(([, type, raw]) => {
+    const at = Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, plain(value)]));
+    const box = at.bounds?.match(/-?\d+/g)?.map(Number);
+    if (!box || box[2] <= box[0] || box[3] <= box[1]) return [];
+    return [{ type, text: at.text ?? '', desc: at['content-desc'] ?? '', id: at['resource-id'] ?? '', pkg: at.package ?? '', box, checked: at.checked === 'true', enabled: at.enabled !== 'false', clickable: at.clickable === 'true', x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 }];
+  });
+}
+
+const matches = (query) => (node) => (typeof query === 'function' ? query(node)
+  : typeof query === 'string' ? node.text === query || node.desc === query : query.test(node.text) || query.test(node.desc));
+
+export async function find(query, { timeout = 20_000, last = false, optional = false } = {}) {
+  const until = Date.now() + timeout;
+  for (;;) {
+    const found = (await nodes()).filter(matches(query));
+    if (found.length) return last ? found.at(-1) : found[0];
+    if (Date.now() > until) {
+      if (optional) return null;
+      throw new Error(`Not on the phone's screen: ${query}`);
+    }
+    await sleep(300);
+  }
+}
+export const has = (query, timeout = 0) => find(query, { timeout, optional: true });
+
+export async function gone(query, timeout = 20_000) {
+  const until = Date.now() + timeout;
+  while ((await nodes()).some(matches(query))) {
+    if (Date.now() > until) throw new Error(`Still on the phone's screen: ${query}`);
+    await sleep(300);
+  }
+}
+
+/** Waits until it stops moving. */
+export async function settled(query, options) {
+  let node = await find(query, options);
+  for (let look = 0; look < 6; look++) {
+    await sleep(150);
+    const next = await find(query, options);
+    if (String(next.box) === String(node.box)) return next;
+    node = next;
+  }
+  return node;
+}
+
+export const tapAt = (x, y) => shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
+export async function tap(query, options) {
+  const node = await settled(query, options);
+  await tapAt(node.x, node.y);
+  return node;
+}
+export async function hold(query, options) {
+  const { x, y } = await settled(query, options);
+  await shell(`input swipe ${Math.round(x)} ${Math.round(y)} ${Math.round(x)} ${Math.round(y)} 700`);
+}
+export const key = (code) => shell(`input keyevent ${code}`);
+export const back = () => key('KEYCODE_BACK');
+export const type = (text) => shell(`input text ${quoted(text.replaceAll(' ', '%s'))}`);
+export async function fill(query, text, options) {
+  await tap(query, options);
+  await sleep(400);
+  await type(text);
+}
+export const swipe = (x1, y1, x2, y2, ms = 300) => shell(`input swipe ${x1} ${y1} ${x2} ${y2} ${ms}`);
+
+let count = 0;
+export async function shot(name, wait = 600) {
+  await sleep(wait);
+  const file = `${String(++count).padStart(2, '0')}_${name}.png`;
+  const { stdout } = await exec('adb', ['exec-out', 'screencap', '-p'], { ...BIG, encoding: 'buffer' });
+  writeFileSync(join(OUT, file), stdout);
+  console.log('shot', file);
+  return stdout.length;
+}
+
+/** What is on screen, for a failure report. Only for accounts made in this run. */
+export async function outline() {
+  return (await nodes()).filter(({ text, desc }) => text || desc).map(({ text, desc, box }) => `${box} ${text}${desc && desc !== text ? ` [${desc}]` : ''}`.slice(0, 160)).join('\n');
+}
+
+export const launch = () => shell(`am start -W -n ${APP}/com.sanjaya.progressgraph.staging.MainActivity`).catch(() => shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`));
+export const openLink = (url) => shell(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${quoted(url)} -p ${APP}`);
+export const kill = () => shell(`am force-stop ${APP}`);
+export const pid = async () => (await shell(`pidof ${APP} || true`)).trim();
+
+export function installApp(path) {
+  execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });
+}
