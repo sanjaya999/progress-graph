@@ -11,6 +11,7 @@ on:
       - 'apps/mobile/plugins/**'
       - 'apps/mobile/modules/**'
       - 'apps/mobile/src/features/calls/**'
+      - 'packages/core/src/social/call-*.ts'
       - '.github/workflows/android-compile.yml'
 
 permissions:
