@@ -11,7 +11,7 @@ import { errorMessage } from '../../../lib/api';
 import { haptics } from '../../../lib/haptics';
 import { social, useChats, usePeople, usePendingLinks, useUnsavedCode } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
-import { GUTTER, SPACE } from '../../../lib/tokens';
+import { GUTTER, HAIRLINE, SPACE } from '../../../lib/tokens';
 import { openChat, openPerson, Page, PageHeader, useAction } from '../kit';
 import { shareUsername } from './invite';
 import { PersonRow } from './PersonRow';
@@ -145,7 +145,7 @@ const PersonItem = memo(function PersonItem({ person, type, online }: { person: 
 type Found = { username: string; person: SocialPerson | null; state: FriendState | null; error: string | null };
 
 function Search({ me, invited }: { me: SocialProfile; invited: string | null }) {
-  const { surfaces } = useTheme();
+  const { colors } = useTheme();
   const [query, setQuery] = useState(invited ?? '');
   const [found, setFound] = useState<Found | null>(null);
   const { busy, run } = useAction();
@@ -192,7 +192,7 @@ function Search({ me, invited }: { me: SocialProfile; invited: string | null }) 
         <Button label="Find" disabled={!wanted} loading={busy === 'search'} onPress={() => search(wanted)} />
       </Row>
       {!shown ? null : shown.person ? (
-        <View style={{ backgroundColor: surfaces.sunken, paddingVertical: SPACE.xs }}>
+        <View style={{ borderTopWidth: HAIRLINE, borderBottomWidth: HAIRLINE, borderColor: colors.hairline, paddingVertical: SPACE.xs }}>
           <FoundPerson person={shown.person} state={shown.state ?? 'none'} isMe={shown.person.id === me.id} onUnblocked={() => search(wanted)} />
         </View>
       ) : (
@@ -205,17 +205,15 @@ function Search({ me, invited }: { me: SocialProfile; invited: string | null }) 
 }
 
 function FoundPerson({ person, state, isMe, onUnblocked }: { person: SocialPerson; state: FriendState; isMe: boolean; onUnblocked: () => void }) {
-  const { surfaces } = useTheme();
   const people = usePeople();
   const { busy, run } = useAction();
   const has = (list: SocialPerson[]) => list.some((other) => other.id === person.id);
   // The lists know what happened since the search.
   const now: FriendState = people.loading ? state : has(people.friends) ? 'friends' : has(people.outgoing) ? 'outgoing' : has(people.incoming) ? 'incoming' : state === 'blocked' ? 'blocked' : 'none';
-  if (isMe) return <PersonRow person={person} detail="That’s you" on={surfaces.sunken} />;
+  if (isMe) return <PersonRow person={person} detail="That’s you" />;
   return (
     <PersonRow
       person={person}
-      on={surfaces.sunken}
       onPress={() => openPerson(person)}
       right={
         now === 'friends' ? (
