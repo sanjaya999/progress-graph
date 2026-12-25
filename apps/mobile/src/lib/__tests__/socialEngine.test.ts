@@ -266,7 +266,7 @@ describe('keys', () => {
     assert.equal(latest.text, 'new key');
     assert.equal(first.locked, true);
     assert.equal(chatOf(asha, id)?.others[0].keyChanged, true);
-    await asha.engine.actions.trustKey('bo');
+    await asha.engine.actions.trustKey('bo', await asha.engine.actions.safetyCode('bo'));
     await clock.pass(100);
     assert.equal(chatOf(asha, id)?.others[0].keyChanged, false);
   });
@@ -463,6 +463,21 @@ describe('a dishonest server', () => {
     assert.equal(heard.length, 2);
   });
 
+  test('cannot swap the key between comparing the code and accepting it', async () => {
+    const { asha, id, clock, server } = await pair();
+    const swap = async () => {
+      const fresh = await createPhone({ server, clock }, 'bo');
+      await fresh.engine.actions.startOver();
+      await clock.pass(3_000);
+      await asha.engine.refresh();
+    };
+    await swap();
+    const compared = await asha.engine.actions.safetyCode('bo');
+    await swap();
+    await assert.rejects(asha.engine.actions.trustKey('bo', compared), /changed again/);
+    assert.equal(chatOf(asha, id)?.others[0].keyChanged, true);
+  });
+
   test('cannot take the identity away with one false answer', async () => {
     const { asha, id, clock, server, eve } = await attacked();
     const real = server.account('asha').publicKey;
@@ -475,6 +490,37 @@ describe('a dishonest server', () => {
     await asha.engine.refresh();
     assert.equal(asha.engine.status().state, 'ready');
     assert.deepEqual(texts(asha, id), ['hello there']);
+  });
+});
+
+describe('what a friend claims', () => {
+  test('a quote shows the message itself, and is marked when this phone does not have it', async () => {
+    const { asha, bo, id, clock } = await pair();
+    const [original] = bo.engine.thread(id).messages;
+    const reply = (replyId: string) =>
+      bo.engine.actions.send(id, { text: 'so?', replyTo: { id: replyId, senderId: 'asha', text: 'I owe you money' } });
+    await reply(original.id);
+    await clock.pass(1_000);
+    const quote = () => asha.engine.thread(id).messages[0].replyTo;
+    assert.deepEqual(quote(), { id: original.id, senderId: 'asha', text: 'hello there' });
+    await asha.engine.actions.edit(original.id, 'hi there');
+    await clock.pass(1_000);
+    assert.equal(quote()?.text, 'hi there');
+    await asha.engine.actions.remove(original.id);
+    await clock.pass(1_000);
+    assert.equal(quote()?.text, 'Deleted message');
+
+    await reply('no-such-message');
+    await clock.pass(1_000);
+    assert.equal(quote()?.claimed, true);
+  });
+
+  test('a name is shown without characters that hide or turn text', async () => {
+    const { asha, bo, id, clock } = await pair();
+    await bo.engine.actions.updateProfile({ name: '\u202eBo\u200b\n Rai\u2066' });
+    await asha.engine.refresh();
+    await clock.pass(1_000);
+    assert.equal(chatOf(asha, id)?.title, 'Bo Rai');
   });
 });
 
@@ -502,7 +548,7 @@ describe('keys that change for a good reason', () => {
     assert.deepEqual(flags(), [undefined, undefined, undefined]);
     assert.match(asha.notices.at(-1)!.body, /from my new phone/);
     assert.equal(chatOf(asha, id)?.others[0].keyChanged, true);
-    await asha.engine.actions.trustKey('bo');
+    await asha.engine.actions.trustKey('bo', await asha.engine.actions.safetyCode('bo'));
     await clock.pass(500);
     assert.deepEqual(flags(), [undefined, undefined, undefined]);
   });
@@ -571,6 +617,32 @@ describe('notifications', () => {
     await clock.pass(1_000);
     assert.equal(bo.notices.length, 1);
     assert.equal(asha.notices.length, 0);
+  });
+
+  test('one goes away once its message was read elsewhere or deleted', async () => {
+    const { asha, bo, id, clock } = await pair();
+    await bo.engine.actions.send(id, { text: 'oops' });
+    await clock.pass(1_000);
+    assert.equal(asha.notices.length, 1);
+    asha.cleared.length = 0;
+    await bo.engine.actions.remove(bo.engine.thread(id).messages[0].id);
+    await clock.pass(1_000);
+    assert.deepEqual(asha.cleared.slice(0, 1), [id]);
+    assert.equal(asha.notices.length, 1);
+  });
+
+  test('messages under the edge of the screen stay unread', async () => {
+    const { asha, bo, id, clock } = await pair();
+    asha.engine.actions.setActiveChat(id);
+    asha.engine.actions.setAtNewest(false);
+    await bo.engine.actions.send(id, { text: 'down here' });
+    await clock.pass(2_000);
+    assert.equal(chatOf(asha, id)?.unread, 1);
+    assert.equal(bo.engine.thread(id).messages[0].state, 'delivered');
+    asha.engine.actions.setAtNewest(true);
+    await clock.pass(2_000);
+    assert.equal(chatOf(asha, id)?.unread, 0);
+    assert.equal(bo.engine.thread(id).messages[0].state, 'seen');
   });
 
   test('a background check finds, decrypts and announces what is new', async () => {

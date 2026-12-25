@@ -23,6 +23,8 @@ import {
 import { deviceId } from './secrets';
 import { currentEngine, followEngine, setActiveChat } from './session';
 
+export { followEngine };
+
 export type * from './contract';
 export { useChat, useChats, useDuel, useMediaUri, usePendingLinks, usePeople, useSocialBadge, useSocialStatus, useThread, useUnsavedCode };
 
@@ -80,6 +82,7 @@ const actions: SocialActions = {
   remove: action('remove'),
   toggleReaction: action('toggleReaction'),
   setActiveChat,
+  setAtNewest: (atNewest) => currentEngine()?.actions.setAtNewest(atNewest),
   typing: (conversationId, on) => currentEngine()?.actions.typing(conversationId, on),
   searchGifs: action('searchGifs'),
 };

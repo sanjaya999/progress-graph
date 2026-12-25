@@ -110,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       STORAGE_KEYS.widgetCache,
       STORAGE_KEYS.oauthPending,
       STORAGE_KEYS.preferences,
+      STORAGE_KEYS.emojiRecents,
     );
     setState({ status: 'signedOut' });
     await cancelAllReminders().catch(() => {});

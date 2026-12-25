@@ -35,6 +35,8 @@ import { TypingRow } from './TypingRow';
 
 /** Scrolled up further than this shows the way back down. */
 const AWAY = 320;
+/** Within this of the bottom, a new message moves into view by itself. */
+const AT_NEWEST = 80;
 const HIGHLIGHT_MS = 1_400;
 
 const keyOf = (row: ThreadRow) => row.key;
@@ -88,9 +90,11 @@ function Thread({ chat }: { chat: Chat }) {
     return firstUnread(start > 0 ? messages.slice(start) : messages, opened.unread, opened.seenSeq);
   }, [messages, newest, opened]);
 
+  const isAtNewest = useRef(true);
   useFocusEffect(
     useCallback(() => {
       social.setActiveChat(chat.id);
+      social.setAtNewest(isAtNewest.current);
       return () => {
         social.setActiveChat(null);
         void stopVoice();
@@ -114,6 +118,11 @@ function Thread({ chat }: { chat: Chat }) {
   const [leftAt, setLeftAt] = useState<string | null>(null);
   const isAway = useRef(false);
   const onScroll = useCallback(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const atNewest = nativeEvent.contentOffset.y <= AT_NEWEST;
+    if (atNewest !== isAtNewest.current) {
+      isAtNewest.current = atNewest;
+      social.setAtNewest(atNewest);
+    }
     const away = nativeEvent.contentOffset.y > AWAY;
     if (away === isAway.current) return;
     isAway.current = away;
@@ -263,7 +272,7 @@ function Closed({ reason }: { reason: string }) {
   );
 }
 
-const KEEP_PLACE = { minIndexForVisible: 0, autoscrollToTopThreshold: 80 };
+const KEEP_PLACE = { minIndexForVisible: 0, autoscrollToTopThreshold: AT_NEWEST };
 
 /** Under the newest message: a changed security code, and who is typing. */
 function Below({ chat }: { chat: Chat }) {

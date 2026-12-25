@@ -17,6 +17,7 @@ const { createLiveSocket, reconnectDelay } = await import('../social/socket.ts')
 const { applyChanges, applyLatest, applyLive, applyOlder, EMPTY_WINDOW, mergeConversation, planPull, RESET_AFTER_REVS, withMessage, withReceipt } =
   await import('../social/sync.ts');
 const { createTypingList, createTypingSender } = await import('../social/typing.ts');
+const { cleanName } = await import('../social/names.ts');
 const { bodyLine, chatTitle, groupReactions, readersBySeq, sendState, systemLine } = await import('../social/view.ts');
 
 const random = (length: number) => new Uint8Array(randomBytes(length));
@@ -423,6 +424,19 @@ describe('media', () => {
     assert.deepEqual(evictions([file('huge', 500, 0), file('x', 1, 1)], 100, 'huge').map((item) => item.id), ['x']);
   });
 
+  test('names lose what hides or turns text, and keep scripts and emoji that need joiners', () => {
+    assert.equal(cleanName('\u202eahsA\u202c'), 'ahsA');
+    assert.equal(cleanName('As\u200bha\u00ad\ufeff'), 'Asha');
+    assert.equal(cleanName('Asha\n\t Rai  '), 'Asha Rai');
+    assert.equal(cleanName('A\u200ds\u200cha\u200d'), 'Asha');
+    assert.equal(cleanName('\u3164\u200b'), '');
+    assert.equal(cleanName('A\u{e0041}\u{e0042}'), 'A');
+    for (const name of ['क्\u200dष', 'می\u200cخواهم', '👩\u200d💻 Asha', '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}', 'José']) {
+      assert.equal(cleanName(name), name);
+    }
+    assert.equal(cleanName('x'.repeat(100_000)).length, 240);
+  });
+
   test('a picture is measured by its own header before it is decoded', () => {
     const file = (bytes: number[]) => Uint8Array.from([...bytes, ...new Array<number>(Math.max(0, 40 - bytes.length)).fill(0)]);
     const chars = (text: string) => [...text].map((char) => char.charCodeAt(0));
@@ -624,6 +638,9 @@ describe('what a chat shows', () => {
     assert.equal(systemLine({ type: 'call', callId: 'k', video: false, outcome: 'missed', seconds: 0 }, 'bo', 'me', name), 'Missed voice call');
     assert.equal(systemLine({ type: 'call', callId: 'k', video: true, outcome: 'answered', seconds: 75 }, 'bo', 'me', name), 'Video call · 1:15');
     assert.equal(systemLine({ type: 'joined', userIds: ['cy'] }, 'me', 'me', name), 'You added cy');
+    // From a newer or a broken server.
+    assert.equal(systemLine({ type: 'pinned' } as never, 'bo', 'me', name), 'The chat changed');
+    assert.equal(systemLine({ type: 'joined' } as never, 'bo', 'me', name), 'bo added someone');
   });
 
   test('ticks follow the slowest member, faces the last message each has read', () => {

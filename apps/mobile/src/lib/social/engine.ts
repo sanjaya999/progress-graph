@@ -47,13 +47,14 @@ import type {
 } from '@progress-graph/core';
 
 import type { SocialApi } from './api';
-import type { Attachment, Chat, ChatMedia, ChatMember, ChatMessage, SocialActions, SocialCallBridge, SocialStatus, ThreadState } from './contract';
+import type { Attachment, Chat, ChatMedia, ChatMember, ChatMessage, Quoted, SocialActions, SocialCallBridge, SocialStatus, ThreadState } from './contract';
 import { createEmitter, createLru } from './emitter';
 import { epochConflict, withEpoch } from './epochs';
 import type { EpochSource } from './epochs';
 import { createKeyring, createSealer } from './keyring';
 import { isDrawableBlur, isOwnedBy } from './mediaPlan';
 import type { CachedFile, FileOwner } from './mediaPlan';
+import { withCleanNames } from './names';
 import { buildNotice, noticeMessages } from './notice';
 import type { MessageNotice } from './notice';
 import { createMessageOutbox } from './outbox';
@@ -195,6 +196,7 @@ const RECHECK_ME_MS = 10 * 60_000;
 /** How long a server lets a call ring. */
 const RING_MS = 60_000;
 const SAVE_DRAFTS_MS = 500;
+const QUOTE_LENGTH = 120;
 
 const NO_PEOPLE: FriendsList = { friends: [], incoming: [], outgoing: [] };
 
@@ -209,7 +211,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const instant = (value: string | number) => (typeof value === 'string' ? Date.parse(value) : value < 1e12 ? value * 1000 : value);
 
 export function createEngine(deps: EngineDeps) {
-  const { userId, api, store, media, random, now, schedule, yieldNow } = deps;
+  const { userId, store, media, random, now, schedule, yieldNow } = deps;
+  const api = withCleanNames(deps.api);
   const emitter = createEmitter();
   const sealer = createSealer(deps.storeKey, random);
 
@@ -244,10 +247,20 @@ export function createEngine(deps: EngineDeps) {
     for (const id of await media.forget(owner)) localFiles.delete(id);
   }
 
-  /** The files of deleted messages go with them. */
-  function forgetDeleted(messages: readonly SocialMessage[]) {
-    for (const message of messages) if (message.deletedAt) keep(forgetFiles({ message: message.id }));
+  /** Before messages are stored: files and notifications of deleted ones go, and replies to them are drawn again. */
+  function takeIn(messages: readonly SocialMessage[]) {
+    for (const { id, conversationId, seq, senderId, deletedAt } of messages) {
+      threads.get(conversationId)?.views.forEach(({ view }, viewId, views) => {
+        if (view.replyTo?.id === id) views.delete(viewId);
+      });
+      if (!deletedAt) continue;
+      keep(forgetFiles({ message: id }));
+      const row = rows.get(conversationId);
+      if (row && senderId !== userId && seq <= row.notifiedSeq && seq > seenSeqOf(row.conversation)) deps.clearNotice(conversationId);
+    }
   }
+
+  const seenSeqOf = (conversation: Conversation) => conversation.members.find((member) => member.person.id === userId)?.seenSeq ?? 0;
 
   const keyring = createKeyring({ userId, api, store, sealer, random, identity: () => identity, isMember, now, yieldNow });
 
@@ -319,6 +332,9 @@ export function createEngine(deps: EngineDeps) {
     return run;
   }
 
+  /** Messages whose key could not be asked for yet, as without a connection. */
+  const waitingForKey = new Set<string>();
+
   interface Opened {
     /** Null when it cannot be read: no key on this phone, or a broken client sent it. */
     body: MessageBody | null;
@@ -329,6 +345,8 @@ export function createEngine(deps: EngineDeps) {
   async function read(message: SocialMessage): Promise<Opened> {
     if (!message.ciphertext) return { body: null, trusted: true };
     const held = await keyring.key(message.conversationId, message.epoch);
+    if (held || keyring.isMissing(message.conversationId, message.epoch)) waitingForKey.delete(message.id);
+    else waitingForKey.add(message.id);
     // Not remembered: the key may arrive later.
     if (!held) return { body: null, trusted: true };
     const { key, trusted } = held;
@@ -436,7 +454,8 @@ export function createEngine(deps: EngineDeps) {
       const next: Chat[] = [];
       let started = now();
       for (const row of [...rows.values()]) {
-        const chat = await chatView(row);
+        // One chat that cannot be drawn must not take the others with it.
+        const chat = await chatView(row).catch(() => chatSigs.get(row.conversation.id)?.chat ?? null);
         if (!alive) return;
         if (chat) {
           // The same object while nothing changed, so a memoized row does not render again.
@@ -471,7 +490,10 @@ export function createEngine(deps: EngineDeps) {
   }
 
   function setRow(row: StoredConversation) {
+    const before = rows.get(row.conversation.id)?.conversation.unread ?? 0;
     rows.set(row.conversation.id, row);
+    // Read here or on another device: the notification is stale.
+    if (before > 0 && row.conversation.unread === 0) deps.clearNotice(row.conversation.id);
     keep(store.putConversation(row));
     void publishChats();
   }
@@ -528,6 +550,38 @@ export function createEngine(deps: EngineDeps) {
     };
   }
 
+  /** The words of an answered message, from the message itself when this phone has it. */
+  async function quoted(message: SocialMessage, reply: ReplyRef): Promise<Quoted> {
+    const claim: Quoted = message.senderId === userId ? reply : { ...reply, claimed: true };
+    const original = threads.get(message.conversationId)?.rows.find((row) => row.id === reply.id) ?? (await store.message(reply.id).catch(() => null));
+    if (!original || original.conversationId !== message.conversationId) return claim;
+    const { id, senderId } = original;
+    if (original.deletedAt) return { id, senderId, text: 'Deleted message' };
+    const { body, trusted } = await read(original);
+    if (!body || !trusted) return claim;
+    const media = body.media?.[0]?.kind;
+    return { id, senderId, text: body.text.slice(0, QUOTE_LENGTH), ...(!body.text && media ? { media } : {}) };
+  }
+
+  /** Stands in for a message this version cannot draw. */
+  const unreadableView = (message: SocialMessage): ChatMessage => ({
+    id: message.id,
+    seq: message.seq,
+    sender: personOf(message.senderId),
+    mine: message.senderId === userId,
+    createdAt: message.createdAt,
+    edited: false,
+    deleted: false,
+    locked: true,
+    text: '',
+    media: [],
+    replyTo: null,
+    reactions: [],
+    state: null,
+    seenBy: [],
+    system: null,
+  });
+
   async function messageView(message: SocialMessage, others: ChatMember[], seenBy: SocialPerson[]): Promise<ChatMessage> {
     const { body, trusted } = await read(message);
     const mine = message.senderId === userId;
@@ -549,7 +603,7 @@ export function createEngine(deps: EngineDeps) {
             const localUri = localFiles.get(item.id);
             return { ...item, ...(blur && isDrawableBlur(blur) ? { blur } : {}), ...(localUri ? { localUri } : {}) };
           }),
-      replyTo: body?.replyTo ?? null,
+      replyTo: body?.replyTo ? await quoted(message, body.replyTo) : null,
       reactions: groupReactions(await readReactions(message), userId, pendingReactions.get(message.id)),
       state: mine && !message.system ? sendState(message.seq, others) : null,
       seenBy,
@@ -602,7 +656,7 @@ export function createEngine(deps: EngineDeps) {
         const known = thread.views.get(message.id);
         if (known && known.sig === sig && !known.view.locked) messages.push(known.view);
         else {
-          const view = await messageView(message, others, seenBy);
+          const view = await messageView(message, others, seenBy).catch(() => unreadableView(message));
           if (!alive) return;
           thread.views.set(message.id, { sig, view });
           messages.push(view);
@@ -685,7 +739,7 @@ export function createEngine(deps: EngineDeps) {
       if (page.length < THREAD_PAGE && row && row.window.oldestSeq > 0) {
         const older = await api.messages(conversationId, { before: row.window.oldestSeq, limit: HISTORY_PAGE });
         await store.putMessages(conversationId, older.messages);
-        forgetDeleted(older.messages);
+        takeIn(older.messages);
         const current = rows.get(conversationId);
         if (!alive || !current) return;
         setRow({ ...current, window: applyOlder(current.window, older).window });
@@ -757,14 +811,21 @@ export function createEngine(deps: EngineDeps) {
 
   const receipts = createReceipts({ send: (list) => api.receipts(list), schedule });
 
-  /** The newest message on screen in the open chat is read. */
+  /** Whether the end of the open chat is on screen, and not scrolled out of it. */
+  let isAtNewest = true;
+
+  /** The newest message on screen in the open chat is read, unless one before it is still to be opened. */
   function markSeen() {
-    if (!activeChat || !foreground || !isReady()) return;
+    if (!activeChat || !foreground || !isAtNewest || !isReady()) return;
     const row = rows.get(activeChat);
-    const newest = threads.get(activeChat)?.rows[0]?.seq;
-    if (!row || !newest) return;
-    const position = row.conversation.members.find((member) => member.person.id === userId)?.seenSeq ?? 0;
-    if (newest <= position && row.conversation.unread === 0) return;
+    const thread = threads.get(activeChat);
+    if (!row || !thread?.rows.length) return;
+    const position = seenSeqOf(row.conversation);
+    // Oldest first.
+    const unseen = thread.rows.filter((message) => message.seq > position).reverse();
+    const unopened = unseen.findIndex((message) => !thread.views.has(message.id) || waitingForKey.has(message.id));
+    const newest = unopened < 0 ? thread.rows[0].seq : unseen[unopened - 1]?.seq;
+    if (!newest || (newest <= position && row.conversation.unread === 0)) return;
     receipts.seen(activeChat, newest);
     setRow({
       ...row,
@@ -796,15 +857,20 @@ export function createEngine(deps: EngineDeps) {
     // The new notification takes the old one's place, so it repeats what is still unread.
     const fresh = noticeMessages(latest, seen, userId);
     if (!fresh.some((message) => message.seq > notifiedSeq)) return;
-    const messages: Array<{ senderName: string; body: MessageBody | null }> = [];
+    const lines: Array<{ id: string; senderName: string; body: MessageBody | null }> = [];
     for (const message of fresh) {
       if (!(await read(message)).trusted) await recheck(conversationId, message.epoch);
       const { body, trusted } = await read(message);
-      messages.push({ senderName: nameOf(message.senderId), body: trusted ? body : null });
+      lines.push({ id: message.id, senderName: nameOf(message.senderId), body: trusted ? body : null });
     }
     const title = chatTitle(conversation, conversation.kind === 'group' ? await keyring.title(conversation) : null, userId);
-    const notice = buildNotice({ id: conversationId, kind: conversation.kind, title, messages });
-    if (notice && alive) await deps.notify(notice);
+    // Opening them took a while: they may have been read, muted or deleted by now.
+    const held = await store.messages(conversationId, null, 10);
+    const current = rows.get(conversationId)?.conversation;
+    if (!alive || !current || current.muted || current.unread === 0 || (foreground && activeChat === conversationId)) return;
+    const left = new Set(noticeMessages(held, seenSeqOf(current), userId).map((message) => message.id));
+    const notice = buildNotice({ id: conversationId, kind: conversation.kind, title, messages: lines.filter(({ id }) => left.has(id)) });
+    if (notice) await deps.notify(notice);
   }
 
   // -------------------------------------------------------------------------
@@ -826,7 +892,7 @@ export function createEngine(deps: EngineDeps) {
       if (!alive || !current) return;
       const applied = plan.kind === 'latest' ? applyLatest(page) : applyChanges(current.window, page);
       await store.putMessages(conversationId, applied.keep, plan.kind === 'latest');
-      forgetDeleted(applied.keep);
+      takeIn(applied.keep);
       const latest = rows.get(conversationId);
       if (!alive || !latest) return;
       let conversation = latest.conversation;
@@ -1010,7 +1076,7 @@ export function createEngine(deps: EngineDeps) {
       return;
     }
     const applied = applyLive(row.window, message, rev);
-    forgetDeleted([message]);
+    takeIn([message]);
     if (applied.keep.length) {
       const { syncedRev } = row.window;
       store.putMessages(message.conversationId, applied.keep).catch(() => {
@@ -1327,8 +1393,6 @@ export function createEngine(deps: EngineDeps) {
         const row = rows.get(event.conversationId);
         if (!row) return;
         setRow({ ...row, conversation: withReceipt(row.conversation, event, userId) });
-        // Read on another device: the notification here is stale.
-        if (event.userId === userId && rowOf(event.conversationId).conversation.unread === 0) deps.clearNotice(event.conversationId);
         void publishThread(event.conversationId);
         return;
       }
@@ -1562,7 +1626,8 @@ export function createEngine(deps: EngineDeps) {
       }
       throw error;
     }
-    await deps.code.write(recoveryCode);
+    // Both are on the phone already, so a failure here loses nothing.
+    await deps.code.write(recoveryCode).catch(() => {});
     showCode(recoveryCode);
     return { recoveryCode };
   }
@@ -1671,6 +1736,13 @@ export function createEngine(deps: EngineDeps) {
   const afterPeopleChange = async () => {
     await Promise.all([refreshPeople(), refreshChats()]);
   };
+
+  function safetyCodeOf(id: string): string {
+    const { identity: current } = requireReady();
+    const publicKey = keyring.person(id)?.publicKey;
+    if (!publicKey) throw new Error('They haven’t finished setting up messages yet.');
+    return safetyCode({ userId, publicKey: current.publicKey }, { userId: id, publicKey });
+  }
 
   const actions: SocialActions = {
     async createProfile({ username, name, bio, avatar }) {
@@ -1823,13 +1895,10 @@ export function createEngine(deps: EngineDeps) {
     async report(id, reason, note) {
       await api.report({ userId: id, reason, ...(note?.trim() ? { note: note.trim() } : {}) });
     },
-    async safetyCode(id) {
-      const { identity: current } = requireReady();
-      const publicKey = keyring.person(id)?.publicKey;
-      if (!publicKey) throw new Error('They haven’t finished setting up messages yet.');
-      return safetyCode({ userId, publicKey: current.publicKey }, { userId: id, publicKey });
-    },
-    async trustKey(id) {
+    safetyCode: async (id) => safetyCodeOf(id),
+    async trustKey(id, code) {
+      // Nothing is waited for in between, so the key accepted is the one compared.
+      if (code !== safetyCodeOf(id)) throw new Error('The code changed again. Compare the new one.');
       await keyring.trust(id);
       void publishChats();
       publishThreads();
@@ -1968,11 +2037,16 @@ export function createEngine(deps: EngineDeps) {
     },
     setActiveChat(id) {
       if (activeChat && activeChat !== id) typingSender.set(activeChat, false);
+      if (activeChat !== id) isAtNewest = true;
       activeChat = id;
       if (!id) return;
       deps.clearNotice(id);
       markSeen();
       void watch();
+    },
+    setAtNewest(atNewest) {
+      isAtNewest = atNewest;
+      markSeen();
     },
     typing: (id, on) => typingSender.set(id, on),
     async searchGifs(query) {

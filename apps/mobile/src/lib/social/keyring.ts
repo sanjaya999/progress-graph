@@ -236,6 +236,9 @@ export function createKeyring(deps: KeyringDeps) {
       return entry && isTrusted(conversationId, entry, 'sending') ? entry.key : null;
     },
 
+    /** Whether the server was asked for this key and has none for this account. */
+    isMissing: (conversationId: string, epoch: number) => missing.has(at(conversationId, epoch)),
+
     /** Forgets that keys were missing, after the conversation changed. */
     expectNew(conversationId: string) {
       for (const place of missing.keys()) if (place.startsWith(`${conversationId}:`)) missing.delete(place);

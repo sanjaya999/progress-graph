@@ -215,7 +215,7 @@ function Message({ row, people, isGroup, width, highlighted, actions }: { row: T
               <View style={[bubbleCorners(mine, first, last), { backgroundColor: bubble.fill, overflow: 'hidden' }]}>
                 {message.replyTo ? (
                   <Quote
-                    name={people.get(message.replyTo.senderId)?.name ?? 'Someone'}
+                    name={message.replyTo.claimed ? `Quoted by ${firstName(message.sender.name)}` : firstName(people.get(message.replyTo.senderId)?.name ?? 'Someone')}
                     text={message.replyTo.text || mediaWord(message.replyTo.media)}
                     colors={bubble}
                     onPress={() => message.replyTo && actions.jumpTo(message.replyTo.id)}
@@ -298,7 +298,7 @@ function Quote({ name, text, colors, onPress, onLongPress }: { name: string; tex
       style={({ pressed }) => [styles.quote, { borderLeftColor: colors.ink, opacity: pressed ? 0.6 : 1 }]}
     >
       <T variant="caption" color={colors.ink} numberOfLines={1} style={{ fontWeight: '700' }}>
-        {firstName(name)}
+        {name}
       </T>
       <T variant="caption" color={colors.ink2} numberOfLines={2}>
         {text}

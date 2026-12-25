@@ -3,9 +3,10 @@ import { addRecentEmoji, emojiCategories, parseRecentEmoji, parseSkinTone } from
 import type { SkinTone } from '@progress-graph/core';
 import { useSyncExternalStore } from 'react';
 
-import { readJson, writeJson } from '../../../lib/storage';
+import { followEngine } from '../../../lib/social';
+import { readJson, STORAGE_KEYS, writeJson } from '../../../lib/storage';
 
-const RECENTS_KEY = 'pg.emojiRecents';
+const RECENTS_KEY = STORAGE_KEYS.emojiRecents;
 const TONE_KEY = 'pg.emojiTone';
 
 interface EmojiPrefs {
@@ -21,6 +22,12 @@ function set(next: EmojiPrefs) {
   prefs = next;
   for (const listener of listeners) listener();
 }
+
+// They belong to the account, whose sign-out deletes the stored ones.
+followEngine(() => () => {
+  loading = null;
+  set({ ...prefs, recents: [] });
+});
 
 /** Also parses the emoji table, so a picker opened later has it ready. */
 export function loadEmojiPrefs(): Promise<void> {

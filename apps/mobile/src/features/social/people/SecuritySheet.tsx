@@ -40,7 +40,7 @@ export function SecuritySheet({ person, changed, visible, onClose }: { person: S
           <Button
             label="It matches"
             loading={busy === 'trust'}
-            onPress={() => void run('trust', () => social.trustKey(person.id)).then((worked) => worked && onClose())}
+            onPress={() => void run('trust', () => social.trustKey(person.id, code)).then((worked) => worked && onClose())}
           />
         ) : undefined
       }

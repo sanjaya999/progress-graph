@@ -67,6 +67,12 @@ export interface ChatReaction {
 
 export type SendState = 'sending' | 'failed' | 'sent' | 'delivered' | 'seen';
 
+/**
+ * The message a reply answers, as this phone holds it. `claimed` when it does not: then the words are
+ * only what the sender of the reply says they were.
+ */
+export type Quoted = ReplyRef & { claimed?: boolean };
+
 export interface ChatMessage {
   id: string;
   /** Null until the server has it. */
@@ -80,7 +86,7 @@ export interface ChatMessage {
   locked: boolean;
   text: string;
   media: ChatMedia[];
-  replyTo: ReplyRef | null;
+  replyTo: Quoted | null;
   reactions: ChatReaction[];
   /** Only on this account's own messages. */
   state: SendState | null;
@@ -163,7 +169,8 @@ export interface SocialActions {
   report: (userId: string, reason: ReportReason, note?: string) => Promise<void>;
   /** The code two people compare, and accepting a changed key. */
   safetyCode: (userId: string) => Promise<string>;
-  trustKey: (userId: string) => Promise<void>;
+  /** `code` is the one that was compared. Rejects when their key changed again since. */
+  trustKey: (userId: string, code: string) => Promise<void>;
 
   /** Returns the chat's id, making the chat the first time. */
   openDirect: (userId: string) => Promise<string>;
@@ -187,6 +194,8 @@ export interface SocialActions {
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
   /** The open chat on screen; null when it closes. Marks messages seen and silences its notifications. */
   setActiveChat: (conversationId: string | null) => void;
+  /** Whether the open chat's newest messages are on screen. Only then are they marked seen. */
+  setAtNewest: (atNewest: boolean) => void;
   typing: (conversationId: string, on: boolean) => void;
   searchGifs: (query: string) => Promise<Array<{ id: string; previewUrl: string; url: string; width: number; height: number }> | null>;
 }

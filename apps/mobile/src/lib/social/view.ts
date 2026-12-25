@@ -2,6 +2,7 @@
 import type { Conversation, MediaRef, MessageBody, SocialMessage, SocialPerson, SystemEvent } from '@progress-graph/core';
 
 import type { ChatMember, ChatReaction, SendState } from './contract';
+import { cleanName } from './names';
 
 /** Someone who left before this phone ever saw their profile. */
 export const unknownPerson = (id: string): SocialPerson => ({
@@ -20,7 +21,8 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export function chatTitle(conversation: Conversation, title: string | null, userId: string): string {
   const others = conversation.members.filter((member) => member.person.id !== userId).map((member) => member.person);
   if (conversation.kind === 'dm') return others[0]?.name ?? 'Chat';
-  if (title?.trim()) return title.trim();
+  const name = title && cleanName(title);
+  if (name) return name;
   if (!others.length) return 'Group';
   const names = others.slice(0, 3).map((person) => firstName(person.name));
   return others.length > 3 ? `${names.join(', ')} +${others.length - 3}` : names.join(', ');
@@ -53,7 +55,8 @@ export function systemLine(event: SystemEvent, senderId: string, userId: string,
     case 'renamed':
       return `${sender} changed the name`;
     case 'joined': {
-      const names = event.userIds.map(nameOf);
+      const names = Array.isArray(event.userIds) ? event.userIds.map(nameOf) : [];
+      if (!names.length) return `${sender} added someone`;
       return `${sender} added ${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.join(', ')}`;
     }
     case 'left':
@@ -68,6 +71,9 @@ export function systemLine(event: SystemEvent, senderId: string, userId: string,
       if (senderId === userId) return `${kind} · ${event.outcome === 'declined' ? 'Declined' : 'No answer'}`;
       return event.outcome === 'declined' ? `${kind} · Declined` : `Missed ${kind.toLowerCase()}`;
     }
+    // From a newer server.
+    default:
+      return 'The chat changed';
   }
 }
 

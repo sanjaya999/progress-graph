@@ -352,6 +352,7 @@ export function createServer(clock: Clock) {
       media: async (id) => ({ url: `https://files.test/${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
       pass: async (id) => ({ pass: `${userId}:${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
       live: async () => ({ url: `wss://live.test/${userId}`, iceUrl: `https://live.test/ice/${++tickets}` }),
+      leaveConversation: async (id) => void roomFor(id, userId).members.delete(userId),
       startCall: async ({ id, conversationId, deviceId, video }) => {
         const room = roomFor(conversationId, userId);
         room.call = { id, conversationId, startedBy: userId, video, status: 'ringing', startedAt: new Date(clock.now()).toISOString(), answeredAt: null, participants: [{ userId, deviceId }] };
@@ -534,6 +535,8 @@ export interface Phone {
   uploads: string[];
   /** Addresses read outside the API. */
   fetched: string[];
+  /** Chats whose notification was taken away. */
+  cleared: string[];
   store: ReturnType<typeof createMemoryStore>;
   seed: { value: Uint8Array | null };
   code: { value: string | null };
@@ -559,6 +562,7 @@ export async function createPhone(
   const notices: MessageNotice[] = [];
   const uploads: string[] = [];
   const fetched: string[] = [];
+  const cleared: string[] = [];
   const { disk } = kept;
   const prepared = (kind: PreparedMedia['ref']['kind'], name: string): PreparedMedia => ({
     file: `${name}.sealed`,
@@ -634,7 +638,7 @@ export async function createPhone(
       return { iceServers: [{ urls: ['turn:relay.test'] }] };
     },
     notify: async (notice) => void notices.push(notice),
-    clearNotice: () => {},
+    clearNotice: (id) => void cleared.push(id),
     today: () => '2026-12-25',
   };
   const engine = createEngine(deps);
@@ -646,6 +650,7 @@ export async function createPhone(
     notices,
     uploads,
     fetched,
+    cleared,
     store: kept.store,
     seed: kept.seed,
     code: kept.code,
