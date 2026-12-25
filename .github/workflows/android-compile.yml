@@ -22,7 +22,6 @@ concurrency:
 env:
   APP_VARIANT: staging
   APP_VERSION: 1.1.${{ github.run_number }}-feature
-  ANDROID_VERSION_CODE: ${{ github.run_number }}
   EXPO_PUBLIC_API_URL: https://progress-graph-staging.vercel.app
 
 jobs:
@@ -61,6 +60,16 @@ jobs:
           echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$RUNNER_TEMP/google-services.json"
           jq -e '.client | length > 0' "$RUNNER_TEMP/google-services.json" > /dev/null
           echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
+      # Android refuses an older version code over a newer one, so this build takes the newest
+      # staging release's own: it installs over that release, and the next one installs over it.
+      - name: Take the staging version code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(gh release list -R "$GITHUB_REPOSITORY" -L 60 --json tagName --jq '[.[].tagName | select(startswith("android-staging-v")) | split(".") | last | tonumber] | max')
+          echo "ANDROID_VERSION_CODE=${code:-1}" >> "$GITHUB_ENV"
 
       - name: Expo prebuild
         working-directory: apps/mobile
@@ -112,7 +121,9 @@ jobs:
           ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a
+          # The architecture flag only covers React Native. WebRTC and ML Kit bring theirs ready made.
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a \
+            '-Pandroid.packagingOptions.excludes=lib/x86/**,lib/x86_64/**,lib/armeabi-v7a/**'
 
       - name: Check the APK
         run: |
@@ -122,12 +133,13 @@ jobs:
           "$TOOLS/apksigner" verify --print-certs --min-sdk-version 24 "$APK" > certs.txt
           if grep -q "CN=Android Debug" certs.txt; then echo "::error::Signed with the debug key."; exit 1; fi
           "$TOOLS/aapt2" dump permissions "$APK" | tee permissions.txt
-          for permission in RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS; do
+          for permission in RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS USE_FULL_SCREEN_INTENT FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_CAMERA; do
             grep -q "android.permission.$permission" permissions.txt || { echo "::error::$permission is missing."; exit 1; }
           done
           mv "$APK" progress-graph-feature.apk
           echo "APK: $(stat -c %s progress-graph-feature.apk) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-          unzip -lv progress-graph-feature.apk | sort -k3 -n -r | head -n 25
+          unzip -lv progress-graph-feature.apk > files.txt
+          sort -k3 -n -r files.txt | sed -n '1,20p'
 
       - uses: actions/upload-artifact@v4
         with:
