@@ -178,6 +178,8 @@ export interface SocialActions {
 
   /** Appears at once as `sending`, survives a restart and retries. */
   send: (conversationId: string, input: { text: string; attachments?: Attachment[]; replyTo?: ReplyRef }) => Promise<void>;
+  /** Deletes picked or recorded files that will not be sent. */
+  dropFiles: (uris: string[]) => void;
   retry: (messageId: string) => void;
   discard: (messageId: string) => void;
   edit: (messageId: string, text: string) => Promise<void>;

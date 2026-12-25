@@ -1,10 +1,12 @@
 /**
  * Photos, GIFs and recordings on this phone: shrunk before they are encrypted, uploaded sealed, and
- * kept decrypted only in the app's own cache folder, which sign-out deletes.
+ * kept decrypted only in the app's own cache folder, which no backup includes. A file leaves it with
+ * its message or chat, by size and age, and when the session closes.
  */
 import { MEDIA_LIMITS, MEDIA_MAX_SEALED_BYTES } from '@progress-graph/core';
 import type { MediaRef } from '@progress-graph/core';
 import * as FileSystem from 'expo-file-system';
+import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ImageRef } from 'expo-image-manipulator';
 
@@ -13,7 +15,7 @@ import type { Attachment } from './contract';
 import type { MediaPort, PreparedMedia } from './engine';
 import { decodeBase64, encodeBase64, openMedia, sealMedia } from './mediaCrypto';
 import type { Yield } from './mediaCrypto';
-import { evictions, extensionOf, fitEdge, MEDIA_CACHE_BYTES, refuseFile, sentMime, squeeze } from './mediaPlan';
+import { evictions, extensionOf, fitEdge, isDrawable, isOwnedBy, MEDIA_CACHE_BYTES, MEDIA_CACHE_MS, refuseFile, sentMime, squeeze } from './mediaPlan';
 import type { CachedFile, PictureLimits } from './mediaPlan';
 import { random, safeName } from './secrets';
 import type { SocialStore } from './store';
@@ -22,15 +24,28 @@ const BASE64 = { encoding: FileSystem.EncodingType.Base64 };
 const BLUR_EDGE = 24;
 const BLUR_MAX_CHARS = 2_000;
 const DOWNLOADS_AT_ONCE = 3;
+/** How long closing waits for a file being written. */
+const CLOSE_MS = 2_000;
+/** Where the picker, the manipulator and the recorder leave readable copies. */
+const PICKED_DIRS = ['ImagePicker', 'ImageManipulator', 'Audio', 'AV'];
 
-/** Unsent files. Not in the cache, which the system may clear before they are sent. */
+/** Unsent files, sealed soon after they are picked. Not in the cache, which the system may clear before they are sent. */
 const outgoingDir = (userId: string) => `${FileSystem.documentDirectory}social/${safeName(userId)}/`;
 const cacheDir = (userId: string) => `${FileSystem.cacheDirectory}social/${safeName(userId)}/`;
 
 export async function deleteSocialFiles(userId: string): Promise<void> {
   await FileSystem.deleteAsync(outgoingDir(userId), { idempotent: true });
   await FileSystem.deleteAsync(cacheDir(userId), { idempotent: true });
+  await deletePicked();
+  // Friends' faces.
+  await Promise.all([Image.clearMemoryCache(), Image.clearDiskCache()]).catch(() => {});
 }
+
+async function deletePicked(): Promise<void> {
+  for (const name of PICKED_DIRS) await remove(`${FileSystem.cacheDirectory}${name}`);
+}
+
+const namesIn = (dir: string) => FileSystem.readDirectoryAsync(dir).catch((): string[] => []);
 
 const remove = (uri: string) => FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
 const isRemote = (uri: string) => /^https?:/i.test(uri);
@@ -102,8 +117,8 @@ async function blurOf(source: ImageRef): Promise<string | undefined> {
 }
 
 export interface OpenMedia extends MediaPort {
-  /** After this nothing decrypted is written any more. */
-  close(): void;
+  /** Deletes every decrypted file. After this none is written any more. */
+  close(): Promise<void>;
 }
 
 export async function createMedia(userId: string, store: SocialStore, yieldNow: Yield): Promise<OpenMedia> {
@@ -130,17 +145,33 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
     return `${cache}${file.name}`;
   }
 
-  /** Records a file written to the cache and makes room for it. */
-  async function record(id: string, name: string, bytes: number): Promise<string> {
-    const uri = await touch({ id, name, bytes, usedAt: 0 });
+  async function drop(list: CachedFile[]): Promise<void> {
+    if (!list.length) return;
     const held = await files();
-    const old = evictions([...held.values()], MEDIA_CACHE_BYTES, id);
-    for (const file of old) {
+    for (const file of list) {
       held.delete(file.id);
       await remove(`${cache}${file.name}`);
     }
-    if (old.length) await store.removeFiles(old.map((file) => file.id)).catch(() => {});
+    await store.removeFiles(list.map((file) => file.id)).catch(() => {});
+  }
+
+  const dropOld = async (keep?: string) => drop(evictions([...(await files()).values()], MEDIA_CACHE_BYTES, keep, Date.now() - MEDIA_CACHE_MS));
+
+  /** Records a file written to the cache and makes room for it. */
+  async function record(file: Omit<CachedFile, 'usedAt'>): Promise<string> {
+    const uri = await touch({ ...file, usedAt: 0 });
+    await dropOld(file.id);
     return uri;
+  }
+
+  /** Files being written, so closing can wait for them before it empties the folder. */
+  const writing = new Set<Promise<unknown>>();
+  function whileOpen<T>(task: () => Promise<T>): Promise<T> {
+    if (closed) return Promise.reject(new Error('Signed out'));
+    const run = task();
+    const done: Promise<unknown> = run.catch(() => {}).finally(() => writing.delete(done));
+    writing.add(done);
+    return run;
   }
 
   const makeCache = () => FileSystem.makeDirectoryAsync(cache, { intermediates: true }).catch(() => {});
@@ -158,7 +189,11 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
     }
   }
 
-  async function download(media: MediaRef, address: () => Promise<string>): Promise<string> {
+  async function unseal(file: string, key: string): Promise<Uint8Array> {
+    return openMedia(await decodeBase64(await FileSystem.readAsStringAsync(file, BASE64), yieldNow), key, yieldNow);
+  }
+
+  async function download(media: MediaRef, owner: Pick<CachedFile, 'chat' | 'message'>, address: () => Promise<string>): Promise<string> {
     assertOpen();
     await makeCache();
     const name = `${safeName(media.id)}.${extensionOf(media.mime)}`;
@@ -167,11 +202,13 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
       const reply = await FileSystem.downloadAsync(await address(), sealed);
       if (reply.status !== 200) throw new ApiError(reply.status, 'This file could not be downloaded.');
       if ((await sizeOf(sealed)) > MEDIA_MAX_SEALED_BYTES) throw new Error('This file is too large.');
-      const plain = await openMedia(await decodeBase64(await FileSystem.readAsStringAsync(sealed, BASE64), yieldNow), media.key, yieldNow);
+      const plain = await unseal(sealed, media.key);
+      if (plain.length > MEDIA_LIMITS[media.kind].maxBytes) throw new Error('This file is too large.');
+      if (media.kind !== 'voice' && !isDrawable(plain)) throw new Error('This picture can’t be shown.');
       const text = await encodeBase64(plain, yieldNow);
       assertOpen();
       await FileSystem.writeAsStringAsync(`${cache}${name}`, text, BASE64);
-      return await record(media.id, name, plain.length);
+      return await record({ ...owner, id: media.id, name, bytes: plain.length });
     } finally {
       await remove(sealed);
     }
@@ -179,13 +216,13 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
 
   const opening = new Map<string, Promise<string>>();
 
-  async function find(media: MediaRef, address: () => Promise<string>): Promise<string> {
+  async function find(media: MediaRef, owner: Pick<CachedFile, 'chat' | 'message'>, address: () => Promise<string>): Promise<string> {
     const held = (await files()).get(media.id);
     if (held && (await FileSystem.getInfoAsync(`${cache}${held.name}`)).exists) return touch(held);
-    return inTurn(() => download(media, address));
+    return inTurn(() => download(media, owner, address));
   }
 
-  /** Copies what will be sent to `target` and describes it. */
+  /** Writes what will be sent beside `target` and describes it. */
   async function shape(attachment: Attachment, target: string): Promise<Omit<PreparedMedia, 'file' | 'sealedBytes'>> {
     if (attachment.kind === 'photo') {
       const source = await ImageManipulator.manipulate(attachment.uri).renderAsync();
@@ -223,6 +260,10 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
       return { plain, ref: { kind, key: '', mime, bytes, seconds: attachment.seconds, waveform } };
     }
 
+    if (!isDrawable(await decodeBase64(await FileSystem.readAsStringAsync(plain, BASE64), yieldNow))) {
+      await remove(plain);
+      throw new Error('This GIF is too large.');
+    }
     // The manipulator reads a GIF's first frame.
     const frame = await ImageManipulator.manipulate(plain).renderAsync().catch(() => null);
     const width = frame?.width ?? attachment.width;
@@ -232,6 +273,21 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
     return { plain, ref: { kind, key: '', mime, bytes, width, height, blur } };
   }
 
+  /** The readable copy of an unsent file, made again when the system cleared it. */
+  async function reopen({ file, plain, ref }: PreparedMedia): Promise<string> {
+    if ((await FileSystem.getInfoAsync(plain)).exists) return plain;
+    await makeCache();
+    const text = await encodeBase64(await unseal(file, ref.key), yieldNow);
+    assertOpen();
+    await FileSystem.writeAsStringAsync(plain, text, BASE64);
+    return plain;
+  }
+
+  // Left by a closed app: files past their time, and any the index does not know.
+  await dropOld();
+  const indexed = new Set([...(await files()).values()].map((file) => file.name));
+  for (const name of await namesIn(cache)) if (!indexed.has(name)) await remove(`${cache}${name}`);
+
   return {
     async check({ kind, uri }) {
       if (isRemote(uri)) return;
@@ -240,16 +296,35 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
       if (refusal) throw new Error(refusal);
     },
 
-    async prepare(attachment, name) {
-      assertOpen();
-      const target = `${outgoing}${safeName(name)}`;
-      const { plain, ref } = await shape(attachment, target);
-      const bytes = await decodeBase64(await FileSystem.readAsStringAsync(plain, BASE64), yieldNow);
-      const { key, sealed } = await sealMedia(bytes, random, yieldNow);
-      const file = `${target}.sealed`;
-      await FileSystem.writeAsStringAsync(file, await encodeBase64(sealed, yieldNow), BASE64);
-      return { file, sealedBytes: sealed.length, plain, ref: { ...ref, key } };
+    async tidy(names) {
+      const kept = names.map((name) => `${safeName(name)}.`);
+      for (const name of await namesIn(outgoing)) {
+        if (!kept.some((start) => name.startsWith(start))) await remove(`${outgoing}${name}`);
+      }
     },
+
+    async hold(attachment, name) {
+      if (isRemote(attachment.uri)) return attachment;
+      assertOpen();
+      const uri = `${outgoing}${safeName(name)}.src.${extensionOf(attachment.mime)}`;
+      await FileSystem.copyAsync({ from: attachment.uri, to: uri });
+      return { ...attachment, uri };
+    },
+
+    prepare: (attachment, name) =>
+      whileOpen(async () => {
+        await makeCache();
+        const { plain, ref } = await shape(attachment, `${cache}${safeName(name)}`);
+        const bytes = await decodeBase64(await FileSystem.readAsStringAsync(plain, BASE64), yieldNow);
+        const { key, sealed } = await sealMedia(bytes, random, yieldNow);
+        const text = await encodeBase64(sealed, yieldNow);
+        assertOpen();
+        const file = `${outgoing}${safeName(name)}.sealed`;
+        await FileSystem.writeAsStringAsync(file, text, BASE64);
+        return { file, sealedBytes: sealed.length, plain, ref: { ...ref, key } };
+      }),
+
+    reopen: (prepared) => whileOpen(() => reopen(prepared)),
 
     exists: async (file) => (await FileSystem.getInfoAsync(file)).exists,
 
@@ -282,19 +357,25 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
       }
     },
 
-    async adopt(mediaId, plain, mime) {
-      assertOpen();
-      await makeCache();
-      const name = `${safeName(mediaId)}.${extensionOf(mime)}`;
-      const bytes = await sizeOf(plain);
-      await FileSystem.moveAsync({ from: plain, to: `${cache}${name}` });
-      return record(mediaId, name, bytes);
+    adopt: (mediaId, prepared, owner) =>
+      whileOpen(async () => {
+        const from = await reopen(prepared);
+        const name = `${safeName(mediaId)}.${extensionOf(prepared.ref.mime)}`;
+        // A copy: the message being sent still shows the first one.
+        await FileSystem.copyAsync({ from, to: `${cache}${name}` });
+        return record({ ...owner, id: mediaId, name, bytes: prepared.ref.bytes });
+      }),
+
+    async forget(owner) {
+      const list = [...(await files()).values()].filter((file) => isOwnedBy(file, owner));
+      await drop(list);
+      return list.map((file) => file.id);
     },
 
-    open(media, address) {
+    open(media, owner, address) {
       const current = opening.get(media.id);
       if (current) return current;
-      const run = find(media, address).finally(() => opening.delete(media.id));
+      const run = whileOpen(() => find(media, owner, address)).finally(() => opening.delete(media.id));
       opening.set(media.id, run);
       return run;
     },
@@ -304,8 +385,15 @@ export async function createMedia(userId: string, store: SocialStore, yieldNow: 
       for (const file of list) if (own.some((dir) => dir !== null && file.startsWith(dir))) await remove(file);
     },
 
-    close() {
+    async close() {
       closed = true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(writing), new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_MS)))]);
+      clearTimeout(timer);
+      await remove(cache);
+      await store.removeFiles([...(await files()).keys()]).catch(() => {});
+      await deletePicked();
+      await Image.clearMemoryCache().catch(() => {});
     },
   };
 }

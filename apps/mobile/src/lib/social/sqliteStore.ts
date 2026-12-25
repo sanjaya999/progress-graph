@@ -4,11 +4,14 @@ import * as FileSystem from 'expo-file-system';
 import { deleteDatabaseAsync, openDatabaseAsync } from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { Sealer } from './keyring';
 import { safeName } from './secrets';
 import type { MetaKey, SocialStore, StoredConversation, StoredPerson } from './store';
 
-const MIGRATIONS = [
-  `CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+type Migration = (db: SQLiteDatabase, sealer: Sealer) => Promise<void>;
+
+const MIGRATIONS: Migration[] = [
+  (db) => db.execAsync(`CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
    CREATE TABLE conversations (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
    CREATE TABLE people (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
    CREATE TABLE messages (
@@ -17,20 +20,38 @@ const MIGRATIONS = [
    CREATE TABLE keys (
      conversation_id TEXT NOT NULL, epoch INTEGER NOT NULL, sealed TEXT NOT NULL, PRIMARY KEY (conversation_id, epoch));
    CREATE TABLE outbox (id TEXT PRIMARY KEY NOT NULL, conversation_id TEXT NOT NULL, position INTEGER NOT NULL, sealed TEXT NOT NULL);
-   CREATE TABLE files (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, used_at INTEGER NOT NULL);`,
+   CREATE TABLE files (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, used_at INTEGER NOT NULL);`),
+  // Names, friends and who talks to whom were kept readable before this.
+  async (db, sealer) => {
+    for (const [table, key, value] of [
+      ['meta', 'key', 'value'],
+      ['conversations', 'id', 'data'],
+      ['people', 'id', 'data'],
+    ]) {
+      const rows = await db.getAllAsync<{ key: string; value: string }>(`SELECT ${key} AS key, ${value} AS value FROM ${table}`);
+      for (const row of rows) await db.runAsync(`UPDATE ${table} SET ${value} = ? WHERE ${key} = ?`, sealer.seal(JSON.parse(row.value)), row.key);
+    }
+    await db.execAsync(`DELETE FROM files;
+      ALTER TABLE files ADD COLUMN chat TEXT NOT NULL DEFAULT '';
+      ALTER TABLE files ADD COLUMN message TEXT NOT NULL DEFAULT '';`);
+  },
 ];
 
 const nameOf = (userId: string) => `social-${safeName(userId)}.db`;
 
-async function open(userId: string): Promise<SQLiteDatabase> {
+async function open(userId: string, sealer: Sealer): Promise<SQLiteDatabase> {
   const db = await openDatabaseAsync(nameOf(userId));
   await db.execAsync('PRAGMA journal_mode = WAL');
+  // Deleted rows are overwritten, not only marked free.
+  await db.execAsync('PRAGMA secure_delete = ON');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   for (let version = row?.user_version ?? 0; version < MIGRATIONS.length; version++) {
     await db.withTransactionAsync(async () => {
-      await db.execAsync(MIGRATIONS[version]);
+      await MIGRATIONS[version](db, sealer);
       await db.execAsync(`PRAGMA user_version = ${version + 1}`);
     });
+    // The journal still holds the rows as they were.
+    if (version > 0) await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
   }
   return db;
 }
@@ -49,8 +70,8 @@ export interface OpenStore extends SocialStore {
   close(): Promise<void>;
 }
 
-export async function openSocialStore(userId: string): Promise<OpenStore> {
-  const db = await open(userId);
+export async function openSocialStore(userId: string, sealer: Sealer): Promise<OpenStore> {
+  const db = await open(userId, sealer);
   let writes: Promise<unknown> = Promise.resolve();
   let closed = false;
 
@@ -66,8 +87,14 @@ export async function openSocialStore(userId: string): Promise<OpenStore> {
     db.runAsync(
       `INSERT INTO ${table} (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`,
       id,
-      JSON.stringify(value),
+      sealer.seal(value),
     );
+  /** Leaves out what this phone did not write. */
+  const unseal = <T,>(rows: Array<{ data: string }>): T[] =>
+    rows.flatMap((row) => {
+      const value = sealer.open(row.data);
+      return value === null ? [] : [value as T];
+    });
 
   const parse = <T,>(rows: Array<{ data: string }>): T[] => rows.map((row) => JSON.parse(row.data) as T);
 
@@ -82,15 +109,20 @@ export async function openSocialStore(userId: string): Promise<OpenStore> {
         ),
       ]);
       return {
-        meta: Object.fromEntries(meta.map(({ key, value }) => [key, value])),
-        conversations: parse<StoredConversation>(conversations),
-        people: parse<StoredPerson>(people),
+        meta: Object.fromEntries(
+          meta.flatMap(({ key, value }) => {
+            const held = sealer.open(value);
+            return held === null ? [] : [[key, JSON.stringify(held)]];
+          }),
+        ),
+        conversations: unseal<StoredConversation>(conversations),
+        people: unseal<StoredPerson>(people),
         outgoing,
       };
     },
     setMeta: (key, value) =>
       write(async () => {
-        await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
+        await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, sealer.seal(JSON.parse(value)));
       }),
     putConversation: (row) =>
       write(async () => {
@@ -170,15 +202,17 @@ export async function openSocialStore(userId: string): Promise<OpenStore> {
         await db.runAsync('DELETE FROM outbox WHERE id = ?', id);
       }),
 
-    files: () => db.getAllAsync('SELECT id, name, bytes, used_at AS usedAt FROM files'),
+    files: () => db.getAllAsync('SELECT id, name, bytes, used_at AS usedAt, chat, message FROM files'),
     putFile: (file) =>
       write(async () => {
         await db.runAsync(
-          'INSERT OR REPLACE INTO files (id, name, bytes, used_at) VALUES (?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO files (id, name, bytes, used_at, chat, message) VALUES (?, ?, ?, ?, ?, ?)',
           file.id,
           file.name,
           file.bytes,
           file.usedAt,
+          file.chat,
+          file.message,
         );
       }),
     removeFiles: (ids) =>

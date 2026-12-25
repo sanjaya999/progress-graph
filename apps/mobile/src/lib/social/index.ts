@@ -26,6 +26,10 @@ import { currentEngine, followEngine, setActiveChat } from './session';
 export type * from './contract';
 export { useChat, useChats, useDuel, useMediaUri, usePendingLinks, usePeople, useSocialBadge, useSocialStatus, useThread, useUnsavedCode };
 
+/** Unsent text of a chat, sealed on this phone. */
+export const draftOf = (conversationId: string): string => currentEngine()?.draft(conversationId) ?? '';
+export const setDraft = (conversationId: string, text: string): void => currentEngine()?.setDraft(conversationId, text);
+
 type Call = (...args: unknown[]) => unknown;
 
 /** Runs on the open account. Rejects when there is none, so a button can say why nothing happened. */
@@ -69,6 +73,7 @@ const actions: SocialActions = {
   setMuted: action('setMuted'),
   setCompare: action('setCompare'),
   send: action('send'),
+  dropFiles: (uris) => currentEngine()?.actions.dropFiles(uris),
   retry: (messageId) => currentEngine()?.actions.retry(messageId),
   discard: (messageId) => currentEngine()?.actions.discard(messageId),
   edit: action('edit'),

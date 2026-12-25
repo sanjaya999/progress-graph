@@ -250,6 +250,7 @@ function NearPicture({ media, label }: { media: ChatMedia; label: string }) {
         source={uri ? { uri } : null}
         placeholder={media.blur ? { uri: media.blur } : null}
         placeholderContentFit="contain"
+        cachePolicy="memory"
         contentFit="contain"
         accessible
         accessibilityLabel={label}

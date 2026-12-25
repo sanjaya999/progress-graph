@@ -6,5 +6,5 @@ import { Ready } from '../../../src/features/social/kit';
 /** A tapped notification opens this. */
 export default function ChatRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  return <Ready>{(me) => <ChatScreen id={id} me={me} />}</Ready>;
+  return <Ready>{() => <ChatScreen id={id} />}</Ready>;
 }

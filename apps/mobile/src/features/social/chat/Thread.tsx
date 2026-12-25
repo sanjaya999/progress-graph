@@ -1,5 +1,5 @@
 /** One chat. The list is inverted: newest first, resting at the bottom, never jumping when older ones load. */
-import type { SocialPerson, SocialProfile } from '@progress-graph/core';
+import type { SocialPerson } from '@progress-graph/core';
 import { router, useFocusEffect } from 'expo-router';
 import { ArrowDown, ShieldAlert } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,7 +16,6 @@ import type { Chat, ChatMessage } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
 import { CallBanner, CallButtons } from '../../calls';
-import { loadDrafts } from '../drafts';
 import { ChatFace, Count, firstName } from '../Face';
 import { Page, PageHeader, SNAP } from '../kit';
 import { SecuritySheet } from '../people/SecuritySheet';
@@ -40,23 +39,14 @@ const HIGHLIGHT_MS = 1_400;
 
 const keyOf = (row: ThreadRow) => row.key;
 
-export function ChatScreen({ id, me }: { id: string; me: SocialProfile }) {
+export function ChatScreen({ id }: { id: string }) {
   const chat = useChat(id);
   const { loading } = useChats();
-  const [hasDrafts, setHasDrafts] = useState(false);
-  useEffect(() => {
-    let isCurrent = true;
-    void loadDrafts(me.id).then(() => isCurrent && setHasDrafts(true));
-    return () => {
-      isCurrent = false;
-    };
-  }, [me.id]);
-
-  if (chat && hasDrafts) return <Thread key={id} chat={chat} />;
+  if (chat) return <Thread key={id} chat={chat} />;
   return (
     <Page>
-      <PageHeader title={chat?.title ?? 'Chat'} />
-      {chat || loading ? <Loading /> : <EmptyState text="This chat isn’t here any more" />}
+      <PageHeader title="Chat" />
+      {loading ? <Loading /> : <EmptyState text="This chat isn’t here any more" />}
     </Page>
   );
 }

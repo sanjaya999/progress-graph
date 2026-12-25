@@ -9,7 +9,7 @@ import type { Conversation, MessagePage, SocialMessage } from '@progress-graph/c
 const { decryptMedia, encryptMedia, DecryptError } = await import('@progress-graph/core');
 const { EPOCH_ATTEMPTS, epochConflict, withEpoch } = await import('../social/epochs.ts');
 const { decodeBase64, encodeBase64, openMedia, sealMedia } = await import('../social/mediaCrypto.ts');
-const { compressionSteps, evictions, fitEdge, refuseFile, sentMime, squeeze } = await import('../social/mediaPlan.ts');
+const { compressionSteps, evictions, fitEdge, refuseFile, sentMime, squeeze, isDrawable, isDrawableBlur, pictureSize } = await import('../social/mediaPlan.ts');
 const { buildNotice, callNoticeId, chatLink, isSocialNotice, noticeId, noticeMessages } = await import('../social/notice.ts');
 const { createMessageOutbox, retryDelay } = await import('../social/outbox.ts');
 const { createReceipts, RECEIPT_BATCH } = await import('../social/receipts.ts');
@@ -414,11 +414,35 @@ describe('media', () => {
   });
 
   test('the cache drops what was used longest ago, never the file just written', () => {
-    const file = (id: string, bytes: number, usedAt: number) => ({ id, name: id, bytes, usedAt });
+    const file = (id: string, bytes: number, usedAt: number) => ({ id, name: id, bytes, usedAt, chat: 'c', message: 'm' });
     const files = [file('new', 60, 4), file('old', 30, 1), file('mid', 30, 2), file('late', 30, 3)];
     assert.deepEqual(evictions(files, 100).map((item) => item.id), ['old', 'mid']);
     assert.deepEqual(evictions(files, 150), []);
+    // Unused for too long, though everything fits.
+    assert.deepEqual(evictions(files, 150, undefined, 3).map((item) => item.id), ['old', 'mid']);
     assert.deepEqual(evictions([file('huge', 500, 0), file('x', 1, 1)], 100, 'huge').map((item) => item.id), ['x']);
+  });
+
+  test('a picture is measured by its own header before it is decoded', () => {
+    const file = (bytes: number[]) => Uint8Array.from([...bytes, ...new Array<number>(Math.max(0, 40 - bytes.length)).fill(0)]);
+    const chars = (text: string) => [...text].map((char) => char.charCodeAt(0));
+    const webp = (kind: string, rest: number[]) => file([...chars('RIFF'), 0, 0, 0, 0, ...chars('WEBP'), ...chars(kind), 0, 0, 0, 0, ...rest]);
+    assert.deepEqual(pictureSize(webp('VP8 ', [0, 0, 0, 0x9d, 1, 0x2a, 0x00, 0x05, 0xc0, 0x03])), { width: 1280, height: 960 });
+    assert.deepEqual(pictureSize(webp('VP8L', [0x2f, 0xff, 0xff, 0xff, 0x0f])), { width: 16_384, height: 16_384 });
+    assert.deepEqual(pictureSize(webp('VP8X', [0, 0, 0, 0, 0xff, 0x3f, 0, 0x1f, 0, 0])), { width: 16_384, height: 32 });
+    assert.deepEqual(pictureSize(file([...chars('GIF89a'), 0xe0, 1, 0x0e, 1])), { width: 480, height: 270 });
+    const png = file([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, ...chars('IHDR'), 0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]);
+    assert.deepEqual(pictureSize(png), { width: 60_000, height: 60_000 });
+    const jpeg = file([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xff, 0xc2, 0, 17, 8, 0x03, 0xc0, 0x05, 0x00]);
+    assert.deepEqual(pictureSize(jpeg), { width: 1280, height: 960 });
+
+    assert.equal(isDrawable(jpeg), true);
+    assert.equal(isDrawable(png), false);
+    assert.equal(isDrawable(file(chars('<svg xmlns'))), false);
+    assert.equal(pictureSize(file([0xff, 0xd8, 0xff, 0xe0, 0, 0])), null);
+    const blur = (bytes: Uint8Array) => `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
+    assert.equal(isDrawableBlur(blur(png)), false);
+    assert.equal(isDrawableBlur(blur(file([...chars('GIF89a'), 24, 0, 24, 0]))), true);
   });
 
   test('files sealed in slices are the ones core seals', async () => {

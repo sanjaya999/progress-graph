@@ -1,6 +1,7 @@
 /** Records one voice note at a time, at the low rate that keeps it small. */
 import { MEDIA_LIMITS } from '@progress-graph/core';
 import { Audio } from 'expo-av';
+import * as FileSystem from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
 
 import type { Attachment } from '../../../lib/social';
@@ -72,6 +73,11 @@ function inTurn<T>(task: () => Promise<T>): Promise<T> {
 
 const release = () => Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true }).catch(() => {});
 
+async function deleteFile(ended: Audio.Recording): Promise<void> {
+  const uri = ended.getURI();
+  if (uri) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+}
+
 /** False when the phone had to ask first: the press that asked is over by then. */
 export function startRecording(onLimit: () => void): Promise<boolean> {
   return inTurn(async () => {
@@ -103,6 +109,7 @@ export function startRecording(onLimit: () => void): Promise<boolean> {
       await next.startAsync();
     } catch {
       await next.stopAndUnloadAsync().catch(() => {});
+      await deleteFile(next);
       await release();
       throw new Error('Can’t record right now. Another app may be using the microphone.');
     }
@@ -121,7 +128,10 @@ export function stopRecording(keep: boolean): Promise<Attachment | null> {
     await ended.stopAndUnloadAsync().catch(() => {});
     await release();
     const uri = ended.getURI();
-    if (!keep || !uri || seconds < MIN_SECONDS) return null;
+    if (!keep || !uri || seconds < MIN_SECONDS) {
+      await deleteFile(ended);
+      return null;
+    }
     return { uri, kind: 'voice', mime: 'audio/mp4', seconds: Math.min(maxSeconds, Math.round(seconds * 10) / 10), waveform: waveform(levels) };
   });
 }

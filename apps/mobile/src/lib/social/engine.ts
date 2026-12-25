@@ -52,6 +52,8 @@ import { createEmitter, createLru } from './emitter';
 import { epochConflict, withEpoch } from './epochs';
 import type { EpochSource } from './epochs';
 import { createKeyring, createSealer } from './keyring';
+import { isDrawableBlur, isOwnedBy } from './mediaPlan';
+import type { CachedFile, FileOwner } from './mediaPlan';
 import { buildNotice, noticeMessages } from './notice';
 import type { MessageNotice } from './notice';
 import { createMessageOutbox } from './outbox';
@@ -85,18 +87,28 @@ export interface PreparedMedia {
   ref: Omit<MediaRef, 'id'>;
 }
 
+export type MediaOwner = Pick<CachedFile, 'chat' | 'message'>;
+
 /** Files on the phone. `media.ts` is the real one. */
 export interface MediaPort {
   /** Rejects with the reason when a file can never be sent. */
   check(attachment: Attachment): Promise<void>;
+  /** Copies a picked file to where the system does not clear it. An address stays as it is. */
+  hold(attachment: Attachment, name: string): Promise<Attachment>;
   prepare(attachment: Attachment, name: string): Promise<PreparedMedia>;
+  /** The readable copy of an unsent file, from its sealed one when it is gone. */
+  reopen(prepared: PreparedMedia): Promise<string>;
+  /** Deletes unsent files that belong to none of `names`. */
+  tidy(names: string[]): Promise<void>;
   exists(file: string): Promise<boolean>;
   upload(url: string, file: string, mime: string): Promise<void>;
   avatar(picture: Attachment): Promise<{ file: string; mime: string; bytes: number }>;
-  /** Moves a sent file into the cache under its media id. */
-  adopt(mediaId: string, plain: string, mime: string): Promise<string>;
+  /** Copies a sent file into the cache under its media id. */
+  adopt(mediaId: string, prepared: PreparedMedia, owner: MediaOwner): Promise<string>;
   /** The decrypted file, from the cache or from `address`. */
-  open(media: MediaRef, address: () => Promise<string>): Promise<string>;
+  open(media: MediaRef, owner: MediaOwner, address: () => Promise<string>): Promise<string>;
+  /** Deletes the decrypted files of a message or a chat. Returns their media ids. */
+  forget(owner: FileOwner): Promise<string[]>;
   /** Deletes the app's own files among `files`; anything else, such as the gallery's, stays. */
   discard(files: string[]): Promise<void>;
 }
@@ -182,6 +194,7 @@ const LINK_VALID_MS = 10 * 60_000;
 const RECHECK_ME_MS = 10 * 60_000;
 /** How long a server lets a call ring. */
 const RING_MS = 60_000;
+const SAVE_DRAFTS_MS = 500;
 
 const NO_PEOPLE: FriendsList = { friends: [], incoming: [], outgoing: [] };
 
@@ -223,6 +236,18 @@ export function createEngine(deps: EngineDeps) {
   const pendingReactions = new Map<string, Map<string, boolean>>();
   /** Files this phone already has, by media id. */
   const localFiles = new Map<string, string>();
+  /** The message each file on a screen belongs to, by media id. */
+  const mediaOwners = new Map<string, MediaOwner>();
+
+  async function forgetFiles(owner: FileOwner): Promise<void> {
+    for (const [id, held] of mediaOwners) if (isOwnedBy(held, owner)) mediaOwners.delete(id);
+    for (const id of await media.forget(owner)) localFiles.delete(id);
+  }
+
+  /** The files of deleted messages go with them. */
+  function forgetDeleted(messages: readonly SocialMessage[]) {
+    for (const message of messages) if (message.deletedAt) keep(forgetFiles({ message: message.id }));
+  }
 
   const keyring = createKeyring({ userId, api, store, sealer, random, identity: () => identity, isMember, now, yieldNow });
 
@@ -463,6 +488,12 @@ export function createEngine(deps: EngineDeps) {
 
   const EMPTY_THREAD: ThreadState = { messages: [], loading: true, hasMore: false, loadMore: () => {} };
 
+  /** What an unsent picture's view is about. */
+  function outgoingMedia(viewId: string): OutgoingMedia | undefined {
+    const [itemId, index] = viewId.split(':');
+    return outbox.get(itemId)?.body.media[Number(index)];
+  }
+
   function outgoingView(item: OutgoingItem<OutgoingBody>): ChatMessage {
     const mediaViews: ChatMedia[] = item.body.media.map(({ attachment, prepared }, index) => ({
       key: '',
@@ -475,7 +506,7 @@ export function createEngine(deps: EngineDeps) {
       ...prepared?.ref,
       kind: attachment.kind,
       id: `${item.id}:${index}`,
-      localUri: attachment.uri,
+      localUri: prepared?.plain ?? attachment.uri,
     }));
     return {
       id: item.id,
@@ -513,9 +544,10 @@ export function createEngine(deps: EngineDeps) {
       text: message.system ? systemLine(message.system, message.senderId, userId, nameOf) : (body?.text ?? ''),
       media: deleted
         ? []
-        : (body?.media ?? []).map((item) => {
+        : (body?.media ?? []).map(({ blur, ...item }) => {
+            mediaOwners.set(item.id, { chat: message.conversationId, message: message.id });
             const localUri = localFiles.get(item.id);
-            return localUri ? { ...item, localUri } : item;
+            return { ...item, ...(blur && isDrawableBlur(blur) ? { blur } : {}), ...(localUri ? { localUri } : {}) };
           }),
       replyTo: body?.replyTo ?? null,
       reactions: groupReactions(await readReactions(message), userId, pendingReactions.get(message.id)),
@@ -653,6 +685,7 @@ export function createEngine(deps: EngineDeps) {
       if (page.length < THREAD_PAGE && row && row.window.oldestSeq > 0) {
         const older = await api.messages(conversationId, { before: row.window.oldestSeq, limit: HISTORY_PAGE });
         await store.putMessages(conversationId, older.messages);
+        forgetDeleted(older.messages);
         const current = rows.get(conversationId);
         if (!alive || !current) return;
         setRow({ ...current, window: applyOlder(current.window, older).window });
@@ -694,6 +727,28 @@ export function createEngine(deps: EngineDeps) {
     return () => {
       if (--opened.users === 0 && threads.get(conversationId) === opened) threads.delete(conversationId);
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Unsent text
+  // -------------------------------------------------------------------------
+
+  let drafts: Record<string, string> = {};
+  let cancelDrafts: (() => void) | null = null;
+
+  function saveDrafts() {
+    if (!cancelDrafts) return;
+    cancelDrafts();
+    cancelDrafts = null;
+    setMeta('drafts', drafts);
+  }
+
+  function setDraft(conversationId: string, text: string) {
+    if ((drafts[conversationId] ?? '') === text) return;
+    drafts = { ...drafts, [conversationId]: text };
+    if (!text) delete drafts[conversationId];
+    cancelDrafts?.();
+    cancelDrafts = schedule(SAVE_DRAFTS_MS, saveDrafts);
   }
 
   // -------------------------------------------------------------------------
@@ -771,6 +826,7 @@ export function createEngine(deps: EngineDeps) {
       if (!alive || !current) return;
       const applied = plan.kind === 'latest' ? applyLatest(page) : applyChanges(current.window, page);
       await store.putMessages(conversationId, applied.keep, plan.kind === 'latest');
+      forgetDeleted(applied.keep);
       const latest = rows.get(conversationId);
       if (!alive || !latest) return;
       let conversation = latest.conversation;
@@ -850,6 +906,8 @@ export function createEngine(deps: EngineDeps) {
     keyring.forget(conversationId);
     deps.clearNotice(conversationId);
     void publishChats();
+    setDraft(conversationId, '');
+    await forgetFiles({ chat: conversationId }).catch(() => {});
     await outbox.discardChat(conversationId);
     await store.removeConversation(conversationId);
     void publishThread(conversationId);
@@ -952,6 +1010,7 @@ export function createEngine(deps: EngineDeps) {
       return;
     }
     const applied = applyLive(row.window, message, rev);
+    forgetDeleted([message]);
     if (applied.keep.length) {
       const { syncedRev } = row.window;
       store.putMessages(message.conversationId, applied.keep).catch(() => {
@@ -1077,19 +1136,44 @@ export function createEngine(deps: EngineDeps) {
   // Sending
   // -------------------------------------------------------------------------
 
+  const preparing = new Map<string, Promise<void>>();
+
+  /** Seals one message's files soon after they were picked, so nothing readable waits for a connection. */
+  function prepareItem(id: string): Promise<void> {
+    const run = preparing.get(id) ?? prepareFiles(id).finally(() => preparing.delete(id));
+    preparing.set(id, run);
+    return run;
+  }
+
+  async function prepareFiles(id: string): Promise<void> {
+    for (let index = 0; ; index++) {
+      const entry = outbox.get(id)?.body.media[index];
+      if (!entry) return;
+      if (entry.prepared && (await media.exists(entry.prepared.file))) continue;
+      const prepared = await media.prepare(entry.attachment, `${id}-${index}`);
+      const body = outbox.get(id)?.body;
+      // Discarded meanwhile, before these files existed.
+      if (!body) return media.discard([prepared.file, prepared.plain, entry.attachment.uri]);
+      await outbox.update(id, {
+        ...body,
+        media: body.media.map((current, at) => (at === index ? { attachment: current.attachment, prepared } : current)),
+      });
+      await media.discard([entry.attachment.uri]);
+    }
+  }
+
   async function sendItem(item: OutgoingItem<OutgoingBody>, update: (body: OutgoingBody) => Promise<void>): Promise<void> {
     openRow(item.conversationId);
-    let body = item.body;
+    await prepareItem(item.id);
+    const ready = outbox.get(item.id);
+    if (!ready) return;
+    let { body } = ready;
     const change = async (index: number, entry: OutgoingMedia) => {
       body = { ...body, media: body.media.map((current, at) => (at === index ? entry : current)) };
       await update(body);
     };
     for (let index = 0; index < body.media.length; index++) {
       let entry = body.media[index];
-      if (!entry.prepared || !(await media.exists(entry.prepared.file))) {
-        entry = { attachment: entry.attachment, prepared: await media.prepare(entry.attachment, `${item.id}-${index}`) };
-        await change(index, entry);
-      }
       if (!entry.uploaded || now() - entry.uploaded.at > UPLOAD_VALID_MS) {
         const { id, uploadUrl } = await api.startMedia({ conversationId: item.conversationId, sizeBytes: entry.prepared!.sealedBytes });
         await media.upload(uploadUrl, entry.prepared!.file, 'application/octet-stream');
@@ -1103,7 +1187,7 @@ export function createEngine(deps: EngineDeps) {
     // Before sending: the socket may bring the message back sooner than the reply does.
     for (const { prepared, uploaded } of body.media) {
       if (localFiles.has(uploaded!.id)) continue;
-      const uri = await media.adopt(uploaded!.id, prepared!.plain, prepared!.ref.mime).catch(() => null);
+      const uri = await media.adopt(uploaded!.id, prepared!, { chat: item.conversationId, message: item.id }).catch(() => null);
       if (uri) localFiles.set(uploaded!.id, uri);
     }
     const content: MessageBody = {
@@ -1816,13 +1900,26 @@ export function createEngine(deps: EngineDeps) {
         throw new Error(`Send up to ${SOCIAL_LIMITS.mediaPerMessage} files at a time.`);
       }
       for (const attachment of attachments) await media.check(attachment);
-      await outbox.add({
-        id: createId(random),
-        conversationId: id,
-        createdAt: new Date(now()).toISOString(),
-        body: { text: trimmed, ...(replyTo ? { replyTo } : {}), media: attachments.map((attachment) => ({ attachment })) },
-      });
+      const itemId = createId(random);
+      const held: Attachment[] = [];
+      try {
+        for (const attachment of attachments) held.push(await media.hold(attachment, `${itemId}-${held.length}`));
+        await outbox.add({
+          id: itemId,
+          conversationId: id,
+          createdAt: new Date(now()).toISOString(),
+          body: { text: trimmed, ...(replyTo ? { replyTo } : {}), media: held.map((attachment) => ({ attachment })) },
+        });
+      } catch (error) {
+        // The picked files stay, for the person to try again with.
+        await media.discard(held.map(({ uri }) => uri));
+        throw error;
+      }
+      if (!held.length) return;
+      keep(prepareItem(itemId));
+      await media.discard(attachments.map(({ uri }) => uri));
     },
+    dropFiles: (uris) => keep(media.discard(uris)),
     retry: (id) => keep(outbox.retry(id)),
     discard: (id) => keep(outbox.discard(id)),
     async edit(messageId, text) {
@@ -1999,6 +2096,8 @@ export function createEngine(deps: EngineDeps) {
     unsavedCode: () => unsavedCode,
     thread: (conversationId: string): ThreadState => threads.get(conversationId)?.state ?? EMPTY_THREAD,
     openThread,
+    draft: (conversationId: string) => drafts[conversationId] ?? '',
+    setDraft,
 
     /** Reads what the phone holds, then asks the server where the account stands. */
     async start(): Promise<void> {
@@ -2015,11 +2114,18 @@ export function createEngine(deps: EngineDeps) {
       );
       baselined = stored.meta.baseline !== undefined;
       me = parse<SocialMe>(stored.meta.me);
+      drafts = parse<Record<string, string>>(stored.meta.drafts) ?? {};
       const friends = parse<FriendsList>(stored.meta.friends);
       if (friends) {
         people = friends;
         peopleLoading = false;
       }
+      // Files of messages that were sent or discarded as the app closed.
+      const unsent = outbox.ids();
+      await media.tidy(unsent.flatMap((id) => (outbox.get(id)?.body.media ?? []).map((_, index) => `${id}-${index}`))).catch(() => {});
+      keep((async () => {
+        for (const id of unsent) await prepareItem(id).catch(() => {});
+      })());
       const seed = await deps.seed.read();
       if (!alive) return;
       identity = seed ? identityFromSeed(seed) : null;
@@ -2048,6 +2154,7 @@ export function createEngine(deps: EngineDeps) {
         cancelPoll?.();
         cancelPoll = null;
         // Timers stop with the screen, so nothing may wait for one.
+        saveDrafts();
         keep(receipts.flush());
       }
     },
@@ -2069,7 +2176,16 @@ export function createEngine(deps: EngineDeps) {
 
     async mediaUri(item: ChatMedia): Promise<string> {
       if (item.localUri) return item.localUri;
-      const uri = await media.open(item, async () => (await api.media(item.id)).url);
+      const unsent = outgoingMedia(item.id);
+      if (unsent) return unsent.prepared ? media.reopen(unsent.prepared) : unsent.attachment.uri;
+      const owner = mediaOwners.get(item.id);
+      if (!owner) throw new Error('This file is no longer available.');
+      const uri = await media.open(item, owner, async () => (await api.media(item.id)).url);
+      if (!mediaOwners.has(item.id)) {
+        // Deleted while it was on its way.
+        await media.forget({ message: owner.message });
+        throw new Error('This file is no longer available.');
+      }
       localFiles.set(item.id, uri);
       return uri;
     },
@@ -2078,8 +2194,6 @@ export function createEngine(deps: EngineDeps) {
     /** The system may clear the cache under the app; this fetches the file again. */
     async reloadMedia(item: ChatMedia): Promise<string> {
       localFiles.delete(item.id);
-      // Without a key the file is still on its way out, so only the picked copy exists.
-      if (!item.key) return this.mediaUri(item);
       return this.mediaUri({ ...item, localUri: undefined });
     },
 
@@ -2099,6 +2213,7 @@ export function createEngine(deps: EngineDeps) {
     },
 
     stop() {
+      saveDrafts();
       alive = false;
       socket.stop();
       outbox.stop();

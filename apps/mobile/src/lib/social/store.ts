@@ -1,6 +1,6 @@
 /**
- * What the engine keeps on the phone. Messages stay the ciphertext the server sent, and keys and
- * unsent messages are sealed under a key in SecureStore before they get here.
+ * What the engine keeps on the phone. Messages stay the ciphertext the server sent; everything else
+ * that names people or holds text is sealed under a key in SecureStore.
  */
 import type { Conversation, SocialMessage, SocialPerson } from '@progress-graph/core';
 
@@ -31,7 +31,7 @@ export interface StoredOutgoing {
   sealed: string;
 }
 
-export type MetaKey = 'me' | 'friends' | 'baseline';
+export type MetaKey = 'me' | 'friends' | 'baseline' | 'drafts';
 
 export interface StoredState {
   meta: Partial<Record<MetaKey, string>>;

@@ -72,6 +72,7 @@ const Picture = memo(function Picture({
         source={uri ? { uri } : null}
         placeholder={media.blur ? { uri: media.blur } : null}
         placeholderContentFit="cover"
+        cachePolicy="memory"
         contentFit="cover"
         transition={uri ? 0 : 160}
         accessible={false}

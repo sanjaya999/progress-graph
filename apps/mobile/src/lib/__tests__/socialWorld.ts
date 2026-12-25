@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type { CallSummary, Conversation, EpochInput, Identity, KeyEnvelope, LiveServerEvent, SocialMessage, SystemEvent } from '@progress-graph/core';
 
 import type { SocialApi } from '../social/api.ts';
-import type { Engine, EngineDeps, PreparedMedia } from '../social/engine.ts';
+import type { Engine, EngineDeps, MediaOwner, PreparedMedia } from '../social/engine.ts';
 import type { CachedFile } from '../social/mediaPlan.ts';
 import type { MessageNotice } from '../social/notice.ts';
 import type { SocketLike } from '../social/socket.ts';
@@ -14,6 +14,7 @@ import type { SocialStore, StoredConversation, StoredOutgoing, StoredPerson } fr
 
 const { createConversationKey, encryptMessage, sealConversationKey } = await import('@progress-graph/core');
 const { createEngine } = await import('../social/engine.ts');
+const { isOwnedBy } = await import('../social/mediaPlan.ts');
 
 export const random = (length: number) => new Uint8Array(randomBytes(length));
 
@@ -536,6 +537,8 @@ export interface Phone {
   store: ReturnType<typeof createMemoryStore>;
   seed: { value: Uint8Array | null };
   code: { value: string | null };
+  /** Files on the phone, readable or sealed. */
+  disk: Set<string>;
   /** The same phone after the app was closed and opened. */
   restart(): Promise<Phone>;
 }
@@ -543,10 +546,12 @@ export interface Phone {
 export async function createPhone(
   world: { server: Server; clock: Clock },
   userId: string,
-  kept: { store: ReturnType<typeof createMemoryStore>; seed: { value: Uint8Array | null }; code: { value: string | null }; storeKey: Uint8Array } = {
+  kept: { store: ReturnType<typeof createMemoryStore>; seed: { value: Uint8Array | null }; code: { value: string | null }; disk: Set<string>; owners: Map<string, MediaOwner>; storeKey: Uint8Array } = {
     store: createMemoryStore(),
     seed: { value: null },
     code: { value: null },
+    disk: new Set(),
+    owners: new Map(),
     storeKey: random(32),
   },
 ): Promise<Phone> {
@@ -554,6 +559,7 @@ export async function createPhone(
   const notices: MessageNotice[] = [];
   const uploads: string[] = [];
   const fetched: string[] = [];
+  const { disk } = kept;
   const prepared = (kind: PreparedMedia['ref']['kind'], name: string): PreparedMedia => ({
     file: `${name}.sealed`,
     sealedBytes: 1_000,
@@ -578,13 +584,45 @@ export async function createPhone(
     deviceId: async () => `device-${userId}`,
     media: {
       check: async () => {},
-      prepare: async (attachment, name) => prepared(attachment.kind, name),
-      exists: async () => true,
+      async hold(attachment, name) {
+        const uri = `held/${name}`;
+        disk.add(uri);
+        return { ...attachment, uri };
+      },
+      async prepare(attachment, name) {
+        // Long enough to be discarded meanwhile.
+        for (let i = 0; i < 50; i++) await null;
+        if (!disk.has(attachment.uri)) throw new Error('This file is no longer on the phone.');
+        const made = prepared(attachment.kind, name);
+        disk.add(made.file).add(made.plain);
+        return made;
+      },
+      async reopen({ plain }) {
+        disk.add(plain);
+        return plain;
+      },
+      async tidy(names) {
+        for (const file of disk) if (!file.startsWith('cache/') && !names.some((name) => file.includes(name))) disk.delete(file);
+      },
+      exists: async (file) => disk.has(file),
       upload: async (url) => void uploads.push(url),
       avatar: async () => ({ file: 'avatar', mime: 'image/webp', bytes: 1 }),
-      adopt: async (id) => `cache/${id}`,
-      open: async (item, address) => `opened:${item.id}:${await address()}`,
-      discard: async () => {},
+      async adopt(id, _prepared, owner) {
+        kept.owners.set(id, owner);
+        disk.add(`cache/${id}`);
+        return `cache/${id}`;
+      },
+      async open(item, owner, address) {
+        kept.owners.set(item.id, owner);
+        disk.add(`cache/${item.id}`);
+        return `opened:${item.id}:${await address()}`;
+      },
+      async forget(owner) {
+        const ids = [...kept.owners].filter(([, held]) => isOwnedBy(held, owner)).map(([id]) => id);
+        ids.forEach((id) => kept.owners.delete(id) && disk.delete(`cache/${id}`));
+        return ids;
+      },
+      discard: async (files) => files.forEach((file) => disk.delete(file)),
     },
     random,
     now: clock.now,
@@ -611,6 +649,7 @@ export async function createPhone(
     store: kept.store,
     seed: kept.seed,
     code: kept.code,
+    disk,
     restart() {
       engine.stop();
       return createPhone(world, userId, kept);

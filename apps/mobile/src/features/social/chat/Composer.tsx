@@ -14,11 +14,10 @@ import { IconButton, Segmented, T } from '../../../components/ui';
 import { LoadingIndicator } from '../../../components/LoadingIndicator';
 import { errorMessage } from '../../../lib/api';
 import { haptics, toast } from '../../../lib/haptics';
-import { social } from '../../../lib/social';
+import { draftOf, setDraft, social } from '../../../lib/social';
 import type { Attachment, ChatMessage } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
-import { draftOf, setDraft } from '../drafts';
 import { EmojiPicker, EmojiSuggestions, useSkinTone } from '../emoji';
 import { firstName } from '../Face';
 import { SNAP } from '../kit';
@@ -44,6 +43,8 @@ const fail = (error: unknown) => {
   haptics.error();
   toast(errorMessage(error), { alert: true });
 };
+
+const drop = (files: readonly Attachment[]) => social.dropFiles(files.map((file) => file.uri));
 
 const replyRefOf = (message: ChatMessage): ReplyRef => ({
   id: message.id,
@@ -119,7 +120,16 @@ export const Composer = memo(function Composer({
     if (contextId) input.current?.focus();
   }, [contextId]);
 
-  useEffect(() => () => social.typing(chatId, false), [chatId]);
+  // Text is kept as a draft; pictures not sent are not.
+  const isGone = useRef(false);
+  useEffect(() => {
+    isGone.current = false;
+    return () => {
+      isGone.current = true;
+      social.typing(chatId, false);
+      drop(latest.current.files);
+    };
+  }, [chatId]);
 
   // The panel stays under the keyboard until it is up, so nothing moves between the two.
   useEffect(() => {
@@ -167,7 +177,8 @@ export const Composer = memo(function Composer({
       return;
     }
     pick(room).then((picked) => {
-      if (picked.length) setFiles((held) => [...held, ...picked].slice(0, SOCIAL_LIMITS.mediaPerMessage));
+      if (isGone.current) drop(picked);
+      else if (picked.length) setFiles((held) => [...held, ...picked].slice(0, SOCIAL_LIMITS.mediaPerMessage));
     }, fail);
   };
 
@@ -200,6 +211,7 @@ export const Composer = memo(function Composer({
     haptics.tap();
     const written = { text, files, context };
     write('');
+    latest.current.files = [];
     setFiles([]);
     onContext(null);
     onSent();
@@ -208,11 +220,16 @@ export const Composer = memo(function Composer({
     social.send(chatId, { text: body, attachments: files.length ? files : undefined, replyTo }).catch((error: unknown) => {
       fail(error);
       // Refused before it was queued, such as a GIF that is too large: give it back to change.
-      if (latest.current.text || latest.current.files.length) return;
+      if (isGone.current || latest.current.text || latest.current.files.length) return drop(written.files);
       write(written.text);
       setFiles(written.files);
       onContext(written.context);
     });
+  };
+
+  const removeFile = (index: number) => {
+    drop(files.slice(index, index + 1));
+    setFiles(files.filter((_, at) => at !== index));
   };
 
   const hasContent = text.trim() !== '' || files.length > 0;
@@ -227,7 +244,7 @@ export const Composer = memo(function Composer({
     <View style={{ backgroundColor: surfaces.canvas }}>
       {isRecording ? null : <EmojiSuggestions text={text} caret={caret} onPick={addEmoji} />}
       {context && !isRecording ? <ContextBar context={context} onClose={() => onContext(null)} /> : null}
-      {files.length && !isRecording ? <Files files={files} onRemove={(index) => setFiles((held) => held.filter((_, at) => at !== index))} /> : null}
+      {files.length && !isRecording ? <Files files={files} onRemove={removeFile} /> : null}
       <View style={styles.row}>
         <View style={{ flex: 1 }}>
           <View
@@ -344,7 +361,10 @@ function useVoiceNote(chatId: string, context: Context | null, onContext: (conte
         const replyTo = now.context?.type === 'reply' ? replyRefOf(now.context.message) : undefined;
         now.onContext(null);
         now.onSent();
-        return social.send(now.chatId, { text: '', attachments: [note], replyTo });
+        return social.send(now.chatId, { text: '', attachments: [note], replyTo }).catch((error: unknown) => {
+          drop([note]);
+          throw error;
+        });
       }).catch(fail);
     },
     [go, slide],
@@ -427,7 +447,7 @@ function Files({ files, onRemove }: { files: Attachment[]; onRemove: (index: num
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }} contentContainerStyle={styles.files}>
       {files.map((file, index) => (
         <View key={`${file.uri}:${index}`}>
-          <Image source={{ uri: file.uri }} contentFit="cover" autoplay={false} style={[styles.file, { backgroundColor: surfaces.sunken }]} />
+          <Image source={{ uri: file.uri }} contentFit="cover" autoplay={false} cachePolicy="memory" style={[styles.file, { backgroundColor: surfaces.sunken }]} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Remove ${file.kind === 'gif' ? 'GIF' : 'photo'} ${index + 1}`}

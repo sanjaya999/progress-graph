@@ -140,6 +140,13 @@ export function createMessageOutbox<T>(deps: MessageOutboxDeps<T>) {
     list: inChat,
 
     get: (id: string) => items.get(id),
+    ids: () => [...items.keys()],
+
+    /** Stores progress made outside `send`, such as a file that was sealed. */
+    async update(id: string, body: T): Promise<void> {
+      const item = items.get(id);
+      if (item) await replace(item, { body });
+    },
 
     /** Shows the item at once. Rejects, and takes it back, when it could not be stored. */
     async add(input: Pick<OutgoingItem<T>, 'id' | 'conversationId' | 'createdAt' | 'body'>): Promise<void> {

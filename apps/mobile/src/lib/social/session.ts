@@ -15,6 +15,7 @@ import type { SocialStatus } from './contract';
 import { createEmitter } from './emitter';
 import { createEngine } from './engine';
 import type { Engine } from './engine';
+import { createSealer } from './keyring';
 import { createMedia, deleteSocialFiles } from './media';
 import type { OpenMedia } from './media';
 import { noticeId } from './notice';
@@ -83,7 +84,7 @@ async function open(userId: string): Promise<Session> {
     await deleteSocialFiles(userId);
   }
   let isOpen = true;
-  const store: OpenStore = await openSocialStore(userId);
+  const store: OpenStore = await openSocialStore(userId, createSealer(key, random));
   const media: OpenMedia = await createMedia(userId, store, yieldNow);
   const engine = createEngine({
     userId,
@@ -131,7 +132,7 @@ async function open(userId: string): Promise<Session> {
     async close() {
       isOpen = false;
       engine.stop();
-      media.close();
+      await media.close();
       await store.close().catch(() => {});
     },
   };

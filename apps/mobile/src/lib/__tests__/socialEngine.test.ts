@@ -186,6 +186,64 @@ describe('messages', () => {
     // The sender keeps its own copy instead of downloading it.
     assert.match(asha.engine.thread(id).messages[0].media[0].localUri ?? '', /^cache\//);
   });
+
+  const photo = { uri: 'picked.jpg', kind: 'photo', mime: 'image/jpeg' } as const;
+
+  test('a picked file is sealed at once, waits for a connection, and leaves with its message', async () => {
+    const { asha, bo, id, clock, server } = await pair();
+    server.beforeEach(() => {
+      throw new Refusal(0);
+    });
+    asha.disk.add(photo.uri);
+    await asha.engine.actions.send(id, { text: '', attachments: [photo] });
+    await clock.pass(500);
+    // Neither the picked file nor the copy made of it stays readable in the app's documents.
+    assert.deepEqual([...asha.disk].map((file) => file.split('.').at(-1)).sort(), ['sealed', 'webp']);
+
+    // The system clears the cache and the app is closed before there is a connection.
+    [...asha.disk].forEach((file) => file.endsWith('.webp') && asha.disk.delete(file));
+    const again = await asha.restart();
+    again.engine.openThread(id);
+    await clock.pass(500);
+    const [waiting] = again.engine.thread(id).messages;
+    assert.equal(waiting.state, 'sending');
+    assert.match(await again.engine.reloadMedia(waiting.media[0]), /\.webp$/);
+    server.online();
+    await clock.pass(60_000);
+    assert.equal(bo.engine.thread(id).messages[0].media.length, 1);
+    assert.deepEqual([...again.disk].map((file) => file.startsWith('cache/')), [true]);
+
+    await bo.engine.mediaUri(bo.engine.thread(id).messages[0].media[0]);
+    assert.equal(bo.disk.size, 1);
+    await again.engine.actions.remove(waiting.id);
+    await clock.pass(1_000);
+    assert.equal(again.disk.size, 0);
+    assert.equal(bo.disk.size, 0);
+  });
+
+  test('a message discarded while its file is sealed leaves no file', async () => {
+    const { asha, id, clock } = await pair();
+    asha.disk.add(photo.uri);
+    const sent = asha.engine.actions.send(id, { text: '', attachments: [photo] });
+    for (let i = 0; i < 30; i++) await null;
+    const [message] = asha.engine.thread(id).messages;
+    asha.engine.actions.discard(message.id);
+    await sent;
+    await clock.pass(1_000);
+    assert.equal(asha.uploads.length, 0);
+    assert.deepEqual([...asha.disk], []);
+  });
+
+  test('a draft survives a restart and goes with its chat', async () => {
+    const { asha, id, clock } = await pair();
+    asha.engine.setDraft(id, 'almost');
+    const again = await asha.restart();
+    assert.equal(again.engine.draft(id), 'almost');
+    await again.engine.actions.leave(id);
+    await clock.pass(1_000);
+    assert.equal(again.engine.draft(id), '');
+    assert.ok(!again.store.dump().includes('almost'));
+  });
 });
 
 describe('keys', () => {
