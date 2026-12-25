@@ -144,7 +144,12 @@ export async function outline() {
   return (await nodes()).filter(({ text, desc }) => text || desc).map(({ text, desc, box }) => `${box} ${text}${desc && desc !== text ? ` [${desc}]` : ''}`.slice(0, 160)).join('\n');
 }
 
-export const launch = () => shell(`am start -W -n ${APP}/com.sanjaya.progressgraph.staging.MainActivity`).catch(() => shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`));
+/** From the launcher's own intent, whatever the activity is called. */
+export async function launch() {
+  const activity = (await shell(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${APP}`)).trim().split('\n').pop();
+  const answer = await shell(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${activity}`);
+  if (!/Status: ok/.test(answer)) throw new Error(`The app did not open: ${answer.trim().replaceAll('\n', ' ').slice(0, 300)}`);
+}
 export const openLink = (url) => shell(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${quoted(url)} -p ${APP}`);
 export const kill = () => shell(`am force-stop ${APP}`);
 export const pid = async () => (await shell(`pidof ${APP} || true`)).trim();

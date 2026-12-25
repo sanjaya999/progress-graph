@@ -44,7 +44,10 @@ async function step(name, task) {
 const part = async (number, name, task) => {
   if (only.length && !only.includes(String(number)) && number > 2) return;
   console.log(`\n==== ${number}. ${name}`);
-  await step(`${number}. ${name}: whole part`, task).then((ok) => { if (ok) results.splice(results.findIndex((result) => result.name === `${number}. ${name}: whole part`), 1); });
+  const whole = `${number}. ${name}: whole part`;
+  if (await step(whole, task)) results.splice(results.findIndex((result) => result.name === whole), 1);
+  // Nothing after these means anything without an account and a friend.
+  if (number <= 2 && results.some(({ ok }) => !ok)) throw new Error('The run ends here: the rest needs this part');
 };
 
 /** Android's own question, when it is asked. */
@@ -87,7 +90,7 @@ let logcat;
 async function prepare() {
   await phone.adb('root');
   await phone.adb('wait-for-device');
-  await shell('wm size 720x1600; wm density 280; settings put secure show_ime_with_hard_keyboard 1; settings put secure autofill_service null; settings put global window_animation_scale 1; svc power stayon true; locksettings set-disabled true');
+  await shell('wm size 720x1600; wm density 280; settings put secure show_ime_with_hard_keyboard 1; settings put secure autofill_service null; settings put global hide_error_dialogs 1; svc power stayon true; locksettings set-disabled true');
   await phone.adb('logcat', '-G', '16M');
   await phone.adb('logcat', '-c');
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
