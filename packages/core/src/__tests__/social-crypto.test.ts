@@ -50,15 +50,44 @@ describe('identity', () => {
   });
 
   it('hands the seed to an approved device only', () => {
-    const { seed } = social.createIdentity(random);
+    const { seed, publicKey } = social.createIdentity(random);
     const link = social.createLinkKey(random);
     const box = social.sealSeedForLink(seed, link.publicKey, 'u1', random);
-    expect(social.openLinkSeed(box, link, 'u1')).toEqual(seed);
-    expect(() => social.openLinkSeed(box, social.createLinkKey(random), 'u1')).toThrow(social.DecryptError);
-    expect(() => social.openLinkSeed(box, link, 'u2')).toThrow(social.DecryptError);
-    expect(() => social.openLinkSeed('nonsense', link, 'u1')).toThrow(social.DecryptError);
-    expect(social.linkCheckCode(link.publicKey, 'u1')).toMatch(/^\d{4} \d{4} \d{4}$/);
-    expect(social.linkCheckCode(link.publicKey, 'u1')).not.toBe(social.linkCheckCode(social.createLinkKey(random).publicKey, 'u1'));
+    expect(social.openLinkSeed(box, link, publicKey, 'u1')).toEqual(seed);
+    expect(() => social.openLinkSeed(box, social.createLinkKey(random), publicKey, 'u1')).toThrow(social.DecryptError);
+    expect(() => social.openLinkSeed(box, link, publicKey, 'u2')).toThrow(social.DecryptError);
+    expect(() => social.openLinkSeed('nonsense', link, publicKey, 'u1')).toThrow(social.DecryptError);
+  });
+
+  it('refuses a seed of another account, whoever sealed it', () => {
+    const { publicKey } = social.createIdentity(random);
+    const link = social.createLinkKey(random);
+    const box = social.sealSeedForLink(social.createIdentity(random).seed, link.publicKey, 'u1', random);
+    expect(() => social.openLinkSeed(box, link, publicKey, 'u1')).toThrow(social.DecryptError);
+  });
+
+  it('shows digits that change with either key and with the person', () => {
+    const [link, account, other] = [1, 2, 3].map(() => social.createLinkKey(random).publicKey);
+    const code = social.linkCheckCode(link, account, 'u1');
+    expect(code).toMatch(/^\d{5}( \d{5}){5}$/);
+    expect(social.linkCheckCode(link, account, 'u1')).toBe(code);
+    for (const changed of [[other, account, 'u1'], [link, other, 'u1'], [link, account, 'u2'], [account, link, 'u1']] as const) {
+      expect(social.linkCheckCode(...changed)).not.toBe(code);
+    }
+  });
+
+  it('takes each key in one spelling only', () => {
+    const account = social.createIdentity(random).publicKey;
+    const bytes = social.fromBase64Url(social.createLinkKey(random).publicKey);
+    const highBit = Uint8Array.from(bytes);
+    highBit[31] |= 0x80;
+    const aboveField = new Uint8Array(32).fill(0xff);
+    aboveField[0] = 0xed;
+    aboveField[31] = 0x7f;
+    for (const key of [social.toBase64Url(highBit), social.toBase64Url(aboveField), social.toBase64Url(bytes.subarray(1)), 'no key', '']) {
+      expect(() => social.linkCheckCode(key, account, 'u1')).toThrow(social.DecryptError);
+      expect(() => social.linkCheckCode(account, key, 'u1')).toThrow(social.DecryptError);
+    }
   });
 });
 

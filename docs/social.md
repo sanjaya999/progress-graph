@@ -49,7 +49,7 @@ app / web ── HTTPS ──► Vercel /api/social (auth, membership, Neon) ─
 | File | Its own random key, carried inside the message |
 | Call media | WebRTC DTLS-SRTP. The certificate fingerprint travels sealed, so the relay cannot listen |
 
-**A new device** gets the seed by typing the 28-character recovery code, or by approval on a signed-in device after both show the same 12 digits. **Without either**, the person starts a new identity: old messages stay unreadable and friends see "security code changed".
+**A new device** gets the seed by typing the 28-character recovery code, or by approval on a signed-in device after both show the same 30 digits. The digits cover the new device's one-time key and the account's public key, so the server can swap neither, and the new device refuses a seed of any other account. **Without either**, the person starts a new identity: old messages stay unreadable and friends see "security code changed".
 
 **Epochs** move when someone is added, removed, leaves or replaces their identity. Adding and removing send the whole next epoch in the same request. Leaving and identity changes set `needsRotation`; the next sender moves it first (`POST …/keys`). Newcomers get no earlier epoch.
 

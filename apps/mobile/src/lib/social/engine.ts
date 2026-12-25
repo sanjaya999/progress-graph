@@ -1379,9 +1379,16 @@ export function createEngine(deps: EngineDeps) {
   let linkViews: PendingLink[] = [];
 
   async function refreshLinks(): Promise<PendingLink[]> {
-    requireReady();
+    const { publicKey } = requireReady().identity;
     links = await api.links();
-    linkViews = links.map((link) => ({ id: link.id, checkCode: linkCheckCode(link.publicKey, userId), createdAt: link.createdAt }));
+    linkViews = links.flatMap(({ id, publicKey: linkKey, createdAt }) => {
+      try {
+        return [{ id, checkCode: linkCheckCode(linkKey, publicKey, userId), createdAt }];
+      } catch {
+        // Not a real key, so there is nothing to approve.
+        return [];
+      }
+    });
     emit('links');
     return linkViews;
   }
@@ -1473,7 +1480,10 @@ export function createEngine(deps: EngineDeps) {
     },
 
     async startLink() {
+      const accountKey = me?.profile?.publicKey;
+      if (!accountKey) throw new Error('No other device has set this up yet.');
       const link = createLinkKey(random);
+      const checkCode = linkCheckCode(link.publicKey, accountKey, userId);
       const { id } = await api.startLink(link.publicKey);
       const until = now() + LINK_VALID_MS;
       let cancelled = false;
@@ -1487,9 +1497,7 @@ export function createEngine(deps: EngineDeps) {
             const { box } = await api.link(id);
             if (cancelled) return;
             if (box) {
-              const next = identityFromSeed(openLinkSeed(box, link, userId));
-              if (me?.profile?.publicKey && next.publicKey !== me.profile.publicKey) throw new Error('The other device sent a different key.');
-              await takeIdentity(next);
+              await takeIdentity(identityFromSeed(openLinkSeed(box, link, accountKey, userId)));
               await refreshMe();
               return resolve();
             }
@@ -1507,7 +1515,7 @@ export function createEngine(deps: EngineDeps) {
       // The screen may be gone before this settles.
       done.catch(() => {});
       return {
-        checkCode: linkCheckCode(link.publicKey, userId),
+        checkCode,
         done,
         cancel() {
           if (cancelled) return;

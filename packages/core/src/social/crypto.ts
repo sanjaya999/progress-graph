@@ -101,6 +101,16 @@ function openJson(key: Uint8Array, sealed: string, aad: Uint8Array): unknown {
   }
 }
 
+/** A digest as six groups of five digits, for a person to compare. */
+function thirtyDigits(digest: Uint8Array): string {
+  const groups: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const value = digest[i * 4] * 0x1000000 + ((digest[i * 4 + 1] << 16) | (digest[i * 4 + 2] << 8) | digest[i * 4 + 3]);
+    groups.push(String(value % 100_000).padStart(5, '0'));
+  }
+  return groups.join(' ');
+}
+
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
@@ -183,17 +193,27 @@ export function createLinkKey(random: RandomBytes): { privateKey: Uint8Array; pu
   return { privateKey, publicKey: toBase64Url(x25519.getPublicKey(privateKey)) };
 }
 
+/** True for the one way to write a public key. Others would work as the same key but give other digits. */
+function isCanonicalKey(publicKey: string): boolean {
+  let bytes: Uint8Array;
+  try {
+    bytes = fromBase64Url(publicKey);
+  } catch {
+    return false;
+  }
+  if (bytes.length !== KEY_BYTES || toBase64Url(bytes) !== publicKey || bytes[31] > 0x7f) return false;
+  // The last 19 values below 2^255 repeat the first 19 of the field.
+  return !(bytes[31] === 0x7f && bytes[0] >= 0xed && bytes.subarray(1, 31).every((byte) => byte === 0xff));
+}
+
 /**
- * Twelve digits both devices show for one link request. The person compares them, which is what
- * stops a server from slipping in its own key. Links expire in ten minutes, far too soon to search
- * for a second key with the same digits.
+ * Thirty digits both devices show for one link request. The person compares them, which is what
+ * stops a server from slipping in its own key on either side: they cover the key the seed is sealed
+ * to and the account key the new device will insist on. Throws `DecryptError` for a malformed key.
  */
-export function linkCheckCode(linkPublicKey: string, userId: string): string {
-  const digest = sha256(context('link-check', linkPublicKey, userId));
-  let value = 0;
-  for (let i = 0; i < 6; i++) value = value * 256 + digest[i];
-  const digits = String(value % 1_000_000_000_000).padStart(12, '0');
-  return digits.match(/.{4}/g)!.join(' ');
+export function linkCheckCode(linkPublicKey: string, accountPublicKey: string, userId: string): string {
+  if (!isCanonicalKey(linkPublicKey) || !isCanonicalKey(accountPublicKey)) throw new DecryptError();
+  return thirtyDigits(sha256(context('link-check', linkPublicKey, accountPublicKey, userId)));
 }
 
 /** Seals the account's seed to a new device. Returns the ephemeral public key and the box, joined by a dot. */
@@ -203,11 +223,16 @@ export function sealSeedForLink(seed: Uint8Array, linkPublicKey: string, userId:
   return `${ephemeral.publicKey}.${toBase64Url(seal(key, seed, context('link', userId), random))}`;
 }
 
-export function openLinkSeed(box: string, link: { privateKey: Uint8Array; publicKey: string }, userId: string): Uint8Array {
+/** `accountPublicKey` is the one the digits were made with. Any other account's seed is refused. */
+export function openLinkSeed(
+  box: string, link: { privateKey: Uint8Array; publicKey: string }, accountPublicKey: string, userId: string,
+): Uint8Array {
   const [ephemeral, sealed, extra] = box.split('.');
   if (!ephemeral || !sealed || extra !== undefined) throw new DecryptError();
   const key = derive(sharedSecret(link.privateKey, ephemeral), 'link', utf8Encode(`${ephemeral}.${link.publicKey}`));
-  return open(key, decodeOrThrow(sealed), context('link', userId));
+  const seed = open(key, decodeOrThrow(sealed), context('link', userId));
+  if (seed.length !== KEY_BYTES || identityFromSeed(seed).publicKey !== accountPublicKey) throw new DecryptError();
+  return seed;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,11 +393,5 @@ export const MEDIA_OVERHEAD_BYTES = 1 + NONCE_BYTES + 16;
  */
 export function safetyCode(a: { userId: string; publicKey: string }, b: { userId: string; publicKey: string }): string {
   const [first, second] = a.userId < b.userId ? [a, b] : [b, a];
-  const digest = sha256(context('safety', first.userId, first.publicKey, second.userId, second.publicKey));
-  const groups: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    const value = digest[i * 4] * 0x1000000 + ((digest[i * 4 + 1] << 16) | (digest[i * 4 + 2] << 8) | digest[i * 4 + 3]);
-    groups.push(String(value % 100_000).padStart(5, '0'));
-  }
-  return groups.join(' ');
+  return thirtyDigits(sha256(context('safety', first.userId, first.publicKey, second.userId, second.publicKey)));
 }
