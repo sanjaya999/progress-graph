@@ -2037,9 +2037,11 @@ export function createEngine(deps: EngineDeps) {
     },
     setActiveChat(id) {
       if (activeChat && activeChat !== id) typingSender.set(activeChat, false);
-      if (activeChat !== id) isAtNewest = true;
       activeChat = id;
-      if (!id) return;
+      if (!id) {
+        isAtNewest = true;
+        return;
+      }
       deps.clearNotice(id);
       markSeen();
       void watch();

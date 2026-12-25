@@ -93,8 +93,9 @@ function Thread({ chat }: { chat: Chat }) {
   const isAtNewest = useRef(true);
   useFocusEffect(
     useCallback(() => {
-      social.setActiveChat(chat.id);
+      // First, so coming back to a chat that is scrolled up marks nothing seen.
       social.setAtNewest(isAtNewest.current);
+      social.setActiveChat(chat.id);
       return () => {
         social.setActiveChat(null);
         void stopVoice();
