@@ -26,6 +26,7 @@ import { AppUpdateSection } from '../src/features/AppUpdate';
 import { OfflineDataSection } from '../src/features/offline/OfflineDataSection';
 import { OnlineImportRows } from '../src/features/offline/OnlineImport';
 import { ServerUrlForm } from '../src/features/ServerUrlForm';
+import { SocialProfileSection } from '../src/features/social/ProfileSection';
 import { api } from '../src/lib/api';
 import { inSession, useAuth } from '../src/lib/auth';
 import { useResource, useToday } from '../src/lib/hooks';
@@ -95,6 +96,7 @@ export default function Profile() {
           <OfflineDataSection profile={offline} />
         </>
       ) : null}
+      <SocialProfileSection />
       <Divider />
       <Section title="Modules & Units">
         <ListRow

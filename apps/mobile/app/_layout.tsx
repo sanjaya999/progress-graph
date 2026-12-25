@@ -104,6 +104,15 @@ function Navigator() {
           <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
           <Stack.Screen name="documents/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="documents/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="social-setup" options={DRAWER_ROUTE} />
+          <Stack.Screen name="people/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="people/me" options={DRAWER_ROUTE} />
+          <Stack.Screen name="people/[id]" options={DRAWER_ROUTE} />
+          <Stack.Screen name="chats" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/new" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/[id]/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/[id]/info" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="compare" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}

@@ -1,0 +1,40 @@
+/** Times and dates in chats: 12-hour clock, no Intl (Hermes ships without it on some phones). */
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+/** Rounded, so a day of 23 or 25 hours still counts as one. */
+const daysBetween = (from: Date, to: Date) => Math.round((midnight(to) - midnight(from)) / 86_400_000);
+
+/** "9:04 PM" */
+export function clockTime(value: string | number | Date): string {
+  const date = new Date(value);
+  const hours = date.getHours();
+  return `${hours % 12 || 12}:${String(date.getMinutes()).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+const calendarDate = (date: Date, now: Date) =>
+  `${MONTHS[date.getMonth()]} ${date.getDate()}${date.getFullYear() === now.getFullYear() ? '' : `, ${date.getFullYear()}`}`;
+
+/** The line between two days of a chat: "Today", "Yesterday", "Monday", "Dec 3". */
+export function dayLabel(value: string | number | Date, now: Date = new Date()): string {
+  const date = new Date(value);
+  const days = daysBetween(date, now);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return days < 7 ? WEEKDAYS[date.getDay()] : calendarDate(date, now);
+}
+
+/** The time in the list of chats: the clock today, then the day. */
+export function listTime(value: string, now: Date = new Date()): string {
+  const days = daysBetween(new Date(value), now);
+  if (days <= 0) return clockTime(value);
+  return days > 1 && days < 7 ? dayLabel(value, now).slice(0, 3) : dayLabel(value, now);
+}
+
+/** "0:07", "4:32" */
+export function duration(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}

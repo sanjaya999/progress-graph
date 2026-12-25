@@ -25,6 +25,7 @@ import { CollectionRow } from '../../src/features/collections/CollectionRow';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalChecklist } from '../../src/features/GoalChecklist';
 import { ProgressChart } from '../../src/features/ProgressChart';
+import { FacesRow } from '../../src/features/social/FacesRow';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { useStreak } from '../../src/features/useStreaks';
 import { api, errorMessage } from '../../src/lib/api';
@@ -171,6 +172,7 @@ export default function Overview() {
         onRefresh={refresh}
       >
         <UpdateStrip />
+        <FacesRow />
         <CollectionFilter
           collections={groups}
           value={selected}
