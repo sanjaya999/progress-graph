@@ -681,7 +681,9 @@ export function createEngine(deps: EngineDeps) {
     if (conversation.muted || conversation.unread === 0 || (foreground && activeChat === conversationId)) return;
     const seen = conversation.members.find((member) => member.person.id === userId)?.seenSeq ?? 0;
     const latest = await store.messages(conversationId, null, 10);
-    const fresh = noticeMessages(latest, Math.max(notifiedSeq, seen), userId);
+    // The new notification takes the old one's place, so it repeats what is still unread.
+    const fresh = noticeMessages(latest, seen, userId);
+    if (!fresh.some((message) => message.seq > notifiedSeq)) return;
     const messages: Array<{ senderName: string; body: MessageBody | null }> = [];
     for (const message of fresh) messages.push({ senderName: nameOf(message.senderId), body: (await read(message)).body });
     const title = chatTitle(conversation, conversation.kind === 'group' ? await keyring.title(conversation) : null, userId);
@@ -1004,6 +1006,12 @@ export function createEngine(deps: EngineDeps) {
     // Discarded while its files were uploading.
     if (!outbox.get(item.id)) return;
     const refs: MediaRef[] = body.media.map((entry) => ({ ...entry.prepared!.ref, id: entry.uploaded!.id }));
+    // Before sending: the socket may bring the message back sooner than the reply does.
+    for (const { prepared, uploaded } of body.media) {
+      if (localFiles.has(uploaded!.id)) continue;
+      const uri = await media.adopt(uploaded!.id, prepared!.plain, prepared!.ref.mime).catch(() => null);
+      if (uri) localFiles.set(uploaded!.id, uri);
+    }
     const content: MessageBody = {
       v: 1,
       text: body.text,
@@ -1024,12 +1032,6 @@ export function createEngine(deps: EngineDeps) {
       }
       throw error;
     });
-    for (const entry of body.media) {
-      // The picture on screen stays the same file, so it does not blink when the message is sent.
-      const { id } = entry.uploaded!;
-      const uri = await media.adopt(id, entry.prepared!.plain, entry.prepared!.ref.mime).catch(() => null);
-      if (uri) localFiles.set(id, uri);
-    }
     receiveMessage(message, message.rev);
   }
 
