@@ -21,6 +21,7 @@ export const random = (length: number): Uint8Array => Crypto.getRandomBytes(leng
 export const safeName = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_');
 
 const seedKey = (userId: string) => `pg.social.seed.${safeName(userId)}`;
+const codeKey = (userId: string) => `pg.social.code.${safeName(userId)}`;
 const storeKeyName = (userId: string) => `pg.social.store.${safeName(userId)}`;
 
 export async function readSeed(userId: string): Promise<Uint8Array | null> {
@@ -32,6 +33,11 @@ export const writeSeed = (userId: string, seed: Uint8Array) =>
   SecureStore.setItemAsync(seedKey(userId), toBase64(seed), OPTIONS);
 
 export const clearSeed = (userId: string) => SecureStore.deleteItemAsync(seedKey(userId), OPTIONS);
+
+/** A new recovery code, until the person has saved it. */
+export const readCode = (userId: string) => SecureStore.getItemAsync(codeKey(userId), OPTIONS);
+export const writeCode = (userId: string, code: string) => SecureStore.setItemAsync(codeKey(userId), code, OPTIONS);
+export const clearCode = (userId: string) => SecureStore.deleteItemAsync(codeKey(userId), OPTIONS);
 
 /** `isNew` when nothing sealed earlier can be opened, so what the phone holds has to go. */
 export async function openStoreKey(userId: string): Promise<{ key: Uint8Array; isNew: boolean }> {
@@ -61,5 +67,5 @@ export function deviceId(): Promise<string> {
 
 export async function clearSecrets(userId: string): Promise<void> {
   device = null;
-  await Promise.all([seedKey(userId), storeKeyName(userId), DEVICE_KEY].map((key) => SecureStore.deleteItemAsync(key, OPTIONS)));
+  await Promise.all([seedKey(userId), codeKey(userId), storeKeyName(userId), DEVICE_KEY].map((key) => SecureStore.deleteItemAsync(key, OPTIONS)));
 }

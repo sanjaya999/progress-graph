@@ -132,15 +132,19 @@ export interface SocialHooks {
   useMediaUri: (media: ChatMedia) => { uri: string | null; failed: boolean; retry: () => void };
   /** Devices asking for this account's key, kept fresh while mounted. */
   usePendingLinks: () => Array<{ id: string; checkCode: string; createdAt: string }>;
+  /** A recovery code the person has not said they saved; null when there is none. Show it until they do. */
+  useUnsavedCode: () => string | null;
 }
 
 export interface SocialActions {
-  // Setup. The recovery code is returned once and never stored in readable form.
+  // Setup. A new recovery code stays sealed on this phone until `confirmRecoveryCode`.
   createProfile: (input: { username: string; name: string; bio?: string; avatar?: Attachment }) => Promise<{ recoveryCode: string }>;
   updateProfile: (input: Partial<Pick<SocialProfile, 'username' | 'name' | 'bio' | 'readReceipts' | 'showOnline'>>) => Promise<void>;
   setAvatar: (picture: Attachment | null) => Promise<void>;
   recover: (code: string) => Promise<void>;
   newRecoveryCode: () => Promise<string>;
+  /** The person saved it: this phone forgets it. */
+  confirmRecoveryCode: () => Promise<void>;
   /** Shows `checkCode` until another device approves. Resolves once linked. */
   startLink: () => Promise<{ checkCode: string; done: Promise<void>; cancel: () => void }>;
   pendingLinks: () => Promise<Array<{ id: string; checkCode: string; createdAt: string }>>;

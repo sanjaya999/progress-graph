@@ -535,6 +535,7 @@ export interface Phone {
   fetched: string[];
   store: ReturnType<typeof createMemoryStore>;
   seed: { value: Uint8Array | null };
+  code: { value: string | null };
   /** The same phone after the app was closed and opened. */
   restart(): Promise<Phone>;
 }
@@ -542,9 +543,10 @@ export interface Phone {
 export async function createPhone(
   world: { server: Server; clock: Clock },
   userId: string,
-  kept: { store: ReturnType<typeof createMemoryStore>; seed: { value: Uint8Array | null }; storeKey: Uint8Array } = {
+  kept: { store: ReturnType<typeof createMemoryStore>; seed: { value: Uint8Array | null }; code: { value: string | null }; storeKey: Uint8Array } = {
     store: createMemoryStore(),
     seed: { value: null },
+    code: { value: null },
     storeKey: random(32),
   },
 ): Promise<Phone> {
@@ -567,6 +569,11 @@ export async function createPhone(
       read: async () => kept.seed.value,
       write: async (value) => void (kept.seed.value = value),
       clear: async () => void (kept.seed.value = null),
+    },
+    code: {
+      read: async () => kept.code.value,
+      write: async (value) => void (kept.code.value = value),
+      clear: async () => void (kept.code.value = null),
     },
     deviceId: async () => `device-${userId}`,
     media: {
@@ -603,6 +610,7 @@ export async function createPhone(
     fetched,
     store: kept.store,
     seed: kept.seed,
+    code: kept.code,
     restart() {
       engine.stop();
       return createPhone(world, userId, kept);

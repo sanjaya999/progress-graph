@@ -18,7 +18,7 @@ import type { Engine } from './engine';
 import { createMedia, deleteSocialFiles } from './media';
 import type { OpenMedia } from './media';
 import { noticeId } from './notice';
-import { clearSecrets, clearSeed, deviceId, openStoreKey, random, readSeed, writeSeed } from './secrets';
+import { clearCode, clearSecrets, clearSeed, deviceId, openStoreKey, random, readCode, readSeed, writeCode, writeSeed } from './secrets';
 import type { SocketLike } from './socket';
 import { deleteSocialDatabase, openSocialStore } from './sqliteStore';
 import type { OpenStore } from './sqliteStore';
@@ -94,6 +94,11 @@ async function open(userId: string): Promise<Session> {
       read: () => readSeed(userId),
       write: (seed) => (isOpen ? writeSeed(userId, seed) : Promise.reject(new Error('Signed out'))),
       clear: () => clearSeed(userId),
+    },
+    code: {
+      read: () => readCode(userId),
+      write: (code) => (isOpen ? writeCode(userId, code) : Promise.reject(new Error('Signed out'))),
+      clear: () => clearCode(userId),
     },
     deviceId,
     media,

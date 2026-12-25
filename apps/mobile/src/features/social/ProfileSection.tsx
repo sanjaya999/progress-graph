@@ -3,7 +3,7 @@ import type { SocialProfile } from '@progress-graph/core';
 import { router } from 'expo-router';
 
 import { Divider, ListRow, Section } from '../../components/ui';
-import { useSocialStatus } from '../../lib/social';
+import { useSocialStatus, useUnsavedCode } from '../../lib/social';
 import { GUTTER } from '../../lib/tokens';
 import { PersonRow } from './people/PersonRow';
 import { PrivacyRows } from './people/MyProfile';
@@ -30,9 +30,10 @@ export function SocialProfileSection() {
 }
 
 function Mine({ me }: { me: SocialProfile }) {
+  const isUnsaved = useUnsavedCode() !== null;
   return (
     <>
-      <PersonRow person={me} onPress={() => router.push('/people/me')} />
+      <PersonRow person={me} detail={isUnsaved ? 'Save your recovery code' : undefined} onPress={() => router.push('/people/me')} />
       <Divider inset={GUTTER} />
       <ListRow title="People" onPress={() => router.push('/people')} />
       <Divider inset={GUTTER} />

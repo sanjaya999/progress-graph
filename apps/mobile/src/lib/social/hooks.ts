@@ -161,6 +161,8 @@ export const usePendingLinks: SocialHooks['usePendingLinks'] = () => {
   return useEngineValue('links', (current) => current.links(), NO_LINKS);
 };
 
+export const useUnsavedCode: SocialHooks['useUnsavedCode'] = () => useEngineValue('code', (engine) => engine.unsavedCode(), null);
+
 /** Opens the signed-in account's messages and keeps them reachable in the background. Mounted once. */
 export function useSocialEngine(): void {
   const { status, account } = useAuth();

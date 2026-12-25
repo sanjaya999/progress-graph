@@ -29,6 +29,7 @@ import { ServerUrlForm } from '../src/features/ServerUrlForm';
 import { SocialProfileSection } from '../src/features/social/ProfileSection';
 import { api } from '../src/lib/api';
 import { inSession, useAuth } from '../src/lib/auth';
+import { useSocialStatus } from '../src/lib/social';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
@@ -41,6 +42,7 @@ const UNITS = [
 
 export default function Profile() {
   const auth = useAuth();
+  const hasMessages = useSocialStatus().state === 'ready';
   const { account, logout } = auth;
   const { colors, surfaces, mode, setMode, materialYou, setMaterialYou } = useTheme();
   const today = useToday();
@@ -300,10 +302,14 @@ export default function Profile() {
             icon={LogOut}
             title="Sign Out"
             onPress={() =>
-              Alert.alert('Sign out?', 'Reminders on this phone stop until you sign in again.', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
-              ])
+              Alert.alert(
+                'Sign out?',
+                hasMessages ? 'You need your recovery code to read old messages again. Reminders stop.' : 'Reminders on this phone stop until you sign in again.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
+                ],
+              )
             }
           />
         </>

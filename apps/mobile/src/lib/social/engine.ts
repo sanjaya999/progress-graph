@@ -108,6 +108,8 @@ export interface EngineDeps {
   storeKey: Uint8Array;
   /** The identity seed's home, outside the store. */
   seed: { read(): Promise<Uint8Array | null>; write(seed: Uint8Array): Promise<void>; clear(): Promise<void> };
+  /** A recovery code nobody has said they saved yet. As secret as the seed. */
+  code: { read(): Promise<string | null>; write(code: string): Promise<void>; clear(): Promise<void> };
   deviceId(): Promise<string>;
   media: MediaPort;
   random: RandomBytes;
@@ -1373,6 +1375,7 @@ export function createEngine(deps: EngineDeps) {
     }
     setStatus({ state: 'ready', me: profile });
     begin();
+    keep(checkCode());
   }
 
   let retryMe = 0;
@@ -1419,14 +1422,64 @@ export function createEngine(deps: EngineDeps) {
     identityChanges++;
   }
 
+  /** The code to show until the person says they saved it. */
+  let unsavedCode: string | null = null;
+  /** Whether the server is known to hold this account's seed under the stored code. */
+  let isCodeChecked = false;
+
+  function showCode(code: string | null) {
+    isCodeChecked = true;
+    if (code === unsavedCode) return;
+    unsavedCode = code;
+    emit('code');
+  }
+
+  /**
+   * A code whose request got no answer, or that another device has replaced since, may open
+   * nothing. So one left from before is tried against the server's copy before it is shown.
+   */
+  async function checkCode(): Promise<void> {
+    if (isCodeChecked || !isReady()) return;
+    const held = await deps.code.read();
+    if (!held) return showCode(null);
+    const { recovery } = await api.recovery();
+    if (isCodeChecked || !recovery) return;
+    const code = held.split('\n').find((candidate) => {
+      try {
+        openRecoverySeed(recovery, candidate, userId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    await (code ? deps.code.write(code) : deps.code.clear());
+    showCode(code ?? null);
+  }
+
   /** Stores a key on the server together with its seed sealed under a new recovery code. */
   async function publishIdentity(next: Identity, replacesVersion: number): Promise<{ recoveryCode: string }> {
     const recoveryCode = createRecoveryCode(random);
-    await api.saveKey({
-      publicKey: next.publicKey,
-      recovery: sealSeedForRecovery(next.seed, recoveryCode, userId, random),
-      replacesVersion,
-    });
+    const before = await deps.code.read();
+    // On the phone before the server has it: a lost answer, or a closed screen, must not lose the code.
+    // Beside the one before it, which still counts if this request never arrives.
+    await deps.code.write(before ? `${before}\n${recoveryCode}` : recoveryCode);
+    try {
+      await api.saveKey({
+        publicKey: next.publicKey,
+        recovery: sealSeedForRecovery(next.seed, recoveryCode, userId, random),
+        replacesVersion,
+      });
+    } catch (error) {
+      const status = statusOf(error);
+      if (status !== null && status >= 400 && status < 500) await (before ? deps.code.write(before) : deps.code.clear());
+      else {
+        showCode(null);
+        isCodeChecked = false;
+      }
+      throw error;
+    }
+    await deps.code.write(recoveryCode);
+    showCode(recoveryCode);
     return { recoveryCode };
   }
 
@@ -1451,7 +1504,6 @@ export function createEngine(deps: EngineDeps) {
       isPublishing = false;
       identityChanges++;
     }
-    // From here on the code must reach the screen: it cannot be shown again.
     await refreshMe().catch(async () => {
       if (!me?.profile) return;
       await applyMe({ ...me, hasRecovery: true, profile: { ...me.profile, publicKey: next.publicKey, keyVersion: version + 1 } });
@@ -1539,7 +1591,7 @@ export function createEngine(deps: EngineDeps) {
   const actions: SocialActions = {
     async createProfile({ username, name, bio, avatar }) {
       await api.saveMe({ username, name, ...(bio === undefined ? {} : { bio: bio || null }) });
-      // A failed picture must not cost the recovery code, which is shown only once.
+      // A failed picture must not stop the rest.
       if (avatar) await saveAvatar(avatar).catch(() => {});
       me = await api.me();
       return replaceIdentity();
@@ -1580,6 +1632,11 @@ export function createEngine(deps: EngineDeps) {
       const { recoveryCode } = await publishIdentity(current, me?.profile?.keyVersion ?? 0);
       await refreshMe().catch(() => {});
       return recoveryCode;
+    },
+
+    async confirmRecoveryCode() {
+      await deps.code.clear();
+      showCode(null);
     },
 
     async startLink() {
@@ -1939,6 +1996,7 @@ export function createEngine(deps: EngineDeps) {
     people: () => people,
     peopleLoading: () => peopleLoading,
     links: () => linkViews,
+    unsavedCode: () => unsavedCode,
     thread: (conversationId: string): ThreadState => threads.get(conversationId)?.state ?? EMPTY_THREAD,
     openThread,
 

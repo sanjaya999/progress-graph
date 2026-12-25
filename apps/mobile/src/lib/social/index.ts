@@ -18,12 +18,13 @@ import {
   useSocialBadge,
   useSocialStatus,
   useThread,
+  useUnsavedCode,
 } from './hooks';
 import { deviceId } from './secrets';
 import { currentEngine, followEngine, setActiveChat } from './session';
 
 export type * from './contract';
-export { useChat, useChats, useDuel, useMediaUri, usePendingLinks, usePeople, useSocialBadge, useSocialStatus, useThread };
+export { useChat, useChats, useDuel, useMediaUri, usePendingLinks, usePeople, useSocialBadge, useSocialStatus, useThread, useUnsavedCode };
 
 type Call = (...args: unknown[]) => unknown;
 
@@ -42,6 +43,7 @@ const actions: SocialActions = {
   setAvatar: action('setAvatar'),
   recover: action('recover'),
   newRecoveryCode: action('newRecoveryCode'),
+  confirmRecoveryCode: action('confirmRecoveryCode'),
   startLink: action('startLink'),
   pendingLinks: action('pendingLinks'),
   approveLink: action('approveLink'),
@@ -87,6 +89,7 @@ const hooks: SocialHooks = {
   useDuel,
   useMediaUri,
   usePendingLinks,
+  useUnsavedCode,
 };
 
 /** Actions, and the hooks again for callers that prefer one import. */

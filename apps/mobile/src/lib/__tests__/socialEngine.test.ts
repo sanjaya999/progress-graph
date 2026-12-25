@@ -227,6 +227,43 @@ describe('keys', () => {
     assert.deepEqual(fresh.notices, []);
   });
 
+  test('a new recovery code is kept and offered until it was saved', async () => {
+    const { asha, clock, server } = await pair();
+    // The one from setting up.
+    assert.equal(asha.engine.unsavedCode(), asha.code.value);
+    await asha.engine.actions.confirmRecoveryCode();
+    assert.equal(asha.engine.unsavedCode(), null);
+    assert.equal(asha.code.value, null);
+
+    const code = await asha.engine.actions.newRecoveryCode();
+    const again = await asha.restart();
+    assert.equal(again.engine.unsavedCode(), code);
+
+    // The server took this one, but its answer was lost.
+    server.afterEach((name) => {
+      if (name === 'saveKey') throw new Refusal(0);
+    });
+    await assert.rejects(again.engine.actions.newRecoveryCode());
+    server.online();
+    await again.engine.actions.updateProfile({});
+    await clock.pass(500);
+    const lost = again.engine.unsavedCode();
+    assert.ok(lost && lost !== code);
+    const fresh = await createPhone({ server, clock }, 'asha');
+    await fresh.engine.actions.recover(lost);
+    assert.equal(fresh.engine.status().state, 'ready');
+
+    // Never reached the server, so the one before it still counts.
+    server.beforeEach((name) => {
+      if (name === 'saveKey') throw new Refusal(0);
+    });
+    await assert.rejects(again.engine.actions.newRecoveryCode());
+    server.online();
+    const last = await again.restart();
+    await clock.pass(500);
+    assert.equal(last.engine.unsavedCode(), lost);
+  });
+
   test('someone removed from a group cannot read on, and someone added cannot read back', async () => {
     const { phones, clock, server } = await createWorld('asha', 'bo', 'cy');
     const { asha, bo, cy } = phones;

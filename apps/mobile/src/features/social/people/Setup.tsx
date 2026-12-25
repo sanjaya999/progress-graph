@@ -9,7 +9,7 @@ import { Button, EmptyState, Field, Loading, Row, T } from '../../../components/
 import { LoadingIndicator } from '../../../components/LoadingIndicator';
 import { errorMessage } from '../../../lib/api';
 import { haptics } from '../../../lib/haptics';
-import { social, useSocialStatus } from '../../../lib/social';
+import { social, useSocialStatus, useUnsavedCode } from '../../../lib/social';
 import type { Attachment, SocialStatus } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
@@ -21,8 +21,8 @@ import { canUse, useUsername } from './useUsername';
 
 export function Setup() {
   const status = useSocialStatus();
-  // Held here: the account turns ready while its code is still on screen.
-  const [code, setCode] = useState<string | null>(null);
+  // The account turns ready while its code is still on screen.
+  const code = useUnsavedCode();
   const [working, setWorking] = useState(false);
   const done = status.state === 'ready' && !code && !working;
   useEffect(() => {
@@ -32,11 +32,11 @@ export function Setup() {
   return (
     <View style={{ padding: GUTTER }}>
       {code ? (
-        <RecoveryCode code={code} onSaved={() => router.replace('/people')} />
+        <RecoveryCode code={code} />
       ) : status.state === 'setup' ? (
-        <NewProfile suggested={status.suggested} onCode={setCode} onWorking={setWorking} />
+        <NewProfile suggested={status.suggested} onWorking={setWorking} />
       ) : status.state === 'locked' ? (
-        <Unlock onCode={setCode} onWorking={setWorking} />
+        <Unlock onWorking={setWorking} />
       ) : status.state === 'off' ? (
         <EmptyState text="Sign in to add friends" action={<Button small variant="secondary" label="Back" onPress={closeModal} />} />
       ) : (
@@ -47,11 +47,10 @@ export function Setup() {
 }
 
 interface StepProps {
-  onCode: (code: string) => void;
   onWorking: (working: boolean) => void;
 }
 
-function NewProfile({ suggested, onCode, onWorking }: StepProps & { suggested: Extract<SocialStatus, { state: 'setup' }>['suggested'] }) {
+function NewProfile({ suggested, onWorking }: StepProps & { suggested: Extract<SocialStatus, { state: 'setup' }>['suggested'] }) {
   const [name, setName] = useState(suggested.name);
   const [username, setUsername] = useState(suggested.username);
   const [picture, setPicture] = useState<Attachment | null>(null);
@@ -61,9 +60,8 @@ function NewProfile({ suggested, onCode, onWorking }: StepProps & { suggested: E
     run('create', async () => {
       onWorking(true);
       try {
-        const { recoveryCode } = await social.createProfile({ username, name: name.trim(), ...(picture ? { avatar: picture } : {}) });
+        await social.createProfile({ username, name: name.trim(), ...(picture ? { avatar: picture } : {}) });
         haptics.success();
-        onCode(recoveryCode);
       } finally {
         onWorking(false);
       }
@@ -83,7 +81,7 @@ function NewProfile({ suggested, onCode, onWorking }: StepProps & { suggested: E
 
 type Way = 'choose' | 'device' | 'code';
 
-function Unlock({ onCode, onWorking }: StepProps) {
+function Unlock({ onWorking }: StepProps) {
   const [way, setWay] = useState<Way>('choose');
   const { busy, run } = useAction();
   const startOver = () =>
@@ -96,7 +94,7 @@ function Unlock({ onCode, onWorking }: StepProps) {
           void run('over', async () => {
             onWorking(true);
             try {
-              onCode((await social.startOver()).recoveryCode);
+              await social.startOver();
             } finally {
               onWorking(false);
             }

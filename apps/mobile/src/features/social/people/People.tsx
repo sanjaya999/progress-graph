@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, EmptyState, Field, IconButton, ListRow, Loading, Row, T } from '../../../components/ui';
 import { errorMessage } from '../../../lib/api';
 import { haptics } from '../../../lib/haptics';
-import { social, useChats, usePeople, usePendingLinks } from '../../../lib/social';
+import { social, useChats, usePeople, usePendingLinks, useUnsavedCode } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, SPACE } from '../../../lib/tokens';
 import { openChat, openPerson, Page, PageHeader, useAction } from '../kit';
@@ -92,14 +92,15 @@ export function People({ me, invited }: { me: SocialProfile; invited: string | n
 
 function MyRow({ me, waiting }: { me: SocialProfile; waiting: number }) {
   const { colors } = useTheme();
+  const isUnsaved = useUnsavedCode() !== null;
   return (
     <PersonRow
       person={me}
-      detail={waiting ? 'A new device is waiting' : `@${me.username} · You`}
+      detail={isUnsaved ? 'Save your recovery code' : waiting ? 'A new device is waiting' : `@${me.username} · You`}
       onPress={() => router.push('/people/me')}
       right={
-        <T variant="label" color={waiting ? colors.ink : undefined}>
-          {waiting ? 'Review' : 'Edit'}
+        <T variant="label" color={isUnsaved || waiting ? colors.ink : undefined}>
+          {isUnsaved ? 'Show' : waiting ? 'Review' : 'Edit'}
         </T>
       }
     />

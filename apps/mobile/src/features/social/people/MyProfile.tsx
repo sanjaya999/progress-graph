@@ -5,10 +5,10 @@ import { KeyRound, Share2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
-import { Button, Divider, Field, ListRow, Loading, Row, Section, Sheet, T, Toggle } from '../../../components/ui';
+import { Button, Divider, Field, ListRow, Loading, Row, Section, T, Toggle } from '../../../components/ui';
 import { errorMessage } from '../../../lib/api';
 import { haptics } from '../../../lib/haptics';
-import { social, usePendingLinks } from '../../../lib/social';
+import { social, usePendingLinks, useUnsavedCode } from '../../../lib/social';
 import type { Attachment } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, SPACE } from '../../../lib/tokens';
@@ -24,12 +24,19 @@ import { canUse, useUsername } from './useUsername';
 
 export function MyProfile({ me }: { me: SocialProfile }) {
   const { busy, run } = useAction();
-  const [code, setCode] = useState<string | null>(null);
+  const unsaved = useUnsavedCode();
   const newCode = () =>
     Alert.alert('New recovery code?', 'The old code stops working.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'New code', onPress: () => void run('code', async () => setCode(await social.newRecoveryCode())) },
+      { text: 'New code', onPress: () => void run('code', () => social.newRecoveryCode()) },
     ]);
+  if (unsaved) {
+    return (
+      <View style={{ padding: GUTTER }}>
+        <RecoveryCode code={unsaved} />
+      </View>
+    );
+  }
   return (
     <View>
       <Devices />
@@ -42,9 +49,6 @@ export function MyProfile({ me }: { me: SocialProfile }) {
       <ListRow icon={KeyRound} title="New recovery code" detail={busy === 'code' ? 'Making one' : undefined} onPress={newCode} />
       <Divider />
       <Blocked />
-      <Sheet visible={code !== null} title="New code" onClose={() => setCode(null)}>
-        {code ? <RecoveryCode code={code} onSaved={() => setCode(null)} /> : null}
-      </Sheet>
     </View>
   );
 }
