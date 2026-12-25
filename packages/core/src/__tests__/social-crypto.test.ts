@@ -71,8 +71,8 @@ describe('identity', () => {
     const code = social.linkCheckCode(link, account, 'u1');
     expect(code).toMatch(/^\d{5}( \d{5}){5}$/);
     expect(social.linkCheckCode(link, account, 'u1')).toBe(code);
-    for (const changed of [[other, account, 'u1'], [link, other, 'u1'], [link, account, 'u2'], [account, link, 'u1']] as const) {
-      expect(social.linkCheckCode(...changed)).not.toBe(code);
+    for (const [linkKey, accountKey, userId] of [[other, account, 'u1'], [link, other, 'u1'], [link, account, 'u2'], [account, link, 'u1']]) {
+      expect(social.linkCheckCode(linkKey, accountKey, userId)).not.toBe(code);
     }
   });
 
