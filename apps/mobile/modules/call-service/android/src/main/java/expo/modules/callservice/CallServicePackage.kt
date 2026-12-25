@@ -10,10 +10,13 @@ import expo.modules.core.interfaces.ReactActivityLifecycleListener
 /** Reads the notification's buttons as the app's screen opens, before JS runs. */
 class CallServicePackage : Package {
   override fun createReactActivityLifecycleListeners(activityContext: Context): List<ReactActivityLifecycleListener> =
-    listOf(CallActivityListener(activityContext.applicationContext))
+    listOf(CallActivityListener(activityContext))
 }
 
-private class CallActivityListener(private val context: Context) : ReactActivityLifecycleListener {
+private class CallActivityListener(activityContext: Context) : ReactActivityLifecycleListener {
+  // Expo makes this inside the activity's constructor, before Android gives it a context.
+  private val context by lazy { activityContext.applicationContext }
+
   override fun onCreate(activity: Activity, savedInstanceState: Bundle?) {
     LockScreen.attach(activity)
     LockScreen.allowNew(context, activity)
