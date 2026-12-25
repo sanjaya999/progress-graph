@@ -101,6 +101,7 @@ export function createServer(clock: Clock) {
   const requests: string[] = [];
   /** How many chats or keys one page holds. */
   let pageSize = Infinity;
+  let tickets = 0;
   /** Runs before each request; throws to refuse it. */
   let intercept: (name: string, userId: string) => void = () => {};
   /** Runs after each request; throws to lose the reply. */
@@ -349,7 +350,27 @@ export function createServer(clock: Clock) {
       },
       media: async (id) => ({ url: `https://files.test/${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
       pass: async (id) => ({ pass: `${userId}:${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
-      live: async () => ({ url: `wss://live.test/${userId}`, iceUrl: 'https://live.test/ice' }),
+      live: async () => ({ url: `wss://live.test/${userId}`, iceUrl: `https://live.test/ice/${++tickets}` }),
+      startCall: async ({ id, conversationId, deviceId, video }) => {
+        const room = roomFor(conversationId, userId);
+        room.call = { id, conversationId, startedBy: userId, video, status: 'ringing', startedAt: new Date(clock.now()).toISOString(), answeredAt: null, participants: [{ userId, deviceId }] };
+        emit(room.members.keys(), { t: 'call', call: copy(room.call) });
+        return copy(room.call);
+      },
+      callStep: async (id, step, deviceId) => {
+        const room = [...rooms.values()].find(({ call }) => call?.id === id);
+        if (!room?.call) throw new Refusal(404);
+        const others = room.call.participants.filter((person) => person.userId !== userId);
+        room.call.participants = step === 'join' ? [...others, { userId, deviceId }] : others;
+        if (step === 'join') room.call.status = 'active';
+        return copy(room.call);
+      },
+      callHere: async (id, deviceId) => {
+        const call = [...rooms.values()].find((room) => room.call?.id === id)?.call;
+        const place = call?.participants.find((person) => person.userId === userId);
+        if (!place) throw new Refusal(409, 'call_ended');
+        if (place.deviceId !== deviceId) throw new Refusal(409, 'call_moved');
+      },
       links: async () => [],
     };
   }
@@ -394,7 +415,7 @@ export function createServer(clock: Clock) {
     },
     /** A message nobody wrote. */
     forgeMessage(roomId: string, senderId: string, key: Uint8Array, epoch: number, text: string) {
-      const id = `forged-${requests.length}`;
+      const id = `forged-${rooms.get(roomId)!.messages.length}`;
       const place = { conversationId: roomId, epoch, senderId, messageId: id };
       write(rooms.get(roomId)!, { id, senderId, epoch, ciphertext: encryptMessage(key, { v: 1, text }, place, random), system: null });
     },
@@ -406,6 +427,7 @@ export function createServer(clock: Clock) {
     afterEach(check: typeof lose) {
       lose = check;
     },
+    isConnected: (userId: string) => (sockets.get(userId)?.size ?? 0) > 0,
     online() {
       intercept = () => {};
       lose = () => {};
@@ -509,6 +531,8 @@ export interface Phone {
   engine: Engine;
   notices: MessageNotice[];
   uploads: string[];
+  /** Addresses read outside the API. */
+  fetched: string[];
   store: ReturnType<typeof createMemoryStore>;
   seed: { value: Uint8Array | null };
   /** The same phone after the app was closed and opened. */
@@ -527,6 +551,7 @@ export async function createPhone(
   const { server, clock } = world;
   const notices: MessageNotice[] = [];
   const uploads: string[] = [];
+  const fetched: string[] = [];
   const prepared = (kind: PreparedMedia['ref']['kind'], name: string): PreparedMedia => ({
     file: `${name}.sealed`,
     sealedBytes: 1_000,
@@ -559,7 +584,10 @@ export async function createPhone(
     schedule: clock.schedule,
     yieldNow: async () => {},
     openSocket: server.openSocket,
-    getJson: async () => ({ iceServers: [] }),
+    getJson: async (url) => {
+      fetched.push(url);
+      return { iceServers: [{ urls: ['turn:relay.test'] }] };
+    },
     notify: async (notice) => void notices.push(notice),
     clearNotice: () => {},
     today: () => '2026-12-25',
@@ -572,6 +600,7 @@ export async function createPhone(
     engine,
     notices,
     uploads,
+    fetched,
     store: kept.store,
     seed: kept.seed,
     restart() {

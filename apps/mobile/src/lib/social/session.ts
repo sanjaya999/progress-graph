@@ -45,6 +45,9 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** A call goes on without relays rather than wait longer. */
+const GET_JSON_MS = 8_000;
+
 /** Timers of 0 ms are the only ones that also run while the app is in the background. */
 const yieldNow = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -100,9 +103,15 @@ async function open(userId: string): Promise<Session> {
     yieldNow,
     openSocket: (url) => new WebSocket(url) as unknown as SocketLike,
     async getJson(url) {
-      const response = await fetch(url, { credentials: 'omit' });
-      if (!response.ok) throw new Error('Can’t reach the call server.');
-      return response.json();
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), GET_JSON_MS);
+      try {
+        const response = await fetch(url, { credentials: 'omit', signal: abort.signal });
+        if (!response.ok) throw new Error('Can’t reach the call server.');
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
     },
     notify: postMessageNotice,
     clearNotice: (conversationId) => void dismissNotice(noticeId(conversationId)),

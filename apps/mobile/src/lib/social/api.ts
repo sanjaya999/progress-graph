@@ -139,6 +139,9 @@ export const socialApi = {
     (await call<{ call: CallSummary }>('/calls', { method: 'POST', body })).call,
   callStep: async (callId: string, step: 'join' | 'leave' | 'decline', deviceId: string) =>
     (await call<{ call: CallSummary }>(`/calls/${id(callId)}/${step}`, { method: 'POST', body: { deviceId } })).call,
+  /** Says this device is still in the call. Refused with `call_moved` or `call_ended` when it is not. */
+  callHere: (callId: string, deviceId: string) =>
+    call<unknown>(`/calls/${id(callId)}/here`, { method: 'POST', body: { deviceId } }),
 
   live: (deviceId: string) => call<LiveSession>('/live', { method: 'POST', body: { deviceId } }),
   savePush: (body: { token: string; platform: 'android' | 'ios'; deviceId: string }) =>

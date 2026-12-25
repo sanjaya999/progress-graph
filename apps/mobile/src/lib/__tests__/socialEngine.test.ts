@@ -490,6 +490,58 @@ describe('notifications', () => {
   });
 });
 
+describe('calls', () => {
+  test('the relays are asked for with a new address after joining, never an old one', async () => {
+    const { asha, id } = await pair();
+    await asha.engine.callBridge.startCall(id, false);
+    assert.deepEqual(await asha.engine.callBridge.iceServers(), [{ urls: ['turn:relay.test'] }]);
+    await asha.engine.callBridge.iceServers();
+    assert.equal(asha.fetched.length, 2);
+    assert.notEqual(asha.fetched[0], asha.fetched[1]);
+  });
+
+  test('a lost connection leaves this phone in its call; only a clear answer takes it out', async () => {
+    const { asha, id, clock, server } = await pair();
+    const bridge = asha.engine.callBridge;
+    const call = await bridge.startCall(id, false);
+    // In the background only the call keeps the socket open.
+    asha.engine.setForeground(false);
+    await clock.pass(500);
+    assert.equal(await bridge.stillHere(call.id), 'here');
+    for (const status of [0, 500, 429]) {
+      server.beforeEach((name) => {
+        if (name === 'callHere' || name === 'callStep') throw new Refusal(status);
+      });
+      await assert.rejects(bridge.stillHere(call.id));
+      await assert.rejects(bridge.joinCall(call.id));
+      assert.ok(server.isConnected('asha'));
+    }
+    server.online();
+    server.rooms.get(id)!.call!.participants = [{ userId: 'asha', deviceId: 'laptop' }];
+    assert.equal(await bridge.stillHere(call.id), 'moved');
+    assert.ok(!server.isConnected('asha'));
+
+    await bridge.joinCall(call.id);
+    await clock.pass(500);
+    server.rooms.get(id)!.call = null;
+    assert.equal(await bridge.stillHere(call.id), 'ended');
+    assert.ok(!server.isConnected('asha'));
+  });
+
+  test('a call that could not be joined does not keep the socket open', async () => {
+    const { asha, id, clock, server } = await pair();
+    const call = await asha.engine.callBridge.startCall(id, false);
+    await asha.engine.callBridge.leaveCall(call.id);
+    asha.engine.setForeground(false);
+    server.beforeEach((name) => {
+      if (name === 'callStep') throw new Refusal(0);
+    });
+    await assert.rejects(asha.engine.callBridge.joinCall(call.id));
+    await clock.pass(500);
+    assert.ok(!server.isConnected('asha'));
+  });
+});
+
 describe('status', () => {
   test('a server without these routes means off, without a socket', async () => {
     const world = await createWorld('asha');

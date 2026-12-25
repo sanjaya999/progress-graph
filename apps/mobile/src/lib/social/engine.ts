@@ -177,7 +177,6 @@ const REWATCH_MS = 50 * 60_000;
 const POLL_MS = 30_000;
 const LINK_POLL_MS = 3_000;
 const LINK_VALID_MS = 10 * 60_000;
-const ICE_VALID_MS = 50 * 60_000;
 const RECHECK_ME_MS = 10 * 60_000;
 /** How long a server lets a call ring. */
 const RING_MS = 60_000;
@@ -1160,7 +1159,6 @@ export function createEngine(deps: EngineDeps) {
   // -------------------------------------------------------------------------
 
   const passes = new Map<string, { pass: string; until: number }>();
-  let live: { iceUrl: string; at: number } | null = null;
   const callListeners = new Set<Parameters<SocialCallBridge['onEvent']>[0]>();
   const signalListeners = new Set<Parameters<SocialCallBridge['onSignal']>[0]>();
   const connectionListeners = new Set<Parameters<SocialCallBridge['onConnection']>[0]>();
@@ -1178,11 +1176,7 @@ export function createEngine(deps: EngineDeps) {
     return pass;
   }
 
-  async function openSession(): Promise<string> {
-    const session = await api.live(await deps.deviceId());
-    live = { iceUrl: session.iceUrl, at: now() };
-    return session.url;
-  }
+  const openSession = async (): Promise<string> => (await api.live(await deps.deviceId())).url;
 
   let cancelRewatch: (() => void) | null = null;
 
@@ -1885,15 +1879,31 @@ export function createEngine(deps: EngineDeps) {
       return call;
     },
     async joinCall(callId) {
+      const wasIn = activeCalls.has(callId);
       // The socket carries the call's signals, so it opens even in the background.
       activeCalls.add(callId);
       syncSocket();
       try {
         return await step(callId, 'join');
       } catch (error) {
-        activeCalls.delete(callId);
+        // Someone in the call who asks again stays in it, unless the server says it is over.
+        if (!wasIn || [403, 404, 409, 410].includes(statusOf(error) ?? 0)) activeCalls.delete(callId);
         syncSocket();
         throw error;
+      }
+    },
+    async stillHere(callId) {
+      try {
+        await api.callHere(callId, await deps.deviceId());
+        return 'here';
+      } catch (error) {
+        const { code } = error as { code?: unknown };
+        const place = statusOf(error) === 404 || code === 'call_ended' ? 'ended' : code === 'call_moved' ? 'moved' : null;
+        // Anything else says nothing about the call.
+        if (!place) throw error;
+        activeCalls.delete(callId);
+        syncSocket();
+        return place;
       }
     },
     async leaveCall(callId) {
@@ -1909,11 +1919,9 @@ export function createEngine(deps: EngineDeps) {
       await step(callId, 'decline');
     },
     async iceServers() {
-      if (!live || now() - live.at > ICE_VALID_MS) {
-        const session = await api.live(await deps.deviceId());
-        live = { iceUrl: session.iceUrl, at: now() };
-      }
-      const reply = (await deps.getJson(live.iceUrl)) as { iceServers?: Awaited<ReturnType<SocialCallBridge['iceServers']>> } | null;
+      // A new address each time: it is lent only to someone in a call, which an older one was not.
+      const { iceUrl } = await api.live(await deps.deviceId());
+      const reply = (await deps.getJson(iceUrl)) as { iceServers?: Awaited<ReturnType<SocialCallBridge['iceServers']>> } | null;
       return reply?.iceServers ?? [];
     },
   };
