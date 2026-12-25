@@ -114,6 +114,26 @@ describe('messages', () => {
     assert.deepEqual(texts(bo, id), ['c', 'b', 'a', 'hello there']);
   });
 
+  test('one that could not be stored is asked for again', async () => {
+    const { asha, bo, id, clock } = await pair();
+    const { store } = bo.store;
+    const { putMessages } = store;
+    let failures = 0;
+    store.putMessages = async (...args) => {
+      if (failures++ === 0) throw new Error('The phone is full');
+      return putMessages(...args);
+    };
+    await asha.engine.actions.send(id, { text: 'while full' });
+    await asha.engine.actions.send(id, { text: 'after' });
+    await clock.pass(3_000);
+    assert.ok(failures > 1);
+    // What the chat shows after it is opened again comes from the phone.
+    const again = await bo.restart();
+    again.engine.openThread(id);
+    await clock.pass(1_000);
+    assert.deepEqual(texts(again, id), ['after', 'while full', 'hello there']);
+  });
+
   test('change, disappear and get reactions on both sides', async () => {
     const { asha, bo, id, clock } = await pair();
     const [message] = asha.engine.thread(id).messages;

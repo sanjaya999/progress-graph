@@ -952,7 +952,14 @@ export function createEngine(deps: EngineDeps) {
     }
     const applied = applyLive(row.window, message, rev);
     if (applied.keep.length) {
-      keep(store.putMessages(message.conversationId, applied.keep));
+      const { syncedRev } = row.window;
+      store.putMessages(message.conversationId, applied.keep).catch(() => {
+        // The phone does not have it, so it is asked for again from where it did.
+        const current = rows.get(message.conversationId);
+        if (!alive || !current || syncedRev === null) return;
+        setRow({ ...current, window: { ...current.window, syncedRev: Math.min(syncedRev, current.window.syncedRev ?? syncedRev) } });
+        keep(pull(message.conversationId));
+      });
       patchThread(message.conversationId, applied.keep);
     }
     const next = { ...row, window: applied.window, conversation: withMessage(row.conversation, message, rev, userId) };

@@ -65,6 +65,7 @@ async function erase(userId: string): Promise<void> {
   await clearSecrets(userId);
   await deleteSocialDatabase(userId);
   await deleteSocialFiles(userId);
+  await clearSocialNotices().catch(() => {});
   await removeKeys(STORAGE_KEYS.socialOwner);
 }
 
@@ -152,15 +153,21 @@ export function attachSocial(userId: string): Promise<Session | null> {
   });
 }
 
-/** Closes the messages and leaves them sealed on the phone, for the same account to come back to. */
-export const detachSocial = () => enqueue(closeCurrent);
+/**
+ * Closes the messages and leaves them sealed on the phone, for the same account to come back to.
+ * Notifications go: they hold names and text.
+ */
+export const detachSocial = () =>
+  enqueue(async () => {
+    await closeCurrent();
+    await clearSocialNotices().catch(() => {});
+  });
 
 /** Closes the messages and deletes every trace of them: keys, database, files and notifications. */
 export const wipeSocial = () =>
   enqueue(async () => {
     const ids = new Set([session?.userId, await readJson<string>(STORAGE_KEYS.socialOwner)]);
     await closeCurrent();
-    await clearSocialNotices().catch(() => {});
     for (const id of ids) if (id) await erase(id);
   });
 
