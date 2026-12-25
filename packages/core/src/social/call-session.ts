@@ -223,6 +223,9 @@ const DISCONNECTED_MS = 3_000;
 const RESTART_MS = 8_000;
 const LOST_MS = 45_000;
 const REFRESH_GAP_MS = 5_000;
+/** The server drops a device it has not heard from for three minutes. */
+const HEARTBEAT_MS = 60_000;
+const HEARTBEAT_RETRY_MS = 15_000;
 /** The server's word that someone joined may arrive after their first signal. */
 const STRANGER_MS = 1_500;
 const STRANGER_KEEP_MS = 15_000;
@@ -240,7 +243,7 @@ export interface CallSessionDeps extends CallPlatform {
   camera: CallTrack | null;
   /** Rejects when it could not be sent. */
   send(to: CallParticipant, signal: CallSignal): Promise<void>;
-  /** Asks the server who is in the call. Rejects when it is over. */
+  /** Tells the server this device is still in the call and reads who else is. Rejects when it is over. */
   refresh(): Promise<CallSummary>;
   onChange(): void;
   /** Called once, after everything is closed. */
@@ -743,22 +746,34 @@ export function createCallSession(deps: CallSessionDeps) {
   let refreshedAt = -Infinity;
   let isRefreshing = false;
 
-  /** Reads the list of people again, at most every few seconds. */
-  function refresh() {
-    if (isOver || isRefreshing || !isOnline || deps.now() - refreshedAt < REFRESH_GAP_MS) return;
+  /** Answers whether the server was reached. */
+  async function ask(): Promise<boolean> {
+    if (isRefreshing) return true;
     isRefreshing = true;
     refreshedAt = deps.now();
-    deps
-      .refresh()
-      .then(update, (error: unknown) => {
-        // Refused, not unreachable: this call no longer exists.
-        const status = (error as { status?: unknown } | null)?.status;
-        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) end('ended');
-      })
-      .finally(() => {
-        isRefreshing = false;
-      });
+    try {
+      update(await deps.refresh());
+      return true;
+    } catch (error) {
+      // Refused, not unreachable: this call no longer exists.
+      const status = (error as { status?: unknown } | null)?.status;
+      if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) end('ended');
+      return false;
+    } finally {
+      isRefreshing = false;
+    }
   }
+
+  /** Reads the list of people again, at most every few seconds. */
+  function refresh() {
+    if (!isOver && isOnline && deps.now() - refreshedAt >= REFRESH_GAP_MS) void ask();
+  }
+
+  /** Runs without the live socket too: that one closes and returns during a long call. */
+  const beat = async () => {
+    const isHeard = await ask();
+    if (!isOver) after(isHeard ? HEARTBEAT_MS : HEARTBEAT_RETRY_MS, () => void beat());
+  };
 
   function receive(from: CallParticipant & { callId: string }, signal: CallSignal) {
     if (isOver || from.callId !== callId || from.userId === userId) return;
@@ -896,6 +911,7 @@ export function createCallSession(deps: CallSessionDeps) {
     after(STATS_MS, measureAll);
   };
   after(STATS_MS, measureAll);
+  after(HEARTBEAT_MS, () => void beat());
   update(deps.call);
 
   return {

@@ -199,6 +199,9 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
   const clock = createClock();
   const people = new Map<string, Person>();
   const posts: Post[] = [];
+  /** When each device told the server it is still there. */
+  const beats: Array<{ userId: string; at: number }> = [];
+  let refusal: unknown = null;
   /** What the network does with a signal: the delays of every copy that arrives. */
   let route: (post: Post) => number[] = () => [20];
   const call: CallSummary = {
@@ -258,7 +261,11 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
           });
         }
       },
-      refresh: async () => copy(),
+      refresh: async () => {
+        beats.push({ userId, at: clock.now() });
+        if (refusal) throw refusal;
+        return copy();
+      },
       onChange: () => {},
       onEnd: (reason) => void ends.push(reason),
     });
@@ -270,6 +277,10 @@ function createWorld(participants: string[], options: { isGroup?: boolean } = {}
   return {
     clock,
     posts,
+    beats,
+    refuse(error: unknown) {
+      refusal = error;
+    },
     call,
     enter,
     tell,
@@ -510,6 +521,40 @@ describe('people coming and going', () => {
     expect(ana.session.view().peers.map(({ deviceId }) => deviceId)).toEqual(['bo2']);
   });
 
+  it('tells the server every minute that it is still here, with or without the socket', async () => {
+    const { world, ana, bo } = await pair();
+    const beats = () => world.beats.filter(({ userId }) => userId === 'ana').length;
+    await world.clock.advance(60_000);
+    expect(beats()).toBe(1);
+    ana.session.setOnline(false);
+    await world.clock.advance(60_000);
+    expect(beats()).toBe(2);
+    // Out of reach: it asks sooner, well inside the three minutes the server waits.
+    world.refuse(new Error('offline'));
+    await world.clock.advance(60_000);
+    const failed = beats();
+    await world.clock.advance(30_000);
+    expect(beats()).toBe(failed + 2);
+    expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
+    world.refuse(Object.assign(new Error('over'), { status: 409 }));
+    await world.clock.advance(15_000);
+    expect(ana.ends).toEqual(['ended']);
+  });
+
+  it('talks on while the live socket closes and returns', async () => {
+    const { world, ana, bo } = await pair();
+    for (let round = 0; round < 3; round++) {
+      for (const person of [ana, bo]) person.session.setOnline(false);
+      await world.clock.advance(4_000);
+      expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
+      for (const person of [ana, bo]) person.session.setOnline(true);
+      await world.clock.advance(600_000);
+    }
+    expect([ana.ends, bo.ends]).toEqual([[], []]);
+    expect([ana.connections.length, bo.connections.length]).toEqual([1, 1]);
+    expect([links(ana), links(bo)]).toEqual([['connected'], ['connected']]);
+  });
+
   it('ignores an old event that says the call still rings', async () => {
     const { world, ana } = await pair();
     ana.session.update({ ...world.call, status: 'ringing', participants: [{ userId: 'ana', deviceId: 'ana1' }] });
@@ -627,6 +672,7 @@ function createPhone(clock: Clock = createClock()) {
     },
     declineCall: async () => void log.push('decline'),
     iceServers: async () => {
+      log.push('servers');
       throw new Error('offline');
     },
   };
@@ -662,7 +708,7 @@ describe('the call a device is in', () => {
     expect(phone.controller.view()).toMatchObject({ phase: 'ended', end: 'left' });
     await phone.clock.advance(3_000);
     expect(phone.controller.view()).toBeNull();
-    expect(phone.log).toEqual(['join', 'leave']);
+    expect(phone.log).toEqual(['join', 'servers', 'leave']);
     expect(phone.open.size).toBe(0);
   });
 
@@ -700,13 +746,13 @@ describe('the call a device is in', () => {
     await phone.controller.start('chat', false);
     await phone.clock.advance(45_000);
     expect(phone.controller.view()).toMatchObject({ phase: 'ended', end: 'unanswered' });
-    expect(phone.log).toEqual(['start', 'leave']);
+    expect(phone.log).toEqual(['start', 'servers', 'leave']);
 
     const other = createPhone();
     await other.controller.start('chat', false);
     other.emit(other.make({ status: 'ended', participants: [] }));
     expect(other.controller.view()).toMatchObject({ phase: 'ended', end: 'declined' });
-    expect(other.log).toEqual(['start']);
+    expect(other.log).toEqual(['start', 'servers']);
   });
 
   it('starts the timer when they answer', async () => {
@@ -725,7 +771,7 @@ describe('the call a device is in', () => {
     const phone = createPhone();
     phone.answers.start = async () => phone.make({ status: 'active' });
     await phone.controller.start('chat', false);
-    expect(phone.log).toEqual(['start', 'join']);
+    expect(phone.log).toEqual(['start', 'join', 'servers']);
     expect(phone.controller.view()?.phase).toBe('active');
   });
 
@@ -774,12 +820,12 @@ describe('the call a device is in', () => {
   it('tries to leave again when the network is down, and stops when refused', async () => {
     const phone = createPhone();
     phone.answers.leave = async () => {
-      throw phone.log.length < 4 ? new Error('offline') : Object.assign(new Error('over'), { status: 409 });
+      throw phone.log.length < 5 ? new Error('offline') : Object.assign(new Error('over'), { status: 409 });
     };
     await phone.controller.start('chat', false);
     phone.controller.hangUp();
     await phone.clock.advance(60_000);
-    expect(phone.log).toEqual(['start', 'leave', 'leave', 'leave']);
+    expect(phone.log).toEqual(['start', 'servers', 'leave', 'leave', 'leave']);
   });
 
   it('hangs up on signing out', async () => {
@@ -787,7 +833,7 @@ describe('the call a device is in', () => {
     await phone.controller.join(ringing);
     phone.controller.setUser(null);
     expect(phone.controller.view()).toBeNull();
-    expect(phone.log).toEqual(['join', 'leave']);
+    expect(phone.log).toEqual(['join', 'servers', 'leave']);
     expect(phone.open.size).toBe(0);
     await expect(phone.controller.start('chat', false)).rejects.toThrow();
   });

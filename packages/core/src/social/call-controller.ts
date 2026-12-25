@@ -230,10 +230,10 @@ export function createCallController(deps: CallControllerDeps) {
     let call: CallSummary | null = null;
     try {
       const deviceId = await bridge.deviceId();
-      const servers = bridge.iceServers().catch((): IceServer[] => []);
       call = await ask(devices);
       const opened = await devices;
-      const iceServers = await servers;
+      // The server only lends its relays to someone already in the call.
+      const iceServers = isLate() ? [] : await bridge.iceServers().catch((): IceServer[] => []);
       if (isLate() || !current || !userId) {
         discard(opened);
         leave(call.id);
