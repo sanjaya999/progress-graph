@@ -85,7 +85,6 @@ export function SelfPicture({ url, mirror, area }: { url: string; mirror: boolea
     if (!isPlaced.current) place.setValue(target());
     else Animated.spring(place, { ...SETTLE, toValue: target() }).start();
     isPlaced.current = true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `target` reads the area through a ref
   }, [area.width, area.height, area.top, area.bottom, place]);
 
   const pan = useRef(
