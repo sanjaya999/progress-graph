@@ -2,7 +2,7 @@
 import { addDays, DUEL_RANGES, duelDateKeys, rankDuel } from '@progress-graph/core';
 import type { Duel, DuelRange, SocialPerson, SocialProfile } from '@progress-graph/core';
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,6 +49,16 @@ export function Compare({ me, chatId }: { me: SocialProfile; chatId?: string }) 
     await refresh();
     setRefreshing(false);
   }, [refresh]);
+
+  // Someone turned it on or off here, me included: the lines on screen are out of date.
+  const switches = chat ? [chat.me, ...chat.others].map((member) => `${member.person.id}:${member.compare}`).join() : null;
+  const drawnFor = useRef(switches);
+  useEffect(() => {
+    if (switches === drawnFor.current) return;
+    const isFirst = drawnFor.current === null;
+    drawnFor.current = switches;
+    if (!isFirst) void refresh();
+  }, [switches, refresh]);
 
   const people = useMemo(() => {
     const known = new Map<string, SocialPerson>(friends.map((person) => [person.id, person]));

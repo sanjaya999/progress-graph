@@ -142,19 +142,27 @@ function Thread({ chat }: { chat: Chat }) {
     const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
     return () => clearTimeout(timer);
   }, [highlight]);
+  /** How many rows there were at the last request, to stop when one brings nothing, as without a connection. */
+  const asked = useRef(-1);
   // A quoted message may be further back than what is loaded.
   useEffect(() => {
-    if (!seeking) return;
+    if (!seeking) {
+      asked.current = -1;
+      return;
+    }
     const index = rows.findIndex((row) => row.key === seeking);
     if (index >= 0) {
       setSeeking(null);
       setHighlight(seeking);
       list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
-    } else if (hasMore) {
-      if (!loading) loadMore();
+    } else if (loading) {
+      return;
+    } else if (hasMore && rows.length !== asked.current) {
+      asked.current = rows.length;
+      loadMore();
     } else {
       setSeeking(null);
-      toast('That message is gone');
+      toast(hasMore ? 'Can’t load that message now' : 'That message is gone');
     }
   }, [seeking, rows, hasMore, loading, loadMore]);
   const onScrollFailed = useCallback(({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
