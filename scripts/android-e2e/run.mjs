@@ -148,7 +148,7 @@ try {
     await phone.tapAt(username.x, username.y);
     await shell('input keycombination 113 29');
     await phone.type(maya.username);
-    await find('Free');
+    await find('Available');
     await shot('people_setup_light');
     if (!(await has('Continue'))) await phone.back();
     await tap('Continue');
