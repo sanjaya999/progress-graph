@@ -67,6 +67,8 @@ class FakeConnection implements CallConnection {
   ontrack: CallConnection['ontrack'] = null;
   private isNeeded = false;
   private seen = new Set<string>();
+  /** Kinds in the other side's last offer. */
+  private offered = new Set<string>();
 
   constructor() {
     FakeConnection.all.push(this);
@@ -98,8 +100,12 @@ class FakeConnection implements CallConnection {
     this.need();
   }
 
+  private isCovered = (sent: CallTrack | null) => !sent || this.offered.has(sent.kind);
+
   private describe(type: string) {
-    const names = this.tracks.map((sent) => (sent ? `${sent.kind}:${sent.id}` : '')).join(',');
+    // An answer only speaks of what was offered.
+    const sending = type === 'offer' ? this.tracks : this.tracks.filter(this.isCovered);
+    const names = sending.map((sent) => (sent ? `${sent.kind}:${sent.id}` : '')).join(',');
     const sdp = `v=0\r\no=- ${this.origin} ${++this.version} IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=x-tracks:${names}\r\n`;
     this.localDescription = { type, sdp };
   }
@@ -115,15 +121,24 @@ class FakeConnection implements CallConnection {
     if (this.signalingState === 'have-remote-offer') {
       this.describe('answer');
       this.signalingState = 'stable';
+      this.isNeeded &&= !this.tracks.every(this.isCovered);
       if (this.isNeeded) this.need();
     } else {
       this.isNeeded = false;
       this.describe('offer');
       this.signalingState = 'have-local-offer';
     }
+    void this.gather();
+    this.link();
+  }
+
+  /** A little after the description, which holds the candidates from then on. */
+  private async gather() {
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    const { type, sdp } = this.localDescription!;
+    this.localDescription = { type, sdp: `${sdp}a=candidate:from ${this.origin}\r\n` };
     this.onicecandidate?.({ candidate: { candidate: `from ${this.origin}`, sdpMid: '0', sdpMLineIndex: 0 } });
     this.onicecandidate?.({ candidate: null });
-    this.link();
   }
 
   async setRemoteDescription({ type, sdp }: { type: 'offer' | 'answer'; sdp: string }) {
@@ -134,7 +149,10 @@ class FakeConnection implements CallConnection {
     if (this.remoteOrigin && this.remoteOrigin !== origin) throw new Error('another connection');
     this.remoteOrigin = origin;
     this.signalingState = type === 'offer' ? 'have-remote-offer' : 'stable';
+    if (sdp.includes(`a=candidate:from ${origin}`)) this.hasCandidate = true;
+    if (type === 'offer') this.offered = new Set();
     for (const name of /^a=x-tracks:(.*)$/m.exec(sdp)![1].trim().split(',')) {
+      if (type === 'offer') this.offered.add(name.split(':')[0]);
       if (!name || this.seen.has(name)) continue;
       this.seen.add(name);
       const [kind, id] = name.split(':');
@@ -563,7 +581,7 @@ describe('people coming and going', () => {
 });
 
 describe('hostile signals', () => {
-  const offer: CallSignal = { type: 'description', description: { type: 'offer', sdp: 'v=0\r\no=- 999 1 IN IP4 6.6.6.6\r\na=x-tracks:audio:evil\r\n' } };
+  const offer: CallSignal = { type: 'description', description: { type: 'offer', sdp: 'v=0\r\no=- 999 1 IN IP4 6.6.6.6\r\na=x-tracks:audio:evil\r\na=candidate:from 999\r\n' } };
 
   it('never opens a connection for someone who is not in the call', async () => {
     const { world, ana } = await pair();
