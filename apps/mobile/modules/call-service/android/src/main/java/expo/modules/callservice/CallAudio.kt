@@ -12,8 +12,16 @@ import android.os.Looper
 
 enum class Route(val key: String) { BLUETOOTH("bluetooth"), WIRED("wired"), EARPIECE("earpiece"), SPEAKER("speaker") }
 
+/** An ordinary phone call. Other apps learn of it only through this mode. */
+internal object PhoneCall {
+  fun isOn(audio: AudioManager) = audio.mode == AudioManager.MODE_IN_CALL
+
+  fun isOnOrRinging(context: Context) =
+    context.getSystemService(AudioManager::class.java).let { isOn(it) || it.mode == AudioManager.MODE_RINGTONE }
+}
+
 /** Where a call is heard: Bluetooth or a headset when there is one, else the speaker for video and the ear for voice. */
-class CallAudio(private val context: Context, private val onChange: () -> Unit) {
+class CallAudio(private val context: Context, private val onChange: () -> Unit, private val onPhoneCall: (Boolean) -> Unit) {
   private val audio = context.getSystemService(AudioManager::class.java)
   private val handler = Handler(Looper.getMainLooper())
   private var isOn = false
@@ -25,6 +33,20 @@ class CallAudio(private val context: Context, private val onChange: () -> Unit) 
   var current: Route = Route.EARPIECE
     private set
 
+  private var isPhoneCall = false
+  private val watch = object : Runnable {
+    override fun run() {
+      if (!isOn) return
+      val isNow = PhoneCall.isOn(audio)
+      if (isNow != isPhoneCall) {
+        isPhoneCall = isNow
+        onPhoneCall(isNow)
+        if (!isNow) begin()
+      }
+      handler.postDelayed(this, WATCH_MS)
+    }
+  }
+
   private val devices = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refresh()
     override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refresh()
@@ -35,23 +57,30 @@ class CallAudio(private val context: Context, private val onChange: () -> Unit) 
     isOn = true
     isVideo = video
     chosen = null
-    requestFocus()
+    // The phone call keeps the sound until it ends.
+    if (!PhoneCall.isOn(audio)) begin()
+    audio.registerAudioDeviceCallback(devices, handler)
+    handler.post(watch)
+  }
+
+  private fun begin() {
+    if (focus == null) requestFocus()
     audio.mode = AudioManager.MODE_IN_COMMUNICATION
     known = routes().keys
     apply()
-    audio.registerAudioDeviceCallback(devices, handler)
   }
 
   fun stop() {
     if (!isOn) return
     isOn = false
     audio.unregisterAudioDeviceCallback(devices)
+    handler.removeCallbacks(watch)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       audio.clearCommunicationDevice()
     } else {
       legacy(null)
     }
-    audio.mode = AudioManager.MODE_NORMAL
+    if (!PhoneCall.isOn(audio)) audio.mode = AudioManager.MODE_NORMAL
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focus?.let(audio::abandonAudioFocusRequest)
     focus = null
   }
@@ -93,7 +122,7 @@ class CallAudio(private val context: Context, private val onChange: () -> Unit) 
     if (isNew || chosen !in now) chosen = null
     if (now != known) {
       known = now
-      apply()
+      if (!isPhoneCall) apply()
     }
   }
 
@@ -147,5 +176,9 @@ class CallAudio(private val context: Context, private val onChange: () -> Unit) 
       @Suppress("DEPRECATION")
       audio.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
     }
+  }
+
+  private companion object {
+    const val WATCH_MS = 1_000L
   }
 }

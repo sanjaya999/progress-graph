@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -53,7 +55,9 @@ class OngoingCallService : HeadlessJsTaskService() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val call = latest
     if (intent?.action == ACTION_HANG_UP) {
-      if (!CallServiceModule.send("hangUp", null)) end()
+      // JS leaves the call and stops this service. If it no longer knows the call, the service still ends.
+      val isHeard = CallServiceModule.send("hangUp", null)
+      Handler(Looper.getMainLooper()).postDelayed(::end, if (isHeard) HANG_UP_MS else 0L)
       return START_NOT_STICKY
     }
     // Every start must reach the foreground, even one that is about to stop.
@@ -131,6 +135,7 @@ class OngoingCallService : HeadlessJsTaskService() {
     private const val ACTION_HANG_UP = "expo.modules.callservice.HANG_UP"
     private const val CHANNEL = "call-live"
     private const val NOTIFICATION_ID = 7402
+    private const val HANG_UP_MS = 3_000L
 
     private var running: OngoingCallService? = null
     private var latest: OngoingCall? = null

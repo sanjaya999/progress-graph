@@ -73,6 +73,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         CADisableMinimumFrameDurationOnPhone: true,
+        // A call goes on when the phone locks.
+        UIBackgroundModes: ['audio'],
       },
     },
     android: {

@@ -79,7 +79,6 @@ object IncomingCall {
       )
       enableVibration(true)
       vibrationPattern = Ringer.VIBRATION
-      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }
     context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
   }
@@ -97,7 +96,9 @@ object IncomingCall {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     createChannel(context)
-    LockScreen.allow(context)
+    // During a phone call it neither rings nor covers the screen.
+    val isQuiet = PhoneCall.isOnOrRinging(context)
+    if (!isQuiet) LockScreen.allow(context)
     val open = activity(context, ACTION_SHOW, ringing)
     val decline = PendingIntent.getService(
       context,
@@ -107,24 +108,36 @@ object IncomingCall {
         .putExtra(EXTRA_CONVERSATION, ringing.conversationId),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    val caller = Person.Builder().setName(ringing.title.ifBlank { "Call" }).setImportant(true).build()
+    val answer = activity(context, ACTION_ANSWER, ringing)
+    val name = ringing.title.ifBlank { "Call" }
+    // What the lock screen shows when the person hides sensitive content.
+    val hidden = CallNotification.builder(context, CHANNEL)
+      .setContentTitle("Incoming call")
+      .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setContentIntent(open)
+      .addAction(0, "Decline", decline)
+      .addAction(0, "Answer", answer)
+      .build()
     val left = (ringing.until - System.currentTimeMillis()).coerceAtLeast(1_000L)
     val notification = CallNotification.builder(context, CHANNEL)
-      .setStyle(
-        NotificationCompat.CallStyle
-          .forIncomingCall(caller, decline, activity(context, ACTION_ANSWER, ringing))
-          .setIsVideo(ringing.video),
-      )
       .setContentText(if (ringing.video) "Video call" else "Voice call")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(hidden)
       .setContentIntent(open)
-      .setFullScreenIntent(open, true)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setTimeoutAfter(left)
       .apply {
+        if (isQuiet) {
+          // Android only allows the call style together with a full-screen intent.
+          setContentTitle(name).addAction(0, "Decline", decline).addAction(0, "Answer", answer).setSilent(true)
+          return@apply
+        }
+        val caller = Person.Builder().setName(name).setImportant(true).build()
+        setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer).setIsVideo(ringing.video))
+        setFullScreenIntent(open, true)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
           setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), android.media.AudioManager.STREAM_RING)
           setVibrate(Ringer.VIBRATION)
@@ -132,7 +145,7 @@ object IncomingCall {
       }
       .build()
       // Rings until it is answered instead of once.
-      .apply { flags = flags or Notification.FLAG_INSISTENT }
+      .apply { if (!isQuiet) flags = flags or Notification.FLAG_INSISTENT }
     runCatching { manager.notify(NOTIFICATION_ID, notification) }
   }
 

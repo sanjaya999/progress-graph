@@ -38,6 +38,8 @@ export interface OngoingCall {
 declare class CallServiceNative extends NativeModule<{
   onAction: (action: CallAction) => void;
   onRoutes: (routes: AudioRoutes) => void;
+  /** An ordinary phone call began or ended during this call. */
+  onPhoneCall: (event: { on: boolean }) => void;
 }> {
   showIncoming(call: RingingCall & { until: number }): void;
   ringInApp(call: RingingCall & { until: number }): void;

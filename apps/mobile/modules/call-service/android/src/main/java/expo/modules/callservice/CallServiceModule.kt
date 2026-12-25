@@ -2,6 +2,8 @@ package expo.modules.callservice
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Queues
@@ -41,7 +43,7 @@ class CallServiceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CallService")
 
-    Events("onAction", "onRoutes")
+    Events("onAction", "onRoutes", "onPhoneCall")
 
     OnCreate {
       current = WeakReference(this@CallServiceModule)
@@ -57,6 +59,8 @@ class CallServiceModule : Module() {
       setProximity(false)
       Ringer.stop()
       Ringer.setRingback(false)
+      // JS starts over without the call, so nothing would stop its service and notification.
+      Handler(Looper.getMainLooper()).post { OngoingCallService.stop() }
     }
 
     // Ringing -----------------------------------------------------------------
@@ -94,7 +98,11 @@ class CallServiceModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     Function("startAudio") { video: Boolean ->
-      val routes = audio ?: CallAudio(context) { sendEvent("onRoutes", describeRoutes()) }.also { audio = it }
+      val routes = audio ?: CallAudio(
+        context,
+        onChange = { sendEvent("onRoutes", describeRoutes()) },
+        onPhoneCall = { on -> sendEvent("onPhoneCall", mapOf("on" to on)) },
+      ).also { audio = it }
       routes.start(video)
     }
 

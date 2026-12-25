@@ -21,7 +21,7 @@ object Ringer {
 
   @Synchronized
   fun start(context: Context) {
-    if (ringtone != null || vibrator != null) return
+    if (ringtone != null || vibrator != null || PhoneCall.isOnOrRinging(context)) return
     val audio = context.getSystemService(AudioManager::class.java)
     val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
     val isDisturbable = filter == NotificationManager.INTERRUPTION_FILTER_ALL || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN
