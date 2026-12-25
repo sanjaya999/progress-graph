@@ -10,6 +10,7 @@ on:
       - 'apps/mobile/app.config.ts'
       - 'apps/mobile/plugins/**'
       - 'apps/mobile/modules/**'
+      - 'apps/mobile/src/features/calls/**'
       - '.github/workflows/android-compile.yml'
 
 permissions:
