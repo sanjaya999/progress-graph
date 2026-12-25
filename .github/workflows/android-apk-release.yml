@@ -200,10 +200,14 @@ jobs:
         run: |
           chmod +x gradlew
           ARCHS="arm64-v8a,armeabi-v7a"
+          # The architecture flag only covers React Native. WebRTC and ML Kit bring theirs ready made.
+          UNUSED="lib/x86/**,lib/x86_64/**"
           if [[ "${APP_VARIANT}" == "staging" ]]; then
             ARCHS="arm64-v8a"
+            UNUSED="${UNUSED},lib/armeabi-v7a/**"
           fi
-          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures="${ARCHS}"
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures="${ARCHS}" \
+            "-Pandroid.packagingOptions.excludes=${UNUSED}"
 
       - name: Verify APK Signature & Locate Output
         id: apk
