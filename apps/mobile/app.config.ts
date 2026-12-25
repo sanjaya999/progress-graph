@@ -27,6 +27,8 @@ function prebuiltIosVersion(projectRoot: string): string | undefined {
   return /<key>CFBundleShortVersionString<\/key>\s*<string>(\d[^<]*)<\/string>/.exec(readFileSync(plist, 'utf8'))?.[1];
 }
 
+const MICROPHONE_USE = 'Progress Graph uses the microphone for calls and voice messages.';
+
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const isStaging =
     process.env.APP_VARIANT === 'staging' ||
@@ -138,8 +140,9 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
         {
           photosPermission: 'Progress Graph opens your photos when you attach one to an assistant message or a vault item.',
           cameraPermission: 'Progress Graph uses the camera when you photograph a meal or a nutrition label for the assistant, or a document for your vault.',
-          // Photos only: no video, so no microphone.
-          microphonePermission: false,
+          // The microphone text and permission come from the calls plugin below. `false` here would
+          // remove the permission from the whole Android app.
+          microphonePermission: MICROPHONE_USE,
         },
       ],
       ['react-native-android-widget', widgets],
@@ -149,6 +152,13 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
           cameraPermission: 'Progress Graph uses the camera when you photograph a document for your vault.',
           microphonePermission: false,
           recordAudioAndroid: false,
+        },
+      ],
+      [
+        '@config-plugins/react-native-webrtc',
+        {
+          cameraPermission: 'Progress Graph uses the camera for video calls, and to photograph meals and documents.',
+          microphonePermission: MICROPHONE_USE,
         },
       ],
       ['expo-local-authentication', { faceIDPermission: 'Progress Graph uses Face ID to unlock your vault.' }],

@@ -1,0 +1,136 @@
+name: Android Compile Check
+
+# Proves that native changes on a feature branch still build, and leaves an APK to try on a phone.
+# It only uploads a workflow artifact: no GitHub release, no OTA update.
+on:
+  push:
+    branches: ['feat/**']
+    paths:
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/app.config.ts'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/modules/**'
+      - '.github/workflows/android-compile.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_VARIANT: staging
+  APP_VERSION: 1.1.${{ github.run_number }}-feature
+  ANDROID_VERSION_CODE: ${{ github.run_number }}
+  EXPO_PUBLIC_API_URL: https://progress-graph-staging.vercel.app
+
+jobs:
+  compile:
+    name: Release APK, arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install hoisted workspace dependencies
+        run: |
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+
+      # app.config.ts adds Firebase only when GOOGLE_SERVICES_JSON names an existing file.
+      - name: Add the Firebase config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then echo "::warning::No Firebase config; push notifications are off in this build."; exit 0; fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$RUNNER_TEMP/google-services.json"
+          jq -e '.client | length > 0' "$RUNNER_TEMP/google-services.json" > /dev/null
+          echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
+      - name: Expo prebuild
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform android --clean
+
+      - name: Configure release signing
+        working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "::error::The signing secrets are missing."; exit 1; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.keystore
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = "app/build.gradle";
+          const source = fs.readFileSync(path, "utf8");
+          const configs = /^    signingConfigs \{$/gm;
+          const release = /^(        release \{\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*signingConfig[ \t]+)signingConfigs\.debug[ \t]*$/gm;
+
+          if ([...source.matchAll(configs)].length !== 1 ||
+              [...source.matchAll(release)].length !== 1) {
+            throw new Error("Unexpected Expo signing blocks in app/build.gradle");
+          }
+
+          const patched = source
+            .replace(release, "$1signingConfigs.release")
+            .replace(configs, `$&
+                  release {
+                      storeType "PKCS12"
+                      storeFile file(MYAPP_UPLOAD_STORE_FILE)
+                      storePassword MYAPP_UPLOAD_STORE_PASSWORD
+                      keyAlias MYAPP_UPLOAD_KEY_ALIAS
+                      keyPassword MYAPP_UPLOAD_KEY_PASSWORD
+                  }`);
+          fs.writeFileSync(path, patched);
+          NODE
+          echo "Patched app/build.gradle for release PKCS12 signing."
+
+      - name: Build
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE: release.keystore
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a
+
+      - name: Check the APK
+        run: |
+          set -euo pipefail
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          "$TOOLS/apksigner" verify --print-certs --min-sdk-version 24 "$APK" > certs.txt
+          if grep -q "CN=Android Debug" certs.txt; then echo "::error::Signed with the debug key."; exit 1; fi
+          "$TOOLS/aapt2" dump permissions "$APK" | tee permissions.txt
+          for permission in RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS; do
+            grep -q "android.permission.$permission" permissions.txt || { echo "::error::$permission is missing."; exit 1; }
+          done
+          mv "$APK" progress-graph-feature.apk
+          echo "APK: $(stat -c %s progress-graph-feature.apk) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -lv progress-graph-feature.apk | sort -k3 -n -r | head -n 25
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: progress-graph-feature-apk
+          path: progress-graph-feature.apk
+          retention-days: 7
