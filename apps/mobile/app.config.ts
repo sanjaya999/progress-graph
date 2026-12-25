@@ -31,6 +31,9 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const isStaging =
     process.env.APP_VARIANT === 'staging' ||
     prebuilt(projectRoot, /applicationId "([^"]+)"/)?.endsWith('.staging') === true;
+  // Written by CI from a secret. Without it the app is built without Firebase and checks for messages itself.
+  const googleServices = process.env.GOOGLE_SERVICES_JSON;
+  const googleServicesFile = googleServices && existsSync(googleServices) ? googleServices : undefined;
   const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app').replace(/\/+$/, '');
 
   return {
@@ -77,6 +80,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       ),
       // Lets the in-app updater hand a downloaded APK to Android's installer.
       permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      ...(googleServicesFile ? { googleServicesFile } : {}),
       // "Open in app" in reminder emails links to the site's /open, which Android
       // hands to this app once it checks the site's assetlinks.json. Only /open:
       // every other page of the site still opens in the browser.
@@ -148,6 +152,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
         },
       ],
       ['expo-local-authentication', { faceIDPermission: 'Progress Graph uses Face ID to unlock your vault.' }],
+      // Checks for messages while the app is closed.
+      'expo-background-fetch',
       './plugins/withHighRefreshRate',
     ],
   };

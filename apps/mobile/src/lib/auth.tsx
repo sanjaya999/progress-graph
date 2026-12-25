@@ -22,6 +22,7 @@ import { clearOfflineProfile, readOfflineProfile, writeOfflineProfile } from './
 import { cancelAllReminders, syncReminders } from './notifications';
 import { loadAppMode, setAppMode } from './offline';
 import { APP_SCHEME } from './scheme';
+import { endSocial, releasePush } from './social/background';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from './storage';
 import { attachSession, detachSession, outbox } from './sync';
 import { generateUuid } from './uuid';
@@ -93,9 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const exchange = useRef<{ token: string; result: Promise<boolean> } | null>(null);
 
-  const signOutLocally = useCallback(async () => {
+  /**
+   * `wipeSocial` deletes this phone's messages and their key. A session that only ran out keeps
+   * them sealed, so the same account signs back in without its recovery code; another account's
+   * sign-in deletes them.
+   */
+  const signOutLocally = useCallback(async ({ wipeSocial }: { wipeSocial: boolean }) => {
     await clearToken();
     await detachSession();
+    await endSocial({ wipe: wipeSocial }).catch(() => {});
     await removeKeys(
       STORAGE_KEYS.user,
       STORAGE_KEYS.widgetCache,
@@ -162,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     onUnauthorized(() => {
-      signOutLocally();
+      signOutLocally({ wipeSocial: false });
     });
     return () => onUnauthorized(null);
   }, [signOutLocally]);
@@ -251,8 +258,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [completeGoogle]);
 
   const logout = useCallback(async () => {
+    await releasePush().catch(() => {});
     await api.auth.logout().catch(() => {});
-    await signOutLocally();
+    await signOutLocally({ wipeSocial: true });
   }, [signOutLocally]);
 
   const changeServer = useCallback(
@@ -260,7 +268,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next = normalizeApiUrl(input);
       if (next !== (await getApiUrl())) {
         const hadSession = Boolean(await getToken());
-        if (hadSession) await signOutLocally();
+        if (hadSession) {
+          await releasePush().catch(() => {});
+          await signOutLocally({ wipeSocial: true });
+        } else {
+          // Left by a session on the old server that ran out.
+          await endSocial({ wipe: true }).catch(() => {});
+        }
         await setApiUrl(next);
         await removeKeys(STORAGE_KEYS.widgetCache);
         await refreshWidgets();
@@ -297,7 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await clearOfflineProfile();
       }
       await setAppMode('online');
-      await signOutLocally();
+      await signOutLocally({ wipeSocial: false });
     },
     [signOutLocally],
   );

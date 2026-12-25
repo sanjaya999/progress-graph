@@ -5,39 +5,77 @@
  *   const { chats } = useChats();
  *   await social.send(chatId, { text });
  */
+import { setPushHandler } from './background';
 import type { SocialActions, SocialCallBridge, SocialHooks } from './contract';
+import type { EngineCallBridge } from './engine';
+import {
+  useChat,
+  useChats,
+  useDuel,
+  useMediaUri,
+  usePendingLinks,
+  usePeople,
+  useSocialBadge,
+  useSocialStatus,
+  useThread,
+} from './hooks';
+import { deviceId } from './secrets';
+import { currentEngine, followEngine, setActiveChat } from './session';
 
 export type * from './contract';
+export { useChat, useChats, useDuel, useMediaUri, usePendingLinks, usePeople, useSocialBadge, useSocialStatus, useThread };
 
-const later = (): never => {
-  throw new Error('The social engine is not ready yet');
+type Call = (...args: unknown[]) => unknown;
+
+/** Runs on the open account. Rejects when there is none, so a button can say why nothing happened. */
+const forward = (find: (engine: NonNullable<ReturnType<typeof currentEngine>>) => unknown) =>
+  (...args: unknown[]) => {
+    const engine = currentEngine();
+    return engine ? (find(engine) as Call)(...args) : Promise.reject(new Error('Messages aren’t ready yet. Try again in a moment.'));
+  };
+const action = <K extends keyof SocialActions>(name: K) => forward((engine) => engine.actions[name]) as unknown as SocialActions[K];
+const bridge = <K extends keyof EngineCallBridge>(name: K) => forward((engine) => engine.callBridge[name]) as unknown as EngineCallBridge[K];
+
+const actions: SocialActions = {
+  createProfile: action('createProfile'),
+  updateProfile: action('updateProfile'),
+  setAvatar: action('setAvatar'),
+  recover: action('recover'),
+  newRecoveryCode: action('newRecoveryCode'),
+  startLink: action('startLink'),
+  pendingLinks: action('pendingLinks'),
+  approveLink: action('approveLink'),
+  refuseLink: action('refuseLink'),
+  startOver: action('startOver'),
+  findPerson: action('findPerson'),
+  requestFriend: action('requestFriend'),
+  acceptFriend: action('acceptFriend'),
+  removeFriend: action('removeFriend'),
+  block: action('block'),
+  unblock: action('unblock'),
+  blocked: action('blocked'),
+  report: action('report'),
+  safetyCode: action('safetyCode'),
+  trustKey: action('trustKey'),
+  openDirect: action('openDirect'),
+  createGroup: action('createGroup'),
+  renameGroup: action('renameGroup'),
+  addMembers: action('addMembers'),
+  removeMember: action('removeMember'),
+  setRole: action('setRole'),
+  leave: action('leave'),
+  setMuted: action('setMuted'),
+  setCompare: action('setCompare'),
+  send: action('send'),
+  retry: (messageId) => currentEngine()?.actions.retry(messageId),
+  discard: (messageId) => currentEngine()?.actions.discard(messageId),
+  edit: action('edit'),
+  remove: action('remove'),
+  toggleReaction: action('toggleReaction'),
+  setActiveChat,
+  typing: (conversationId, on) => currentEngine()?.actions.typing(conversationId, on),
+  searchGifs: action('searchGifs'),
 };
-const nothing = async () => {};
-const unsubscribe = () => () => {};
-
-export const useSocialStatus: SocialHooks['useSocialStatus'] = () => ({ state: 'off' });
-export const useChats: SocialHooks['useChats'] = () => ({ chats: [], loading: false, error: null, refresh: nothing });
-export const useChat: SocialHooks['useChat'] = () => null;
-export const useThread: SocialHooks['useThread'] = () => ({
-  messages: [],
-  loading: false,
-  hasMore: false,
-  loadMore: () => {},
-});
-export const usePeople: SocialHooks['usePeople'] = () => ({
-  friends: [],
-  incoming: [],
-  outgoing: [],
-  loading: false,
-  refresh: nothing,
-});
-export const useSocialBadge: SocialHooks['useSocialBadge'] = () => 0;
-export const useDuel: SocialHooks['useDuel'] = () => ({ duel: null, loading: false, refresh: nothing });
-export const useMediaUri: SocialHooks['useMediaUri'] = (media) => ({
-  uri: media.localUri ?? null,
-  failed: false,
-  retry: () => {},
-});
 
 const hooks: SocialHooks = {
   useSocialStatus,
@@ -48,62 +86,23 @@ const hooks: SocialHooks = {
   useSocialBadge,
   useDuel,
   useMediaUri,
-};
-
-const actions: SocialActions = {
-  createProfile: later,
-  updateProfile: later,
-  setAvatar: later,
-  recover: later,
-  newRecoveryCode: later,
-  startLink: later,
-  pendingLinks: later,
-  approveLink: later,
-  refuseLink: later,
-  startOver: later,
-  findPerson: later,
-  requestFriend: later,
-  acceptFriend: later,
-  removeFriend: later,
-  block: later,
-  unblock: later,
-  blocked: later,
-  report: later,
-  safetyCode: later,
-  trustKey: later,
-  openDirect: later,
-  createGroup: later,
-  renameGroup: later,
-  addMembers: later,
-  removeMember: later,
-  setRole: later,
-  leave: later,
-  setMuted: later,
-  setCompare: later,
-  send: later,
-  retry: () => {},
-  discard: () => {},
-  edit: later,
-  remove: later,
-  toggleReaction: later,
-  setActiveChat: () => {},
-  typing: () => {},
-  searchGifs: later,
+  usePendingLinks,
 };
 
 /** Actions, and the hooks again for callers that prefer one import. */
 export const social: SocialActions & SocialHooks = { ...actions, ...hooks };
 
-/** Only `features/calls` uses this. */
+/** Only `features/calls` uses this. Listeners may be added before an account is open and outlive it. */
 export const callBridge: SocialCallBridge = {
-  deviceId: later,
-  onEvent: unsubscribe,
-  onSignal: unsubscribe,
-  sendSignal: later,
-  startCall: later,
-  joinCall: later,
-  leaveCall: later,
-  declineCall: later,
-  iceServers: later,
-  onConnection: unsubscribe,
+  deviceId,
+  onEvent: (listener) => followEngine((engine) => engine.callBridge.onEvent(listener)),
+  onSignal: (listener) => followEngine((engine) => engine.callBridge.onSignal(listener)),
+  onConnection: (listener) => followEngine((engine) => engine.callBridge.onConnection(listener)),
+  sendSignal: bridge('sendSignal'),
+  startCall: bridge('startCall'),
+  joinCall: bridge('joinCall'),
+  leaveCall: bridge('leaveCall'),
+  declineCall: bridge('declineCall'),
+  iceServers: bridge('iceServers'),
+  setPushHandler,
 };

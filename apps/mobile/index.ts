@@ -2,6 +2,9 @@ import 'expo-router/entry';
 
 import { Platform } from 'react-native';
 
+// Defines the tasks that fetch messages while the app is closed. Android runs them without a screen.
+import './src/lib/social/tasks';
+
 // Registers the headless JS task Android runs to draw the home screen widgets,
 // including while the app itself is closed. Required here so iOS never loads it.
 if (Platform.OS === 'android') {

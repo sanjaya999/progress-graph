@@ -36,6 +36,8 @@ export const STORAGE_KEYS = {
   screenTimeGoal: 'pg.screenTimeGoal',
   /** Modules switched on for this phone only: Screen time, the Vault and the assistant. See DeviceModules. */
   deviceModules: 'pg.deviceModules',
+  /** The account whose messages this phone holds, so another account's sign-in can delete them. */
+  socialOwner: 'pg.socialOwner',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

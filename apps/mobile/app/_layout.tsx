@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
+import type { Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { AppState, View } from 'react-native';
@@ -15,6 +16,8 @@ import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox, subscribeInvalidation } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
+import { useSocialEngine } from '../src/lib/social/hooks';
+import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
@@ -27,7 +30,7 @@ const DRAWER_ROUTE = {
   contentStyle: { backgroundColor: 'transparent' },
 } as const;
 
-/** Opens the screen a tapped reminder refers to, including from a cold start. */
+/** Opens the screen a tapped reminder or message refers to, including from a cold start. */
 function useReminderLinks(ready: boolean) {
   const response = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
@@ -37,7 +40,9 @@ function useReminderLinks(ready: boolean) {
     const url = response.notification.request.content.data?.url;
     if (handled.current === key) return;
     handled.current = key;
-    if (url === '/' || url === '/nutrition') router.navigate(url);
+    const chat = chatLink(url);
+    if (chat) router.navigate(chat as Href);
+    else if (url === '/' || url === '/nutrition') router.navigate(url);
   }, [ready, response]);
 }
 
@@ -74,6 +79,7 @@ function Navigator() {
   useDocumentShare();
   useReminderLinks(signedIn);
   useForegroundSync(account?.id);
+  useSocialEngine();
 
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>

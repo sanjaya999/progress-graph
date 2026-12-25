@@ -84,7 +84,10 @@ export interface ChatMessage {
   state: SendState | null;
   /** In a group, who has read exactly up to here. Draw their small faces under the message. */
   seenBy: SocialPerson[];
+  /** For a system event, `text` is a ready sentence such as "Asha left". */
   system: SystemEvent | null;
+  /** Why sending failed, when `state` is `failed`. */
+  error?: string;
 }
 
 export interface ChatMedia extends MediaRef {
@@ -118,11 +121,13 @@ export interface SocialHooks {
   useChat: (conversationId: string) => Chat | null;
   useThread: (conversationId: string) => ThreadState;
   usePeople: () => FriendsList & { loading: boolean; refresh: () => Promise<void> };
-  /** Unread chats plus friend requests, for the badge on the faces. */
+  /** Unread chats that are not muted plus friend requests, for the badge on the faces. */
   useSocialBadge: () => number;
   useDuel: (range: DuelRange, conversationId?: string) => { duel: Duel | null; loading: boolean; refresh: () => Promise<void> };
   /** A decrypted file's local URI; null while it loads. */
   useMediaUri: (media: ChatMedia) => { uri: string | null; failed: boolean; retry: () => void };
+  /** Devices asking for this account's key, kept fresh while mounted. */
+  usePendingLinks: () => Array<{ id: string; checkCode: string; createdAt: string }>;
 }
 
 export interface SocialActions {
@@ -190,4 +195,21 @@ export interface SocialCallBridge {
   iceServers: () => Promise<Array<{ urls: string[]; username?: string; credential?: string }>>;
   /** True while the socket is up. Restart ICE after it returns. */
   onConnection: (listener: (connected: boolean) => void) => () => void;
+  /**
+   * Rings, or stops ringing, for a push that arrived while the app was in the background or closed.
+   * Register it at module scope: no screen is mounted then. Return true once handled; without a
+   * handler the engine posts "Incoming call" on the `calls` channel, which opens the chat. Timers
+   * longer than 0 ms do not run there.
+   */
+  setPushHandler: (handler: ((call: IncomingCallPush) => Promise<boolean>) | null) => void;
+}
+
+export interface IncomingCallPush {
+  conversationId: string;
+  callId: string;
+  /** The person's or group's name, already decrypted. */
+  title: string;
+  video: boolean;
+  /** False once it was answered elsewhere, declined or ended: stop ringing. */
+  ringing: boolean;
 }
