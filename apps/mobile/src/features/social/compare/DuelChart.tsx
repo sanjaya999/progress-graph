@@ -2,6 +2,7 @@
  * One line per person from a shared start, each ending in its owner's face. Mine is solid and
  * strongest; the others differ by dash as well as by face, so no one needs color to tell them apart.
  */
+import { DUEL_BASELINE } from '@progress-graph/core';
 import type { SocialPerson } from '@progress-graph/core';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -51,7 +52,7 @@ export function DuelChart({
 }) {
   const { colors, surfaces } = useTheme();
   const slots = labels.length;
-  const plot = useMemo(() => plotLines(players, slots, { width, height: HEIGHT, inset: INSET }, FACE + 2), [players, slots, width]);
+  const plot = useMemo(() => plotLines(players, DUEL_BASELINE, slots, { width, height: HEIGHT, inset: INSET }, FACE + 2), [players, slots, width]);
   const [day, setDay] = useState<number | null>(null);
   const counted = Math.max(0, ...players.map((player) => player.points.length));
 

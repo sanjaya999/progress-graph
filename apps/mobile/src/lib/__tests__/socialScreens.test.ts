@@ -215,7 +215,7 @@ describe('who leads', () => {
 
 describe('the lines of Compare', () => {
   const box = { width: 300, height: 200, inset: { top: 20, bottom: 20, left: 10, right: 30 } };
-  const plot = (a: number[], b: number[], slots = 7) => plotLines([{ userId: 'a', points: a }, { userId: 'b', points: b }], slots, box, 30);
+  const plot = (a: number[], b: number[], slots = 7) => plotLines([{ userId: 'a', points: a }, { userId: 'b', points: b }], 100, slots, box, 30);
 
   test('everyone starts from the same point and a better day is higher', () => {
     const { lines, baseline } = plot([110, 120], [90, 80]);

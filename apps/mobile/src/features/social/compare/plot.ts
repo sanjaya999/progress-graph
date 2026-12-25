@@ -1,6 +1,4 @@
 /** Where Compare's lines run. Pure. Everyone starts from one point and fans out from it. */
-import { DUEL_BASELINE } from '@progress-graph/core';
-
 import { smoothPath, spread } from '../geometry.ts';
 import type { Point } from '../geometry.ts';
 
@@ -29,9 +27,16 @@ export interface Plot {
 /** Room above and below, so two level lines still sit in the middle. */
 const LEAST_SPAN = 20;
 
-export function plotLines(players: ReadonlyArray<{ userId: string; points: readonly number[] }>, slots: number, box: PlotBox, faceGap: number): Plot {
+export function plotLines(
+  players: ReadonlyArray<{ userId: string; points: readonly number[] }>,
+  /** The value everyone starts from. */
+  start: number,
+  slots: number,
+  box: PlotBox,
+  faceGap: number,
+): Plot {
   const { width, height, inset } = box;
-  const values = [DUEL_BASELINE, ...players.flatMap((player) => player.points)];
+  const values = [start, ...players.flatMap((player) => player.points)];
   const middle = (Math.max(...values) + Math.min(...values)) / 2;
   const span = Math.max(LEAST_SPAN, Math.max(...values) - Math.min(...values));
   const top = inset.top;
@@ -41,13 +46,13 @@ export function plotLines(players: ReadonlyArray<{ userId: string; points: reado
 
   const traced = players.map((player) => ({
     userId: player.userId,
-    points: [{ x: inset.left, y: y(DUEL_BASELINE) }, ...player.points.map((value, index) => ({ x: x(index), y: y(value) }))],
+    points: [{ x: inset.left, y: y(start) }, ...player.points.map((value, index) => ({ x: x(index), y: y(value) }))],
   }));
   const ends = traced.map((line) => line.points[line.points.length - 1]);
   const ys = spread(ends.map((end) => end.y), faceGap, top, bottom);
   return {
     lines: traced.map((line, index) => ({ ...line, path: smoothPath(line.points), face: { x: ends[index].x, y: ys[index] } })),
-    baseline: y(DUEL_BASELINE),
+    baseline: y(start),
     days: Array.from({ length: slots }, (_, index) => x(index)),
   };
 }
