@@ -75,6 +75,11 @@ export const conversationPatchSchema = z.strictObject({
   title: z.strictObject({ epoch: epochSchema, ciphertext: titleCiphertextSchema.nullable() }).optional(),
 });
 
+/** `before` is the `next` of an earlier page. */
+export const conversationsQuerySchema = z.strictObject({ before: z.string().regex(/^\d{1,18}_[A-Za-z0-9_-]{1,128}$/).optional() });
+/** Keys of epochs below `before`. */
+export const keysQuerySchema = z.strictObject({ before: z.coerce.number().int().min(1).max(1_000_000).optional() });
+
 export const membersInputSchema = z.strictObject({
   userIds: z.array(socialIdSchema).min(1).max(SOCIAL_LIMITS.groupMembers - 1),
   keys: epochInputSchema,

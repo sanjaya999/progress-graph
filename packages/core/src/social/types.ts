@@ -114,7 +114,7 @@ export interface Conversation {
   rev: number;
   /** Current members, the caller included. */
   members: ConversationMember[];
-  /** Newest message, deleted ones included. */
+  /** Newest message, deleted ones included. An unusually large one comes with `ciphertext: null` and no reactions. */
   lastMessage: SocialMessage | null;
   /** Other people's messages past the caller's own seen position. */
   unread: number;
@@ -122,6 +122,23 @@ export interface Conversation {
   /** An ongoing call to join. */
   call: CallSummary | null;
   updatedAt: string;
+}
+
+/** `GET /conversations`. A conversation is only gone once `hasMore` is false or its own address says 404. */
+export interface ConversationPage {
+  /** Newest first. */
+  conversations: Conversation[];
+  hasMore: boolean;
+  /** Pass it as `before` for the next page. Null on the last one. */
+  next: string | null;
+}
+
+/** `GET /conversations/{id}/keys`. */
+export interface KeyPage {
+  /** Oldest first: the newest there are, or the newest below `before`. */
+  keys: KeyEnvelope[];
+  /** Older ones exist. Pass the first key's epoch as `before`. */
+  hasMore: boolean;
 }
 
 /** One sealed conversation key, addressed to the caller. */
@@ -238,9 +255,9 @@ export interface Duel {
   range: DuelRange;
   startDateKey: string;
   endDateKey: string;
-  /** The caller first. Only people who share a compare switch with the caller. */
+  /** The caller first. Only people who share a compare switch with the caller. All lines are equally long. */
   players: DuelPlayer[];
-  /** Finished weeks out of the last eight, from the caller's side. Only for one opponent. */
+  /** Weeks of the last eight that began with Compare on for both and are over, from the caller's side. Only for one opponent. */
   record: { wins: number; losses: number; ties: number } | null;
 }
 
@@ -284,7 +301,7 @@ export type CallSignal =
 export interface LiveSession {
   /** `wss://…/connect?ticket=…`, usable once within a minute. */
   url: string;
-  /** GET for ICE servers during the next hour. */
+  /** GET for ICE servers during the next hour. Answers only while this person is in a call. */
   iceUrl: string;
 }
 
@@ -326,4 +343,8 @@ export type SocialErrorCode =
   | 'no_profile'
   | 'not_friends'
   | 'call_full'
+  /** The call is over, or this person is not in it any more. */
+  | 'call_ended'
+  /** This person is in the call on another of their devices. */
+  | 'call_moved'
   | 'storage_full';

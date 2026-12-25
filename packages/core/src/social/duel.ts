@@ -1,5 +1,6 @@
 /**
- * Friends compare one line each and nothing else. The Momentum Index grows with
+ * Friends compare one line each and nothing else, and only over days that are over for all of them.
+ * Today would show when someone checks in, and lines of unequal length would show whose day it is. The Momentum Index grows with
  * the number and priority of someone's goals, so it would favour whoever tracks
  * most. The duel line measures the same outcomes against that person's own load:
  * a day with everything done adds 10, a day with everything missed takes 10.
@@ -14,51 +15,45 @@ export const DUEL_RANGES = ['week', 'last_week', '30d'] as const;
 export type DuelRange = (typeof DUEL_RANGES)[number];
 
 export interface DuelLine {
-  /** One value per date from the start of the range, to one decimal. Never says what was done. */
+  /** One whole number per finished day from the start of the range. Never says what was done. */
   points: number[];
   /** Share of the priority due that was earned, 0 to 100, or null when nothing was due. */
   percent: number | null;
 }
 
-/** Monday to Sunday for weeks. The end is today for a range still running. */
-export function duelDates(range: DuelRange, todayDateKey: string): { startDateKey: string; endDateKey: string } {
-  if (range === '30d') return { startDateKey: addDays(todayDateKey, -29), endDateKey: todayDateKey };
+/**
+ * The finished days of a range. The caller's date only chooses the week, Monday to Sunday;
+ * `lastFinished` is the last day that is over for everyone compared, and 30 days end there. While
+ * no day of a week is over, `endDateKey` is the day before `startDateKey`.
+ */
+export function duelDates(range: DuelRange, todayDateKey: string, lastFinished: string): { startDateKey: string; endDateKey: string } {
+  if (range === '30d') return { startDateKey: addDays(lastFinished, -29), endDateKey: lastFinished };
   const monday = getPeriodStartDateKey(getPeriodKeyForCadence(todayDateKey, 'weekly'), 'weekly');
-  return range === 'week'
-    ? { startDateKey: monday, endDateKey: todayDateKey }
-    : { startDateKey: addDays(monday, -7), endDateKey: addDays(monday, -1) };
+  const startDateKey = range === 'week' ? monday : addDays(monday, -7);
+  const [before, sunday] = [addDays(startDateKey, -1), addDays(startDateKey, 6)];
+  return { startDateKey, endDateKey: lastFinished < before ? before : lastFinished > sunday ? sunday : lastFinished };
 }
 
-const round = (value: number) => Math.round(value * 10) / 10;
-
-/**
- * One person's line. `todayDateKey` is that person's own date. An unfinished today counts what is
- * done against everything due, so one early check-in cannot win the day, and nothing still open
- * counts as missed.
- */
-export function computeDuelLine({ goals, checkIns, startDateKey, endDateKey, todayDateKey }: {
+/** One person's line from `startDateKey` through `endDateKey`, which must be over for them. */
+export function computeDuelLine({ goals, checkIns, startDateKey, endDateKey }: {
   goals: readonly Goal[];
   checkIns: readonly CheckIn[];
   startDateKey: string;
   endDateKey: string;
-  todayDateKey: string;
 }): DuelLine {
-  const end = endDateKey < todayDateKey ? endDateKey : todayDateKey;
-  if (end < startDateKey) return { points: [], percent: null };
-  const window = { goals, checkIns, startDateKey, endDateKey: end, range: 'all', dailyAxis: true } as const;
-  const scored = computeMomentumAndScores({ ...window, todayDateKey }).points;
-  // Scored as if today had ended, each day's weight is everything that was due on it.
-  const due = computeMomentumAndScores({ ...window, todayDateKey: addDays(todayDateKey, 1) }).points;
+  if (endDateKey < startDateKey) return { points: [], percent: null };
+  const scored = computeMomentumAndScores({
+    goals, checkIns, startDateKey, endDateKey, range: 'all', dailyAxis: true, todayDateKey: addDays(endDateKey, 1),
+  }).points;
 
   let level = DUEL_BASELINE;
   let earned = 0;
   let total = 0;
-  const points = scored.map((point, index) => {
-    const weight = Math.max(point.totalWeight, due[index]?.totalWeight ?? 0);
-    if (weight > 0) level += (DUEL_DAY_POINTS * point.delta) / weight;
-    earned += point.earnedWeight;
-    total += weight;
-    return round(level);
+  const points = scored.map(({ delta, earnedWeight, totalWeight }) => {
+    if (totalWeight > 0) level += (DUEL_DAY_POINTS * delta) / totalWeight;
+    earned += earnedWeight;
+    total += totalWeight;
+    return Math.round(level);
   });
   return { points, percent: total > 0 ? Math.round((earned * 100) / total) : null };
 }
