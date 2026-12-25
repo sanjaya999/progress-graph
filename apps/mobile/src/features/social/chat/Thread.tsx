@@ -218,7 +218,7 @@ function Thread({ chat }: { chat: Chat }) {
           leading={<ChatFace chat={chat} size={38} />}
           onPress={openInfo}
           pressLabel="chat info"
-          right={<CallButtons chat={chat} />}
+          right={isClosed(chat) ? undefined : <CallButtons chat={chat} />}
         />
         <CallBanner />
         <View style={{ flex: 1 }}>
