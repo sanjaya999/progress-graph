@@ -4,12 +4,13 @@
  * loads it, so a push can ring while the app is closed.
  */
 import { createCallController, SOCIAL_LIMITS } from '@progress-graph/core';
-import type { CallSummary, CallView } from '@progress-graph/core';
+import type { CallRing, CallSummary, CallView, PeerTrust } from '@progress-graph/core';
 import { useSyncExternalStore } from 'react';
 import { AppRegistry, AppState, Vibration } from 'react-native';
 
 import { callService } from '../../../modules/call-service';
 import type { AudioRoutes, AudioRouteType, CallAction, RingingCall } from '../../../modules/call-service';
+import { setCallExit } from '../../lib/callExit';
 import { toast } from '../../lib/haptics';
 import { callBridge } from '../../lib/social';
 import { backgroundEngine, currentEngine } from '../../lib/social/session';
@@ -17,8 +18,6 @@ import { cameraFacing, platform } from './platform';
 import type { Facing } from './platform';
 
 const RING_MS = SOCIAL_LIMITS.callRingSeconds * 1_000;
-/** A glance at another app should not stop the picture. */
-const CAMERA_PAUSE_MS = 1_000;
 const STRAIN_MS = 15_000;
 
 function schedule(delayMs: number, task: () => void) {
@@ -26,7 +25,38 @@ function schedule(delayMs: number, task: () => void) {
   return () => clearTimeout(timer);
 }
 
-const controller = createCallController({ ...platform, bridge: callBridge, schedule, now: Date.now });
+const chatOf = (conversationId: string) => currentEngine()?.chats().find((chat) => chat.id === conversationId);
+
+function trust(conversationId: string, id: string): PeerTrust {
+  const member = chatOf(conversationId)?.others.find(({ person }) => person.id === id);
+  if (!member?.person.publicKey) return 'unknown';
+  return member.keyChanged ? 'changed' : 'known';
+}
+
+/** Blocking ends a friendship and closes the DM, so only someone else in a group can be blocked and call. */
+async function isBlocked(id: string): Promise<boolean> {
+  const engine = currentEngine();
+  if (!engine || engine.people().friends.some((person) => person.id === id)) return false;
+  const blocked = await engine.actions.blocked().catch(() => []);
+  return blocked.some((person) => person.id === id);
+}
+
+function mayRing(call: CallRing) {
+  const chat = chatOf(call.conversationId);
+  if (chat?.muted) return false;
+  return chat?.kind !== 'group' || !call.startedBy || isBlocked(call.startedBy).then((is) => !is);
+}
+
+const controller = createCallController({
+  ...platform,
+  bridge: callBridge,
+  schedule,
+  now: Date.now,
+  trust,
+  mayRing,
+  reread: () => void currentEngine()?.refresh().catch(() => {}),
+});
+setCallExit(controller.leaveNow);
 
 interface CallState {
   view: CallView | null;
@@ -65,6 +95,7 @@ export const useCall = () => useSyncExternalStore(subscribe, () => state);
 
 let userId: string | null = null;
 let isActive = AppState.currentState === 'active';
+controller.setOnScreen(isActive);
 /** The call that rings, and whether it does so on screen. */
 let rung: string | null = null;
 let ringUntil = 0;
@@ -77,7 +108,7 @@ let answerWithVideo = false;
 const isOn = (view: CallView | null) => view !== null && view.phase !== 'incoming' && view.phase !== 'ended';
 
 function titleOf(conversationId: string): string {
-  return currentEngine()?.chats().find((chat) => chat.id === conversationId)?.title ?? state.title;
+  return chatOf(conversationId)?.title ?? state.title;
 }
 
 function ring(view: CallView) {
@@ -145,7 +176,7 @@ function endOngoing() {
   ongoing = null;
   endStrain?.();
   endStrain = null;
-  isCameraPaused = false;
+  controller.setHeld(false);
   callService?.setRingback(false);
   callService?.stopAudio();
   void callService?.stopOngoing().catch(() => {});
@@ -185,30 +216,14 @@ export function hidden() {
 // Leaving and returning to the app
 // ---------------------------------------------------------------------------
 
-let isCameraPaused = false;
-let cancelPause: (() => void) | null = null;
-
 AppState.addEventListener('change', (next) => {
   // `inactive` is a passing state on iOS.
   if (next === 'inactive') return;
   isActive = next === 'active';
-  cancelPause?.();
-  cancelPause = null;
   const { view } = state;
-  if (isActive) {
-    // Timers sleep in the background, so a call that stopped ringing meanwhile may still be here.
-    if (view?.phase === 'incoming' && view.callId && Date.now() > ringUntil) controller.stopRinging(view.callId);
-    if (isCameraPaused) {
-      isCameraPaused = false;
-      controller.setVideo(true).catch(() => {});
-    }
-  } else if (view?.video) {
-    cancelPause = schedule(CAMERA_PAUSE_MS, () => {
-      if (!state.view?.video) return;
-      isCameraPaused = true;
-      void controller.setVideo(false);
-    });
-  }
+  // Timers sleep in the background, so a call that stopped ringing meanwhile may still be here.
+  if (isActive && view?.phase === 'incoming' && view.callId && Date.now() > ringUntil) controller.stopRinging(view.callId);
+  controller.setOnScreen(isActive);
   sync();
 });
 
@@ -216,15 +231,24 @@ AppState.addEventListener('change', (next) => {
 // Pushes and the notification's buttons
 // ---------------------------------------------------------------------------
 
+const callerOf = (callId: string) => currentEngine()?.chats().find(({ call }) => call?.id === callId)?.call?.startedBy;
+
+/** The chats may still be on their way in from the server's answer. Only timers of 0 ms run in the background. */
+async function findCaller(callId: string): Promise<string | undefined> {
+  for (let tries = 0; tries < 40 && !callerOf(callId); tries++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  return callerOf(callId);
+}
+
 function show(call: RingingCall) {
   set({ title: call.title });
-  controller.ring({ callId: call.callId, conversationId: call.conversationId, video: call.video });
+  controller.ring({ callId: call.callId, conversationId: call.conversationId, video: call.video, startedBy: callerOf(call.callId) });
 }
 
 callBridge.setPushHandler(async (push) => {
   // Without the native side, the engine's own notification has to do.
   if (!callService) return false;
   if (push.ringing) {
+    await findCaller(push.callId);
     show(push);
   } else {
     controller.stopRinging(push.callId);
@@ -251,6 +275,8 @@ callService?.addListener('onRoutes', (sound) => {
   syncEar();
 });
 
+callService?.addListener('onPhoneCall', ({ on }) => controller.setHeld(on));
+
 AppRegistry.registerHeadlessTask('CallKeepAlive', () => () =>
   new Promise<void>((resolve) => {
     if (isOn(state.view)) releaseTask = resolve;
@@ -261,6 +287,8 @@ AppRegistry.registerHeadlessTask('CallKeepAlive', () => () =>
 AppRegistry.registerHeadlessTask('CallDecline', () => async ({ callId }: { callId: string }) => {
   controller.stopRinging(callId);
   const engine = await backgroundEngine();
+  const caller = await findCaller(callId);
+  if (caller) controller.hush(caller);
   await engine?.callBridge.declineCall(callId).catch(() => {});
 });
 
@@ -308,8 +336,9 @@ const report = (error: unknown) => toast(error instanceof Error ? error.message 
 
 export const start = (conversationId: string, video: boolean) => controller.start(conversationId, video).catch(report);
 
+/** With the camera off: "Join" does not say that it films. */
 export const join = (call: CallSummary) =>
-  controller.join({ callId: call.id, conversationId: call.conversationId, video: call.video }).catch(report);
+  controller.join({ callId: call.id, conversationId: call.conversationId, video: call.video }, false).catch(report);
 
 export const hangUp = () => (state.view?.phase === 'incoming' ? controller.decline() : controller.hangUp());
 
@@ -318,7 +347,6 @@ export const toggleAudio = () => void controller.setAudio(!state.view?.audio).ca
 
 export async function toggleVideo() {
   const isStarting = !state.view?.video;
-  isCameraPaused = false;
   await controller.setVideo(isStarting).catch(() => {});
   // Nobody holds a picture to the ear.
   if (state.view?.video && state.sound.current === 'earpiece') callService?.chooseRoute('speaker');

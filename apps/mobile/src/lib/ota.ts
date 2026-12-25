@@ -2,6 +2,7 @@ import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 
+import { leaveCall } from './callExit';
 import { haptics } from './haptics';
 import { loadAppMode } from './offline';
 import { otaPhaseOf, otaProgressFor } from './otaProgress';
@@ -103,6 +104,8 @@ export function useOtaUpdateReady() {
 
 export async function restartForOtaUpdate() {
   haptics.tap();
+  // The new code would know nothing of a call that runs now.
+  await leaveCall();
   try {
     await Updates.reloadAsync();
   } catch {

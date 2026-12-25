@@ -101,6 +101,7 @@ export const callBridge: SocialCallBridge = {
   sendSignal: bridge('sendSignal'),
   startCall: bridge('startCall'),
   joinCall: bridge('joinCall'),
+  stillHere: bridge('stillHere'),
   leaveCall: bridge('leaveCall'),
   declineCall: bridge('declineCall'),
   iceServers: bridge('iceServers'),

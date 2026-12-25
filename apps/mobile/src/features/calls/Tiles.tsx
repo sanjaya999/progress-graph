@@ -26,7 +26,9 @@ export function SpeakingFace({ person, size, speaking }: { person: Person; size:
 }
 
 const sentence = (person: Person, peer: CallPeer) =>
-  [person.name, peer.audio ? (peer.speaking ? 'speaking' : null) : 'muted', peer.link === 'connected' ? null : peer.link].filter(Boolean).join(', ');
+  [person.name, peer.audio ? (peer.speaking ? 'speaking' : null) : 'muted', peer.trust === 'changed' ? 'security code changed' : peer.link === 'connected' ? null : peer.link].filter(Boolean).join(', ');
+
+const detailOf = (peer: CallPeer) => (peer.trust === 'changed' ? 'Security code changed' : peer.link === 'connected' ? null : 'Connecting');
 
 /** Fills whatever holds it. */
 export const PeerTile = memo(function PeerTile({ peer, person, faceSize, named }: { peer: CallPeer; person: Person; faceSize: number; named: boolean }) {
@@ -34,7 +36,7 @@ export const PeerTile = memo(function PeerTile({ peer, person, faceSize, named }
   return (
     <View accessible accessibilityLabel={sentence(person, peer)} style={styles.tile}>
       {url ? <Picture key={peer.videoTrackId} url={url} /> : <SpeakingFace person={person} size={faceSize} speaking={peer.speaking} />}
-      {named ? <Name name={person.name} muted={!peer.audio} detail={peer.link === 'connected' ? null : 'Connecting'} /> : null}
+      {named ? <Name name={person.name} muted={!peer.audio} detail={detailOf(peer)} /> : null}
       {url && peer.speaking && named ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ring]} /> : null}
     </View>
   );

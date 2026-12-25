@@ -19,6 +19,7 @@ import {
 import type { Session, User } from './api';
 import type { OfflineProfile } from './local';
 import { clearOfflineProfile, readOfflineProfile, writeOfflineProfile } from './local/profile';
+import { leaveCall } from './callExit';
 import { cancelAllReminders, syncReminders } from './notifications';
 import { loadAppMode, setAppMode } from './offline';
 import { APP_SCHEME } from './scheme';
@@ -100,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * sign-in deletes them.
    */
   const signOutLocally = useCallback(async ({ wipeSocial }: { wipeSocial: boolean }) => {
+    await leaveCall();
     await clearToken();
     await detachSession();
     await endSocial({ wipe: wipeSocial }).catch(() => {});
@@ -258,6 +260,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [completeGoogle]);
 
   const logout = useCallback(async () => {
+    // First, while the server still knows this session.
+    await leaveCall();
     await releasePush().catch(() => {});
     await api.auth.logout().catch(() => {});
     await signOutLocally({ wipeSocial: true });

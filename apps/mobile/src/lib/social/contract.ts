@@ -199,6 +199,8 @@ export interface SocialCallBridge {
   sendSignal: (to: { conversationId: string; callId: string; userId: string; deviceId: string }, signal: CallSignal) => Promise<void>;
   startCall: (conversationId: string, video: boolean) => Promise<CallSummary>;
   joinCall: (callId: string) => Promise<CallSummary>;
+  /** Refreshes this device's place in the call, every minute. It never joins. Rejects when the server is out of reach. */
+  stillHere: (callId: string) => Promise<'here' | 'moved' | 'ended'>;
   leaveCall: (callId: string) => Promise<void>;
   declineCall: (callId: string) => Promise<void>;
   iceServers: () => Promise<Array<{ urls: string[]; username?: string; credential?: string }>>;

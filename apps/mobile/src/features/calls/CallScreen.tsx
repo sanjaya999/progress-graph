@@ -2,7 +2,7 @@
 import { callLine } from '@progress-graph/core';
 import type { CallView } from '@progress-graph/core';
 import { useKeepAwake } from 'expo-keep-awake';
-import { Bluetooth, ChevronDown, Ear, Headphones, Mic, MicOff, Phone, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react-native';
+import { Bluetooth, ChevronDown, Ear, Headphones, Mic, MicOff, Phone, PhoneOff, ShieldAlert, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Linking, Pressable, StyleSheet, View } from 'react-native';
@@ -60,6 +60,8 @@ export function CallScreen({ view }: { view: CallView }) {
   const [first] = view.peers;
   const isAlone = view.peers.length <= 1;
   const isPicture = isAlone && Boolean(first?.video);
+  /** Before anyone is connected, the chat knows whose key changed. */
+  const isKeyChanged = first ? first.trust === 'changed' : chat?.kind === 'dm' && Boolean(chat.others[0]?.keyChanged);
   const isGrid = view.peers.length > 1;
   const ownUrl = trackUrl(view.camera);
   const isMirror = facing === 'user';
@@ -117,6 +119,7 @@ export function CallScreen({ view }: { view: CallView }) {
               <T variant="body" color={CALL.ink2} accessibilityLiveRegion={view.phase === 'active' ? 'none' : 'polite'} style={{ textAlign: 'center' }}>
                 {isAnswering ? 'Connecting' : line}
               </T>
+              {isKeyChanged && view.phase !== 'ended' ? <KeyChanged /> : null}
               {first && !first.audio ? (
                 <T variant="caption" color={CALL.ink2}>
                   Muted
@@ -155,11 +158,31 @@ export function CallScreen({ view }: { view: CallView }) {
           ) : isTalking || isAnswering ? (
             <>
               <Refusal view={view} />
+              {view.isCameraOffered && view.phase !== 'starting' && !view.isCameraBlocked ? (
+                <Pressable accessibilityRole="button" onPress={() => void toggleVideo()} style={({ pressed }) => [styles.pill, styles.offer, pressed && styles.pressed]}>
+                  <Video size={18} color={CALL.inkOn} strokeWidth={2} />
+                  <T variant="label" color={CALL.inkOn}>
+                    Turn on camera
+                  </T>
+                </Pressable>
+              ) : null}
               <Keys view={view} sound={sound} disabled={isAnswering} />
             </>
           ) : null}
         </View>
       )}
+    </View>
+  );
+}
+
+/** Nothing connects to them until it is compared and accepted in their profile. */
+function KeyChanged() {
+  return (
+    <View style={styles.warning}>
+      <ShieldAlert size={16} color={CALL.ink} strokeWidth={2} />
+      <T variant="label" color={CALL.ink} style={{ flexShrink: 1 }}>
+        Security code changed. Compare it in their profile.
+      </T>
     </View>
   );
 }
@@ -302,6 +325,8 @@ const styles = StyleSheet.create({
   sounds: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.sm },
   pill: { minHeight: 44, justifyContent: 'center', paddingHorizontal: SPACE.lg, borderRadius: RADIUS.pill, backgroundColor: CALL.key },
   refusal: { alignSelf: 'center' },
+  offer: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, backgroundColor: CALL.keyOn },
+  warning: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, marginTop: SPACE.sm, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderRadius: RADIUS.pill, backgroundColor: CALL.end },
   pressed: { opacity: 0.7 },
   grid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
 });

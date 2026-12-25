@@ -153,6 +153,9 @@ function About({ chat }: { chat: Chat }) {
         </>
       )}
       <ListRow title="Mute" detail={chat.muted ? 'No notifications' : undefined} right={<Toggle label="Mute" value={chat.muted} onChange={(on) => void run('mute', () => social.setMuted(chat.id, on))} />} />
+      <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm }}>
+        People in a call can see each other’s internet address.
+      </T>
       <Section title={isGroup ? 'Members' : 'Person'} action={isAdmin ? <Button small variant="secondary" icon={UserPlus} label="Add" onPress={() => setSheet('add')} /> : null}>
         {isGroup ? <PersonRow person={chat.me.person} detail={chat.me.role === 'admin' ? 'You · Admin' : 'You'} /> : null}
         {chat.others.map((member) => (
