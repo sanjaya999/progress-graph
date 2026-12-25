@@ -119,7 +119,8 @@ export function wavePath(levels: readonly number[], width: number, height: numbe
   const step = levels.length > 1 ? (width - stroke) / (levels.length - 1) : 0;
   return levels
     .map((level, i) => {
-      const half = Math.max(0.5, ((height - stroke) * (level / 31)) / 2);
+      const share = Math.min(1, Math.max(0, level / 31 || 0));
+      const half = Math.max(0.5, ((height - stroke) * share) / 2);
       return `M${fixed(stroke / 2 + i * step)} ${fixed(height / 2 - half)}V${fixed(height / 2 + half)}`;
     })
     .join('');

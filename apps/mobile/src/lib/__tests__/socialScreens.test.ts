@@ -130,6 +130,34 @@ describe('links', () => {
     assert.deepEqual(urls(text), []);
     const mixed = 'a https://b.co, then www.c.co/d?e=1#f!';
     assert.equal(linkParts(mixed).map((part) => part.text).join(''), mixed);
+    assert.deepEqual(urls('www.. www.) https://!!'), []);
+    // An address that would read backwards ends where the trick begins.
+    assert.deepEqual(urls('https://a.co/\u202egnp.exe'), ['https://a.co/']);
+  });
+
+  test('no text of the longest allowed length takes long', () => {
+    const fill = (start: string, piece: string) => (start + piece.repeat(4_000)).slice(0, 4_000);
+    const hostile = [
+      fill('https://a.co/', ')'),
+      fill('https://a.co/', '.'),
+      fill('https://a.co/', ').'),
+      fill('https://a.co/', '()'),
+      fill('https://a.co/', '('),
+      fill('', 'https://'),
+      fill('', 'www.'),
+      fill('', 'w'),
+      fill('', 'http://a '),
+      fill('', ' \n'),
+    ];
+    for (const text of hostile) {
+      // The best of three, so a busy machine does not count.
+      const took = Math.min(...[1, 2, 3].map(() => {
+        const started = performance.now();
+        assert.equal(linkParts(text).map((part) => part.text).join(''), text);
+        return performance.now() - started;
+      }));
+      assert.ok(took < 10, `${JSON.stringify(text.slice(0, 20))} took ${took} ms`);
+    }
   });
 });
 
@@ -151,6 +179,11 @@ describe('times', () => {
     assert.equal(listTime(new Date(2026, 11, 21, 9).toISOString(), now), 'Mon');
     assert.equal(listTime(new Date(2026, 11, 25, 9, 7).toISOString(), now), '9:07 AM');
     assert.equal(duration(67.4), '1:07');
+  });
+
+  test('a date that is none gives no text instead of a crash', () => {
+    for (const text of [clockTime('soon'), dayLabel('soon'), listTime('soon'), keyDay('soon'), keyLetter('soon')]) assert.equal(text, '');
+    assert.equal(duration(Number.NaN), '0:00');
   });
 });
 
@@ -184,6 +217,10 @@ describe('shapes', () => {
     }
     assert.equal(mediaGrid(9, 260).more, 5);
     assert.ok(mediaGrid(1, 260, 0.2).height <= 325);
+  });
+
+  test('levels outside the scale stay inside the drawing', () => {
+    assert.equal(wavePath([900, -4, Number.NaN], 100, 20, 2), 'M1 1V19M50 9.5V10.5M99 9.5V10.5');
   });
 
   test('a recording of any length becomes at most 48 levels', () => {

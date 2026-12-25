@@ -56,19 +56,19 @@ describe('messages', () => {
   test('written offline survive a restart and go out in order', async () => {
     const { asha, bo, id, clock, server } = await pair();
     server.offline();
-    await asha.engine.actions.send(id, { text: 'one' });
+    await asha.engine.actions.send(id, { text: 'written on the bus' });
     await asha.engine.actions.send(id, { text: 'two' });
     await clock.pass(1_000);
     assert.deepEqual(asha.engine.thread(id).messages.map((message) => message.state), ['sending', 'sending', 'delivered']);
-    assert.ok(!asha.store.dump().includes('one'));
+    assert.ok(!asha.store.dump().includes('written on the bus'));
 
     const again = await asha.restart();
     again.engine.openThread(id);
     await clock.pass(1_000);
-    assert.deepEqual(texts(again, id), ['two', 'one', 'hello there']);
+    assert.deepEqual(texts(again, id), ['two', 'written on the bus', 'hello there']);
     server.online();
     await clock.pass(120_000);
-    assert.deepEqual(texts(bo, id), ['two', 'one', 'hello there']);
+    assert.deepEqual(texts(bo, id), ['two', 'written on the bus', 'hello there']);
     assert.equal(again.engine.thread(id).messages[0].state, 'delivered');
   });
 

@@ -32,7 +32,7 @@ function Meter({ padded }: { padded: boolean }) {
   return (
     <View style={[styles.meter, padded && { paddingLeft: SPACE.lg }]}>
       <View style={[styles.dot, { backgroundColor: colors.miss }]} />
-      <T variant="strong" accessibilityLabel={`Recording, ${duration(seconds)}`} style={{ minWidth: 38 }}>
+      <T variant="strong" accessibilityLabel={`Recording, ${duration(Math.floor(seconds))}`} style={{ minWidth: 38 }}>
         {duration(Math.floor(seconds))}
       </T>
       <Svg width={WAVE.width} height={WAVE.height}>

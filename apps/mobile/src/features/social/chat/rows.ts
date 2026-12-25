@@ -134,16 +134,30 @@ export interface TextPart {
   url: string | null;
 }
 
-const LINK = /\b(?:https?:\/\/|www\.)[^\s<>]+/gi;
+/** Characters that turn text around stay out, so an address reads the way it opens. */
+const LINK = /\b(https?:\/\/|www\.)[^\s<>\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gi;
+const PUNCTUATION = '.,;:!?\'"”’';
+
+/** Where an address ends without the sentence's punctuation. One pass, whatever the text holds. */
+function linkEnd(run: string): number {
+  let unmatched = 0;
+  for (const char of run) unmatched += char === ')' ? 1 : char === '(' ? -1 : 0;
+  let end = run.length;
+  for (; end > 0; end--) {
+    const last = run[end - 1];
+    if (last === ')' && unmatched > 0) unmatched--;
+    else if (!PUNCTUATION.includes(last)) break;
+  }
+  return end;
+}
 
 /** Splits text around web addresses, leaving a sentence's own punctuation outside them. */
 export function linkParts(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let copied = 0;
   for (const match of text.matchAll(LINK)) {
-    let link = match[0].replace(/[.,;:!?'"”’]+$/, '');
-    while (link.endsWith(')') && link.split('(').length < link.split(')').length) link = link.slice(0, -1).replace(/[.,;:!?]+$/, '');
-    if (/^(?:https?:\/\/|www\.)$/i.test(link)) continue;
+    const link = match[0].slice(0, linkEnd(match[0]));
+    if (link.length <= match[1].length) continue;
     if (match.index > copied) parts.push({ text: text.slice(copied, match.index), url: null });
     parts.push({ text: link, url: /^www\./i.test(link) ? `https://${link}` : link });
     copied = match.index + link.length;

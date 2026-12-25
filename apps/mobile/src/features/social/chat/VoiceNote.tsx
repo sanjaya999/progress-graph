@@ -49,7 +49,7 @@ export const VoiceNote = memo(function VoiceNote({ media, colors, onLongPress }:
         <Pressable
           accessible={false}
           onLongPress={onLongPress}
-          onPress={(event) => (playback ? seekVoice(media.id, (event.nativeEvent.locationX / WAVE.width) * total) : press())}
+          onPress={(event) => (playback && total > 0 ? seekVoice(media.id, Math.min(1, Math.max(0, event.nativeEvent.locationX / WAVE.width)) * total) : press())}
           hitSlop={{ top: 6, bottom: 2 }}
         >
           <View pointerEvents="none" style={{ width: WAVE.width, height: WAVE.height }}>
