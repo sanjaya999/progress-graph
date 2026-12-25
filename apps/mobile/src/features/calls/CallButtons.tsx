@@ -8,7 +8,9 @@ import { join, start, useCall } from './call';
 /** Starts a call in this chat, or joins the one that is on. */
 export function CallButtons({ chat }: { chat: Chat }) {
   const { view } = useCall();
-  if (!chat.others.length) return null;
+  // The server sends no username for someone who is not a friend any more.
+  const isClosed = chat.kind === 'dm' ? !chat.others[0]?.person.username : !chat.others.length;
+  if (isClosed) return null;
   const { call } = chat;
   const isInIt = view?.conversationId === chat.id && view.phase !== 'ended';
   if (isInIt) return null;
