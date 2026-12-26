@@ -179,6 +179,12 @@ class WalkTrackerModule : Module() {
       }
     }
 
+    Function("getActiveWalkDelta") { accountId: String, fromIndex: Int ->
+      val svc = WalkRecordingService.instance ?: return@Function null
+      val delta = svc.currentDelta(fromIndex) ?: return@Function null
+      if (delta["accountId"] == accountId) delta else null
+    }
+
     Function("discardActiveWalk") { accountId: String ->
       val running = WalkRecordingService.instance?.currentSnapshot()
       if (running != null && running["accountId"] == accountId) {

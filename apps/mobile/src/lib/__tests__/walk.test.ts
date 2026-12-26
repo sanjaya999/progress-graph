@@ -1092,3 +1092,50 @@ test('a phone that always reports a speed of 0 still gets its walks measured, sh
   const fast = Array.from({ length: 10 }, (_, i) => ({ lat: BASE_LAT + i * 0.000065, lng: BASE_LNG, timeMs: START_MS + i * 1100, accuracyM: 5, speedMps: 0 }));
   assert.ok(Math.abs(cleanedDistance(fast) - 65) < 10, `expected ~65 m, got ${cleanedDistance(fast)}`);
 });
+
+test('very long walks (4h = 9,600 fixes and 10h = 24,000 fixes): JS speed, upload size, and live vs saved distance', () => {
+  for (const hours of [4, 10]) {
+    const count = hours * 2400; // 1.5 s cadence
+    const raw: RawTrackPoint[] = Array.from({ length: count }, (_, i) => ({
+      lat: BASE_LAT + (i * 2.1) / 111_195,
+      lng: BASE_LNG + Math.sin(i / 40) * 0.0001,
+      timeMs: START_MS + i * 1500,
+      altitudeM: 25 + (i % 100) * 0.1,
+      accuracyM: 6,
+      speedMps: 1.4,
+    }));
+
+    const live = createLiveTrack();
+    const tLive0 = performance.now();
+    let livePts: CleanPoint[] = [];
+    let liveCalls = 0;
+    for (let n = 200; n <= count; n += 200) {
+      livePts = live(raw.slice(0, n));
+      liveCalls++;
+    }
+    const liveMsPerCall = (performance.now() - tLive0) / liveCalls;
+
+    const tSave0 = performance.now();
+    const saved = cleanTrack(raw);
+    const encoded = encodeRoute(saved);
+    const saveMs = performance.now() - tSave0;
+
+    const tDetail0 = performance.now();
+    const decoded = decodeRoute(encoded);
+    const summary = summarizeTrack(decoded, { steps: hours * 6000, weightKg: 70 });
+    const detailMs = performance.now() - tDetail0;
+
+    const liveDist = summarizeTrack(livePts, { steps: 0, weightKg: null }).distanceM;
+    const relErr = Math.abs(liveDist - summary.distanceM) / summary.distanceM;
+    const heapMb = (process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1);
+
+    console.log(
+      `JS ${hours}h (${count} fixes): live=${liveDist.toFixed(1)}m, saved=${summary.distanceM.toFixed(1)}m, ` +
+        `diff=${(relErr * 100).toFixed(4)}%, liveAvg=${liveMsPerCall.toFixed(2)}ms/call, ` +
+        `save=${saveMs.toFixed(1)}ms, detail=${detailMs.toFixed(1)}ms, encoded=${encoded.length} chars (limit 400000), heap=${heapMb}MB`,
+    );
+
+    assert.ok(relErr <= 0.005, `${hours}h live vs saved mismatch: ${liveDist} vs ${summary.distanceM}`);
+    assert.ok(encoded.length < 400_000, `${hours}h encoded route exceeds 400k API limit: ${encoded.length}`);
+  }
+});

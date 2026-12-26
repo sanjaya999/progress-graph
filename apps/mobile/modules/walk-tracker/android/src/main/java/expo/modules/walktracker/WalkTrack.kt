@@ -301,6 +301,8 @@ object WalkTrackMath {
  */
 class LiveTrackSmoother {
   private var settled: List<CleanTrackPoint> = emptyList()
+  private var settledDistanceM: Double = 0.0
+  private var settledLast: CleanTrackPoint? = null
   private var settledUntil: Long = Long.MIN_VALUE
   private var from: Int = 0
   private var startMs: Long? = null
@@ -308,17 +310,21 @@ class LiveTrackSmoother {
 
   fun reset() {
     settled = emptyList()
+    settledDistanceM = 0.0
+    settledLast = null
     settledUntil = Long.MIN_VALUE
     from = 0
     startMs = null
     fromMs = null
   }
 
-  fun update(raw: List<TrackFix>): List<CleanTrackPoint> {
+  private fun computeOpen(raw: List<TrackFix>, keepSettledList: Boolean): List<CleanTrackPoint> {
     val firstTime = raw.firstOrNull()?.timeMs
     val fromTime = if (from < raw.size) raw[from].timeMs else null
     if (firstTime != startMs || fromTime != fromMs) {
       settled = emptyList()
+      settledDistanceM = 0.0
+      settledLast = null
       settledUntil = Long.MIN_VALUE
       from = 0
       startMs = firstTime
@@ -327,32 +333,76 @@ class LiveTrackSmoother {
     if (raw.isEmpty()) return emptyList()
 
     val recent = WalkTrackMath.cleanTrack(raw.subList(from, raw.size))
-    val known = settled.lastOrNull()
+    val known = settledLast
     val shift = if (known != null) {
       val recentKnownSeg = recent.lastOrNull { it.timeMs <= settledUntil }?.segment ?: 0
       known.segment - recentKnownSeg
     } else {
       0
     }
-    val open = recent
-      .filter { it.timeMs > settledUntil }
-      .map { if (shift != 0) it.copy(segment = it.segment + shift) else it }
-
-    val all = ArrayList<CleanTrackPoint>(settled.size + open.size)
-    all.addAll(settled)
-    all.addAll(open)
+    val open = ArrayList<CleanTrackPoint>()
+    for (pt in recent) {
+      if (pt.timeMs > settledUntil) {
+        open.add(if (shift != 0) pt.copy(segment = pt.segment + shift) else pt)
+      }
+    }
 
     if (raw.size - from > WalkTrackMath.LIVE_MAX) {
       val cutoffIdx = raw.size - WalkTrackMath.LIVE_OPEN
-      settledUntil = raw[cutoffIdx].timeMs
-      settled = all.filter { it.timeMs <= settledUntil }
+      val newCutoff = raw[cutoffIdx].timeMs
+      val newlySettled = ArrayList<CleanTrackPoint>()
+      val remainingOpen = ArrayList<CleanTrackPoint>()
+      var prev = settledLast
+      for (pt in open) {
+        if (pt.timeMs <= newCutoff) {
+          if (prev != null && pt.segment == prev.segment) {
+            settledDistanceM += WalkTrackMath.haversineM(prev.lat, prev.lng, pt.lat, pt.lng)
+          }
+          prev = pt
+          if (keepSettledList) newlySettled.add(pt)
+        } else {
+          remainingOpen.add(pt)
+        }
+      }
+      settledLast = prev
+      if (keepSettledList) {
+        val nextSettled = ArrayList<CleanTrackPoint>(settled.size + newlySettled.size)
+        nextSettled.addAll(settled)
+        nextSettled.addAll(newlySettled)
+        settled = nextSettled
+      }
+      settledUntil = newCutoff
       from = (raw.size - 2 * WalkTrackMath.LIVE_OPEN).coerceAtLeast(0)
       fromMs = raw[from].timeMs
+      return remainingOpen
     }
+    return open
+  }
+
+  fun update(raw: List<TrackFix>): List<CleanTrackPoint> {
+    val open = computeOpen(raw, keepSettledList = true)
+    val all = ArrayList<CleanTrackPoint>(settled.size + open.size)
+    all.addAll(settled)
+    all.addAll(open)
     return all
   }
 
-  fun distanceM(raw: List<TrackFix>): Double = WalkTrackMath.trackDistanceM(update(raw))
+  /**
+   * O(1) bounded work per fix: smooths only the active window (<= LIVE_MAX) and adds
+   * the open window's distance to `settledDistanceM` without copying or scanning `settled`.
+   */
+  fun distanceM(raw: List<TrackFix>): Double {
+    val open = computeOpen(raw, keepSettledList = false)
+    var dist = settledDistanceM
+    var prev = settledLast
+    for (pt in open) {
+      if (prev != null && pt.segment == prev.segment) {
+        dist += WalkTrackMath.haversineM(prev.lat, prev.lng, pt.lat, pt.lng)
+      }
+      prev = pt
+    }
+    return dist
+  }
 }
 
 /**
