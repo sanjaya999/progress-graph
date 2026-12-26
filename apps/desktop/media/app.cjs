@@ -108,7 +108,7 @@ async function exercise(browser, app, desktop) {
     createInterface({input:child.stdout}).on('line',line=>{
       const msg = JSON.parse(line)
       if (child!==helper) return
-      if (msg.error) console.error('helper:',msg.error)
+      if (msg.error || typeof msg.debug==='string') console.error('helper:',msg.error ?? msg.debug)
       if (msg.signal || msg.state || msg.debug) note('from desktop:',msg.signal ?? {type:msg.state ?? JSON.stringify(msg.debug)})
       if (msg.audible) felt.add('sound')
       if (msg.moving) felt.add('picture')
