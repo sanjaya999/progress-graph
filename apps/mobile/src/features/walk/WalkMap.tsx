@@ -35,7 +35,11 @@ function loadHighContrastDarkStyle(): Promise<string | null> {
         cachedDarkStyleJson = JSON.stringify(enhanceDarkMapStyle(json as Record<string, unknown>));
         return cachedDarkStyleJson;
       })
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => {
+        // Offline now is no reason to keep the dim map until the app restarts.
+        darkStylePromise = null;
+      });
   }
   return darkStylePromise;
 }

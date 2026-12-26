@@ -71,6 +71,8 @@ class WalkRecordingService : Service(), SensorEventListener {
   private val points = ArrayList<RawPoint>()
   private var lastAcceptedLoc: Location? = null
   private var lastMovingAtMs: Long = 0L
+  /** Moving time at `lastMovingAtMs`. What was counted since then goes when the walk auto-pauses. */
+  private var movingMsAtLastMove: Long = 0L
   private var pauseAnchorLoc: Location? = null
   private var initialStepCounter: Float? = null
   private var lastStepCounter: Float? = null
@@ -150,6 +152,11 @@ class WalkRecordingService : Service(), SensorEventListener {
     val next = current.copy(movingMs = current.movingMs + addMs, lastTickMs = now)
     meta = next
     return next
+  }
+
+  private fun markMoving(now: Long) {
+    lastMovingAtMs = now
+    movingMsAtLastMove = meta?.movingMs ?: 0L
   }
 
   private fun locationTimeMs(loc: Location): Long {
@@ -267,7 +274,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       stepsAtStartOfWalk = 0
       lastAcceptedLoc = null
     }
-    lastMovingAtMs = now
+    markMoving(now)
     pauseAnchorLoc = null
     initialStepCounter = null
     stepsWhileAutoPaused = 0
@@ -337,7 +344,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       steps = current.steps + extraSteps.coerceAtLeast(0),
       lastTickMs = now,
     )
-    lastMovingAtMs = now
+    markMoving(now)
     pauseAnchorLoc = null
     stepsWhileAutoPaused = 0
     acquireWakeLock()
@@ -392,7 +399,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       // Subtract the idle period so standing still does not remain in moving time.
       val idleMs = now - lastMovingAtMs
       if (next.autoPauseEnabled && points.size >= 2 && idleMs >= AUTO_PAUSE_IDLE_MS) {
-        setPaused(manual = false, idleDeductionMs = idleMs.coerceAtMost(next.movingMs))
+        setPaused(manual = false, idleDeductionMs = next.movingMs - movingMsAtLastMove)
         return
       }
       saveMetaThrottled(next, force = false)
@@ -566,7 +573,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     points.add(pt)
     WalkStorage.appendPoint(this, current.accountId, pt)
     lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
-    lastMovingAtMs = nowWall
+    markMoving(nowWall)
 
     val latest = meta ?: current
     val updated = latest.copy(
@@ -613,7 +620,7 @@ class WalkRecordingService : Service(), SensorEventListener {
 
     if (current.status == "recording") {
       // Steps count as moving so weak GPS does not auto-pause someone who is walking.
-      lastMovingAtMs = System.currentTimeMillis()
+      markMoving(System.currentTimeMillis())
       val updated = current.copy(steps = current.steps + delta)
       meta = updated
       saveMetaThrottled(updated, force = false)

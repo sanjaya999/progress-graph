@@ -176,19 +176,24 @@ export default function WalkRecordScreen() {
       await saveFinishedWalk(walk);
       WalkTracker.discardActiveWalk(accountId);
 
+      // The walk is safe by now, so a problem here must not look like a failed save.
       if (settings.saveToHealthConnect) {
-        const perms = await WalkTracker.getPermissionsStatus();
-        if (perms.healthConnectWriteGranted) {
-          const exported = await WalkTracker.writeWalkToHealthConnect({
-            id: walk.id,
-            title: walk.title,
-            startedAt: walk.startedAt,
-            endedAt: walk.endedAt,
-            distanceM: walk.distanceM,
-            steps: walk.steps,
-            route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
-          });
-          if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
+        try {
+          const perms = await WalkTracker.getPermissionsStatus();
+          if (perms.healthConnectWriteGranted) {
+            const exported = await WalkTracker.writeWalkToHealthConnect({
+              id: walk.id,
+              title: walk.title,
+              startedAt: walk.startedAt,
+              endedAt: walk.endedAt,
+              distanceM: walk.distanceM,
+              steps: walk.steps,
+              route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
+            });
+            if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
+          }
+        } catch {
+          toast('Could not add the walk to Health Connect', { alert: true });
         }
       }
       haptics.success();
