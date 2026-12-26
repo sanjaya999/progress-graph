@@ -7,6 +7,7 @@ mod overview;
 mod chats;
 mod live;
 mod media;
+mod gif;
 use design::*;
 use messenger::{Engine,Inbox,Op,id,list,name,new_id,text};
 use serde_json::{Value as V,json};
@@ -216,6 +217,7 @@ impl Desktop{
                     }
                 }
                 s.inbox=e.state.clone();s.engine=Some(e);
+                for msg in s.inbox.messages.iter().rev().take(40){if let Some(url)=gif::link(text(&msg["body"]["text"])) && !s.pictures.contains_key(&url){s.photo(json!({"id":url,"link":url}),cx)}}
             }
             match result{
                 Ok(())=>{

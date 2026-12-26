@@ -20,7 +20,7 @@ image = {version="0.25", default-features=false, features=["png","jpeg","webp","
 webp = "0.3"
 rodio = "0.20"
 cpal = "0.15"
-hound = "3.5"
+regex = "1"
 rfd = "0.15"
 open = "5"
 

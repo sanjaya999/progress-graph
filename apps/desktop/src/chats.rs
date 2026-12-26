@@ -205,7 +205,7 @@ impl Desktop{
     if t.encode_utf16().count()>4000{self.error=Some("Keep messages under 4,000 characters.");cx.notify();return}
     let op=if let Some(m)=self.edit.clone(){Op::Edit(m,t)}else{
         let mut body=json!({"v":1,"text":t});
-        if let Some(m)=&self.reply{body["replyTo"]=json!({"id":id(m),"senderId":m["senderId"],"text":text(&m["body"]["text"]).chars().take(96).collect::<String>()});}
+        if let Some(m)=&self.reply{body["replyTo"]=json!({"id":id(m),"senderId":m["senderId"],"text":messenger::preview(&m["body"]).chars().take(96).collect::<String>()});}
         Op::Send{message:new_id(),body}
     };
     self.clear_compose(w,cx);self.social(op,cx);
@@ -227,6 +227,9 @@ impl Desktop{
     }
     if body.is_null(){bubble=bubble.child("Cannot decrypt this message.")}
     let line=text(&body["text"]);
+    let gif=gif::link(line);
+    if let Some(url)=&gif{if let Some(pic)=self.pictures.get(url){bubble=bubble.child(img(pic.clone()).w(px(220.)).h(px(160.)).object_fit(ObjectFit::Contain))}else{bubble=bubble.child("GIF")}}
+    let line=if gif.is_some(){""}else{line};
     if !line.is_empty(){bubble=bubble.child(line.to_string())}
     for (i,word) in line.split_whitespace().enumerate(){
         if let Ok(url)=url::Url::parse(word)&&matches!(url.scheme(),"http"|"https")&&let Some(domain)=url.host_str(){

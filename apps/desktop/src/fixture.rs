@@ -28,3 +28,5 @@ pub fn overview() -> Snapshot {
         day,
     }
 }
+
+pub fn configure(_: &mut crate::Desktop,_:&str){}

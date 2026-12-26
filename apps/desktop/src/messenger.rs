@@ -345,6 +345,7 @@ impl Engine{
 pub fn preview(body:&V)->String{
  if body.is_null(){return "Encrypted message".into()}
  let line=text(&body["text"]).trim();
+ if crate::gif::link(line).is_some(){return "GIF".into()}
  if !line.is_empty(){return line.chars().take(100).collect()}
  match text(&body["media"][0]["kind"]){"voice"=>"Voice note","gif"=>"GIF",_=>"Photo"}.into()
 }
