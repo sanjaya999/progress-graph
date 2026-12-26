@@ -10,6 +10,19 @@ keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync
 ureq = { version = "3", features = ["json"] }
 serde_json = "1"
 chrono = "0.4"
+progress-social = { path = "social" }
+base64 = "0.22"
+uuid = {version="1", features=["v4"]}
+tungstenite = {version="0.28",features=["native-tls"]}
+url = "2"
+notify-rust = "4"
+image = {version="0.25", default-features=false, features=["png","jpeg","webp","gif"]}
+webp = "0.3"
+rodio = "0.20"
+cpal = "0.15"
+hound = "3.5"
+rfd = "0.15"
+open = "5"
 
 [profile.dev]
 debug = 0
