@@ -158,7 +158,7 @@ try {
     const username = await until(input(1), 'the username field');
     await phone.tapAt(username.x, username.y);
     await shell('input keycombination 113 29');
-    await phone.type(maya.username);
+    await phone.type(maya.username, { over: true });
     await find('Available');
     await shot('people_setup_light');
     if (!(await has('Continue'))) await phone.back();
@@ -213,7 +213,7 @@ try {
       const box = await until(input(0), 'the search field');
       await phone.tapAt(box.x, box.y);
       await shell('input keycombination 113 29');
-      await phone.type(nobody);
+      await phone.type(nobody, { over: true });
       await phone.key('KEYCODE_ENTER');
       await find(/^No one called/);
     });
@@ -819,7 +819,7 @@ try {
       const email = await until(input(0), 'the email field');
       await phone.tapAt(email.x, email.y);
       await shell('input keycombination 113 29');
-      await phone.type(maya.email);
+      await phone.type(maya.email, { over: true });
       await phone.tapAt(password.x, password.y);
       await phone.type(maya.password);
       await phone.key('KEYCODE_ENTER');

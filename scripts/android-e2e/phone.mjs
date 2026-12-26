@@ -68,7 +68,7 @@ export async function nodes() {
     const at = Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, plain(value)]));
     const box = at.bounds?.match(/-?\d+/g)?.map(Number);
     if (!box || box[2] <= box[0] || box[3] <= box[1]) return [];
-    return [{ type, text: at.text ?? '', desc: at['content-desc'] ?? '', id: at['resource-id'] ?? '', pkg: at.package ?? '', box, checked: at.checked === 'true', enabled: at.enabled !== 'false', clickable: at.clickable === 'true', x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 }];
+    return [{ type, text: at.text ?? '', desc: at['content-desc'] ?? '', id: at['resource-id'] ?? '', pkg: at.package ?? '', box, checked: at.checked === 'true', focused: at.focused === 'true', password: at.password === 'true', hint: at.hint ?? '', enabled: at.enabled !== 'false', clickable: at.clickable === 'true', x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 }];
   });
 }
 
@@ -121,7 +121,30 @@ export async function hold(query, options) {
 }
 export const key = (code) => shell(`input keyevent ${code}`);
 export const back = () => key('KEYCODE_BACK');
-export const type = (text) => shell(`input text ${quoted(text.replaceAll(' ', '%s'))}`);
+const enter = (text) => shell(`input text ${quoted(text.replaceAll(' ', '%s'))}`);
+const focused = async () => (await nodes()).find((node) => node.focused && node.type.endsWith('EditText'));
+const written = (node) => (!node || node.text === node.hint ? '' : node.text);
+const bare = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Types into the field that has the focus, and again if a busy emulator repeated or lost a key. */
+export async function type(text, { over = false } = {}) {
+  const start = await focused();
+  // `over`: what the field held is selected and goes away.
+  const before = over || start?.password ? '' : written(start);
+  await enter(text);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let now;
+    for (let look = 0; look < 5; look++) {
+      await sleep(250);
+      now = await focused();
+      if (!now) return;
+      if (now.password ? now.text.length === text.length : bare(written(now)) === bare(before + text)) return;
+    }
+    console.log(`Typed wrongly, ${now.text.length} characters for ${before.length + text.length}; once more`);
+    await shell(`input keyevent KEYCODE_MOVE_END ${'67 '.repeat(now.text.length + 2)}`);
+    await enter(before + text);
+  }
+  throw new Error('The emulator does not type what it is given');
+}
 export async function fill(query, text, options) {
   await tap(query, options);
   await sleep(400);
