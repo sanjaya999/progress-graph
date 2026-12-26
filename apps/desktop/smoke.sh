@@ -9,6 +9,7 @@ for screen in login register overview; do
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true' EXIT
     window=$(timeout 40 xdotool search --sync --onlyvisible --name '^Progress Graph$' | head -1)
+    xdotool mousemove 5 5
     sleep 3
     kill -0 "$pid"
     import -window "$window" "shots/$screen-$theme.png"

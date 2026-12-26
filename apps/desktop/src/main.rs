@@ -160,6 +160,13 @@ impl Desktop {
             .flatten()
             .filter_map(|p| Some((p["label"].as_str()?.to_owned(), p["index"].as_f64()?)))
             .collect();
+        let mut low = 100_f64;
+        let mut high = 100_f64;
+        for (_, value) in &points {
+            low = low.min(*value);
+            high = high.max(*value);
+        }
+        let margin = ((high - low) * 0.15).max(1.);
         let summary = &data.analytics["summary"];
         let mut content = v_flex()
             .w_full()
@@ -204,6 +211,7 @@ impl Desktop {
                                     .x(|p| p.0.clone())
                                     .y(|p| p.1)
                                     .x_tick_count(6)
+                                    .y_domain(low - margin, high + margin)
                                     .stroke(cx.theme().foreground)
                                     .linear(),
                             ),
