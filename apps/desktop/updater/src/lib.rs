@@ -15,7 +15,10 @@ use std::{
     fs::File,
     io,
     path::{Path, PathBuf},
-    sync::{Mutex, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use velopack::{Error, UpdateCheck, UpdateManager, UpdateOptions, VelopackApp, VelopackAsset};
 
@@ -32,14 +35,21 @@ pub const APP_USER_MODEL_ID: &str = "ProgressGraph.Desktop";
 /// Call first in `main`, before any window, socket or thread. Handles the installer's own starts,
 /// goes back from a version that keeps failing, and applies an update that is waiting. Any of these
 /// ends the process. `None` when the app was not installed, as in development.
-pub fn start(source: Source, dir: &Path, args: &[String], removed: impl FnOnce()) -> Option<Updater> {
+pub fn start(
+    source: Source,
+    dir: &Path,
+    args: &[String],
+    removed: impl FnOnce(),
+) -> Option<Updater> {
     let restarted = AtomicBool::new(false);
     let mut app = VelopackApp::build()
         .set_auto_apply_on_startup(false)
         .on_restarted(|_| restarted.store(true, Ordering::Relaxed));
     #[cfg(windows)]
     {
-        app = app.set_app_user_model_id(APP_USER_MODEL_ID).on_before_uninstall_fast_callback(move |_| removed());
+        app = app
+            .set_app_user_model_id(APP_USER_MODEL_ID)
+            .on_before_uninstall_fast_callback(move |_| removed());
     }
     #[cfg(not(windows))]
     let _ = removed;
@@ -49,7 +59,12 @@ pub fn start(source: Source, dir: &Path, args: &[String], removed: impl FnOnce()
     app.run();
     drop(app);
 
-    let mut updater = Updater { source, dir: dir.into(), version: String::new(), state: Mutex::new(State::load(dir)) };
+    let mut updater = Updater {
+        source,
+        dir: dir.into(),
+        version: String::new(),
+        state: Mutex::new(State::load(dir)),
+    };
     updater.version = updater.manager(false).ok()?.get_current_version_as_string();
     let (back, waiting) = {
         let mut state = updater.state.lock().ok()?;
@@ -74,7 +89,9 @@ pub fn start(source: Source, dir: &Path, args: &[String], removed: impl FnOnce()
 fn places(dir: &Path) -> Option<velopack::locator::VelopackLocatorConfig> {
     let bin = std::env::current_exe().ok()?.parent()?.to_path_buf();
     Some(velopack::locator::VelopackLocatorConfig {
-        RootAppDir: std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())?,
+        RootAppDir: std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())?,
         UpdateExePath: bin.join("UpdateNix"),
         PackagesDir: dir.join("packages"),
         ManifestPath: bin.join("sq.version"),
@@ -100,7 +117,12 @@ impl Updater {
 
     /// The version that waits to be applied.
     pub fn ready(&self) -> Option<String> {
-        self.state.lock().ok()?.ready.as_ref().map(|r| r.Version.clone())
+        self.state
+            .lock()
+            .ok()?
+            .ready
+            .as_ref()
+            .map(|r| r.Version.clone())
     }
 
     /// The app works: call after it has run for a while, and on an orderly quit.
@@ -132,11 +154,18 @@ impl Updater {
     /// `args`. Quit right after `Ok`: it waits a minute.
     pub fn apply(&self, args: &[String]) -> Result<(), Error> {
         let manager = self.manager(false)?;
-        let mut state = self.state.lock().map_err(|_| Error::Other("Updater stopped".into()))?;
-        let asset = state.ready.clone().ok_or_else(|| Error::Other("Nothing to apply".into()))?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| Error::Other("Updater stopped".into()))?;
+        let asset = state
+            .ready
+            .clone()
+            .ok_or_else(|| Error::Other("Nothing to apply".into()))?;
         state.attempts += 1;
         // A package that changed on disk, or that the installer cannot apply, is downloaded again.
-        let intact = hash(&self.packages().join(&asset.FileName)).is_ok_and(|h| h.eq_ignore_ascii_case(&asset.SHA256));
+        let intact = hash(&self.packages().join(&asset.FileName))
+            .is_ok_and(|h| h.eq_ignore_ascii_case(&asset.SHA256));
         if !intact || state.attempts > 2 {
             let _ = std::fs::remove_file(self.packages().join(&asset.FileName));
             state.ready = None;
@@ -156,30 +185,56 @@ impl Updater {
             .into_iter()
             .find(|a| a.Version == version)
             .ok_or_else(|| Error::Other("The last good version is gone".into()))?;
-        let update = velopack::UpdateInfo { TargetFullRelease: asset.clone(), IsDowngrade: true, ..Default::default() };
+        let update = velopack::UpdateInfo {
+            TargetFullRelease: asset.clone(),
+            IsDowngrade: true,
+            ..Default::default()
+        };
         manager.download_updates(&update, None)?;
         self.keep(asset)?;
         self.apply(args)
     }
 
     fn keep(&self, asset: VelopackAsset) -> Result<(), Error> {
-        let mut state = self.state.lock().map_err(|_| Error::Other("Updater stopped".into()))?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| Error::Other("Updater stopped".into()))?;
         state.ready = Some(asset);
         state.attempts = 0;
         Ok(state.save(&self.dir)?)
     }
 
     fn manager(&self, downgrade: bool) -> Result<UpdateManager, Error> {
-        let refused = self.state.lock().map(|s| s.refused.clone()).unwrap_or_default();
-        let options = UpdateOptions { AllowVersionDowngrade: downgrade, MaximumDeltasBeforeFallback: -1, ..Default::default() };
-        UpdateManager::new(feed::Trusted { source: self.source.clone(), refused }, Some(options), places(&self.dir))
+        let refused = self
+            .state
+            .lock()
+            .map(|s| s.refused.clone())
+            .unwrap_or_default();
+        let options = UpdateOptions {
+            AllowVersionDowngrade: downgrade,
+            MaximumDeltasBeforeFallback: -1,
+            ..Default::default()
+        };
+        UpdateManager::new(
+            feed::Trusted {
+                source: self.source.clone(),
+                refused,
+            },
+            Some(options),
+            places(&self.dir),
+        )
     }
 
     fn packages(&self) -> PathBuf {
         use velopack::locator::{LocationContext, auto_locate_app_manifest};
         places(&self.dir)
             .map(|c| c.PackagesDir)
-            .or_else(|| auto_locate_app_manifest(LocationContext::FromCurrentExe).ok().map(|l| l.get_packages_dir()))
+            .or_else(|| {
+                auto_locate_app_manifest(LocationContext::FromCurrentExe)
+                    .ok()
+                    .map(|l| l.get_packages_dir())
+            })
             .unwrap_or_default()
     }
 }

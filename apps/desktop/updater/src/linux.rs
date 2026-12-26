@@ -38,13 +38,22 @@ impl Places {
 /// Call before `start`. Ends the process when the installed copy takes over. Does nothing outside an
 /// AppImage, and goes on from where it is when the home folder cannot be written.
 pub fn settle(app: &App, version: &str, args: &[String]) {
-    let (Some(from), Some(data)) = (std::env::var_os("APPIMAGE").map(PathBuf::from), dirs::data_dir()) else { return };
+    let (Some(from), Some(data)) = (
+        std::env::var_os("APPIMAGE").map(PathBuf::from),
+        dirs::data_dir(),
+    ) else {
+        return;
+    };
     let places = Places::of(&data, app.id);
     match install(app, &places, &from, version) {
         Ok(true) => {
             let mut next = Command::new(&places.app);
             // What the first AppImage set would point the second one at the wrong file.
-            next.args(args).env_remove("APPIMAGE").env_remove("APPDIR").env_remove("ARGV0").env_remove("OWD");
+            next.args(args)
+                .env_remove("APPIMAGE")
+                .env_remove("APPDIR")
+                .env_remove("ARGV0")
+                .env_remove("OWD");
             if next.spawn().is_ok() {
                 std::process::exit(0);
             }
@@ -57,7 +66,10 @@ pub fn settle(app: &App, version: &str, args: &[String]) {
 /// True when another file than the installed one was opened.
 fn install(app: &App, places: &Places, from: &Path, version: &str) -> io::Result<bool> {
     let elsewhere = from.canonicalize()? != places.app.canonicalize().unwrap_or_default();
-    let installed = fs::read_to_string(&places.version).ok().filter(|_| places.app.exists()).and_then(|v| semver::Version::parse(v.trim()).ok());
+    let installed = fs::read_to_string(&places.version)
+        .ok()
+        .filter(|_| places.app.exists())
+        .and_then(|v| semver::Version::parse(v.trim()).ok());
     let ours = semver::Version::parse(version).map_err(io::Error::other)?;
     // An old download that is opened again starts the newer app that is already here.
     let newer = installed.is_none_or(|v| v < ours);
@@ -77,7 +89,13 @@ fn install(app: &App, places: &Places, from: &Path, version: &str) -> io::Result
         let dir = places.entry.parent().unwrap_or(Path::new("/"));
         // Not every desktop has them, and each finds the entry without them after a while.
         let _ = Command::new("update-desktop-database").arg(dir).status();
-        let _ = Command::new("xdg-mime").args(["default", &format!("{}.desktop", app.id), &format!("x-scheme-handler/{}", app.scheme)]).status();
+        let _ = Command::new("xdg-mime")
+            .args([
+                "default",
+                &format!("{}.desktop", app.id),
+                &format!("x-scheme-handler/{}", app.scheme),
+            ])
+            .status();
     }
     Ok(elsewhere)
 }
@@ -86,7 +104,16 @@ fn install(app: &App, places: &Places, from: &Path, version: &str) -> io::Result
 pub fn remove(id: &str) -> io::Result<()> {
     let places = Places::of(&dirs::data_dir().ok_or(io::ErrorKind::NotFound)?, id);
     let autostart = dirs::config_dir().map(|d| d.join(format!("autostart/{id}.desktop")));
-    for file in [Some(places.entry), Some(places.icon), autostart, Some(places.version), Some(places.app)].into_iter().flatten() {
+    for file in [
+        Some(places.entry),
+        Some(places.icon),
+        autostart,
+        Some(places.version),
+        Some(places.app),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if file.exists() {
             fs::remove_file(file)?;
         }
@@ -105,9 +132,20 @@ fn write(file: &Path, content: &[u8]) -> io::Result<bool> {
     Ok(true)
 }
 
-fn entry(App { id, name, scheme, .. }: &App, file: &Path) -> String {
+fn entry(
+    App {
+        id, name, scheme, ..
+    }: &App,
+    file: &Path,
+) -> String {
     // Quoting rules of the desktop entry specification, on top of those for strings.
-    let file = file.to_string_lossy().replace('\\', r"\\\\").replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$").replace('%', "%%");
+    let file = file
+        .to_string_lossy()
+        .replace('\\', r"\\\\")
+        .replace('"', r#"\\""#)
+        .replace('`', r"\\`")
+        .replace('$', r"\\$")
+        .replace('%', "%%");
     format!(
         "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{file}\" %u\nIcon={id}\nTerminal=false\n\
          Categories=Network;InstantMessaging;\nMimeType=x-scheme-handler/{scheme};\nStartupWMClass={id}\nActions=remove;\n\n\
@@ -118,7 +156,12 @@ fn entry(App { id, name, scheme, .. }: &App, file: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const APP: App = App { id: "test-app", name: "Test", scheme: "testapp", icon: b"png" };
+    const APP: App = App {
+        id: "test-app",
+        name: "Test",
+        scheme: "testapp",
+        icon: b"png",
+    };
 
     #[test]
     fn installs_once_updates_from_a_newer_file_and_ignores_an_older_one() {
@@ -128,8 +171,15 @@ mod tests {
         fs::write(&download, "one").unwrap();
         assert!(install(&APP, &places, &download, "1.0.0").unwrap());
         assert_eq!(fs::read_to_string(&places.app).unwrap(), "one");
-        assert_eq!(fs::metadata(&places.app).unwrap().permissions().mode() & 0o777, 0o755);
-        assert!(fs::read_to_string(&places.entry).unwrap().contains("test-app.AppImage\" %u"));
+        assert_eq!(
+            fs::metadata(&places.app).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(
+            fs::read_to_string(&places.entry)
+                .unwrap()
+                .contains("test-app.AppImage\" %u")
+        );
         // The installed copy runs in place.
         assert!(!install(&APP, &places, &places.app, "1.0.0").unwrap());
 
@@ -146,6 +196,9 @@ mod tests {
     #[test]
     fn quotes_the_path() {
         let text = entry(&APP, Path::new("/home/a $b/100%/x.AppImage"));
-        assert!(text.contains(r#"Exec="/home/a \\$b/100%%/x.AppImage" %u"#), "{text}");
+        assert!(
+            text.contains(r#"Exec="/home/a \\$b/100%%/x.AppImage" %u"#),
+            "{text}"
+        );
     }
 }

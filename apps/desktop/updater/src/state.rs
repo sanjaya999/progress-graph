@@ -23,7 +23,10 @@ pub struct State {
 
 impl State {
     pub fn load(dir: &Path) -> Self {
-        fs::read(dir.join("updates.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        fs::read(dir.join("updates.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
