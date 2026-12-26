@@ -3,14 +3,20 @@
  * The server (or, offline, the store on this phone) is the source of truth: every sync cancels the schedule and
  * rebuilds it from the reminders and today's check-ins, so edits made on the
  * web are picked up too.
+ *
+ * Messages and calls post here as well, at once and on channels of their own. They are never part
+ * of the schedule, so rebuilding or cancelling it leaves them alone.
  */
 import { getPeriodEndDateKey, getPeriodKeyForCadence } from '@progress-graph/core';
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 import { api, getSessionKey } from './api';
 import { todayKey } from './format';
 import { planReminders } from './reminderPlan';
 import type { AndroidChannelId, GoalState } from './reminderPlan';
+import { callNoticeId, isSocialNotice, noticeId } from './social/notice';
+import type { MessageNotice } from './social/notice';
 
 /** Tints the small icon and the notification header. */
 const ACCENT = '#111111';
@@ -38,15 +44,30 @@ const ANDROID_CHANNELS = {
   },
 } satisfies Record<AndroidChannelId, Notifications.NotificationChannelInput>;
 
+const SOCIAL_CHANNELS = {
+  messages: {
+    name: 'Messages',
+    description: 'New messages from friends and groups',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 180, 100, 180],
+  },
+  calls: {
+    name: 'Calls',
+    description: 'Incoming calls',
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 700, 500, 700, 500, 700],
+  },
+} satisfies Record<string, Notifications.NotificationChannelInput>;
+
 /** Older builds posted every reminder here; it is removed once the schedule moves to the channels above. */
 const LEGACY_CHANNEL_ID = 'reminders';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async ({ request: { content, trigger } }) => {
+    // A push for a message or call says nothing itself; on screen the socket already brought it.
+    const isEmptyPush = trigger !== null && 'type' in trigger && trigger.type === 'push' && !content.title && !content.body;
+    return { shouldShowAlert: !isEmptyPush, shouldPlaySound: !isEmptyPush, shouldSetBadge: false };
+  },
 });
 
 async function ensureChannels(): Promise<void> {
@@ -134,6 +155,60 @@ export function cancelAllReminders(): Promise<void> {
   generation++;
   return enqueue(async () => {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    await Notifications.dismissAllNotificationsAsync();
+    await dismissWhere((identifier) => !isSocialNotice(identifier));
   });
 }
+
+async function dismissWhere(matches: (identifier: string) => boolean): Promise<void> {
+  const shown = await Notifications.getPresentedNotificationsAsync();
+  const identifiers = shown.map(({ request }) => request.identifier).filter(matches);
+  await Promise.all(identifiers.map((identifier) => Notifications.dismissNotificationAsync(identifier)));
+}
+
+// ---------------------------------------------------------------------------
+// Messages and calls
+// ---------------------------------------------------------------------------
+
+async function ensureSocialChannels(): Promise<void> {
+  await Promise.all(
+    Object.entries(SOCIAL_CHANNELS).map(([id, channel]) => Notifications.setNotificationChannelAsync(id, channel)),
+  );
+}
+
+/** Makes the channels, and asks for permission if the phone never has. */
+export async function prepareSocialNotifications(): Promise<void> {
+  await ensureSocialChannels();
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status === Notifications.PermissionStatus.UNDETERMINED) await Notifications.requestPermissionsAsync();
+}
+
+async function postNow(
+  channelId: keyof typeof SOCIAL_CHANNELS,
+  identifier: string,
+  content: { title: string; body: string; conversationId: string },
+): Promise<void> {
+  if (!(await hasNotificationPermission())) return;
+  await ensureSocialChannels();
+  const { title, body, conversationId } = content;
+  await Notifications.scheduleNotificationAsync({
+    identifier,
+    content: { title, body, color: ACCENT, sound: true, data: { url: `/chat/${conversationId}` } },
+    trigger: Platform.OS === 'android' ? { channelId } : null,
+  });
+}
+
+/** One per chat: a newer one takes its place. */
+export const postMessageNotice = ({ conversationId, title, body }: MessageNotice) =>
+  postNow('messages', noticeId(conversationId), { title, body, conversationId });
+
+export const postCallNotice = (call: { conversationId: string; callId: string; title: string; video: boolean }) =>
+  postNow('calls', callNoticeId(call.callId), {
+    title: call.title,
+    body: call.video ? 'Incoming video call' : 'Incoming call',
+    conversationId: call.conversationId,
+  });
+
+export const dismissNotice = (identifier: string): Promise<void> =>
+  Notifications.dismissNotificationAsync(identifier).catch(() => {});
+
+export const clearSocialNotices = () => dismissWhere(isSocialNotice);
