@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
 mod activity;
+mod background;
 mod auth;
 mod chats;
 mod design;
@@ -60,6 +61,10 @@ struct Desktop {
     offline: bool,
     focused: bool,
     visible: bool,
+    muted: bool,
+    startup: bool,
+    requested: Option<String>,
+    cadence: Option<Task<()>>,
     idle: Duration,
     sampling: Option<Task<()>>,
     expired: bool,
@@ -111,7 +116,11 @@ impl Desktop {
             dirty: false,
             offline: false,
             focused: true,
-            visible: window.is_visible(),
+            visible: window.is_visible() && !background::hidden(),
+            muted:background::muted(),
+            startup:background::startup::enabled(),
+            requested:None,
+            cadence:None,
             idle: Duration::MAX,
             sampling: None,
             expired: false,
@@ -156,7 +165,29 @@ impl Desktop {
             fixture::configure(&mut app, &screen);
             return app;
         }
-        cx.spawn(async move |this, cx| {
+        app.observe(window, cx);
+        app.run(Command::Restore, cx);
+        app
+    }
+    fn observe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_window_activation(window, |s, w, _| s.focused = w.is_window_active())
+            .detach();
+        cx.observe_window_visibility(window, |s, _, w, cx| {
+            s.visible = w.is_visible();
+            s.sample_activity(cx);
+        })
+        .detach();
+        self.sample_activity(cx);
+    }
+    fn sample_activity(&mut self, cx: &mut Context<Self>) {
+        self.sampling = None;
+        self.cadence=None;
+        if !self.visible {
+            self.idle = Duration::MAX;
+            self.announce();
+            return;
+        }
+        self.cadence=Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(350))
@@ -166,36 +197,29 @@ impl Desktop {
                 }
             }
         })
-        .detach();
-        app.observe(window,cx);
-        app.run(Command::Restore, cx);
-        app
-    }
-    fn observe(&mut self,window:&mut Window,cx:&mut Context<Self>){
-        cx.observe_window_activation(window,|s,w,_| s.focused=w.is_window_active()).detach();
-        cx.observe_window_visibility(window,|s,_,w,cx|{
-            s.visible=w.is_visible();
-            s.sample_activity(cx);
-        }).detach();
-        self.sample_activity(cx);
-    }
-    fn sample_activity(&mut self,cx:&mut Context<Self>) {
-        self.sampling=None;
-        if !self.visible {self.idle=Duration::MAX;self.announce();return;}
-        self.sampling=Some(cx.spawn(async move |this,cx| {
+        );
+        self.sampling = Some(cx.spawn(async move |this, cx| {
             loop {
-                let idle=cx.background_spawn(async { activity::idle() }).await;
-                if !this.update(cx,|s,_|{
-                    s.idle=idle.unwrap_or_else(|| s.idle.saturating_add(Duration::from_secs(5)));
-                    s.announce();
-                    s.visible
-                }).unwrap_or(false){break;}
+                let idle = cx.background_spawn(async { activity::idle() }).await;
+                if !this
+                    .update(cx, |s, _| {
+                        s.idle =
+                            idle.unwrap_or_else(|| s.idle.saturating_add(Duration::from_secs(5)));
+                        s.announce();
+                        s.visible
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
                 cx.background_executor().timer(Duration::from_secs(5)).await;
             }
         }));
     }
-    fn announce(&self){
-        if let Some(live)=&self.live {live.activity(activity::active(self.visible,false,self.idle));}
+    fn announce(&self) {
+        if let Some(live) = &self.live {
+            live.activity(activity::active(self.visible, false, self.idle));
+        }
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
         #[cfg(debug_assertions)]
@@ -229,6 +253,9 @@ impl Desktop {
                         let entering = this.data.is_none() && data.is_some();
                         this.data = data;
                         this.range = range;
+                        if entering && !background::fixture() && this.startup {
+                            std::thread::spawn(||{let _=background::startup::configure(true);});
+                        }
                         if entering {
                             this.social(Op::Refresh, cx)
                         }
@@ -247,7 +274,11 @@ impl Desktop {
     }
 }
 fn main() {
-    gpui::application().with_assets(Assets).run(|cx| {
+    let Some((owner,tx,rx))=background::begin() else{return};
+    let app=gpui::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
+    app.on_reopen(|_|background::dispatch(background::Action::Open(None)));
+    app.on_open_urls(|urls|for url in urls{background::dispatch(background::Action::Open(background::destination(&url)))});
+    app.run(move |cx| {
         cx.text_system()
             .add_fonts(vec![
                 std::borrow::Cow::Borrowed(
@@ -262,11 +293,47 @@ fn main() {
             ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
-        let narrow = cfg!(debug_assertions)
+        let tray=if background::fixture(){None}else{background::tray::create(tx,background::muted())};
+        let hidden=background::hidden();
+        let initial=open_main(cx,None,hidden);
+        cx.spawn(async move |cx|{
+            let (_owner,_tray)=(owner,tray);
+            let Ok((handle,view))=initial.await else {cx.update(|cx|cx.quit());return;};
+            let mut main=Some(handle);
+            if hidden{
+                cx.update(|cx|{
+                    let _=handle.update(cx,|_,window,_|window.remove_window());
+                    view.update(cx,|s,cx|s.conceal(cx));
+                });
+                main=None;
+            }
+            while let Ok(action)=rx.recv().await {
+                use background::Action;
+                match action {
+                    Action::Quit=>{cx.update(|cx|cx.quit());break;}
+                    Action::Mute=>cx.update(|cx|view.update(cx,|s,_|{s.muted=!s.muted;background::toggle(s.muted);})),
+                    Action::Wake=>cx.update(|cx|view.update(cx,|s,cx|s.tick(cx))),
+                    Action::Open(room)=>{
+                        let shown=cx.update(|cx|{
+                            cx.activate(true);
+                            if room.is_some(){view.update(cx,|s,cx|{s.requested=room;s.tick(cx);});}
+                            main.is_some_and(|handle|handle.update(cx,|_,window,_|window.activate_window()).is_ok())
+                        });
+                        if !shown && let Ok((handle,_))=cx.update(|cx|open_main(cx,Some(view.clone()),false)).await{
+                            main=Some(handle);
+                        }
+                    }
+                }
+            }
+        }).detach();
+    });
+}
+fn open_main(cx:&mut App,existing:Option<Entity<Desktop>>,hidden:bool)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
+    let options={        let narrow = cfg!(debug_assertions)
             && std::env::var("PG_SCREENSHOT")
                 .unwrap_or_default()
                 .contains("narrow");
-        let options = WindowOptions {
+        WindowOptions {show:!hidden,focus:!hidden,
             window_bounds: Some(WindowBounds::centered(
                 None,
                 size(px(if narrow { 590. } else { 1280. }), px(920.)),
@@ -274,16 +341,39 @@ fn main() {
             )),
             window_min_size: Some(size(px(470.), px(480.))),
             ..Default::default()
-        };
-        gpui::open_window(options, cx, |window, cx| {
-            window.set_window_title("Progress Graph");
-            cx.new(|cx| Desktop::new(window, cx))
-        })
-        .detach_and_log_err(cx);
-    });
+        }};
+    gpui::open_window(options,cx,move |window,cx|{
+        window.set_window_title("Progress Graph");
+        let view=if let Some(view)=existing {
+            view.update(cx,|s,cx|{
+                s.visible=true;
+                s.focused=true;
+                s.idle=Duration::ZERO;
+                s.observe(window,cx);
+                s.dirty=true;
+                s.tick(cx);
+            });
+            view
+        }else{cx.new(|cx|Desktop::new(window,cx))};
+        let weak=view.downgrade();
+        window.on_window_should_close(cx,move |_,cx|{
+            let _=weak.update(cx,|s,cx|{
+                if s.data.is_some(){s.conceal(cx);background::inform();}else{cx.quit();}
+            });
+            true
+        });
+        view
+    })
 }
 
 impl Desktop {
+    fn conceal(&mut self,cx:&mut Context<Self>){
+        self.focused=false;
+        self.visible=false;
+        self.recording=None;
+        self.pictures.clear();
+        self.sample_activity(cx);
+    }
     fn take_field(&self, w: &mut Window, cx: &mut Context<Self>) -> String {
         let result = self.field.read(cx).value().trim().to_owned();
         self.field.update(cx, |f, cx| f.set_value("", w, cx));
@@ -309,7 +399,7 @@ impl Desktop {
         self.confirm = None;
         self.selected.clear();
         self.offline = false;
-        self.expired=false;
+        self.expired = false;
         self.menu = false;
         self.dirty = false;
     }
@@ -349,10 +439,10 @@ impl Desktop {
                         self.online.clear();
                         self.typing.clear();
                     }
-                    live::Event::Expired=>{
-                        self.expired=true;
-                        self.offline=false;
-                        self.error=Some(api::EXPIRED);
+                    live::Event::Expired => {
+                        self.expired = true;
+                        self.offline = false;
+                        self.error = Some(api::EXPIRED);
                         cx.notify();
                         return;
                     }
@@ -389,6 +479,12 @@ impl Desktop {
                     live.typing(pass.clone(), false);
                 }
             }
+        }
+        if !self.busy && !self.loading && self.engine.is_some()
+            && let Some(room)=self.requested.take()
+            && self.inbox.rooms.iter().any(|r|id(r)==room){
+                self.social(Op::Open(room),cx);
+                return;
         }
         if !self.busy
             && !self.loading
@@ -449,12 +545,16 @@ impl Desktop {
                 }
                 if let Some(e) = engine {
                     if s.live.is_none() {
-                        s.live = Some(live::Live::start(e.api.clone(), e.device.clone(),activity::active(s.visible,false,s.idle)))
+                        s.live = Some(live::Live::start(
+                            e.api.clone(),
+                            e.device.clone(),
+                            activity::active(s.visible, false, s.idle),
+                        ))
                     }
                     if let Some(live) = &s.live {
                         live.watch(&e)
                     }
-                    if refresh && !s.focused {
+                    if refresh && !s.focused && !s.muted {
                         for room in &e.state.rooms {
                             if room["muted"] == true
                                 || room["unread"] == 0
@@ -500,7 +600,7 @@ impl Desktop {
                             }
                         }
                     }
-                    for msg in s.inbox.messages.iter().rev().take(40) {
+                    for msg in s.inbox.messages.iter().rev().take(if s.visible {40}else{0}) {
                         if let Some(url) = gif::link(text(&msg["body"]["text"]))
                             && !s.pictures.contains_key(&url)
                         {
@@ -508,6 +608,7 @@ impl Desktop {
                         }
                     }
                 }
+                if s.dirty || s.requested.is_some(){background::dispatch(background::Action::Wake);}
                 match result {
                     Ok(()) => {
                         if sending {
@@ -650,6 +751,11 @@ impl Render for Desktop {
                         p.action("refresh", "Refresh", false)
                             .on_click(cx.listener(|s, _, _, cx| s.run(Command::Refresh, cx))),
                     )
+                    .child(p.action("startup",if self.startup{"Start at login · On"}else{"Start at login · Off"},false).on_click(cx.listener(|s,_,_,cx|{
+                        if background::startup::configure(!s.startup).is_ok(){s.startup=!s.startup;}else{s.error=Some("Could not change startup settings.");}
+                        cx.notify();
+                    })))
+                    .child(p.action("quit","Quit",false).on_click(|_,_,cx|cx.quit()))
                     .child(p.action("signout", "Sign out", true).on_click(cx.listener(
                         |s, _, w, cx| {
                             s.compose.update(cx, |f, cx| f.set_value("", w, cx));
@@ -721,9 +827,12 @@ impl Render for Desktop {
                     .overflow_y_scroll()
                     .child(div().flex().justify_center().child(body)),
             )
-            .on_mouse_move(cx.listener(|s,_,_,_| {s.idle=Duration::ZERO;s.announce();}))
+            .on_mouse_move(cx.listener(|s, _, _, _| {
+                s.idle = Duration::ZERO;
+                s.announce();
+            }))
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                s.idle=Duration::ZERO;
+                s.idle = Duration::ZERO;
                 s.announce();
                 if e.keystroke.key == "enter" {
                     if s.data.is_none() {

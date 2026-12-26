@@ -48,6 +48,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - run: cargo metadata --format-version 1 > dependencies.json
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: lock
+          path: apps/desktop/Cargo.lock
       - run: python licenses.py
       - uses: actions/upload-artifact@v6
         with:

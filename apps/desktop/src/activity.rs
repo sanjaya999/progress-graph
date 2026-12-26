@@ -46,13 +46,27 @@ pub fn idle() -> Option<Duration> {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         let result = std::process::Command::new("gdbus")
             .args([
-                "call", "--session", "--timeout", "2", "--dest", "org.gnome.Mutter.IdleMonitor",
-                "--object-path", "/org/gnome/Mutter/IdleMonitor/Core", "--method",
+                "call",
+                "--session",
+                "--timeout",
+                "2",
+                "--dest",
+                "org.gnome.Mutter.IdleMonitor",
+                "--object-path",
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                "--method",
                 "org.gnome.Mutter.IdleMonitor.GetIdletime",
             ])
-            .output().ok()?;
+            .output()
+            .ok()?;
         let line = std::str::from_utf8(&result.stdout).ok()?;
-        return Some(Duration::from_millis(line.split_whitespace().nth(1)?.trim_end_matches(",)").parse().ok()?));
+        return Some(Duration::from_millis(
+            line.split_whitespace()
+                .nth(1)?
+                .trim_end_matches(",)")
+                .parse()
+                .ok()?,
+        ));
     }
     #[repr(C)]
     #[derive(Default)]
