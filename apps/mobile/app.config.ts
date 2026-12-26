@@ -27,10 +27,15 @@ function prebuiltIosVersion(projectRoot: string): string | undefined {
   return /<key>CFBundleShortVersionString<\/key>\s*<string>(\d[^<]*)<\/string>/.exec(readFileSync(plist, 'utf8'))?.[1];
 }
 
+const MICROPHONE_USE = 'Progress Graph uses the microphone for calls and voice messages.';
+
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const isStaging =
     process.env.APP_VARIANT === 'staging' ||
     prebuilt(projectRoot, /applicationId "([^"]+)"/)?.endsWith('.staging') === true;
+  // Written by CI from a secret. Without it the app is built without Firebase and checks for messages itself.
+  const googleServices = process.env.GOOGLE_SERVICES_JSON;
+  const googleServicesFile = googleServices && existsSync(googleServices) ? googleServices : undefined;
   const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app').replace(/\/+$/, '');
 
   return {
@@ -48,7 +53,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.26',
+    runtimeVersion: '1.1.27',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,
@@ -68,6 +73,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         CADisableMinimumFrameDurationOnPhone: true,
+        // A call goes on when the phone locks.
+        UIBackgroundModes: ['audio'],
       },
     },
     android: {
@@ -77,10 +84,23 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       ),
       // Lets the in-app updater hand a downloaded APK to Android's installer.
       permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      ...(googleServicesFile ? { googleServicesFile } : {}),
       // "Open in app" in reminder emails links to the site's /open, which Android
       // hands to this app once it checks the site's assetlinks.json. Only /open:
       // every other page of the site still opens in the browser.
       intentFilters: [
+        ...['SEND', 'SEND_MULTIPLE'].map((action) => ({
+          action,
+          category: ['DEFAULT'],
+          data: [
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/epub+zip',
+            'application/octet-stream',
+          ].map((mimeType) => ({ mimeType })),
+        })),
         {
           action: 'VIEW',
           autoVerify: true,
@@ -122,8 +142,9 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
         {
           photosPermission: 'Progress Graph opens your photos when you attach one to an assistant message or a vault item.',
           cameraPermission: 'Progress Graph uses the camera when you photograph a meal or a nutrition label for the assistant, or a document for your vault.',
-          // Photos only: no video, so no microphone.
-          microphonePermission: false,
+          // The microphone text and permission come from the calls plugin below. `false` here would
+          // remove the permission from the whole Android app.
+          microphonePermission: MICROPHONE_USE,
         },
       ],
       ['react-native-android-widget', widgets],
@@ -135,7 +156,16 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
           recordAudioAndroid: false,
         },
       ],
+      [
+        '@config-plugins/react-native-webrtc',
+        {
+          cameraPermission: 'Progress Graph uses the camera for video calls, and to photograph meals and documents.',
+          microphonePermission: MICROPHONE_USE,
+        },
+      ],
       ['expo-local-authentication', { faceIDPermission: 'Progress Graph uses Face ID to unlock your vault.' }],
+      // Checks for messages while the app is closed.
+      'expo-background-fetch',
       './plugins/withHighRefreshRate',
     ],
   };

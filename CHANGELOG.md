@@ -4,6 +4,10 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.
+- **Compare**. See your line beside your friends' for this week, last week or 30 days. Both sides turn it on, and only a line and a percentage are shared, never goals or check-ins.
+- **Voice and HD video calls**. Call a friend, or up to six people in a group. The phone rings while locked, and calls go straight between phones where the network allows. Requires the new APK with runtime `1.1.27`.
 
 ## [1.7.6] - 2026-12-22
 ### Fixed
@@ -33,6 +37,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Fixed
 - Vault shows all five entry types before and after the first save. The Add menu scrolls on smaller screens.
 - Tap a saved Vault photo to see the whole image full screen. Rotate it or tap to hide the controls.
+
+## [1.7.1] - 2026-12-19
+### Added
+- **Share to Documents on Android**. Select Progress Graph in Android’s share sheet to upload PDFs, PowerPoint, Word, Excel or EPUB files to the top level of Documents. Requires sign-in, Documents enabled and the new APK with runtime `1.1.23`.
 
 ## [1.7.0] - 2026-12-14
 ### Added

@@ -1,11 +1,14 @@
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
+import type { Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { AppState, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../src/components/ui';
+import { CallHost } from '../src/features/calls';
+import { useDocumentShare } from '../src/features/documents/useDocumentShare';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
 import { AuthProvider, inSession, useAuth } from '../src/lib/auth';
@@ -14,6 +17,8 @@ import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox, subscribeInvalidation } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
+import { useSocialEngine } from '../src/lib/social/hooks';
+import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
@@ -26,7 +31,7 @@ const DRAWER_ROUTE = {
   contentStyle: { backgroundColor: 'transparent' },
 } as const;
 
-/** Opens the screen a tapped reminder refers to, including from a cold start. */
+/** Opens the screen a tapped reminder or message refers to, including from a cold start. */
 function useReminderLinks(ready: boolean) {
   const response = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
@@ -36,7 +41,9 @@ function useReminderLinks(ready: boolean) {
     const url = response.notification.request.content.data?.url;
     if (handled.current === key) return;
     handled.current = key;
-    if (url === '/' || url === '/nutrition') router.navigate(url);
+    const chat = chatLink(url);
+    if (chat) router.navigate(chat as Href);
+    else if (url === '/' || url === '/nutrition') router.navigate(url);
   }, [ready, response]);
 }
 
@@ -70,8 +77,10 @@ function Navigator() {
   const { status, account } = useAuth();
   const { surfaces, mode } = useTheme();
   const signedIn = inSession(status);
+  useDocumentShare();
   useReminderLinks(signedIn);
   useForegroundSync(account?.id);
+  useSocialEngine();
 
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>
@@ -96,9 +105,19 @@ function Navigator() {
           <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
           <Stack.Screen name="documents/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="documents/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="social-setup" options={DRAWER_ROUTE} />
+          <Stack.Screen name="people/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="people/me" options={DRAWER_ROUTE} />
+          <Stack.Screen name="people/[id]" options={DRAWER_ROUTE} />
+          <Stack.Screen name="chats" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/new" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/[id]/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="chat/[id]/info" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="compare" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}
+      {status === 'signedIn' ? <CallHost /> : null}
       {/* Data moved from offline mode is offered to the account signed in next. */}
       {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
     </View>

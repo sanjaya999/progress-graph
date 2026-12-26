@@ -392,6 +392,8 @@ export class ApiError extends Error {
     /** HTTP status, or 0 when the server could not be reached. */
     readonly status: number,
     message: string,
+    /** Machine-readable reason, when the endpoint gives one. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -405,7 +407,7 @@ async function isOffline(): Promise<boolean> {
 }
 
 /** Endpoints only the server can answer. Offline mode refuses them without a request. */
-const SERVER_ONLY_PATHS = ['/api/auth/', '/api/assistant/', '/api/docs', '/api/reminders/test-email'];
+const SERVER_ONLY_PATHS = ['/api/auth/', '/api/assistant/', '/api/docs', '/api/reminders/test-email', '/api/social'];
 
 // Loaded on first offline use, so online sessions never open the database.
 let localBackend: Promise<typeof import('./local')> | null = null;
@@ -440,7 +442,7 @@ export function onReachability(listener: ((reachable: boolean) => void) | null):
 
 type Query = Record<string, string | undefined>;
 
-interface RequestOptions {
+export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   query?: Query;
   body?: unknown;
@@ -464,7 +466,8 @@ function failureMessage(status: number, payload: unknown): string {
     : failure?.error ?? `Request failed (${status})`;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+/** One JSON request to the server, or to the store on this phone in offline mode. */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', query, body, anonymous = false, timeoutMs = 15_000 } = options;
   if (await isOffline()) return requestOffline<T>({ method, path, query, body });
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
@@ -499,7 +502,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       // Ignore a stale rejection that arrives after a newer sign-in.
       if ((await getToken()) === bearer) unauthorizedListener?.();
     }
-    throw new ApiError(response.status, failureMessage(response.status, payload));
+    const code = (payload as { code?: unknown } | undefined)?.code;
+    throw new ApiError(response.status, failureMessage(response.status, payload), typeof code === 'string' ? code : undefined);
   }
   if (payload === undefined) {
     throw new ApiError(response.status, 'The server sent an unexpected response. Check your server URL.');
