@@ -483,6 +483,16 @@ try {
       note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}`);
       if (plays.filter(({ loud }) => loud >= 20 && loud >= quiet * 3).length < 3) throw new Error('The voice note makes no sound');
     });
+    /** A GIF sent as a link: drawn on the website from the service, with no file stored. */
+    const linkedGif = async (task) => {
+      const files = arjun.files.size;
+      const gifs = arjun.page.getByRole('button', { name: /^GIF/ });
+      const before = await gifs.count();
+      await task();
+      const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
+      note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
+      if (!/\.(giphy|tenor)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+    };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
       if (status === 404) {
@@ -495,11 +505,7 @@ try {
       await tap('GIFs');
       await find('Send GIF');
       await shot('chat_gifs_light', 2_000);
-      const id = await fileOf(arjun, () => tap('Send GIF'));
-      const held = await stored(arjun, id);
-      note(`${held.size} bytes stored, entropy ${held.entropy} bits`);
-      if (!held.sealed) throw new Error('The GIF looks readable');
-      await arjun.page.getByRole('button', { name: /^GIF/ }).last().waitFor();
+      await linkedGif(() => tap('Send GIF'));
       await shot('chat_gif_sent_light', 1_500);
     });
     await step('4f. a GIF and a sticker from the keyboard', async () => {
@@ -516,6 +522,8 @@ try {
         note(`the GIF is ${held.size} bytes stored, entropy ${held.entropy} bits`);
         if (!held.sealed) throw new Error('The GIF looks readable');
         await shot('chat_keyboard_gif_light', 1_500);
+        await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif'));
+        await shot('chat_keyboard_gif_link_light', 5_000);
         await phone.putPicture('sticker.webp', 'image/webp');
         await find(/^Remove photo 1/, { timeout: 15_000 });
         await shot('chat_keyboard_sticker_ready_light');

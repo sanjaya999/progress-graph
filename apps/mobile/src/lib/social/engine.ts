@@ -18,6 +18,7 @@ import {
   encryptMessage,
   encryptReaction,
   encryptTitle,
+  gifLink,
   identityFromSeed,
   linkCheckCode,
   messageBodySchema,
@@ -78,7 +79,7 @@ import {
   withReceipt,
 } from './sync';
 import { createTypingList, createTypingSender } from './typing';
-import { bodyLine, chatTitle, groupReactions, previewLine, readersBySeq, sendState, systemLine, unknownPerson } from './view';
+import { bodyLine, chatTitle, groupReactions, previewLine, readersBySeq, sendState, shownContent, systemLine, unknownPerson } from './view';
 
 /** A file compressed, encrypted and ready to upload. */
 export interface PreparedMedia {
@@ -543,8 +544,7 @@ export function createEngine(deps: EngineDeps) {
       edited: false,
       deleted: false,
       locked: false,
-      text: item.body.text,
-      media: mediaViews,
+      ...shownContent(item.id, item.body.text, mediaViews),
       replyTo: item.body.replyTo ?? null,
       reactions: [],
       state: item.state === 'failed' ? 'failed' : 'sending',
@@ -563,6 +563,7 @@ export function createEngine(deps: EngineDeps) {
     if (original.deletedAt) return { id, senderId, text: 'Deleted message' };
     const { body, trusted } = await read(original);
     if (!body || !trusted) return claim;
+    if (!body.media?.length && gifLink(body.text)) return { id, senderId, text: '', media: 'gif' };
     const media = body.media?.[0]?.kind;
     return { id, senderId, text: body.text.slice(0, QUOTE_LENGTH), ...(!body.text && media ? { media } : {}) };
   }
@@ -599,14 +600,19 @@ export function createEngine(deps: EngineDeps) {
       edited: message.editedAt !== null,
       deleted,
       locked: !deleted && !message.system && !body,
-      text: message.system ? systemLine(message.system, message.senderId, userId, nameOf) : (body?.text ?? ''),
-      media: deleted
-        ? []
-        : (body?.media ?? []).map(({ blur, ...item }) => {
-            mediaOwners.set(item.id, { chat: message.conversationId, message: message.id });
-            const localUri = localFiles.get(item.id);
-            return { ...item, ...(blur && isDrawableBlur(blur) ? { blur } : {}), ...(localUri ? { localUri } : {}) };
-          }),
+      ...(message.system
+        ? { text: systemLine(message.system, message.senderId, userId, nameOf), media: [] }
+        : deleted
+          ? { text: '', media: [] }
+          : shownContent(
+              message.id,
+              body?.text ?? '',
+              (body?.media ?? []).map(({ blur, ...item }) => {
+                mediaOwners.set(item.id, { chat: message.conversationId, message: message.id });
+                const localUri = localFiles.get(item.id);
+                return { ...item, ...(blur && isDrawableBlur(blur) ? { blur } : {}), ...(localUri ? { localUri } : {}) };
+              }),
+            )),
       replyTo: body?.replyTo ? await quoted(message, body.replyTo) : null,
       reactions: groupReactions(await readReactions(message), userId, pendingReactions.get(message.id)),
       state: mine && !message.system ? sendState(message.seq, others) : null,
@@ -2274,6 +2280,7 @@ export function createEngine(deps: EngineDeps) {
     refreshLinks,
 
     async mediaUri(item: ChatMedia): Promise<string> {
+      if (item.link) return item.link;
       if (item.localUri) return item.localUri;
       const unsent = outgoingMedia(item.id);
       if (unsent) return unsent.prepared ? media.reopen(unsent.prepared) : unsent.attachment.uri;
@@ -2289,7 +2296,7 @@ export function createEngine(deps: EngineDeps) {
       return uri;
     },
     /** What `mediaUri` already answered, for the first frame. */
-    knownUri: (item: ChatMedia): string | null => item.localUri ?? localFiles.get(item.id) ?? null,
+    knownUri: (item: ChatMedia): string | null => item.link ?? item.localUri ?? localFiles.get(item.id) ?? null,
     /** The system may clear the cache under the app; this fetches the file again. */
     async reloadMedia(item: ChatMedia): Promise<string> {
       localFiles.delete(item.id);

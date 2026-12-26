@@ -103,6 +103,8 @@ export interface ChatMessage {
 export interface ChatMedia extends MediaRef {
   /** A file already on this phone, for a picture still being sent. */
   localUri?: string;
+  /** Where a GIF sent as a link is loaded from. Nothing of it is stored or encrypted; see `gifLink`. */
+  link?: string;
 }
 
 /** A photo, GIF or recording picked on this phone, before compression. */
