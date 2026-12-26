@@ -31,7 +31,7 @@ export const clean = (text) => secrets.reduce((all, value) => all.replaceAll(val
 
 let browser;
 export async function openBrowser() {
-  browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 }
 export const closeBrowser = () => browser?.close();
 
@@ -132,13 +132,13 @@ export async function stored(who, id) {
 
 /** What this browser gets and sends over its calls right now. */
 export const media = ({ page }) => page.evaluate(async () => {
-  const sum = { state: [], audioIn: 0, audioBytesIn: 0, videoIn: 0, framesDecoded: 0, frameSize: '', audioOut: 0, framesOut: 0, heardBack: 0, route: '' };
+  const sum = { state: [], audioIn: 0, audioBytesIn: 0, energyIn: 0, videoIn: 0, framesDecoded: 0, frameSize: '', audioOut: 0, framesOut: 0, heardBack: 0, route: '' };
   for (const connection of window.__connections) {
     if (connection.connectionState === 'closed') continue;
     sum.state.push(connection.connectionState);
     const stats = await connection.getStats();
     stats.forEach((entry) => {
-      if (entry.type === 'inbound-rtp' && entry.kind === 'audio') { sum.audioIn += entry.packetsReceived; sum.audioBytesIn += entry.bytesReceived; }
+      if (entry.type === 'inbound-rtp' && entry.kind === 'audio') { sum.audioIn += entry.packetsReceived; sum.audioBytesIn += entry.bytesReceived; sum.energyIn += entry.totalAudioEnergy ?? 0; }
       if (entry.type === 'inbound-rtp' && entry.kind === 'video') { sum.videoIn += entry.packetsReceived; sum.framesDecoded += entry.framesDecoded; sum.frameSize = `${entry.frameWidth ?? 0}x${entry.frameHeight ?? 0}`; }
       if (entry.type === 'outbound-rtp' && entry.kind === 'audio') sum.audioOut += entry.packetsSent;
       if (entry.type === 'outbound-rtp' && entry.kind === 'video') sum.framesOut += entry.framesEncoded;

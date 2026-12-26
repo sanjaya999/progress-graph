@@ -127,7 +127,9 @@ const written = (node) => (!node || node.text === node.hint ? '' : node.text);
 const bare = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 /** Types into the field that has the focus, and again if a busy emulator repeated or lost a key. */
 export async function type(text, { over = false } = {}) {
-  const start = await focused();
+  let start;
+  for (let look = 0; look < 10 && !(start = await focused()); look++) await sleep(250);
+  if (!start) throw new Error('No field has the focus');
   // `over`: what the field held is selected and goes away.
   const before = over || start?.password ? '' : written(start);
   await enter(text);
@@ -144,6 +146,17 @@ export async function type(text, { over = false } = {}) {
     await enter(before + text);
   }
   throw new Error('The emulator does not type what it is given');
+}
+/** Taps the field that `at` finds once it stands still, so a moving screen is not tapped elsewhere. */
+export async function focus(at) {
+  let last = '';
+  for (let look = 0; look < 40; look++) {
+    const node = await at();
+    if (node && String(node.box) === last) return tapAt(node.x, node.y);
+    last = String(node?.box ?? '');
+    await sleep(300);
+  }
+  throw new Error('The field does not come up');
 }
 export async function fill(query, text, options) {
   await tap(query, options);

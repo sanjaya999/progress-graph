@@ -96,6 +96,42 @@ const openedChat = async () => {
 
 // ---- The emulator ----
 
+/** A voice-like sound for the emulator's microphone, for as long as the run lasts. */
+let voice;
+function speak() {
+  const rate = 48_000, length = rate * 8, wav = Buffer.alloc(44 + length * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + length * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(length * 2, 40);
+  let phase = 0;
+  for (let index = 0; index < length; index++) {
+    const at = index / rate;
+    phase += (2 * Math.PI * (150 + 50 * Math.sin(at * 5) + 20 * Math.sin(at * 17))) / rate;
+    const loud = Math.max(0, Math.sin(at * 2 * Math.PI * 2.5)) * (at % 4 < 3.2 ? 1 : 0);
+    let value = 0;
+    for (let tone = 1; tone <= 12; tone++) value += Math.sin(phase * tone) / tone * (1 + Math.sin(at * 3 + tone));
+    wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value * loud * 0.3)) * 28_000), 44 + index * 2);
+  }
+  const file = join(tmpdir(), 'voice.wav');
+  writeFileSync(file, wav);
+  voice = spawn('sh', ['-c', `while paplay --device=voice ${file}; do :; done`], { stdio: 'ignore', detached: true });
+}
+/** How loud the emulator's speaker is, 0 to 32767. */
+const loudness = (seconds = 4) => new Promise((resolve) => {
+  const taken = [];
+  const ear = spawn('parec', ['--device=speaker.monitor', '--format=s16le', '--rate=16000', '--channels=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  ear.on('error', () => resolve(-1));
+  ear.stdout.on('data', (data) => taken.push(data));
+  ear.on('close', () => {
+    const sound = Buffer.concat(taken);
+    let sum = 0;
+    const count = Math.floor(sound.length / 2);
+    for (let index = 0; index < count; index++) sum += sound.readInt16LE(index * 2) ** 2;
+    resolve(count ? Math.round(Math.sqrt(sum / count)) : -1);
+  });
+  setTimeout(() => ear.kill(), seconds * 1000);
+});
+
 const rawLog = join(tmpdir(), 'logcat.txt');
 let logcat;
 async function prepare() {
@@ -106,6 +142,8 @@ async function prepare() {
   await phone.adb('logcat', '-c');
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
   logcat.stdout.pipe(createWriteStream(rawLog));
+  speak();
+  console.log('microphone:', (await phone.adb('emu', 'avd', 'hostmicon').catch((error) => error.message)).trim());
   await phone.startDriver();
   phone.installApp(process.env.APK);
 }
@@ -113,6 +151,7 @@ async function prepare() {
 const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
 function saveLog() {
   logcat?.kill();
+  if (voice) try { process.kill(-voice.pid); } catch { /* already gone */ }
   const lines = readFileSync(rawLog, 'utf8').split('\n');
   const app = lines.filter((line) => NOISE.test(line));
   writeFileSync(join(OUT, 'logcat.txt'), app.map((line) => clean(line).slice(0, 400)).join('\n'));
@@ -422,9 +461,12 @@ try {
       await arjun.page.getByRole('button', { name: 'Send', exact: true }).click();
       await until(async () => (await phone.nodes()).filter((node) => /voice note, /.test(node.desc)).length > held, 'the voice note on the phone', 40_000);
       await sleep(1_500);
+      const quiet = await loudness(2);
       await tap(/^Play voice note/);
       await find(/^Pause voice note/, { timeout: 6_000 });
-      await shot('chat_voice_playing_light', 0);
+      const [loud] = await Promise.all([loudness(3), shot('chat_voice_playing_light', 0)]);
+      note(`the phone's speaker: ${quiet} before, ${loud} while playing`);
+      if (loud < 20 || loud < quiet * 3) throw new Error('The voice note makes no sound');
     });
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -575,7 +617,9 @@ try {
       await sleep(3_000);
       if (await saying(arjun, 'Written on the train').count()) throw new Error('It went out without a connection');
       await shell('cmd connectivity airplane-mode disable');
-      note(`arrived ${await timed(() => saying(arjun, 'Second one too').waitFor({ timeout: 90_000 }))} after reconnecting`);
+      const server = new URL(BASE).hostname;
+      note(`the emulator reaches the server again after ${await timed(() => until(async () => /reached/.test(await shell(`nc -w 2 ${server} 443 < /dev/null && echo reached || true`)), 'a connection', 90_000).catch(() => {}))}`);
+      note(`arrived ${await timed(() => saying(arjun, 'Second one too').waitFor({ timeout: 90_000 }))} after that`);
       await saying(arjun, 'Written on the train').waitFor();
       const order = await arjun.page.getByRole('log').innerText();
       if (order.indexOf('Written on the train') > order.indexOf('Second one too')) throw new Error('They arrived in the wrong order');
@@ -614,8 +658,19 @@ try {
       for (let round = 0; round < 6; round++) await swipe(360, 500, 360, 1200, 120).then(() => sleep(500));
       await shot('chat_scrolled_light', 0);
       for (let round = 0; round < 7; round++) await swipe(360, 1200, 360, 500, 120).then(() => sleep(500));
-      const report = await shell(`dumpsys gfxinfo ${APP}`);
-      note(['Total frames rendered', 'Janky frames', '50th percentile', '90th percentile', '99th percentile'].map((line) => new RegExp(`${line}: .*`).exec(report)?.[0]).filter(Boolean).join('; '));
+      const frames = async (app) => {
+        const report = await shell(`dumpsys gfxinfo ${app}`);
+        return ['Total frames rendered', 'Janky frames', '50th percentile', '90th percentile', '99th percentile'].map((line) => new RegExp(`${line}: .*`).exec(report)?.[0]).filter(Boolean).join('; ');
+      };
+      note(await frames(APP));
+      // Android's own Settings, scrolled the same way, tells how much of that is the emulator.
+      await shell('am start -W -a android.settings.SETTINGS');
+      await sleep(2_000);
+      await shell('dumpsys gfxinfo com.android.settings reset');
+      for (let round = 0; round < 6; round++) await swipe(360, 1200, 360, 500, 120).then(() => sleep(500));
+      for (let round = 0; round < 7; round++) await swipe(360, 500, 360, 1200, 120).then(() => sleep(500));
+      note(`Android's Settings the same way: ${await frames('com.android.settings')}`);
+      await phone.launch();
     });
   });
 
@@ -631,9 +686,12 @@ try {
     const camera = async () => /Active Camera Clients:\s*\[[^\]]*progressgraph/s.test(await shell('dumpsys media.camera'));
     const flowing = async (withVideo) => {
       const first = await until(async () => { const now = await media(arjun); return now.state.includes('connected') && now.audioIn > 0 && (!withVideo || now.framesDecoded > 0) && now; }, 'a connected call', 45_000);
-      await sleep(6_000);
+      const [loud] = await Promise.all([loudness(5), sleep(6_000)]);
       const next = await media(arjun);
       note(`6 s on the website: ${next.audioIn - first.audioIn} audio packets in (${next.audioBytesIn - first.audioBytesIn} bytes), ${next.audioOut - first.audioOut} out${withVideo ? `, ${next.framesDecoded - first.framesDecoded} frames decoded at ${next.frameSize}, ${next.framesOut - first.framesOut} encoded` : ''}; reports from the phone: ${next.heardBack}; ${next.route}`);
+      note(`sound energy on the website ${(next.energyIn - first.energyIn).toFixed(4)}; the phone's speaker ${loud}`);
+      if (next.energyIn - first.energyIn < 0.0005) throw new Error('The website hears only silence');
+      if (loud < 20) throw new Error('The phone plays only silence');
       if (next.audioIn - first.audioIn < 100) throw new Error('Hardly any sound arrives');
       if (withVideo && next.framesDecoded - first.framesDecoded < 20) throw new Error('Hardly any picture arrives');
       if (!next.heardBack) throw new Error('The phone reports receiving nothing');
@@ -815,20 +873,17 @@ try {
       }
     });
     await step('9b. back in with the recovery code', async () => {
-      const password = await until(input(1), 'the password field');
-      const email = await until(input(0), 'the email field');
-      await phone.tapAt(email.x, email.y);
+      await phone.focus(input(0));
       await shell('input keycombination 113 29');
       await phone.type(maya.email, { over: true });
-      await phone.tapAt(password.x, password.y);
+      await phone.focus(input(1));
       await phone.type(maya.password);
       await phone.key('KEYCODE_ENTER');
       await tap('Unlock your messages', { timeout: 45_000 });
       await find('Enter recovery code');
       await shot('unlock_dark');
       await tap('Enter recovery code');
-      const box = await until(input(0), 'the code field');
-      await phone.tapAt(box.x, box.y);
+      await phone.focus(input(0));
       await phone.type(recovery);
       await sleep(500);
       if (!(await has('Unlock'))) await phone.back();
