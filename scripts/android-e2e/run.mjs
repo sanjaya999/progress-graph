@@ -72,7 +72,8 @@ async function allow(timeout = 4_000) {
   const question = /^(While using the app|Allow|Allow all)$/;
   const answer = await has(question, timeout);
   // It slides in, and a tap on the way misses it.
-  if (answer) await tap(question);
+  // One that was just answered may still be on its way out.
+  if (answer) await tap(question, { timeout: 2_000 }).catch(() => {});
   return Boolean(answer);
 }
 

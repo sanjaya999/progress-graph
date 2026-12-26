@@ -218,6 +218,11 @@ keytool -genkeypair -keystore out/key -storepass android -keypass android -alias
 apksigner sign --ks out/key --ks-pass pass:android out/keyboard.apk
 adb install -r out/keyboard.apk`);
   const before = (await shell('settings get secure default_input_method')).trim();
+  // Android looks for new keyboards a moment after the install.
+  for (let look = 0; look < 40 && !(await shell('ime list -a -s')).includes('e2e.keyboard/'); look++) {
+    if (look === 39) throw new Error(`The test keyboard is not listed: ${(await shell('logcat -d | grep -iE "e2e.keyboard|InputMethod" | tail -n 8 || true')).slice(0, 900)}`);
+    await sleep(500);
+  }
   await shell('ime enable e2e.keyboard/.Keyboard && ime set e2e.keyboard/.Keyboard');
   return () => shell(`ime set ${before}; ime disable e2e.keyboard/.Keyboard`);
 }
