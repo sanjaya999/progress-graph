@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 
 - The GPUI desktop preview adds email sign-in, registration, check-ins, daily goals, a momentum chart and period scores in light and dark themes.
-- Desktop users can set up encrypted messages, approve a second device, manage friends and groups, and send pictures, replies, reactions, GIF links and voice notes. Voice notes need FFmpeg with Opus support on the system path.
+- Desktop users can set up encrypted messages, approve a second device, manage friends and groups, and send pictures, replies, reactions, GIF links and voice notes. The desktop build includes a separate audio helper for voice notes.
 
 ## [1.7.7] - 2026-12-26
 ### Added

@@ -1,17 +1,8 @@
 """Reject sensitive test output before forwarding a summary to Actions."""
-import os
-from pathlib import Path
-import shutil
-import imageio_ffmpeg
 import re
 import subprocess
 import sys
 
-# Only for runner fixtures. The application uses the installed FFmpeg.
-tools = Path(os.environ["RUNNER_TEMP"]) / "voice-tools"
-tools.mkdir(exist_ok=True)
-shutil.copy(imageio_ffmpeg.get_ffmpeg_exe(), tools / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"))
-os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]
 result = subprocess.run(
     ["cargo", "test", "--locked", "--", "--show-output"],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

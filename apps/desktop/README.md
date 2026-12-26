@@ -8,7 +8,7 @@ The Desktop workflow runs the app on Linux, Windows, Apple Silicon and Intel Mac
 
 Use Ctrl on Linux and Windows, or Command on Mac, with 1 for Overview, 2 for Chats, 3 for People and R to refresh. Select a message bubble for reply and reaction controls. Select your own message for edit and delete. Click the profile circle to change theme, approve another device or sign out.
 
-The client requires an unlocked system credential store. Linux uses Secret Service. Windows uses Credential Manager. macOS uses Keychain. Recording and playing voice notes require an FFmpeg executable with Opus support on the system path. The workflow supplies a test executable only to the synthetic audio test.
+The client requires an unlocked system credential store. Linux uses Secret Service. Windows uses Credential Manager. macOS uses Keychain. The audio-only pg-voice helper must be shipped beside the executable. The workflow builds it from pinned FFmpeg and Opus sources and tests the same helper beside the test binary.
 
 ## What the automated checks cover
 
@@ -20,4 +20,4 @@ The client requires an unlocked system credential store. Linux uses Secret Servi
 
 Check real keychain prompts and persistence, system notification permissions, microphone capture and speaker playback on each platform with approved test accounts. Check that muted conversations stay silent and a locked session never shows decrypted previews. Verify GIF playback on the target window system. The synthetic tests do not exercise third-party GIF services.
 
-Keep the Roboto Flex OFL notice with the bundled static font instances. The host-specific licenses artifacts list Cargo dependencies by version and license. Include applicable third-party notices and source information with packages. No FFmpeg binary is bundled in the application.
+Keep the Roboto Flex OFL notice with the bundled static font instances. The host-specific licenses artifacts list Cargo dependencies by version and license. Include applicable third-party notices and source information with packages. Ship the separate LGPL helper with its notices, build script and corresponding source archives.

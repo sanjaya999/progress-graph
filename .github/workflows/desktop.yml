@@ -53,9 +53,29 @@ jobs:
         with:
           name: licenses-${{ matrix.os }}
           path: apps/desktop/licenses.tsv
+      - uses: actions/cache@v5
+        id: voice
+        with:
+          key: voice-${{ matrix.os }}-${{ hashFiles('apps/desktop/contract/codec.sh') }}
+          path: apps/desktop/codec
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make diffutils curl tar gzip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash contract/codec.sh
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: bash contract/codec.sh
       - run: cargo build --locked
+      - shell: bash
+        run: |
+          mkdir -p target/debug/deps
+          cp codec/pg-voice* target/debug/
+          cp codec/pg-voice* target/debug/deps/
+          ./target/debug/pg-voice -version
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: python -m pip install imageio-ffmpeg==0.6.0
       - run: python contract/check.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph

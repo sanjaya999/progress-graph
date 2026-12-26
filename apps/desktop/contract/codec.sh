@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Rebuild the audio-only helper from unmodified upstream sources.
+base="$PWD"
+mkdir -p codec
+prefix="$base/build-opus"
+suffix=""
+if [[ "${MSYSTEM:-}" == UCRT64 ]]; then
+  prefix=$(cygpath -m "$prefix")
+  suffix=".exe"
+fi
+jobs=4
+for spec in FFmpeg/FFmpeg:894da5ca7d742e4429ffb2af534fcda0103ef593 xiph/opus:ddbe48383984d56acd9e1ab6a090c54ca6b735a6; do
+  repo=${spec%:*}
+  version=${spec#*:}
+  dir=${repo#*/}
+  curl -fsSL --retry 4 "https://codeload.github.com/$repo/tar.gz/$version" -o "$dir.tar.gz"
+  mkdir -p "$dir"
+  tar -xzf "$dir.tar.gz" --strip-components=1 -C "$dir"
+done
+cmake -S opus -B opus-build -G Ninja -DCMAKE_INSTALL_PREFIX="$prefix" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DOPUS_INSTALL_PKG_CONFIG_MODULE=ON
+cmake --build opus-build -j "$jobs" --target install
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+cd FFmpeg
+./configure --disable-everything --disable-autodetect --disable-doc --disable-network \
+  --disable-x86asm --disable-debug --disable-ffplay --disable-ffprobe --disable-shared \
+  --enable-static --disable-gpl --disable-nonfree --enable-libopus --pkg-config-flags=--static \
+  --enable-protocol=pipe --enable-demuxer=pcm_s16le,matroska,mov,aac,ogg \
+  --enable-decoder=pcm_s16le,opus,aac,vorbis --enable-parser=opus,aac,vorbis \
+  --enable-muxer=webm,pcm_s16le --enable-encoder=libopus,pcm_s16le \
+  --enable-filter=aresample,anull,aformat,atrim --extra-ldflags="-L$prefix/lib" \
+  --extra-cflags="-I$prefix/include"
+make -j"$jobs" "ffmpeg$suffix"
+cp "ffmpeg$suffix" "$base/codec/pg-voice$suffix"
+cp COPYING.LGPLv2.1 "$base/codec/FFmpeg-LGPL.txt"
+cp "$base/opus/COPYING" "$base/codec/Opus-license.txt"
+cp "$base/contract/codec.sh" "$base/codec/"

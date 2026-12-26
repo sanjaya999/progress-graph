@@ -10,7 +10,7 @@ use std::{
 };
 const FAILED: &str = "Could not open this attachment.";
 const DEVICE: &str = "Microphone unavailable. Check your device and permissions.";
-const CODEC: &str = "Voice notes require FFmpeg with Opus support.";
+const CODEC: &str = "Voice helper unavailable. Repair the installation.";
 const LIMIT: &str = "This file is too large.";
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -101,7 +101,15 @@ pub fn load(api: &Client, meta: &V) -> Result<Vec<u8>> {
     progress_social::decrypt_media(text(&meta["key"]), &bytes).map_err(|_| FAILED)
 }
 fn transcode(data: Vec<u8>, args: &[&str]) -> Result<Vec<u8>> {
-    let mut child = Process::new("ffmpeg")
+    let mut helper = std::env::current_exe().map_err(|_| CODEC)?;
+    helper.set_file_name(format!("pg-voice{}", std::env::consts::EXE_SUFFIX));
+    let mut command = Process::new(helper);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command
         .args(["-v", "error", "-nostdin", "-protocol_whitelist", "pipe"])
         .args(args)
         .stdin(Stdio::piped())
