@@ -113,6 +113,12 @@ jobs:
           NODE
           echo "Patched app/build.gradle for release PKCS12 signing."
 
+      - name: Walk tracker JVM unit tests
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :walk-tracker:testDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --build-cache
+
       - name: Build
         working-directory: apps/mobile/android
         env:

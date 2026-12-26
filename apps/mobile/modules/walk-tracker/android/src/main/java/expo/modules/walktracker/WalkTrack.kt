@@ -1,0 +1,461 @@
+package expo.modules.walktracker
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Pure Kotlin port of `apps/mobile/src/lib/walk/smooth.ts` and `cleanTrack` /
+ * `createLiveTrack` from `apps/mobile/src/lib/walk/math.ts`.
+ *
+ * Free of Android imports so it runs directly as JVM unit tests and keeps the
+ * live notification distance in agreement with the recording and detail screens.
+ */
+
+data class TrackFix(
+  val lat: Double,
+  val lng: Double,
+  val timeMs: Long,
+  val altitudeM: Double? = null,
+  val accuracyM: Double? = null,
+  val speedMps: Double? = null,
+  val paused: Boolean = false,
+)
+
+data class SmoothPoint(
+  val lat: Double,
+  val lng: Double,
+  /** Speed along the smoothed path (m/s). */
+  val speedMps: Double,
+)
+
+data class CleanTrackPoint(
+  val lat: Double,
+  val lng: Double,
+  val timeMs: Long,
+  val altitudeM: Double?,
+  val segment: Int,
+)
+
+object WalkTrackMath {
+  const val EARTH_RADIUS_M = 6_371_000.0
+  const val DEG_TO_RAD = Math.PI / 180.0
+
+  /** How quickly a walker changes speed or direction, as acceleration noise (m²/s³). */
+  const val AGILITY = 0.06
+  /** One fix after the other shares most of its error, so each counts for less than its accuracy says. */
+  const val SHARED_ERROR = 5.0
+  /** Accuracy is the radius that holds 68% of the fixes, which is 1.5 standard deviations per axis. */
+  const val RADIUS_TO_SIGMA = 1.5
+  const val UNKNOWN_ACCURACY_M = 10.0
+  const val BEST_ACCURACY_M = 3.0
+  /** Reported speeds below this mean standing still, give or take STILL_SIGMA (m/s). */
+  const val STILL_SPEED_MPS = 0.4
+  const val STILL_SIGMA = 0.35
+
+  const val MAX_ACCURACY_M = 35.0
+  const val MAX_PLAUSIBLE_SPEED_MPS = 8.5
+  const val DRIFT_SPEED_MPS = 0.35
+  const val MIN_MOVE_METRES = 3.0
+  const val MAX_SEGMENT_GAP_MS = 120_000L
+
+  /** Fixes the live track still smooths, once there are too many to redo at every update. */
+  const val LIVE_MAX = 900
+  /** The newest fixes stay open to correction, and as many before them only warm the filter up. */
+  const val LIVE_OPEN = 300
+
+  fun haversineM(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+    val dLat = (lat2 - lat1) * DEG_TO_RAD
+    val dLng = (lng2 - lng1) * DEG_TO_RAD
+    val a =
+      sin(dLat / 2.0) * sin(dLat / 2.0) +
+        cos(lat1 * DEG_TO_RAD) * cos(lat2 * DEG_TO_RAD) * sin(dLng / 2.0) * sin(dLng / 2.0)
+    return 2.0 * EARTH_RADIUS_M * atan2(sqrt(a), sqrt(1.0 - a))
+  }
+
+  /** One axis: position and speed, their covariance, and what the backward pass needs. */
+  internal class Axis(size: Int) {
+    var x = 0.0
+    var v = 0.0
+    var pxx = 0.0
+    var pxv = 0.0
+    /** The first fix says nothing about the speed. */
+    var pvv = 10.0
+    val after = DoubleArray(size * 5)
+    val before = DoubleArray(size * 5)
+
+    private fun keep(into: DoubleArray, i: Int) {
+      val base = i * 5
+      into[base] = x
+      into[base + 1] = v
+      into[base + 2] = pxx
+      into[base + 3] = pxv
+      into[base + 4] = pvv
+    }
+
+    fun begin(position: Double, variance: Double) {
+      x = position
+      v = 0.0
+      pxx = variance
+      pxv = 0.0
+      pvv = 10.0
+      keep(after, 0)
+    }
+
+    fun predict(i: Int, dt: Double) {
+      x += v * dt
+      pxx += dt * (2.0 * pxv + dt * pvv) + (AGILITY * dt * dt * dt) / 3.0
+      pxv += dt * pvv + (AGILITY * dt * dt) / 2.0
+      pvv += AGILITY * dt
+      keep(before, i)
+    }
+
+    fun seePosition(position: Double, variance: Double) {
+      val s = pxx + variance
+      val gx = pxx / s
+      val gv = pxv / s
+      val off = position - x
+      x += gx * off
+      v += gv * off
+      pvv -= gv * pxv
+      pxv -= gx * pxv
+      pxx -= gx * pxx
+    }
+
+    fun seeStill() {
+      val s = pvv + STILL_SIGMA * STILL_SIGMA
+      val gx = pxv / s
+      val gv = pvv / s
+      x -= gx * v
+      v -= gv * v
+      pxx -= gx * pxv
+      pxv -= gx * pvv
+      pvv -= gv * pvv
+    }
+
+    fun done(i: Int) {
+      keep(after, i)
+    }
+
+    /** Rauch-Tung-Striebel: leaves the smoothed position and speed in `after`. */
+    fun goBack(times: DoubleArray) {
+      for (i in times.size - 2 downTo 0) {
+        val a = i * 5
+        val n = a + 5
+        val dt = times[i + 1] - times[i]
+        val apxx = after[a + 2]
+        val apxv = after[a + 3]
+        val apvv = after[a + 4]
+        val nxx = before[n + 2]
+        val nxv = before[n + 3]
+        val nvv = before[n + 4]
+        val det = nxx * nvv - nxv * nxv
+        if (!(det > 0.0)) continue
+        val cxx = apxx + dt * apxv
+        val cvx = apxv + dt * apvv
+        val gxx = (cxx * nvv - apxv * nxv) / det
+        val gxv = (apxv * nxx - cxx * nxv) / det
+        val gvx = (cvx * nvv - apvv * nxv) / det
+        val gvv = (apvv * nxx - cvx * nxv) / det
+        val dx = after[n] - before[n]
+        val dv = after[n + 1] - before[n + 1]
+        after[a] += gxx * dx + gxv * dv
+        after[a + 1] += gvx * dx + gvv * dv
+      }
+    }
+  }
+
+  /** The fixes must be in order of time, without a pause in between. Returns one point for each. */
+  fun smoothStretch(fixes: List<TrackFix>): List<SmoothPoint> {
+    val size = fixes.size
+    if (size == 0) return emptyList()
+    val lat0 = fixes[0].lat
+    val lng0 = fixes[0].lng
+    val northM = DEG_TO_RAD * EARTH_RADIUS_M
+    val eastM = northM * maxOf(0.01, cos(lat0 * DEG_TO_RAD))
+    val times = DoubleArray(size)
+    val east = Axis(size)
+    val north = Axis(size)
+
+    for (i in 0 until size) {
+      val fix = fixes[i]
+      times[i] = (fix.timeMs - fixes[0].timeMs) / 1000.0
+      val accuracy = fix.accuracyM?.takeIf { it.isFinite() } ?: UNKNOWN_ACCURACY_M
+      val sigma = maxOf(BEST_ACCURACY_M, accuracy) / RADIUS_TO_SIGMA
+      val variance = sigma * sigma * SHARED_ERROR
+      val x = (fix.lng - lng0) * eastM
+      val y = (fix.lat - lat0) * northM
+      if (i == 0) {
+        east.begin(x, variance)
+        north.begin(y, variance)
+      } else {
+        val dt = times[i] - times[i - 1]
+        east.predict(i, dt)
+        north.predict(i, dt)
+        east.seePosition(x, variance)
+        north.seePosition(y, variance)
+      }
+      if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < STILL_SPEED_MPS) {
+        east.seeStill()
+        north.seeStill()
+      }
+      east.done(i)
+      north.done(i)
+    }
+    east.goBack(times)
+    north.goBack(times)
+
+    val out = ArrayList<SmoothPoint>(size)
+    for (i in 0 until size) {
+      out.add(
+        SmoothPoint(
+          lat = lat0 + north.after[i * 5] / northM,
+          lng = lng0 + east.after[i * 5] / eastM,
+          speedMps = hypot(east.after[i * 5 + 1], north.after[i * 5 + 1]),
+        ),
+      )
+    }
+    return out
+  }
+
+  /** Exact port of TypeScript `cleanTrack`. */
+  fun cleanTrack(raw: List<TrackFix>): List<CleanTrackPoint> {
+    val stretches = ArrayList<ArrayList<TrackFix>>()
+    var paused = true
+    for (pt in raw) {
+      if (pt.paused) {
+        paused = true
+        continue
+      }
+      if (!pt.lat.isFinite() || !pt.lng.isFinite()) continue
+      if (abs(pt.lat) > 90.0 || abs(pt.lng) > 180.0) continue
+      if (pt.accuracyM != null && pt.accuracyM.isFinite() && pt.accuracyM > MAX_ACCURACY_M) continue
+
+      val stretch = stretches.lastOrNull()
+      val prev = stretch?.lastOrNull()
+      if (prev != null && pt.timeMs < prev.timeMs) continue
+      if (stretch == null || prev == null || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_MS) {
+        stretches.add(arrayListOf(pt))
+        paused = false
+        continue
+      }
+      val dtSec = (pt.timeMs - prev.timeMs) / 1000.0
+      if (dtSec <= 0.0) continue
+      if (haversineM(prev.lat, prev.lng, pt.lat, pt.lng) / dtSec > MAX_PLAUSIBLE_SPEED_MPS) continue
+      stretch.add(pt)
+    }
+
+    val result = ArrayList<CleanTrackPoint>()
+    for ((segment, stretch) in stretches.withIndex()) {
+      val smooth = smoothStretch(stretch)
+      val kept = ArrayList<CleanTrackPoint>()
+      for (i in stretch.indices) {
+        val sp = smooth[i]
+        val last = kept.lastOrNull()
+        if (last != null && (sp.speedMps < DRIFT_SPEED_MPS || haversineM(last.lat, last.lng, sp.lat, sp.lng) < MIN_MOVE_METRES)) {
+          continue
+        }
+        val orig = stretch[i]
+        val alt = orig.altitudeM?.takeIf { it.isFinite() }
+        kept.add(CleanTrackPoint(sp.lat, sp.lng, orig.timeMs, alt, segment))
+      }
+      result.addAll(kept)
+    }
+    return result
+  }
+
+  fun trackDistanceM(points: List<CleanTrackPoint>): Double {
+    var dist = 0.0
+    for (i in 1 until points.size) {
+      val prev = points[i - 1]
+      val curr = points[i]
+      if (curr.segment != prev.segment) continue
+      dist += haversineM(prev.lat, prev.lng, curr.lat, curr.lng)
+    }
+    return dist
+  }
+}
+
+/**
+ * Exact port of TypeScript `createLiveTrack`: keeps the settled/open window
+ * (`LIVE_MAX = 900`, `LIVE_OPEN = 300`) so long walks stay fast and notification
+ * distance matches the recording and saved screens.
+ */
+class LiveTrackSmoother {
+  private var settled: List<CleanTrackPoint> = emptyList()
+  private var settledUntil: Long = Long.MIN_VALUE
+  private var from: Int = 0
+  private var startMs: Long? = null
+  private var fromMs: Long? = null
+
+  fun reset() {
+    settled = emptyList()
+    settledUntil = Long.MIN_VALUE
+    from = 0
+    startMs = null
+    fromMs = null
+  }
+
+  fun update(raw: List<TrackFix>): List<CleanTrackPoint> {
+    val firstTime = raw.firstOrNull()?.timeMs
+    val fromTime = if (from < raw.size) raw[from].timeMs else null
+    if (firstTime != startMs || fromTime != fromMs) {
+      settled = emptyList()
+      settledUntil = Long.MIN_VALUE
+      from = 0
+      startMs = firstTime
+      fromMs = firstTime
+    }
+    if (raw.isEmpty()) return emptyList()
+
+    val recent = WalkTrackMath.cleanTrack(raw.subList(from, raw.size))
+    val known = settled.lastOrNull()
+    val shift = if (known != null) {
+      val recentKnownSeg = recent.lastOrNull { it.timeMs <= settledUntil }?.segment ?: 0
+      known.segment - recentKnownSeg
+    } else {
+      0
+    }
+    val open = recent
+      .filter { it.timeMs > settledUntil }
+      .map { if (shift != 0) it.copy(segment = it.segment + shift) else it }
+
+    val all = ArrayList<CleanTrackPoint>(settled.size + open.size)
+    all.addAll(settled)
+    all.addAll(open)
+
+    if (raw.size - from > WalkTrackMath.LIVE_MAX) {
+      val cutoffIdx = raw.size - WalkTrackMath.LIVE_OPEN
+      settledUntil = raw[cutoffIdx].timeMs
+      settled = all.filter { it.timeMs <= settledUntil }
+      from = (raw.size - 2 * WalkTrackMath.LIVE_OPEN).coerceAtLeast(0)
+      fromMs = raw[from].timeMs
+    }
+    return all
+  }
+
+  fun distanceM(raw: List<TrackFix>): Double = WalkTrackMath.trackDistanceM(update(raw))
+}
+
+/**
+ * Forward-only Kalman filter for real-time auto-pause and auto-resume decisions.
+ * Keeps running while auto-paused so smoothed position and speed remain current.
+ */
+class ForwardMotionFilter {
+  private var east: WalkTrackMath.Axis? = null
+  private var north: WalkTrackMath.Axis? = null
+  private var originLat: Double = 0.0
+  private var originLng: Double = 0.0
+  private var lastFix: TrackFix? = null
+
+  data class StepResult(
+    val accepted: Boolean,
+    val smoothedLat: Double,
+    val smoothedLng: Double,
+    val smoothedSpeedMps: Double,
+    val moving: Boolean,
+  )
+
+  fun reset() {
+    east = null
+    north = null
+    lastFix = null
+  }
+
+  fun rebuild(raw: List<TrackFix>) {
+    reset()
+    var paused = true
+    for (pt in raw) {
+      if (pt.paused) {
+        paused = true
+        continue
+      }
+      if (paused) {
+        reset()
+        paused = false
+      }
+      step(pt)
+    }
+  }
+
+  fun smoothedPosition(): Pair<Double, Double>? {
+    val e = east ?: return null
+    val n = north ?: return null
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val eastM = northM * maxOf(0.01, cos(originLat * WalkTrackMath.DEG_TO_RAD))
+    return (originLat + n.x / northM) to (originLng + e.x / eastM)
+  }
+
+  fun step(fix: TrackFix): StepResult {
+    if (!fix.lat.isFinite() || !fix.lng.isFinite()) {
+      return StepResult(false, fix.lat, fix.lng, 0.0, false)
+    }
+    val acc = fix.accuracyM?.takeIf { it.isFinite() } ?: WalkTrackMath.UNKNOWN_ACCURACY_M
+    if (acc > WalkTrackMath.MAX_ACCURACY_M) {
+      return StepResult(false, fix.lat, fix.lng, 0.0, false)
+    }
+
+    val prev = lastFix
+    val sigma = maxOf(WalkTrackMath.BEST_ACCURACY_M, acc) / WalkTrackMath.RADIUS_TO_SIGMA
+    val variance = sigma * sigma * WalkTrackMath.SHARED_ERROR
+
+    if (east == null || prev == null || fix.timeMs - prev.timeMs > WalkTrackMath.MAX_SEGMENT_GAP_MS) {
+      originLat = fix.lat
+      originLng = fix.lng
+      val e = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
+      val n = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
+      east = e
+      north = n
+      lastFix = fix
+      return StepResult(true, fix.lat, fix.lng, 0.0, true)
+    }
+
+    val dt = (fix.timeMs - prev.timeMs) / 1000.0
+    if (dt <= 0.0) {
+      return StepResult(false, fix.lat, fix.lng, 0.0, false)
+    }
+    if (WalkTrackMath.haversineM(prev.lat, prev.lng, fix.lat, fix.lng) / dt > WalkTrackMath.MAX_PLAUSIBLE_SPEED_MPS) {
+      return StepResult(false, fix.lat, fix.lng, 0.0, false)
+    }
+
+    lastFix = fix
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val eastM = northM * maxOf(0.01, cos(originLat * WalkTrackMath.DEG_TO_RAD))
+    val e = east!!
+    val n = north!!
+    e.predict(0, dt)
+    n.predict(0, dt)
+    e.seePosition((fix.lng - originLng) * eastM, variance)
+    n.seePosition((fix.lat - originLat) * northM, variance)
+    if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < WalkTrackMath.STILL_SPEED_MPS) {
+      e.seeStill()
+      n.seeStill()
+    }
+
+    val smoothSpeed = hypot(e.v, n.v)
+    val moving =
+      smoothSpeed >= WalkTrackMath.DRIFT_SPEED_MPS &&
+        (fix.speedMps == null || fix.speedMps >= WalkTrackMath.STILL_SPEED_MPS)
+    val smoothLat = originLat + n.x / northM
+    val smoothLng = originLng + e.x / eastM
+    return StepResult(true, smoothLat, smoothLng, smoothSpeed, moving)
+  }
+
+  /** Checks whether a fix should resume from auto-pause using the spec rule. */
+  fun shouldResumeFromAutoPause(
+    step: StepResult,
+    reportedSpeedMps: Double?,
+    accuracyM: Double?,
+    pauseAnchorLat: Double,
+    pauseAnchorLng: Double,
+  ): Boolean {
+    val acc = accuracyM?.takeIf { it.isFinite() } ?: WalkTrackMath.UNKNOWN_ACCURACY_M
+    if (reportedSpeedMps != null && reportedSpeedMps >= 0.6 && acc <= 20.0) return true
+    if (!step.moving) return false
+    val distM = WalkTrackMath.haversineM(pauseAnchorLat, pauseAnchorLng, step.smoothedLat, step.smoothedLng)
+    return distM > maxOf(8.0, acc * 0.6)
+  }
+}

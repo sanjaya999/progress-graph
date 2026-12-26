@@ -53,7 +53,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.30',
+    runtimeVersion: '1.1.31',
     updates: {
       enabled: true,
       url: `${apiBaseUrl}/api/updates/manifest`,

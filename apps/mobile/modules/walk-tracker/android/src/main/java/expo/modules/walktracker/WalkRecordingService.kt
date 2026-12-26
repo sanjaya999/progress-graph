@@ -70,12 +70,14 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var meta: ActiveWalkMeta? = null
   @Volatile private var stopping: Boolean = false
   private val points = ArrayList<RawPoint>()
+  private val trackFixes = ArrayList<TrackFix>()
+  private val liveSmoother = LiveTrackSmoother()
+  private val motionFilter = ForwardMotionFilter()
   private var lastAcceptedLoc: Location? = null
-  private var lastAcceptedAccuracyM: Float = 0f
   private var lastMovingAtMs: Long = 0L
   /** Moving time at `lastMovingAtMs`. What was counted since then goes when the walk auto-pauses. */
   private var movingMsAtLastMove: Long = 0L
-  private var pauseAnchorLoc: Location? = null
+  private var pauseAnchorLatLng: Pair<Double, Double>? = null
   private var initialStepCounter: Float? = null
   private var lastStepCounter: Float? = null
   private var stepsAtStartOfWalk: Int = 0
@@ -219,17 +221,32 @@ class WalkRecordingService : Service(), SensorEventListener {
     val existing = WalkStorage.readMeta(this, accountId)
     val now = System.currentTimeMillis()
     points.clear()
+    trackFixes.clear()
+    liveSmoother.reset()
+    motionFilter.reset()
     lastEmittedPointCount = 0
     if (existing != null && existing.id == id) {
       // Resuming a recovered walk after process death.
       points.addAll(WalkStorage.readPoints(this, accountId))
+      for (pt in points) {
+        trackFixes.add(
+          TrackFix(
+            lat = pt.lat,
+            lng = pt.lng,
+            timeMs = pt.timeMs,
+            altitudeM = pt.altitudeM,
+            accuracyM = pt.accuracyM?.toDouble(),
+            speedMps = pt.speedMps?.toDouble(),
+            paused = pt.paused,
+          ),
+        )
+      }
       val gapMs = (now - existing.lastTickMs).coerceAtLeast(0L)
       val recoveredMovingMs =
         if (existing.status == "recording" && gapMs <= GAP_BREAK_MS) existing.movingMs + gapMs
         else existing.movingMs
 
       lastAcceptedLoc = points.lastOrNull { !it.paused }?.let { pt ->
-        lastAcceptedAccuracyM = pt.accuracyM ?: 0f
         Location("recovered").apply {
           latitude = pt.lat
           longitude = pt.lng
@@ -249,13 +266,29 @@ class WalkRecordingService : Service(), SensorEventListener {
           paused = true,
         )
         points.add(breakPt)
+        trackFixes.add(
+          TrackFix(
+            lat = breakPt.lat,
+            lng = breakPt.lng,
+            timeMs = breakPt.timeMs,
+            altitudeM = breakPt.altitudeM,
+            accuracyM = breakPt.accuracyM?.toDouble(),
+            speedMps = 0.0,
+            paused = true,
+          ),
+        )
         WalkStorage.appendPoint(this, accountId, breakPt)
       }
+
+      // Rebuild both filters from stored points so notification distance matches cleanly and never jumps.
+      val recoveredDistanceM = liveSmoother.distanceM(trackFixes)
+      motionFilter.rebuild(trackFixes)
 
       meta = existing.copy(
         status = "recording",
         autoPauseEnabled = autoPause,
         notificationUrl = url.ifBlank { existing.notificationUrl },
+        distanceM = recoveredDistanceM,
         movingMs = recoveredMovingMs,
         lastTickMs = now,
       )
@@ -277,10 +310,9 @@ class WalkRecordingService : Service(), SensorEventListener {
       )
       stepsAtStartOfWalk = 0
       lastAcceptedLoc = null
-      lastAcceptedAccuracyM = 0f
     }
     markMoving(now)
-    pauseAnchorLoc = null
+    pauseAnchorLatLng = null
     initialStepCounter = null
     stepsWhileAutoPaused = 0
     saveMetaThrottled(meta!!, force = true)
@@ -308,8 +340,10 @@ class WalkRecordingService : Service(), SensorEventListener {
     val adjustedMovingMs = (current.movingMs - idleDeductionMs).coerceAtLeast(0L)
     meta = current.copy(status = nextStatus, movingMs = adjustedMovingMs, lastTickMs = now)
     stepsWhileAutoPaused = 0
+    pauseAnchorLatLng = motionFilter.smoothedPosition() ?: lastAcceptedLoc?.let { it.latitude to it.longitude }
     if (manual) {
       releaseWakeLock()
+      motionFilter.reset()
     }
     // Mark pause break in the persisted point log so distance never bridges it.
     lastAcceptedLoc?.let { loc ->
@@ -324,10 +358,20 @@ class WalkRecordingService : Service(), SensorEventListener {
           paused = true,
         )
         points.add(pausePt)
+        trackFixes.add(
+          TrackFix(
+            lat = pausePt.lat,
+            lng = pausePt.lng,
+            timeMs = pausePt.timeMs,
+            altitudeM = pausePt.altitudeM,
+            accuracyM = pausePt.accuracyM?.toDouble(),
+            speedMps = 0.0,
+            paused = true,
+          ),
+        )
         WalkStorage.appendPoint(this, current.accountId, pausePt)
       }
     }
-    pauseAnchorLoc = lastAcceptedLoc
     saveMetaThrottled(meta!!, force = true)
     updateNotification(force = true)
     emitDelta()
@@ -350,7 +394,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       lastTickMs = now,
     )
     markMoving(now)
-    pauseAnchorLoc = null
+    pauseAnchorLatLng = null
     stepsWhileAutoPaused = 0
     acquireWakeLock()
     saveMetaThrottled(meta!!, force = true)
@@ -376,6 +420,10 @@ class WalkRecordingService : Service(), SensorEventListener {
     }
     meta = null
     points.clear()
+    trackFixes.clear()
+    liveSmoother.reset()
+    motionFilter.reset()
+    pauseAnchorLatLng = null
     lastEmittedPointCount = 0
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     stopSelf()
@@ -520,56 +568,34 @@ class WalkRecordingService : Service(), SensorEventListener {
       return
     }
 
+    val fix = TrackFix(
+      lat = loc.latitude,
+      lng = loc.longitude,
+      timeMs = locTimeMs,
+      altitudeM = if (loc.hasAltitude()) loc.altitude else null,
+      accuracyM = acc?.toDouble(),
+      speedMps = speed?.toDouble(),
+      paused = false,
+    )
+    // Keep the forward filter running on every valid fix, including while auto-paused.
+    val step = motionFilter.step(fix)
+    if (!step.accepted) {
+      emitDelta()
+      return
+    }
+
     if (current.status == "auto_paused") {
-      val anchor = pauseAnchorLoc ?: lastAcceptedLoc
-      val distFromAnchor = if (anchor != null) haversineM(anchor.latitude, anchor.longitude, loc.latitude, loc.longitude) else 0.0
-      val resumeDistThreshold = maxOf(8.0, (acc ?: 0f) * 1.25)
-      val hasRealSpeed = speed != null && speed >= 0.6f && (acc == null || acc <= 20f)
-      if (distFromAnchor > resumeDistThreshold || hasRealSpeed) {
+      val anchor = pauseAnchorLatLng ?: lastAcceptedLoc?.let { it.latitude to it.longitude }
+      val shouldResume = if (anchor != null) {
+        motionFilter.shouldResumeFromAutoPause(step, speed?.toDouble(), acc?.toDouble(), anchor.first, anchor.second)
+      } else {
+        step.moving
+      }
+      if (shouldResume) {
         setResumed(extraSteps = stepsWhileAutoPaused)
       } else {
         emitDelta()
         return
-      }
-    }
-
-    val prev = lastAcceptedLoc
-    val wasPausedBreak = points.lastOrNull()?.paused == true
-    var addedDist = 0.0
-
-    if (prev != null) {
-      val dtMs = locTimeMs - prev.time
-      // Drop out-of-order or duplicate timestamp fixes.
-      if (dtMs <= 0L) {
-        emitDelta()
-        return
-      }
-
-      if (!wasPausedBreak) {
-        if (dtMs > GAP_BREAK_MS) {
-          // A gap over 2 minutes starts a new segment: add no distance and bridge no straight line.
-          addedDist = 0.0
-        } else {
-          val dtSec = (dtMs / 1000.0).coerceAtLeast(0.1)
-          val distM = haversineM(prev.latitude, prev.longitude, loc.latitude, loc.longitude)
-          val impliedSpeed = distM / dtSec
-          // Reject impossible teleportation spikes (> 8.5 m/s).
-          if (impliedSpeed > 8.5) {
-            emitDelta()
-            return
-          }
-          // Reject stationary GPS noise when accuracy circles still overlap and not confidently moving.
-          val accVal = (acc ?: 0f).coerceAtLeast(0f)
-          val confidentMoving = speed != null && speed >= 0.8f && accVal <= 20f
-          val jitterM = if (confidentMoving) maxOf(3.0, accVal * 0.45) else maxOf(4.0, (accVal + lastAcceptedAccuracyM).toDouble())
-          if (distM < jitterM) {
-            if (!confidentMoving || (impliedSpeed < 0.35 && (speed == null || speed < 0.35f))) {
-              emitDelta()
-              return
-            }
-          }
-          addedDist = distM
-        }
       }
     }
 
@@ -583,14 +609,17 @@ class WalkRecordingService : Service(), SensorEventListener {
       paused = false,
     )
     points.add(pt)
+    trackFixes.add(fix)
     WalkStorage.appendPoint(this, current.accountId, pt)
     lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
-    lastAcceptedAccuracyM = (acc ?: 0f).coerceAtLeast(0f)
-    markMoving(nowWall)
+    if (step.moving) {
+      markMoving(nowWall)
+    }
 
+    val smoothedDistM = liveSmoother.distanceM(trackFixes)
     val latest = meta ?: current
     val updated = latest.copy(
-      distanceM = latest.distanceM + addedDist,
+      distanceM = smoothedDistM,
       lastAccuracyM = acc,
     )
     meta = updated
