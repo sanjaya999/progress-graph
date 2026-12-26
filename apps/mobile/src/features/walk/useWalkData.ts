@@ -5,6 +5,7 @@
  */
 import { addDays } from '@progress-graph/core';
 import * as Application from 'expo-application';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
@@ -110,6 +111,15 @@ export function useWalkData() {
     });
     return () => sub.remove();
   }, [load]);
+
+  // Refresh in-progress walk banner whenever returning to the Walk tab after finishing or discarding.
+  useFocusEffect(
+    useCallback(() => {
+      if (WalkTracker.available && accountId) {
+        setActiveWalk(WalkTracker.getActiveWalk(accountId));
+      }
+    }, [accountId]),
+  );
 
   const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {
     if (Platform.OS !== 'android') return 'none';
