@@ -2,7 +2,7 @@
 name: Desktop release
 on:
   push:
-    branches: [feat/desktop-release, feat/desktop-notify]
+    branches: [feat/desktop, feat/desktop-release, feat/desktop-notify]
     paths: ['apps/desktop/**', '.github/workflows/desktop-release.yml']
     tags: ['desktop-v*']
 permissions:
@@ -38,7 +38,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop
+          workspaces: |
+            apps/desktop
+            apps/desktop/media
           cache-on-failure: true
           save-if: 'true'
       - uses: actions/setup-python@v6
@@ -51,8 +53,12 @@ jobs:
       - run: dotnet tool install -g vpk --version 1.2.161
       - if: runner.os == 'Linux'
         run: |
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.asc"
+          gpg --show-keys --with-colons "$RUNNER_TEMP/llvm.asc" | grep -q '6084F3CF814B57C1CF12EFD515CF4D18AF4F7421'
+          sudo cp "$RUNNER_TEMP/llvm.asc" /usr/share/keyrings/llvm.asc
+          echo 'deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-22 main' | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y libxss-dev libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev squashfs-tools fuse3 patchelf desktop-file-utils ninja-build
+          sudo apt-get install -y clang-22 libpulse-dev libjpeg-dev libglib2.0-dev libxss-dev libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev squashfs-tools fuse3 patchelf desktop-file-utils ninja-build
       - uses: actions/cache/restore@v5
         id: voice
         with:
@@ -84,6 +90,11 @@ jobs:
       - run: |
           [[ "$RUNNER_OS" != Windows ]] || export RUSTFLAGS="-C target-feature=+crt-static"
           cargo build --release --locked
+      - run: |
+          cd media
+          [[ "$RUNNER_OS" != Linux ]] || export CC=clang-22 CXX=clang++-22
+          cargo build --release --locked
+          ./target/release/progress-media --probe
       - run: bash packaging/stage.sh app
       - if: runner.os == 'macOS'
         env:

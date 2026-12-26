@@ -6,6 +6,8 @@ import sys
 
 host = next(line.split()[1] for line in subprocess.check_output(["rustc", "-vV"], text=True).splitlines() if line.startswith("host:"))
 metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host]))
+rtc = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host], cwd="media"))
+metadata["packages"] = list({p["id"]:p for p in metadata["packages"] + rtc["packages"]}.values())
 texts, bare = {}, []
 for package in sorted(metadata["packages"], key=lambda p: p["name"]):
     if package["source"] is None:

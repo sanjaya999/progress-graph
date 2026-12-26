@@ -49,6 +49,8 @@ if sys.platform == "linux":
     run("desktop-file-validate", home / "data/applications/progress-graph.desktop")
     environ = pathlib.Path(f"/proc/{subprocess.check_output(['pgrep', '-nx', 'progress-graph'], text=True).strip()}/environ").read_text()
     assert f"APPIMAGE={installed}" in environ, "Runs from the installed copy"
+    appdir = next(x[7:] for x in environ.split("\0") if x.startswith("APPDIR="))
+    run(next(pathlib.Path(appdir).rglob("progress-media")), "--probe")
     # A second start hands over to the first one.
     second = subprocess.run([str(installed)], timeout=30)
     assert second.returncode == 0
@@ -77,6 +79,7 @@ elif sys.platform == "win32":
     ImageGrab.grab().save(shot)
     clean = {"SystemRoot": os.environ["SystemRoot"], "PATH": os.environ["SystemRoot"] + r"\System32"}
     run(exe.with_name("pg-voice.exe"), "-version", env=clean, stdout=subprocess.DEVNULL)
+    run(exe.with_name("progress-media.exe"), "--probe", env=clean)
     print("ok   voice helper runs without developer tools")
     def known(key):
         try:
@@ -121,6 +124,7 @@ for w in all where (w["kCGWindowOwnerName"] as? String) == "Progress Graph" && (
 """
     number = until("window opens", lambda: subprocess.run(["swift", "-"], input=script, capture_output=True, text=True).stdout.split())
     run("screencapture", "-x", "-l", number[0], shot, check=False)
+    run(app / "Contents/MacOS/progress-media", "--probe")
     run(app / "Contents/MacOS/pg-voice", "-version", stdout=subprocess.DEVNULL)
     run("pkill", "-f", "Progress Graph.app/Contents/MacOS/progress-graph")
     shutil.rmtree(app)
