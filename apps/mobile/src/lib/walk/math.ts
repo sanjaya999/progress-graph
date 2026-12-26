@@ -6,6 +6,7 @@
 import { addDays } from '../../../../../packages/core/src/periods.ts';
 import { estimateWalkCalories } from './calories.ts';
 import { encodeRoute } from './codec.ts';
+import { smoothStretch } from './smooth.ts';
 import type { CleanPoint, KmSplit, RawTrackPoint, WalkRecord, WalkSummary } from './types.ts';
 
 const EARTH_RADIUS_M = 6_371_000;
@@ -15,7 +16,7 @@ const DEG_TO_RAD = Math.PI / 180;
 export const MAX_ACCURACY_M = 35;
 /** Drop GPS spikes implying faster speed than this (m/s, ~30.6 km/h). */
 export const MAX_PLAUSIBLE_SPEED_MPS = 8.5;
-/** Below this speed and within jitter radius, treat as stationary drift. */
+/** Slower than this along the smoothed track is standing still. */
 export const DRIFT_SPEED_MPS = 0.35;
 export const MIN_MOVE_METRES = 3;
 /** Minimum smoothed vertical delta (m) before accumulating climb or descent. */
@@ -37,84 +38,90 @@ export function haversineM(lat1: number, lng1: number, lat2: number, lng2: numbe
 
 /**
  * Cleans raw GPS samples:
- * - Drops invalid coordinates and poor accuracy (> MAX_ACCURACY_M).
- * - Drops points recorded while paused and starts a new segment on resume so
- *   distance and polylines never bridge a pause.
- * - Drops impossible GPS jumps (> MAX_PLAUSIBLE_SPEED_MPS).
- * - Drops stationary drift when displacement is within jitter radius and implied speed is tiny.
+ * - Drops invalid coordinates, poor accuracy (> MAX_ACCURACY_M) and impossible jumps
+ *   (> MAX_PLAUSIBLE_SPEED_MPS).
+ * - Starts a new segment at a pause and at a gap over MAX_SEGMENT_GAP_SEC, so no distance or line
+ *   ever bridges one.
+ * - Smooths each segment and drops the points where nobody was moving, so standing still adds nothing.
  */
 export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
-  const clean: CleanPoint[] = [];
-  let segment = 0;
-  let needNewSegment = false;
-  let prevAccuracyM = 0;
-
+  const stretches: RawTrackPoint[][] = [];
+  let paused = true;
   for (const pt of raw) {
     if (pt.paused) {
-      if (clean.length > 0) needNewSegment = true;
+      paused = true;
       continue;
     }
     if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng) || !Number.isFinite(pt.timeMs)) continue;
     if (Math.abs(pt.lat) > 90 || Math.abs(pt.lng) > 180) continue;
     if (pt.accuracyM != null && Number.isFinite(pt.accuracyM) && pt.accuracyM > MAX_ACCURACY_M) continue;
 
-    const altitudeM = pt.altitudeM != null && Number.isFinite(pt.altitudeM) ? pt.altitudeM : null;
-    const accM = pt.accuracyM != null && Number.isFinite(pt.accuracyM) ? Math.max(0, pt.accuracyM) : 0;
-
-    if (clean.length === 0) {
-      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
-      prevAccuracyM = accM;
+    const stretch = stretches.at(-1);
+    const prev = stretch?.at(-1);
+    if (prev && pt.timeMs < prev.timeMs) continue;
+    if (!stretch || !prev || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_SEC * 1000) {
+      stretches.push([pt]);
+      paused = false;
       continue;
     }
-
-    const prev = clean[clean.length - 1];
-    if (pt.timeMs < prev.timeMs) continue;
-
-    if (needNewSegment) {
-      segment++;
-      needNewSegment = false;
-      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
-      prevAccuracyM = accM;
-      continue;
-    }
-
     const dtSec = (pt.timeMs - prev.timeMs) / 1000;
-    const distM = haversineM(prev.lat, prev.lng, pt.lat, pt.lng);
-
     if (dtSec <= 0) continue;
-
-    // A gap over 2 minutes (killed app, tunnel, bus) starts a new segment so no
-    // straight line or distance is ever bridged across it.
-    if (dtSec > MAX_SEGMENT_GAP_SEC) {
-      segment++;
-      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
-      prevAccuracyM = accM;
-      continue;
-    }
-
-    const impliedSpeed = distM / dtSec;
-    // Reject impossible teleportation spikes.
-    if (impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
-
-    // Reject stationary GPS noise: when the provider does not report confident
-    // walking speed, two fixes whose accuracy circles still overlap (dist < acc + prevAcc)
-    // are consistent with standing still and must not ping-pong fake distance.
-    const hasProviderSpeed = pt.speedMps != null && Number.isFinite(pt.speedMps);
-    const confidentMoving = hasProviderSpeed && (pt.speedMps as number) >= 0.8 && accM <= 20;
-    const jitterM = confidentMoving
-      ? Math.max(MIN_MOVE_METRES, accM * 0.45)
-      : Math.max(4, accM + prevAccuracyM);
-
-    if (distM < jitterM) {
-      if (!confidentMoving) continue;
-      if (impliedSpeed < DRIFT_SPEED_MPS && (pt.speedMps as number) < DRIFT_SPEED_MPS) continue;
-    }
-
-    clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
-    prevAccuracyM = accM;
+    if (haversineM(prev.lat, prev.lng, pt.lat, pt.lng) / dtSec > MAX_PLAUSIBLE_SPEED_MPS) continue;
+    stretch.push(pt);
   }
 
-  return clean;
+  return stretches.flatMap((stretch, segment) => {
+    const smooth = smoothStretch(stretch);
+    const kept: CleanPoint[] = [];
+    for (let i = 0; i < stretch.length; i++) {
+      const { lat, lng, speedMps } = smooth[i];
+      const last = kept.at(-1);
+      if (last && (speedMps < DRIFT_SPEED_MPS || haversineM(last.lat, last.lng, lat, lng) < MIN_MOVE_METRES)) continue;
+      const { timeMs, altitudeM } = stretch[i];
+      kept.push({ lat, lng, timeMs, altitudeM: altitudeM != null && Number.isFinite(altitudeM) ? altitudeM : null, segment });
+    }
+    return kept;
+  });
+}
+
+/** Fixes the live track still smooths, once there are too many to redo at every update. */
+const LIVE_MAX = 900;
+/** The newest fixes stay open to correction, and as many before them only warm the filter up. */
+const LIVE_OPEN = 300;
+
+/**
+ * cleanTrack for the recording screen, which calls it at every fix. On a long walk only the last minutes
+ * are smoothed again; what is older no longer changes.
+ */
+export function createLiveTrack(): (raw: readonly RawTrackPoint[]) => CleanPoint[] {
+  let settled: CleanPoint[] = [];
+  let settledUntil = -Infinity;
+  let from = 0;
+  let startMs = NaN;
+  let fromMs = NaN;
+
+  return (raw) => {
+    if (raw[0]?.timeMs !== startMs || raw[from]?.timeMs !== fromMs) {
+      settled = [];
+      settledUntil = -Infinity;
+      from = 0;
+      startMs = fromMs = raw[0]?.timeMs ?? NaN;
+    }
+    const recent = cleanTrack(raw.slice(from));
+    const known = settled.at(-1);
+    // Each segment keeps its first point, so the last one known to both is in the same segment.
+    const shift = known ? known.segment - (recent.filter((p) => p.timeMs <= settledUntil).at(-1)?.segment ?? 0) : 0;
+    const open = recent.filter((p) => p.timeMs > settledUntil).map((p) => (shift ? { ...p, segment: p.segment + shift } : p));
+    const all = [...settled, ...open];
+
+    if (raw.length - from > LIVE_MAX) {
+      settledUntil = raw[raw.length - LIVE_OPEN].timeMs;
+      settled = all.filter((p) => p.timeMs <= settledUntil);
+      from = raw.length - 2 * LIVE_OPEN;
+      fromMs = raw[from].timeMs;
+    }
+    return all;
+  };
 }
 
 /**
