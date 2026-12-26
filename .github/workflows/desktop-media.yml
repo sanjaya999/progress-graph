@@ -1,0 +1,64 @@
+name: Desktop media
+on:
+  push:
+    branches: [feat/desktop, staging, main]
+    paths: ['apps/desktop/media/**', 'packages/core/src/social/call-session.ts', '.github/workflows/desktop-media.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-mesh-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  media:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop/media
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/media
+          cache-on-failure: true
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev libclang-dev libjpeg-dev libasound2-dev libpulse-dev clang-21 pulseaudio pulseaudio-utils sox
+          echo CC=clang-21 >> "$GITHUB_ENV"
+          echo CXX=clang++-21 >> "$GITHUB_ENV"
+      - run: cargo fetch --locked
+      - run: cargo fmt
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: formatted-media
+          path: apps/desktop/media/src
+      - run: cargo build --locked
+      - run: python voice.py
+      - if: runner.os == 'Linux'
+        name: Platform microphone over WebRTC
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=mic
+          pactl load-module module-null-sink sink_name=speaker
+          pactl set-default-sink speaker
+          pactl set-default-source mic.monitor
+          sox -n -r 48000 -c 1 -b 16 -e signed -t raw - synth 50 sine 730 vol 0.4 | pacat --device=mic --rate=48000 --channels=1 &
+          python microphone.py
+      - run: cargo clippy --locked --all-targets
+      - run: cargo test --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node -e "require('fs').writeFileSync('package.json','{}')"
+      - run: npm install --no-save --workspaces=false playwright@1.56.1 esbuild@0.25.0
+      - run: node browser.cjs
+        timeout-minutes: 4
+      - name: With the call code of the app and the website
+        run: node app.cjs
+        timeout-minutes: 6
