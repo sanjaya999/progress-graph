@@ -78,9 +78,10 @@ export default function WalkRecordScreen() {
   const { colors, surfaces } = useTheme();
   const { settings } = useWalkStore();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const isLandscape = width > height;
   const isCompact = height < 680;
+  const isLargeText = fontScale >= 1.5;
   const accountId = account?.id ?? null;
 
   const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
@@ -320,6 +321,14 @@ export default function WalkRecordScreen() {
   }, [points]);
 
   const isPaused = meta?.status === 'paused' || meta?.status === 'auto_paused';
+  const statusLabel =
+    meta?.status === 'auto_paused'
+      ? 'Auto-paused'
+      : meta?.status === 'paused'
+        ? 'Paused'
+        : meta?.status === 'permission_lost'
+          ? 'Permission needed'
+          : 'Recording';
 
   const handleTogglePause = () => {
     haptics.tap();
@@ -404,6 +413,10 @@ export default function WalkRecordScreen() {
           <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
             <IconButton icon={ArrowLeft} label="Back to Walk" onPress={exitRecordScreen} />
             <View
+              accessible
+              accessibilityRole="text"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={`Walk status: ${statusLabel}`}
               style={{
                 paddingHorizontal: SPACE.md,
                 paddingVertical: 6,
@@ -420,13 +433,7 @@ export default function WalkRecordScreen() {
                 numberOfLines={1}
                 style={{ fontWeight: '700' }}
               >
-                {meta?.status === 'auto_paused'
-                  ? 'Auto-paused'
-                  : meta?.status === 'paused'
-                    ? 'Paused'
-                    : meta?.status === 'permission_lost'
-                      ? 'Permission needed'
-                      : 'Recording'}
+                {statusLabel}
               </T>
             </View>
             <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
@@ -436,6 +443,7 @@ export default function WalkRecordScreen() {
           {meta && !meta.locationEnabled ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Location is off. Tap to turn it on."
               onPress={WalkTracker.openLocationSettings}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
             >
@@ -449,6 +457,7 @@ export default function WalkRecordScreen() {
           {meta?.status === 'permission_lost' ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Location permission removed. Tap to allow again."
               onPress={handleRegrantLocation}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
             >
@@ -462,6 +471,7 @@ export default function WalkRecordScreen() {
           {meta?.approximateOnly ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Approximate location only. Enable precise location for accurate routes."
               onPress={WalkTracker.openAppSettings}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
             >
@@ -473,7 +483,12 @@ export default function WalkRecordScreen() {
           ) : null}
 
           {meta && meta.locationEnabled && meta.gpsQuality !== 'good' ? (
-            <View style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}>
+            <View
+              accessible
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
+              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+            >
               <SignalLow size={15} color={colors.semi} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
                 {meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
@@ -540,6 +555,7 @@ export default function WalkRecordScreen() {
           {!settings.mapNoticeSeen ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Map tiles load from OpenFreeMap for the area shown. Tap to dismiss."
               onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
             >
@@ -563,7 +579,7 @@ export default function WalkRecordScreen() {
                 paddingTop: Math.max(SPACE.sm, insets.top),
               }
             : {
-                maxHeight: Math.round(height * 0.62),
+                maxHeight: Math.round(height * (isLargeText ? 0.72 : 0.62)),
                 borderTopWidth: HAIRLINE,
                 borderTopColor: colors.hairline,
               }),
@@ -579,77 +595,124 @@ export default function WalkRecordScreen() {
             gap: isCompact ? SPACE.sm : SPACE.md,
           }}
         >
-          {/* Hero time & distance */}
-          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
-            <View style={{ flexShrink: 1 }}>
-              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                Time
-              </T>
-              <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
-                {formatWalkClock(liveStats.movingMs)}
-              </T>
+          {/* Hero time & distance — stacks vertically at large font scale so nothing clips */}
+          {isLargeText ? (
+            <View style={{ gap: SPACE.xs }}>
+              <View accessible accessibilityLabel={`Time: ${formatWalkClock(liveStats.movingMs)}`}>
+                <T variant="caption">Time</T>
+                <T variant="title">{formatWalkClock(liveStats.movingMs)}</T>
+              </View>
+              <View accessible accessibilityLabel={`Distance: ${formatDistanceKm(liveStats.distanceM)}`}>
+                <T variant="caption">Distance</T>
+                <T variant="title">{formatDistanceKm(liveStats.distanceM)}</T>
+              </View>
             </View>
-            <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
-              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                Distance
-              </T>
-              <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
-                {formatDistanceKm(liveStats.distanceM)}
-              </T>
-            </View>
-          </Row>
+          ) : (
+            <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
+              <View accessible accessibilityLabel={`Time: ${formatWalkClock(liveStats.movingMs)}`} style={{ flexShrink: 1 }}>
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  Time
+                </T>
+                <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+                  {formatWalkClock(liveStats.movingMs)}
+                </T>
+              </View>
+              <View
+                accessible
+                accessibilityLabel={`Distance: ${formatDistanceKm(liveStats.distanceM)}`}
+                style={{ alignItems: 'flex-end', flexShrink: 1 }}
+              >
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  Distance
+                </T>
+                <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
+                  {formatDistanceKm(liveStats.distanceM)}
+                </T>
+              </View>
+            </Row>
+          )}
 
           <Divider />
 
-          {/* Secondary 2x2 figures — stays legible at fontScale 1.3 on small screens */}
-          <View style={{ gap: isCompact ? SPACE.xs : SPACE.sm }}>
-            <Row>
+          {/* Secondary metrics — stacks cleanly into key-value rows at fontScale >= 1.5 */}
+          {isLargeText ? (
+            <View style={{ gap: SPACE.xs }}>
               {[
                 { label: 'Pace', value: formatPace(liveStats.currentPace) },
                 { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-              ].map((stat, idx) => (
-                <View
-                  key={stat.label}
-                  style={[
-                    { flex: 1, gap: 2 },
-                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                  ]}
-                >
-                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.label}
-                  </T>
-                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.value}
-                  </T>
-                </View>
-              ))}
-            </Row>
-            <Row>
-              {[
                 { label: 'Steps', value: liveStats.steps.toLocaleString() },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
-              ].map((stat, idx) => (
-                <View
+              ].map((stat) => (
+                <Row
                   key={stat.label}
-                  style={[
-                    { flex: 1, gap: 2 },
-                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                  ]}
+                  accessible
+                  accessibilityLabel={`${stat.label}: ${stat.value}`}
+                  style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
                 >
-                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.label}
-                  </T>
-                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.value}
-                  </T>
-                </View>
+                  <T variant="caption">{stat.label}</T>
+                  <T variant="strong">{stat.value}</T>
+                </Row>
               ))}
-            </Row>
-          </View>
+            </View>
+          ) : (
+            <View style={{ gap: isCompact ? SPACE.xs : SPACE.sm }}>
+              <Row>
+                {[
+                  { label: 'Pace', value: formatPace(liveStats.currentPace) },
+                  { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
+                ].map((stat, idx) => (
+                  <View
+                    key={stat.label}
+                    accessible
+                    accessibilityLabel={`${stat.label}: ${stat.value}`}
+                    style={[
+                      { flex: 1, gap: 2 },
+                      idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                    ]}
+                  >
+                    <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                      {stat.label}
+                    </T>
+                    <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                      {stat.value}
+                    </T>
+                  </View>
+                ))}
+              </Row>
+              <Row>
+                {[
+                  { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                  { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
+                ].map((stat, idx) => (
+                  <View
+                    key={stat.label}
+                    accessible
+                    accessibilityLabel={`${stat.label}: ${stat.value}`}
+                    style={[
+                      { flex: 1, gap: 2 },
+                      idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                    ]}
+                  >
+                    <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                      {stat.label}
+                    </T>
+                    <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                      {stat.value}
+                    </T>
+                  </View>
+                ))}
+              </Row>
+            </View>
+          )}
 
           {/* Auto-pause row */}
           <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-            <T variant="label" style={{ flex: 1 }} numberOfLines={1} adjustsFontSizeToFit>
+            <T
+              variant="label"
+              style={{ flex: 1 }}
+              numberOfLines={isLargeText ? undefined : 1}
+              importantForAccessibility="no"
+            >
               Auto-pause when still
             </T>
             <Toggle
@@ -661,8 +724,9 @@ export default function WalkRecordScreen() {
         </ScrollView>
 
         {/* Pinned Pause / Resume + Hold to finish so controls are always reachable */}
-        <Row
+        <View
           style={{
+            flexDirection: isLargeText ? 'column' : 'row',
             gap: SPACE.sm,
             paddingHorizontal: GUTTER,
             paddingTop: SPACE.xs,
@@ -674,19 +738,21 @@ export default function WalkRecordScreen() {
             icon={isPaused ? Play : Pause}
             label={isPaused ? 'Resume' : 'Pause'}
             onPress={handleTogglePause}
-            style={{ flex: 1 }}
+            style={isLargeText ? undefined : { flex: 1 }}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Hold to finish walk"
             accessibilityHint="Press and hold for one second to finish and save"
+            accessibilityState={{ disabled: finishing, busy: finishing }}
             disabled={finishing}
             onPressIn={handleHoldStart}
             onPressOut={handleHoldCancel}
             style={{
-              flex: 1.25,
+              ...(isLargeText ? {} : { flex: 1.25 }),
               minHeight: CONTROL.button,
               paddingHorizontal: SPACE.sm,
+              paddingVertical: isLargeText ? SPACE.sm : 0,
               borderRadius: RADIUS.md,
               backgroundColor: surfaces.primary,
               overflow: 'hidden',
@@ -705,12 +771,12 @@ export default function WalkRecordScreen() {
             />
             <Row style={{ gap: SPACE.xs }}>
               <Check size={17} color={colors.onPrimary} strokeWidth={2.4} />
-              <T variant="strong" color={colors.onPrimary} numberOfLines={1} adjustsFontSizeToFit>
+              <T variant="strong" color={colors.onPrimary} numberOfLines={isLargeText ? 2 : 1} adjustsFontSizeToFit>
                 {finishing ? 'Saving…' : holding ? 'Keep holding…' : 'Hold to finish'}
               </T>
             </Row>
           </Pressable>
-        </Row>
+        </View>
       </View>
     </View>
   );

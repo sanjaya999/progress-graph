@@ -1814,6 +1814,7 @@ try {
         await find(/^All chats|Add friends|Overview/, { timeout: 60_000 });
         await go('walk');
         await find('Unfinished walk recovered', { timeout: 25_000 });
+        await find(/Phone restarted during your walk/, { timeout: 10_000 });
         await tap('Finish');
         const saveAnyway = await has(/^save anyway$/i, 8_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
@@ -1838,7 +1839,131 @@ try {
         await find(/Target 8,000/, { timeout: 10_000 });
         note('Walk tab rendered cleanly after timezone change to Pacific/Auckland');
       });
+
+      await step('13i. screen-off battery check (dumpsys power & batterystats)', async () => {
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7890;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        const afterInit = await feedTrack(startLat + 0.000065, 3, 0.000065, 25, 0.1);
+
+        await shell('dumpsys batterystats --reset');
+        await shell('input keyevent 223'); // KEYCODE_SLEEP
+        await sleep(1_500);
+        await feedTrack(afterInit.lat, 12, 0.000065, afterInit.alt, 0.1);
+
+        const powerDump = await shell('dumpsys power');
+        const walkWakeLocks = powerDump
+          .split('\n')
+          .filter((l) => /ProgressGraph:WalkRecording|PARTIAL_WAKE_LOCK.*com\.sanjaya/i.test(l))
+          .map((l) => l.trim());
+        const bstats = await shell(`dumpsys batterystats ${APP}`);
+        const wakeLine = bstats.split('\n').find((l) => /Wake lock|Total cpu time|Foreground service|GPS|Sensor/i.test(l))?.trim() ?? 'none';
+        const fgLine = bstats.split('\n').find((l) => /Foreground for:/i.test(l))?.trim() ?? '';
+        const cpuLine = bstats.split('\n').find((l) => /Total cpu time:/i.test(l))?.trim() ?? '';
+        const gpsLine = bstats.split('\n').find((l) => /GPS|Sensor/i.test(l))?.trim() ?? '';
+
+        await shell('input keyevent 224'); // KEYCODE_WAKEUP
+        await shell('wm dismiss-keyguard').catch(() => {});
+        await sleep(1_500);
+        await find(/Hold to finish/, { timeout: 15_000 });
+        const distNode = await find(/^\d+\.\d{2} km$/, { timeout: 10_000 });
+        const distKm = parseFloat(distNode.text);
+        note(`screen-off: dist=${distKm}km, walkWakeLocks=${walkWakeLocks.length}, ${[cpuLine, fgLine, gpsLine || wakeLine].filter(Boolean).join(' | ')}`);
+        if (walkWakeLocks.length > 0) {
+          throw new Error(`WalkRecordingService held a PARTIAL_WAKE_LOCK while screen off: ${walkWakeLocks.join('; ')}`);
+        }
+        if (distKm < 0.04) {
+          throw new Error(`Screen-off batched fixes were lost: dist=${distKm} km`);
+        }
+        await tap('Discard walk');
+        await find('Discard this walk?', { timeout: 10_000 });
+        await tap(/^discard$/i, { last: true });
+        await find('Start walk', { timeout: 15_000 });
+      });
+
+      await step('13j. harder phones: background restricted & full disk write failure', async () => {
+        await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND ignore`);
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7910;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await find(/Background use is restricted/, { timeout: 15_000 });
+        await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
+
+        // Simulate full disk / write failure on no_backup: walk must survive in memory and warn the user.
+        const after1 = await feedTrack(startLat + 0.000065, 4, 0.000065, 25, 0.1);
+        await phone.root(`chmod 444 /data/data/${APP}/no_backup/walk_* 2>/dev/null || true; chmod 555 /data/data/${APP}/no_backup`);
+        const after2 = await feedTrack(after1.lat, 6, 0.000065, after1.alt, 0.1);
+        await find(/Storage is full/, { timeout: 15_000 });
+
+        // Free space (restore permissions) -> walk flushes and saves cleanly.
+        await phone.root(`chmod 700 /data/data/${APP}/no_backup; chmod 600 /data/data/${APP}/no_backup/walk_* 2>/dev/null || true`);
+        await feedTrack(after2.lat, 5, 0.000065, after2.alt, 0.1);
+        const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
+        await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
+        const saveAnyway = await has(/^save anyway$/i, 8_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+        await find('Moving time', { timeout: 20_000 });
+        note('background restricted banner shown; full-disk warning shown and walk saved after space freed');
+        await phone.back();
+        await find('Start walk', { timeout: 15_000 });
+      });
+
+      await step('13k. TalkBack labels and font scale 2.0 on record, detail, and share screens', async () => {
+        await shell('settings put system font_scale 2.0');
+        await sleep(1_000);
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7930;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await feedTrack(startLat + 0.000065, 4, 0.000065, 25, 0.1);
+        // Verify TalkBack labels on recording screen.
+        await find(/Walk status:/, { timeout: 10_000 });
+        await find('Hold to finish walk', { timeout: 10_000 });
+        await shot('walk_record_fs2');
+
+        await tap('Discard walk');
+        await find('Discard this walk?', { timeout: 10_000 });
+        await tap(/^discard$/i, { last: true });
+        await find('Start walk', { timeout: 15_000 });
+
+        // Open a saved walk at font_scale 2.0.
+        const cardQuery = /Morning walk|Afternoon walk|Evening walk|Night walk/;
+        for (let look = 0; look < 8 && !(await has(cardQuery)); look++) {
+          await swipe(360, 1200, 360, 450);
+          await sleep(400);
+        }
+        const card = await find(cardQuery, { timeout: 10_000 });
+        await phone.tapAt(card.x, card.y);
+        await find(/Distance:/, { timeout: 20_000 });
+        await find('Share walk', { timeout: 10_000 });
+        await shot('walk_detail_fs2');
+
+        await tap('Share walk');
+        await find('Share image', { timeout: 15_000 });
+        await find(/Walk share card preview/, { timeout: 15_000 });
+        await shot('walk_share_fs2');
+
+        await tap('Close');
+        await sleep(400);
+        await phone.back();
+        await shell('settings put system font_scale 1.0');
+        await sleep(600);
+        note('TalkBack labels verified and font_scale=2.0 screenshots captured (walk_record_fs2, walk_detail_fs2, walk_share_fs2)');
+      });
     } finally {
+      await shell('settings put system font_scale 1.0').catch(() => {});
+      await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND allow`).catch(() => {});
+      await phone.root(`chmod 700 /data/data/${APP}/no_backup 2>/dev/null || true; chmod 600 /data/data/${APP}/no_backup/walk_* 2>/dev/null || true`).catch(() => {});
+      await shell('input keyevent 224').catch(() => {});
+      await shell('wm dismiss-keyguard').catch(() => {});
       await shell('settings put secure location_mode 3').catch(() => {});
       await shell('settings put global low_power 0').catch(() => {});
       await shell('dumpsys battery reset').catch(() => {});
