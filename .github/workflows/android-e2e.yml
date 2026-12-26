@@ -119,7 +119,7 @@ jobs:
           if [ "${{ steps.native.outputs.cache-hit }}" != 'true' ]; then cp native/app.apk out/app.apk; exit 0; fi
           work="$RUNNER_TEMP/bundle"; mkdir -p "$work/assets" "$work/res"
           (cd apps/mobile && npx expo export:embed --platform android --dev false --minify false --reset-cache \
-            --entry-file index.ts --bundle-output "$work/index.js" --assets-dest "$work/res")
+            --entry-file "$PWD/index.ts" --bundle-output "$work/index.js" --assets-dest "$work/res")
           hermesc=$(find node_modules/react-native/sdks/hermesc/linux64-bin -name hermesc)
           "$hermesc" -O -w -emit-binary -out "$work/assets/index.android.bundle" "$work/index.js"
           cp native/app.apk "$work/app.zip"
