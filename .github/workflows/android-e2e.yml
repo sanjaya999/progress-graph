@@ -102,7 +102,7 @@ jobs:
           cd android
           chmod +x gradlew
           # Signed with the debug key: this build is never installed on a phone.
-          ./gradlew assembleRelease --no-daemon --stacktrace --build-cache -PreactNativeArchitectures=x86_64 \
+          ./gradlew assembleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --stacktrace --build-cache -PreactNativeArchitectures=x86_64 \
             '-Pandroid.packagingOptions.excludes=lib/x86/**,lib/arm64-v8a/**,lib/armeabi-v7a/**'
           mkdir -p ../../../native
           cp app/build/outputs/apk/release/app-release.apk ../../../native/app.apk
