@@ -876,7 +876,11 @@ impl Desktop {
                         .object_fit(ObjectFit::Contain),
                 )
             } else {
-                bubble = bubble.child("GIF")
+                let meta = json!({"id":url,"link":url});
+                bubble = bubble.child(
+                    p.action(format!("gif{msg}"), "View GIF", false)
+                        .on_click(cx.listener(move |s, _, _, cx| s.photo(meta.clone(), cx))),
+                )
             }
         }
         let line = if gif.is_some() { "" } else { line };

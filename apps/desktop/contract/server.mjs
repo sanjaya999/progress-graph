@@ -39,6 +39,11 @@ function coreClient(room,action) {
   if(action==='deleted') {assert(last.deletedAt&&last.ciphertext===null);return}
   const value=core.decryptMessage(key,last.ciphertext,{...last,messageId:last.id})
   check(schema.messageBodySchema,value)
+  if(action==='gif'){
+    assert(value.text==='https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif')
+    assert(!value.media && !last.mediaIds.length)
+    return
+  }
   if(action==='inspect'){
     assert(value.text==='private-fixture-original')
     const media=value.media[0]
@@ -201,7 +206,12 @@ const server=createServer(async(req,res)=>{
         rotate(room,body.keys,user);return send({conversation:visible(room)})
       }
       if(sub==='messages'){
-        if(method==='GET')return send({messages:room.messages.slice().reverse(),hasMore:false,rev:room.rev})
+        if(method==='GET'){
+          const query=Object.fromEntries(url.searchParams)
+          check(schema.messagesQuerySchema,query)
+          const rows=room.messages.filter(m=>!query.before||m.seq<Number(query.before))
+          return send({messages:rows.slice(-2).reverse(),hasMore:rows.length>2,rev:room.rev})
+        }
         return send({message:add(room,user,body)})
       }
       if(sub==='core'){coreClient(room,other);return send()}

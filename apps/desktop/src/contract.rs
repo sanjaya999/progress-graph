@@ -233,6 +233,20 @@ fn exchange() {
             a.perform(Op::Refresh, true).unwrap();
             assert!(!a.state.messages.last().unwrap()["deletedAt"].is_null());
         }
+        if has_core {
+            let url = "https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif";
+            let gif = Op::Send {
+                message: new_id(),
+                body: json!({"v":1,"text":url}),
+            };
+            a.perform(gif, true).unwrap();
+            check("gif");
+            assert!(a.room().unwrap()["preview"] == "GIF");
+            a.perform(Op::Open(room.clone()), false).unwrap();
+            assert!(a.state.older && a.state.messages.len() == 2);
+            a.perform(Op::Older, false).unwrap();
+            assert!(a.state.messages.len() == 4);
+        }
         if group {
             a.perform(Op::Mute(true), false).unwrap();
             assert!(a.room().unwrap()["muted"] == true);
