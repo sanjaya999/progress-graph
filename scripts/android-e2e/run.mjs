@@ -470,11 +470,18 @@ try {
       await until(async () => (await phone.nodes()).filter((node) => /voice note, /.test(node.desc)).length > held, 'the voice note on the phone', 40_000);
       await sleep(1_500);
       const quiet = await loudness(2);
-      await tap(/^Play voice note/);
-      await find(/^Pause voice note/, { timeout: 6_000 });
-      const [loud] = await Promise.all([loudness(3), shot('chat_voice_playing_light', 0)]);
-      note(`the phone's speaker: ${quiet} before, ${loud} while playing`);
-      if (loud < 20 || loud < quiet * 3) throw new Error('The voice note makes no sound');
+      // Several times, to tell a silent player from a speaker the emulator does not pass on.
+      const plays = [];
+      for (let round = 0; round < 4; round++) {
+        await tap(/^Play voice note/, { last: true });
+        await find(/^Pause voice note/, { timeout: 6_000 });
+        const [loud, position] = await Promise.all([loudness(3), sleep(2_000).then(phone.nodes).then((all) => all.filter(({ text }) => /^0:0\d$/.test(text)).at(-1)?.text)]);
+        plays.push({ loud, position });
+        if (!round) await shot('chat_voice_playing_light', 0);
+        await gone(/^Pause voice note/, 15_000);
+      }
+      note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}`);
+      if (plays.filter(({ loud }) => loud >= 20 && loud >= quiet * 3).length < 3) throw new Error('The voice note makes no sound');
     });
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -748,7 +755,15 @@ try {
       if (await has('Join', 1_000)) await gone('Join', 200_000);
       await find('Voice call');
     };
-    const shown = async (name) => { if (!(await has(name))) await phone.tapAt(360, 500); return find(name); };
+    // They hide after five seconds, and a tap at that very moment hides them again.
+    const shown = async (name) => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const node = await has(name, 1_500);
+        if (node) return node;
+        await phone.tapAt(360, 500);
+      }
+      return find(name, { timeout: 3_000 });
+    };
 
     await step('8a. voice, app to website', async () => {
       await ready();
