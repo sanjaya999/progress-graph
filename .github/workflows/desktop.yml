@@ -21,6 +21,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v5
+      - run: pnpm --filter @progress-graph/core install --frozen-lockfile
+      - run: npm install --prefix contract --no-save --no-audit --no-fund
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

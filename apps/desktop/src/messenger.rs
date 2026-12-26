@@ -52,6 +52,7 @@ pub struct Inbox {
     pub unlocked: bool,
     pub changed: Vec<V>,
     pub found: V,
+    pub gifs: Vec<V>,
     pub note: String,
 }
 impl Inbox {
@@ -70,6 +71,7 @@ pub enum Op {
     Approve(String, bool),
     Trust(V),
     Search(String),
+    Gifs(String),
     Request(String),
     Friend(String, bool),
     Block(String),
@@ -164,7 +166,12 @@ impl Engine {
             .seed
             .as_ref()
             .is_some_and(|seed| Identity::from_seed(seed).public_key() == account);
+        if self.state.unlocked && self.state.code.is_empty()
+            && let Some(code)=self.read(&format!("pending-{account}"))? && code!="saved" {
+            self.state.code=code;
+        }
         if !self.state.unlocked {
+            self.state.code.clear();
             self.keys.clear();
             self.state.messages.clear();
             self.state.rooms.clear();
@@ -244,6 +251,13 @@ impl Engine {
         {
             return V::Null;
         }
+        if let Some(items)=body.get_mut("media").and_then(V::as_array_mut) {
+            if items.len()>8 {return V::Null}
+            for item in items {
+                let Some(obj)=item.as_object_mut() else {return V::Null};
+                obj.remove("link");
+            }
+        }
         let mut reactions = Vec::new();
         for r in list(&m["reactions"]) {
             let by = text(&r["userId"]);
@@ -277,6 +291,11 @@ impl Engine {
                     recipient: &self.user,
                     recipient_key: text(&e["recipientPublicKey"]),
                 };
+                if epoch==number(&c["epoch"]) {
+                    let expected=if envelope.sender==self.user {Some(text(&self.state.me["profile"]["publicKey"]))}
+                        else {self.pins.get(envelope.sender).map(String::as_str)};
+                    if expected.is_some_and(|pin| pin!=envelope.sender_key) || self.state.changed.iter().any(|p|id(p)==envelope.sender){continue}
+                }
                 if let Ok(key) = identity.unwrap_key(text(&e["sealed"]), &envelope) {
                     self.keys.insert((room.into(), epoch), key);
                 }
@@ -351,7 +370,9 @@ impl Engine {
         rows.sort_by_key(|m| number(&m["seq"]));
         rows.dedup_by_key(|m| number(&m["seq"]));
         self.state.messages = rows;
-        if seen && let Some(m) = self.state.messages.last() {
+        if seen && let Some(m) = self.state.messages.last()
+            && !m["body"].is_null()
+            && list(&c["members"]).iter().any(|p|id(&p["person"])==self.user && number(&p["seenSeq"])<number(&m["seq"])) {
             let seq = &m["seq"];
             self.write(
                 "POST",
@@ -630,6 +651,13 @@ impl Engine {
                 }
             }
             Op::Trust(p) => self.pin(&p, true)?,
+            Op::Gifs(query) => {
+                self.state.gifs.clear();
+                let data=self.get(&format!("gifs?q={}",path(query.trim()))).map_err(|_| "GIF search unavailable. Paste a GIPHY or Tenor link instead.")?;
+                self.state.gifs=list(&data["gifs"]).iter().filter(|item|["url","previewUrl"].iter().all(|&k| crate::gif::link(text(&item[k])).is_some())).take(12).cloned().collect();
+                if self.state.gifs.is_empty(){ self.state.note="No matching GIFs".into() }
+                return Ok(())
+            }
             Op::Search(query) => {
                 self.state.found = V::Null;
                 self.state.found = self.get(&format!(
@@ -771,3 +799,7 @@ pub fn preview(body: &V) -> String {
     }
     .into()
 }
+
+#[cfg(test)]
+#[path="contract.rs"]
+mod contract;

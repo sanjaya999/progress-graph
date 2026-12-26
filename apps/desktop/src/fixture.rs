@@ -11,7 +11,7 @@ pub fn overview() -> Snapshot {
     .enumerate()
     .map(|(i, index)| {
         let date = day - chrono::Duration::days(29 - i as i64);
-        json!({"index":index,"completionRate":[80,58,35,83,91,70,84][i%7],"doneCount":3,"semiDoneCount":1,"notDoneCount":1,"pendingCount":1,"label":date.format("%b %-d").to_string()})
+        json!({"index":index,"completionRate":([80,58,35,83,91,70,84][i%7]),"doneCount":3,"semiDoneCount":1,"notDoneCount":1,"pendingCount":1,"label":date.format("%b %-d").to_string()})
     })
     .collect();
     Snapshot {

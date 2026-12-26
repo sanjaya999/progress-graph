@@ -1,0 +1,96 @@
+use super::*;
+use crate::{live::{Live,Event},media};
+use std::{process::{Child,Command,Stdio},io::{BufRead,BufReader,Cursor},time::Duration};
+
+struct Mock(Child);
+impl Drop for Mock {
+    fn drop(&mut self){let _=self.0.kill();let _=self.0.wait();}
+}
+fn client(base:&'static str,user:&str)->Engine {
+    let mut e=Engine::new(Client{base,token:user.into()},user.into());
+    e.memory=true;
+    e.perform(Op::Refresh,false).unwrap();
+    e.perform(Op::Setup(user.into()),false).unwrap();
+    assert!(e.state.unlocked&&!e.state.code.is_empty());
+    e.perform(Op::Saved,false).unwrap();
+    e
+}
+fn online(live:&Live){
+    for _ in 0..20{
+        if matches!(live.events.recv_timeout(Duration::from_secs(5)).unwrap(),Event::Online){return}
+    }
+    panic!("No reconnect")
+}
+#[test]
+fn exchange() {
+    let mut server=Mock(Command::new("node").args(["--import","tsx","server.mjs"]).current_dir("contract")
+        .stdout(Stdio::piped()).spawn().unwrap());
+    let mut line=String::new();
+    BufReader::new(server.0.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.starts_with("http://127.0.0.1:"));
+    let base:&'static str=Box::leak(line.trim().to_owned().into_boxed_str());
+    let mut a=client(base,"alpha");
+    let mut b=client(base,"beta");
+    a.perform(Op::Refresh,false).unwrap();
+    let people=list(&a.state.people["friends"]);
+    let beta=people.iter().find(|p|id(p)=="beta").unwrap().clone();
+    let core=people.iter().find(|p|id(p)=="core").unwrap().clone();
+    let live=Live::start(a.api.clone(),a.device.clone());
+    online(&live);
+    let mut png=Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(32,32).write_to(&mut png,image::ImageFormat::Png).unwrap();
+    let (meta,bytes)=media::picture(png.get_ref()).unwrap();
+    for (members,group,has_beta,has_core) in [
+        (vec![beta.clone()],false,true,false),
+        (vec![core.clone()],false,false,true),
+        (vec![core.clone(),beta.clone()],true,true,true)] {
+        a.perform(Op::Create(members,if group{"Studio".into()}else{String::new()},group),false).unwrap();
+        let room=a.state.active.clone();
+        live.watch(&a);
+        let api=a.api.clone(); let check=|action:&str|api.send("POST",&format!("social/conversations/{room}/core/{action}"),Some(json!({}))).unwrap();
+        let photo=media::upload(&a.api,&room,meta.clone(),&bytes).unwrap();
+        let op=||Op::Send{message:new_id(),body:json!({"v":1,"text":"private-fixture-original","media":[photo]})};
+        let first=op();
+        a.perform(first.clone(),true).unwrap();
+        a.perform(first,true).unwrap();
+        assert!(a.state.messages.len()==1);
+        let msg=a.state.messages[0].clone();
+        a.perform(Op::React(msg.clone(),"👍".into()),true).unwrap();
+        if has_beta{
+            b.perform(Op::Open(room.clone()),true).unwrap();
+            let body=&b.state.messages[0]["body"];
+            assert!(body["text"]=="private-fixture-original");
+            assert!(media::load(&b.api,&body["media"][0]).unwrap()==bytes);
+            assert!(!list(&body["reactions"]).is_empty());
+        }
+        if has_core{check("inspect");}
+        a.perform(Op::Edit(msg.clone(),"private-fixture-edited".into()),true).unwrap();
+        if has_beta{b.perform(Op::Refresh,true).unwrap();assert!(b.state.messages[0]["body"]["text"]=="private-fixture-edited");}
+        if has_core{check("edited");}
+        a.perform(Op::Delete(id(&msg).into()),true).unwrap();
+        if has_core{check("deleted");}
+        if has_beta{b.perform(Op::Refresh,true).unwrap();assert!(!b.state.messages[0]["deletedAt"].is_null());}
+        a.perform(op(),true).unwrap();
+        a.write("POST","drop",json!({})).unwrap();
+        if has_core{check("reply");}else{b.perform(op(),true).unwrap();}
+        online(&live);
+        a.perform(Op::Refresh,true).unwrap();
+        let reply=&a.state.messages.last().unwrap()["body"];
+        assert!(reply["text"]==if has_core{"private-fixture-reply"}else{"private-fixture-original"});
+        assert!(media::load(&a.api,&reply["media"][0]).unwrap()==bytes);
+        if group{
+            let old=*b.key(&room,1).unwrap();
+            a.perform(Op::Member(beta.clone(),false),true).unwrap();
+            a.perform(op(),true).unwrap();
+            let last=a.state.messages.last().unwrap();
+            assert!(last["epoch"]==2);
+            assert!(Channel::new(&old,Seal::Message{conversation:&room,epoch:2,sender:"alpha",id:id(last)}).open(text(&last["ciphertext"])).is_err());
+            assert!(b.get(&format!("conversations/{room}/keys")).is_err());
+            b.perform(Op::Refresh,true).unwrap();
+            assert!(b.state.room().is_none()&&b.state.messages.is_empty()&&b.key(&room,1).is_err());
+            check("reply");
+            a.perform(Op::Refresh,true).unwrap();
+            assert!(a.state.messages.last().unwrap()["body"]["text"]=="private-fixture-reply");
+        }
+    }
+}
