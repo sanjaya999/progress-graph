@@ -85,13 +85,14 @@ function publish() {
 outbox.subscribe(publish);
 
 onReachability((reachable) => {
+  const wasOffline = offline;
   if (offline === reachable) {
     offline = !reachable;
     publish();
   }
   // Any answer from the server is a cue to send what is waiting.
   if (reachable && snapshot.pending > 0) void outbox.drain();
-  if (reachable) void backUpWalks();
+  if (reachable) void backUpWalks(wasOffline);
 });
 
 AppState.addEventListener('change', (state) => {
