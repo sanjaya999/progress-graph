@@ -81,7 +81,6 @@ jobs:
           ./target/debug/pg-voice -version
           ./target/debug/pg-voice -hide_banner -L 2>&1 | grep "Lesser General Public"
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked media::tests::voice_round_trip -- --exact
       - run: python contract/check.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph

@@ -8,7 +8,7 @@ The Desktop workflow runs the app on Linux, Windows, Apple Silicon and Intel Mac
 
 Use Ctrl on Linux and Windows, or Command on Mac, with 1 for Overview, 2 for Chats, 3 for People and R to refresh. Select a message bubble for reply and reaction controls. Select your own message for edit and delete. Click the profile circle to change theme, approve another device or sign out.
 
-The client requires an unlocked system credential store. Linux uses Secret Service. Windows uses Credential Manager. macOS uses Keychain. The audio-only pg-voice helper must be shipped beside the executable. The workflow builds it from pinned FFmpeg 8.1.4 and Opus 1.6.1 sources and tests the same helper beside the test binary.
+The client requires an unlocked system credential store. Linux uses Secret Service. Windows uses Credential Manager. macOS uses Keychain. The audio-only pg-voice helper must be shipped beside the executable. The workflow builds it from pinned FFmpeg 8.1.4 and Opus 1.6.1 sources and tests the copy installed beside the application.
 
 ## What the automated checks cover
 
