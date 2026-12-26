@@ -524,7 +524,7 @@ try {
       await task();
       const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
       note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
-      if (!/\.(giphy|tenor)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+      if (!/\.(giphy|tenor|klipy)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
     };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -557,6 +557,8 @@ try {
         await shot('chat_keyboard_gif_light', 1_500);
         await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif'));
         await shot('chat_keyboard_gif_link_light', 5_000);
+        await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/c4/95/8nqWzVvAM6d0SzIlv.gif'));
+        await shot('chat_keyboard_gif_klipy_light', 5_000);
         await phone.putPicture('sticker.webp', 'image/webp');
         await find(/^Remove photo 1/, { timeout: 15_000 });
         await shot('chat_keyboard_sticker_ready_light');

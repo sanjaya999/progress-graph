@@ -148,6 +148,19 @@ export const socialApi = {
     call<unknown>('/push', { method: 'PUT', body }),
   removePush: (deviceId: string) => call<unknown>('/push', { method: 'DELETE', body: { deviceId }, timeoutMs: 4_000 }),
   gifs: async (q: string) => (await call<{ gifs: GifResult[] }>('/gifs', { query: { q } })).gifs,
+  /** The file behind a page or short link of a GIF. The service does not let every client ask it. */
+  gifPage: async (url: string) => (await call<{ url: string | null }>('/gifs/page', { query: { url } })).url,
+  /** How large a GIF on any other site is. Null when it is none or cannot be read from here. */
+  gifSize: async (url: string): Promise<number | null> => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 5_000);
+    try {
+      const { ok, headers } = await fetch(url, { method: 'HEAD', credentials: 'omit', signal: abort.signal });
+      return ok && /^image\/gif\b/i.test(headers.get('Content-Type') ?? '') ? Number(headers.get('Content-Length')) || null : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
 };
 
 export type SocialApi = typeof socialApi;

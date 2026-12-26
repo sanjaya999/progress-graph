@@ -352,6 +352,8 @@ export function createServer(clock: Clock) {
       media: async (id) => ({ url: `https://files.test/${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
       pass: async (id) => ({ pass: `${userId}:${id}`, expiresAt: new Date(clock.now() + 3_600_000).toISOString() }),
       live: async () => ({ url: `wss://live.test/${userId}`, iceUrl: `https://live.test/ice/${++tickets}` }),
+      gifPage: async (url) => (url.includes('gone') ? null : 'https://media.tenor.com/HL_OJkbU77UAAAAC/hello.gif'),
+      gifSize: async (url) => (url.includes('huge') ? 9_000_000 : url.includes('blocked') ? null : 40_000),
       leaveConversation: async (id) => void roomFor(id, userId).members.delete(userId),
       startCall: async ({ id, conversationId, deviceId, video }) => {
         const room = roomFor(conversationId, userId);
