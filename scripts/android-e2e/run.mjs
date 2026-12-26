@@ -1238,6 +1238,30 @@ try {
         }
       }
     });
+
+    await step('11g. a phone without the walks gets them back from the account', async () => {
+      const files = async () => Number(await phone.root(`find /data/data/${APP}/files/walks -name '*.route' 2>/dev/null | wc -l`));
+      const before = await files();
+      await phone.kill();
+      await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "delete from catalystLocalStorage where key like 'pg.walk%'"`);
+      await phone.root(`rm -rf /data/data/${APP}/files/walks`);
+      const left = await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select count(*) from catalystLocalStorage where key like 'pg.walk%'"`);
+      if (left.trim() !== '0' || (await files())) throw new Error(`The walks were not removed first: ${left}`);
+      await phone.launch();
+      await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+      await until(async () => (await files()) >= before, 'the routes from the account', 45_000);
+      await go('walk');
+      const card = /Morning walk|Afternoon walk|Evening walk|Night walk/;
+      for (let look = 0; look < 6 && !(await has(card)); look++) {
+        await swipe(360, 1200, 360, 450);
+        await sleep(400);
+      }
+      await tap(card);
+      await find('Moving time', { timeout: 15_000 });
+      await shot('walk_back_from_account', 2_500);
+      note(`${await files()} of ${before} routes came back`);
+      await phone.back();
+    });
   });
 
   await part(9, 'Sign out', async () => {

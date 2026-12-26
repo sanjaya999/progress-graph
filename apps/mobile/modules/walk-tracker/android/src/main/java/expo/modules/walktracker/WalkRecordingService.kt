@@ -695,10 +695,13 @@ class WalkRecordingService : Service(), SensorEventListener {
       this, 102, finishIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    val iconRes = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_menu_mylocation
+    // expo-notifications' config plugin writes these from the app config's icon and color.
+    val icon = resources.getIdentifier("notification_icon", "drawable", packageName)
+    val color = resources.getIdentifier("notification_icon_color", "color", packageName)
 
     return NotificationCompat.Builder(this, CHANNEL_ID)
-      .setSmallIcon(iconRes)
+      .setSmallIcon(if (icon != 0) icon else applicationInfo.icon)
+      .setColor(if (color != 0) getColor(color) else NotificationCompat.COLOR_DEFAULT)
       .setContentTitle("$statusLabel · $km")
       .setContentText("$clock · ${current.steps} steps")
       .setOngoing(true)
