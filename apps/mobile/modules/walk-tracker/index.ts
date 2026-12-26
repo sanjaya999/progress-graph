@@ -109,6 +109,7 @@ declare class WalkTrackerNative extends NativeModule<{
   setForeground(active: boolean): void;
   stopRecording(clearPersisted: boolean): ActiveWalkSnapshot | null;
   getActiveWalk(accountId: string): ActiveWalkSnapshot | null;
+  getActiveWalkDelta(accountId: string, fromIndex: number): ActiveWalkDelta | null;
   discardActiveWalk(accountId: string): void;
 
   /** Starts listening to hardware step sensor for all-day count when Health Connect is off. */
@@ -168,6 +169,10 @@ export const WalkTracker = {
   getActiveWalk: (accountId: string): ActiveWalkSnapshot | null => {
     const walk = native?.getActiveWalk(accountId) ?? null;
     return walk && walk.id === discardedId ? null : walk;
+  },
+  getActiveWalkDelta: (accountId: string, fromIndex: number): ActiveWalkDelta | null => {
+    const delta = native?.getActiveWalkDelta(accountId, fromIndex) ?? null;
+    return delta && delta.id === discardedId ? null : delta;
   },
   discardActiveWalk: (accountId: string): void => {
     discardedId = native?.getActiveWalk(accountId)?.id ?? discardedId;

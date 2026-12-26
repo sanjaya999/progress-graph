@@ -216,7 +216,8 @@ d8 --min-api 33 --lib "$JAR" --output out $(find out/classes -name '*.class')
 zipalign -f 4 out/raw.apk out/keyboard.apk
 keytool -genkeypair -keystore out/key -storepass android -keypass android -alias key -dname CN=Test -keyalg RSA -validity 9999
 apksigner sign --ks out/key --ks-pass pass:android out/keyboard.apk
-adb install -r out/keyboard.apk`);
+adb uninstall e2e.keyboard >/dev/null 2>&1 || true
+adb install out/keyboard.apk`);
   const before = (await shell('settings get secure default_input_method')).trim();
   // Android looks for new keyboards a moment after the install.
   for (let look = 0; look < 40 && !(await shell('ime list -a -s')).includes('e2e.keyboard/'); look++) {
@@ -228,6 +229,9 @@ adb install -r out/keyboard.apk`);
 }
 export const putPicture = (name, mime, link) =>
   shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es name ${name} --es mime ${mime}${link ? ` --es link ${link}` : ''}`);
+
+/** All at once, as from the clipboard. `type` loses keys of a long text. */
+export const putText = (text) => shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es text ${quoted(text)}`);
 
 export function installApp(path) {
   execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });

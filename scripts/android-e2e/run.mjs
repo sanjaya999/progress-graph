@@ -524,7 +524,7 @@ try {
       await task();
       const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
       note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
-      if (!/\.(giphy|tenor|klipy)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+      if (!/\.(giphy\.com|tenor\.com|klipy\.com|imgur\.com|wikimedia\.org)$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
     };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -569,6 +569,31 @@ try {
         await shot('chat_keyboard_sticker_light', 1_500);
         await shotWeb(arjun, 'keyboard-pictures');
         note((await shell('logcat -d -s E2eKeyboard')).split('\n').filter((line) => /accepts/.test(line)).map((line) => line.slice(line.indexOf('field'))).join('; '));
+      } finally {
+        await restore();
+      }
+    });
+    await step('4g. links to GIFs pasted in the app', async () => {
+      const restore = await phone.useTestKeyboard();
+      try {
+        await openedChat();
+        await tap((node) => node.type.endsWith('EditText') && node.desc === 'Message');
+        await sleep(2_000);
+        for (const link of [
+          'https://tenor.com/view/hello-you-there-hi-hey-hey-you-gif-2071601017406156725',
+          'https://tenor.com/cDb7lM5k2q9.gif',
+          'https://gph.is/1LjlEFE',
+          'https://i.imgur.com/5gc7E.gif',
+          'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif',
+        ]) {
+          note(link);
+          await linkedGif(async () => {
+            await phone.putText(link);
+            await tap('Send');
+          });
+        }
+        await shot('chat_gif_links_light', 6_000);
+        await shotWeb(arjun, 'gif-links');
       } finally {
         await restore();
       }
@@ -1958,6 +1983,51 @@ try {
         await shell('settings put system font_scale 1.0');
         await sleep(600);
         note('TalkBack labels verified and font_scale=2.0 screenshots captured (walk_record_fs2, walk_detail_fs2, walk_share_fs2)');
+      });
+
+      await step('13l. clock jump backward 20 min mid-walk keeps movingMs, pace, and distance accurate', async () => {
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7950;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
+
+        // Jump the Android system clock backward by 20 minutes mid-walk via AlarmManagerService.setTime.
+        const beforeMs = Number((await shell('date +%s')).trim()) * 1000;
+        const tJump = Date.now();
+        try {
+          await phone.root(`service call alarm 2 i64 ${beforeMs - 20 * 60 * 1000}`);
+          await sleep(500);
+
+          await feedTrack(after1.lat, 8, 0.000065, after1.alt, 0.1);
+          const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
+          await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
+          const saveAnyway = await has(/^save anyway$/i, 8_000);
+          if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+          await find('Moving time', { timeout: 20_000 });
+        } finally {
+          await phone.root(`service call alarm 2 i64 ${beforeMs + (Date.now() - tJump)}`).catch(() => {});
+          await sleep(500);
+        }
+
+        const rawData = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
+        const parsed = JSON.parse(rawData);
+        const latestWalk = parsed.walks[0];
+        const movSec = Math.round(latestWalk.movingMs / 1000);
+        const elapSec = Math.round(latestWalk.elapsedMs / 1000);
+        note(`clock -20m mid-walk: dist=${(latestWalk.distanceM / 1000).toFixed(2)}km, moving=${movSec}s, elapsed=${elapSec}s, pace=${latestWalk.avgPaceSecPerKm ? Math.round(latestWalk.avgPaceSecPerKm) + 's/km' : 'null'}`);
+        if (movSec < 12 || movSec > 45) {
+          throw new Error(`Clock jump broke movingMs: ${movSec}s`);
+        }
+        if (elapSec < movSec || elapSec > 60) {
+          throw new Error(`Clock jump broke elapsedMs: ${elapSec}s`);
+        }
+        if (latestWalk.distanceM < 70) {
+          throw new Error(`Clock jump dropped GPS points: ${latestWalk.distanceM}m`);
+        }
+        await phone.back();
       });
     } finally {
       await shell('settings put system font_scale 1.0').catch(() => {});

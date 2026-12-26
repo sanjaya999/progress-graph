@@ -16,7 +16,9 @@ export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | 
   const stopped = running ?? WalkTracker.getActiveWalk(accountId) ?? shown;
   if (!stopped) return null;
   const cleaned = cleanTrack(stopped.points);
-  const endedAt = running ? Date.now() : walkEnd(stopped, Date.now());
+  // Use monotonic elapsedMs from the native service so wall-clock jumps never corrupt endedAt.
+  const monotonicEnd = stopped.startedAt + Math.max(stopped.elapsedMs, stopped.movingMs);
+  const endedAt = running ? monotonicEnd : walkEnd(stopped, monotonicEnd);
   const metrics = computeWalkMetrics({
     cleanedPoints: cleaned,
     serviceDistanceM: stopped.distanceM,
