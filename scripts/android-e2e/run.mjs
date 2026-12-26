@@ -152,7 +152,7 @@ async function prepare() {
   phone.installApp(process.env.APK);
 }
 
-const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
+const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService|ExoPlayer|AudioTrack|AudioFlinger|AudioFocus|MediaCodec|audio_hw/;
 function saveLog() {
   logcat?.kill();
   const lines = readFileSync(rawLog, 'utf8').split('\n');
@@ -469,20 +469,63 @@ try {
       await arjun.page.getByRole('button', { name: 'Send', exact: true }).click();
       await until(async () => (await phone.nodes()).filter((node) => /voice note, /.test(node.desc)).length > held, 'the voice note on the phone', 40_000);
       await sleep(1_500);
+      // The newest is the website's own; the one the phone recorded is above it.
+      const notes = async () => (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).sort((a, b) => a.y - b.y);
+      const playing = async () => {
+        const screen = await phone.nodes();
+        const speed = screen.find(({ desc }) => /^Speed /.test(desc));
+        return speed && screen.find(({ text, y }) => /^\d:\d\d$/.test(text) && Math.abs(y - speed.y) < 25)?.text;
+      };
+      const play = async (which) => {
+        const { x, y } = (await notes()).at(which);
+        await phone.tapAt(x, y);
+        await find(/^Pause voice note/, { timeout: 6_000 });
+        const [loud, position] = await Promise.all([loudness(3), sleep(2_300).then(playing)]);
+        await gone(/^Pause voice note/, 15_000);
+        return { loud, position };
+      };
       const quiet = await loudness(2);
       // Several times, to tell a silent player from a speaker the emulator does not pass on.
-      const plays = [];
-      for (let round = 0; round < 4; round++) {
-        await tap(/^Play voice note/, { last: true });
-        await find(/^Pause voice note/, { timeout: 6_000 });
-        const [loud, position] = await Promise.all([loudness(3), sleep(2_000).then(phone.nodes).then((all) => all.filter(({ text }) => /^0:0\d$/.test(text)).at(-1)?.text)]);
-        plays.push({ loud, position });
-        if (!round) await shot('chat_voice_playing_light', 0);
-        await gone(/^Pause voice note/, 15_000);
+      const plays = [await play(-1)];
+      await shot('chat_voice_played_light', 0);
+      plays.push(await play(-1), await play(0));
+      // Android builds the screen again in the same process, which once left every note standing at 0:00.
+      const before = (await shell(`pidof ${APP}`)).trim();
+      try {
+        await shell('settings put system font_scale 1.1');
+        await sleep(5_000);
+      } finally {
+        await shell('settings put system font_scale 1.0');
       }
-      note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}`);
-      if (plays.filter(({ loud }) => loud >= 20 && loud >= quiet * 3).length < 3) throw new Error('The voice note makes no sound');
+      await sleep(5_000);
+      await openedChat();
+      await until(async () => (await notes()).length > 1, 'the notes again', 15_000);
+      const after = (await shell(`pidof ${APP}`)).trim();
+      plays.push(await play(-1), await play(0));
+      note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}; the last two after the screen was built again${before === after ? '' : ', in a NEW process'}`);
+      if (before !== after) throw new Error('The app restarted instead of building its screen again');
+      if (plays.filter(({ loud }) => loud >= 60 && loud >= quiet * 3).length < 4) throw new Error('The voice notes make no sound');
+      if (plays.some(({ position }) => !/^0:0[23]$/.test(position))) throw new Error('The position does not follow the sound');
+      const { x, y } = (await notes()).at(0);
+      await phone.tapAt(x, y);
+      await sleep(700);
+      await phone.key(3);
+      await sleep(700);
+      const away = await loudness(2);
+      note(`after leaving the app: ${away}`);
+      await phone.launch();
+      if (away >= 60) throw new Error('The voice note plays on after the app is left');
     });
+    /** A GIF sent as a link: drawn on the website from the service, with no file stored. */
+    const linkedGif = async (task) => {
+      const files = arjun.files.size;
+      const gifs = arjun.page.getByRole('button', { name: /^GIF/ });
+      const before = await gifs.count();
+      await task();
+      const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
+      note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
+      if (!/\.(giphy|tenor)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+    };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
       if (status === 404) {
@@ -495,11 +538,7 @@ try {
       await tap('GIFs');
       await find('Send GIF');
       await shot('chat_gifs_light', 2_000);
-      const id = await fileOf(arjun, () => tap('Send GIF'));
-      const held = await stored(arjun, id);
-      note(`${held.size} bytes stored, entropy ${held.entropy} bits`);
-      if (!held.sealed) throw new Error('The GIF looks readable');
-      await arjun.page.getByRole('button', { name: /^GIF/ }).last().waitFor();
+      await linkedGif(() => tap('Send GIF'));
       await shot('chat_gif_sent_light', 1_500);
     });
     await step('4f. a GIF and a sticker from the keyboard', async () => {
@@ -516,6 +555,8 @@ try {
         note(`the GIF is ${held.size} bytes stored, entropy ${held.entropy} bits`);
         if (!held.sealed) throw new Error('The GIF looks readable');
         await shot('chat_keyboard_gif_light', 1_500);
+        await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif'));
+        await shot('chat_keyboard_gif_link_light', 5_000);
         await phone.putPicture('sticker.webp', 'image/webp');
         await find(/^Remove photo 1/, { timeout: 15_000 });
         await shot('chat_keyboard_sticker_ready_light');

@@ -4,6 +4,10 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **GIFs are sent as links**. GIFs from the search, from keyboards that share the address, and pasted GIPHY or Tenor links show in the chat without being uploaded, so they no longer use storage. They load straight from GIPHY or Tenor, which can see the reader's IP address. Other GIFs are still encrypted and uploaded. Links from the keyboard require the new APK with runtime `1.1.29`.
+### Fixed
+- **Voice notes play after Android rebuilds the screen**. Changing the text size, and possibly the wallpaper colors, left every voice note standing at 0:00 until the app was restarted.
 
 ## [1.7.7] - 2026-12-26
 ### Added

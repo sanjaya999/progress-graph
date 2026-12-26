@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import { Share, X } from 'lucide-react-native';
 import { memo, useRef, useState, useSyncExternalStore } from 'react';
-import { Animated, Modal, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Modal, PanResponder, Share as SystemShare, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -244,19 +244,21 @@ function Picture({ media, index, count, pages }: { media: ChatMedia; index: numb
 
 function NearPicture({ media, label }: { media: ChatMedia; label: string }) {
   const { uri, failed } = useMediaUri(media);
+  const [isBroken, setBroken] = useState(false);
   return (
     <>
       <Image
         source={uri ? { uri } : null}
         placeholder={media.blur ? { uri: media.blur } : null}
         placeholderContentFit="contain"
-        cachePolicy="memory"
+        cachePolicy={media.link ? 'memory-disk' : 'memory'}
         contentFit="contain"
+        onError={() => setBroken(true)}
         accessible
         accessibilityLabel={label}
         style={StyleSheet.absoluteFill}
       />
-      {failed ? (
+      {failed || isBroken ? (
         <View style={[StyleSheet.absoluteFill, styles.center]}>
           <T color="#FFFFFF">Didn’t load</T>
         </View>
@@ -284,7 +286,8 @@ function ShareButton({ media, pages }: { media: ChatMedia[]; pages: Pages }) {
   const { uri } = useMediaUri(item);
   const label = item.kind === 'gif' ? 'Share GIF' : 'Share photo';
   if (!uri) return <View style={styles.gap} />;
-  const share = () => Sharing.shareAsync(uri, { mimeType: item.mime }).catch((error: unknown) => toast(errorMessage(error), { alert: true }));
+  const share = () =>
+    (item.link ? SystemShare.share({ message: item.link }) : Sharing.shareAsync(uri, { mimeType: item.mime })).catch((error: unknown) => toast(errorMessage(error), { alert: true }));
   return <IconButton icon={Share} label={label} plain size={44} color="#FFFFFF" onPress={() => void share()} />;
 }
 

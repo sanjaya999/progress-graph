@@ -84,6 +84,29 @@ describe('messages', () => {
     assert.equal(again.engine.thread(id).messages[0].state, 'delivered');
   });
 
+  test('a link to a GIF is drawn from its own address, and nothing is uploaded', async () => {
+    const { asha, bo, id, clock, server } = await pair();
+    const link = 'https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif';
+    const asked: string[] = [];
+    server.beforeEach((name) => void asked.push(name));
+    await asha.engine.actions.send(id, { text: link });
+    await clock.pass(3_000);
+    for (const [who, line] of [[asha, 'You: GIF'], [bo, 'GIF']] as const) {
+      const [shown] = who.engine.thread(id).messages;
+      assert.equal(shown.text, '');
+      assert.deepEqual(shown.media.map(({ kind, link: from }) => [kind, from]), [['gif', link]]);
+      assert.equal(await who.engine.mediaUri(shown.media[0]), link);
+      assert.equal(chatOf(who, id)?.preview, line);
+    }
+    assert.deepEqual(asked.filter((name) => /media|upload/i.test(name)), []);
+
+    const { id: gif, sender } = bo.engine.thread(id).messages[0];
+    await bo.engine.actions.send(id, { text: 'haha', replyTo: { id: gif, senderId: sender.id, text: '', media: 'gif' } });
+    await clock.pass(3_000);
+    const quote = asha.engine.thread(id).messages[0].replyTo;
+    assert.deepEqual([quote?.text, quote?.media], ['', 'gif']);
+  });
+
   test('a refused one can be sent again or thrown away', async () => {
     const { asha, id, clock, server } = await pair();
     server.beforeEach((name) => {
