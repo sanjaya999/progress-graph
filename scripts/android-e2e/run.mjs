@@ -68,8 +68,10 @@ const part = async (number, name, task) => {
 
 /** Android's own question, when it is asked. */
 async function allow(timeout = 4_000) {
-  const answer = await has(/^(While using the app|Allow|Allow all)$/, timeout);
-  if (answer) await phone.tapAt(answer.x, answer.y);
+  const question = /^(While using the app|Allow|Allow all)$/;
+  const answer = await has(question, timeout);
+  // It slides in, and a tap on the way misses it.
+  if (answer) await tap(question);
   return Boolean(answer);
 }
 
