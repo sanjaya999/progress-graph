@@ -10,6 +10,7 @@ mod live;
 mod media;
 mod messenger;
 mod overview;
+mod update;
 use design::*;
 use messenger::{Engine, Inbox, Op, id, list, name, new_id, text};
 use serde_json::{Value as V, json};
@@ -297,8 +298,10 @@ fn main() {
         background::recovery::monitor();
         return;
     }
+    update::begin();
     let Some((owner,tx,rx))=background::begin() else{return};
     background::recovery::start();
+    update::watch();
     let app=gpui::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
     app.on_reopen(|_|background::dispatch(background::Action::Open(None)));
     app.on_open_urls(|urls|for url in urls{background::dispatch(background::Action::Open(background::destination(&url)))});
@@ -319,6 +322,7 @@ fn main() {
         gpui::init(cx);
         cx.on_app_quit(|_|{
             background::recovery::state(b'Q');
+            update::well();
             async {}
         }).detach();
         let tray=if background::fixture(){None}else{background::tray::create(tx,background::muted())};
@@ -338,7 +342,7 @@ fn main() {
                 match action {
                     Action::Quit=>{cx.update(|cx|cx.quit());break;}
                     Action::Mute=>cx.update(|cx|view.update(cx,|s,_|{s.muted=!s.muted;background::toggle(s.muted);})),
-                    Action::Wake=>cx.update(|cx|view.update(cx,|s,cx|s.tick(cx))),
+                    Action::Wake=>cx.update(|cx|view.update(cx,|s,cx|{s.tick(cx);s.renew(cx);})),
                     Action::Open(room)=>{
                         let shown=cx.update(|cx|{
                             cx.activate(true);
@@ -367,6 +371,7 @@ fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHand
                 cx,
             )),
             window_min_size: Some(size(px(470.), px(480.))),
+            app_id: Some("progress-graph".into()),
             ..Default::default()
         }};
     gpui::open_window(options,cx,move |window,cx|{
@@ -392,6 +397,12 @@ impl Desktop {
         self.recording=None;
         self.pictures.clear();
         self.sample_activity(cx);
+        background::dispatch(background::Action::Wake);
+    }
+    /// Applies a waiting update while nobody is looking.
+    fn renew(&mut self,cx:&mut Context<Self>){
+        if self.visible {cx.notify();}
+        else if !self.busy && self.draft.is_empty() && self.recording.is_none() && update::apply(true) {cx.quit();}
     }
     fn take_field(&self, w: &mut Window, cx: &mut Context<Self>) -> String {
         let result = self.ui().field.read(cx).value().trim().to_owned();
@@ -717,7 +728,10 @@ impl Desktop {
                 );
             }
             bar = bar.child(rail).child(
-                h_flex().flex_1().justify_end().child(
+                h_flex().flex_1().justify_end().gap_2().when(update::ready(),|row|row.child(
+                    p.action("update",if narrow {"Update"} else {"Restart to update"},false)
+                        .on_click(|_,_,cx|if update::apply(false){cx.quit()}),
+                )).child(
                     div()
                         .id("profile")
                         .cursor_pointer()

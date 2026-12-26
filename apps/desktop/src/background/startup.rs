@@ -14,11 +14,11 @@ pub fn enabled() -> bool {
 pub fn configure(on: bool) -> io::Result<()> {
     let d = dir()?;
     fs::create_dir_all(&d)?;
-    let path = std::env::current_exe()?;
-    #[cfg(target_os = "linux")]
-    let path = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .unwrap_or(path);
+    let path = program()?;
+    // Opened from the disk image: this path is gone after a restart.
+    if cfg!(target_os = "macos") && (path.starts_with("/Volumes") || path.to_string_lossy().contains("/AppTranslocation/")) {
+        return Ok(());
+    }
     register(on, path.to_str().ok_or(io::ErrorKind::InvalidInput)?)?;
     let manual = d.join("manual");
     if !on {
@@ -27,6 +27,18 @@ pub fn configure(on: bool) -> io::Result<()> {
         fs::remove_file(manual)?;
     }
     Ok(())
+}
+/// The file that starts the app. An AppImage runs from a mount that ends with it.
+pub fn program() -> io::Result<PathBuf> {
+    let path = std::env::current_exe()?;
+    #[cfg(target_os = "linux")]
+    let path = std::env::var_os("APPIMAGE").map(PathBuf::from).unwrap_or(path);
+    Ok(path)
+}
+/// For the uninstaller, which leaves the person's choice for a next time.
+#[cfg(windows)]
+pub fn forget() {
+    let _ = register(false, "");
 }
 #[cfg(not(windows))]
 fn entry(path: PathBuf, contents: String, on: bool) -> io::Result<()> {

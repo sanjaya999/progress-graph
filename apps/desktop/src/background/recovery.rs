@@ -49,7 +49,7 @@ pub fn monitor(){
     }
     if fs::write(marker,[]).is_err(){return;}
     log("restarting");
-    if let Ok(exe)=std::env::current_exe(){
+    if let Ok(exe)=startup::program(){
         let mut cmd=Command::new(exe);
         if hidden{cmd.arg("--background");}
         let _=cmd.stdin(Stdio::null()).spawn();

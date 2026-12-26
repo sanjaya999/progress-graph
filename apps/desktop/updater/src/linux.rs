@@ -60,7 +60,8 @@ fn install(app: &App, places: &Places, from: &Path, version: &str) -> io::Result
     let installed = fs::read_to_string(&places.version).ok().filter(|_| places.app.exists()).and_then(|v| semver::Version::parse(v.trim()).ok());
     let ours = semver::Version::parse(version).map_err(io::Error::other)?;
     // An old download that is opened again starts the newer app that is already here.
-    if elsewhere && installed.is_none_or(|v| v < ours) {
+    let newer = installed.is_none_or(|v| v < ours);
+    if elsewhere && newer {
         let dir = places.app.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(dir)?;
         let part = dir.join("part");
@@ -68,7 +69,7 @@ fn install(app: &App, places: &Places, from: &Path, version: &str) -> io::Result
         fs::set_permissions(&part, fs::Permissions::from_mode(0o755))?;
         fs::rename(part, &places.app)?;
     }
-    if !elsewhere || installed.is_none_or(|v| v < ours) {
+    if !elsewhere || newer {
         write(&places.version, version.as_bytes())?;
     }
     write(&places.icon, app.icon)?;
