@@ -211,6 +211,7 @@ const passSchema = z.string().min(1).max(8_000);
 export const liveClientEventSchema = z.discriminatedUnion('t', [
   z.strictObject({ t: z.literal('typing'), pass: passSchema, on: z.boolean() }),
   z.strictObject({ t: z.literal('watch'), passes: z.array(passSchema).max(100) }),
+  z.strictObject({ t: z.literal('activity'), active: z.boolean() }),
   z.strictObject({
     t: z.literal('signal'), pass: passSchema, callId: clientIdSchema, epoch: epochSchema,
     toUserId: socialIdSchema, toDeviceId: deviceIdSchema, data: base64Url(80_000),

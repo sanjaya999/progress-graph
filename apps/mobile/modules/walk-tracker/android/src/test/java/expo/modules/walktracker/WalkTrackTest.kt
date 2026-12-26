@@ -209,4 +209,126 @@ class WalkTrackTest {
     }
     assertTrue("phone reporting speed=0 while walking must be detected as moving", movingCount >= 10)
   }
+
+  @Test
+  fun upgradeFromV1_1_74FormatRecoversDistanceTimeAndRoute() {
+    // Exact JSON written by android-v1.1.74 (runtime 1.1.30): no `lastTickElapsedMs` field.
+    val oldMetaJson = """
+      {
+        "id": "11111111-2222-4333-8444-555555555555",
+        "accountId": "acct_v174",
+        "startedAt": 1750000000000,
+        "status": "recording",
+        "autoPauseEnabled": true,
+        "notificationUrl": "progressgraph:///walk/record",
+        "steps": 1420,
+        "distanceM": 980.5,
+        "movingMs": 720000,
+        "lastTickMs": 1750000720000,
+        "lastAccuracyM": 6.5
+      }
+    """.trimIndent()
+    val meta = ActiveWalkMeta.fromJson(JSONObject(oldMetaJson))
+    assertEquals("11111111-2222-4333-8444-555555555555", meta.id)
+    assertEquals(720_000L, meta.movingMs)
+    assertEquals(1420, meta.steps)
+    assertEquals(null, meta.lastTickElapsedMs)
+
+    // Exact JSONL lines written by android-v1.1.74, including a pause break and a truncated trailing line.
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val lines = ArrayList<String>()
+    val t0 = 1_750_000_000_000L
+    for (i in 0 until 200) {
+      val lat = 40.7812 + (i * 2.0) / northM
+      lines.add("""{"lat":$lat,"lng":-73.9665,"timeMs":${t0 + i * 1500L},"altitudeM":25.0,"accuracyM":6.0,"speedMps":1.33}""")
+    }
+    // Pause break line written by v1.1.74
+    val pauseLat = 40.7812 + (199 * 2.0) / northM
+    lines.add("""{"lat":$pauseLat,"lng":-73.9665,"timeMs":${t0 + 200 * 1500L},"altitudeM":25.0,"accuracyM":6.0,"speedMps":0.0,"paused":true}""")
+    for (i in 201 until 350) {
+      val lat = 40.7812 + ((i - 1) * 2.0) / northM
+      lines.add("""{"lat":$lat,"lng":-73.9665,"timeMs":${t0 + i * 1500L + 60_000L},"altitudeM":25.0,"accuracyM":6.0,"speedMps":1.33}""")
+    }
+    // Simulated truncated line from mid-update kill (must be skipped cleanly).
+    lines.add("""{"lat":40.789,"lng":-73.9665,"timeMs":""")
+
+    val rawPoints = ArrayList<RawPoint>()
+    for (line in lines) {
+      try {
+        rawPoints.add(RawPoint.fromJson(JSONObject(line)))
+      } catch (_: Exception) {
+        // Matches WalkStorage.readPoints skipping truncated trailing line.
+      }
+    }
+    assertEquals(350, rawPoints.size)
+    val fixes = rawPoints.map {
+      TrackFix(it.lat, it.lng, it.timeMs, it.altitudeM, it.accuracyM?.toDouble(), it.speedMps?.toDouble(), it.paused)
+    }.toMutableList()
+
+    val smoother = LiveTrackSmoother()
+    val recoveredDist = smoother.distanceM(fixes)
+    val expectedBefore = WalkTrackMath.trackDistanceM(WalkTrackMath.cleanTrack(fixes))
+    assertMatchesWithinOnePercent("v1.1.74 upgrade recovered distance", expectedBefore, recoveredDist)
+    assertTrue("recovered distance should be ~696 m, got $recoveredDist", recoveredDist in 650.0..730.0)
+
+    // Continue recording 50 more fixes on the upgraded APK -> no distance jump.
+    val motion = ForwardMotionFilter().apply { rebuild(fixes) }
+    for (i in 350 until 400) {
+      val lat = 40.7812 + ((i - 1) * 2.0) / northM
+      val fix = TrackFix(lat, -73.9665, t0 + i * 1500L + 60_000L, 25.0, 6.0, 1.33, false)
+      assertTrue(motion.step(fix).accepted)
+      fixes.add(fix)
+    }
+    val afterUpgradeDist = smoother.distanceM(fixes)
+    val expectedAfter = WalkTrackMath.trackDistanceM(WalkTrackMath.cleanTrack(fixes))
+    assertMatchesWithinOnePercent("post-upgrade total distance", expectedAfter, afterUpgradeDist)
+    assertTrue("post-upgrade distance should grow by ~100 m", afterUpgradeDist - recoveredDist in 85.0..115.0)
+  }
+
+  @Test
+  fun benchmarkFourHourAndTenHourWalks() {
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val t0 = 1_750_000_000_000L
+    for (hours in listOf(4, 10)) {
+      val count = hours * 2400 // 1.5 s cadence: 9,600 (4h) and 24,000 (10h)
+      val allFixes = ArrayList<TrackFix>(count)
+      for (i in 0 until count) {
+        val lat = 40.7812 + (i * 2.1) / northM
+        val lng = -73.9665 + kotlin.math.sin(i / 40.0) * 0.0001
+        allFixes.add(TrackFix(lat, lng, t0 + i * 1500L, 25.0 + (i % 100) * 0.1, 6.0, 1.4, false))
+      }
+
+      val live = LiveTrackSmoother()
+      val motion = ForwardMotionFilter()
+      val stream = ArrayList<TrackFix>(count)
+      // Sample live.distanceM every 20 fixes (and last 50 fixes individually) to measure steady-state O(1) cost.
+      val tStart = System.nanoTime()
+      var liveCalls = 0
+      var liveDist = 0.0
+      for (i in 0 until count) {
+        val f = allFixes[i]
+        motion.step(f)
+        stream.add(f)
+        if (i % 20 == 19 || i >= count - 50) {
+          liveDist = live.distanceM(stream)
+          liveCalls++
+        }
+      }
+      val liveTotalMs = (System.nanoTime() - tStart) / 1_000_000.0
+      val msPerLiveCall = liveTotalMs / liveCalls
+
+      val tClean0 = System.nanoTime()
+      val savedDist = WalkTrackMath.trackDistanceM(WalkTrackMath.cleanTrack(allFixes))
+      val cleanMs = (System.nanoTime() - tClean0) / 1_000_000.0
+
+      val relErr = abs(liveDist - savedDist) / savedDist
+      println(
+        "JVM ${hours}h ($count fixes): liveDist=${"%.1f".format(liveDist)}m, savedDist=${"%.1f".format(savedDist)}m, " +
+          "diff=${"%.4f".format(relErr * 100)}%, liveAvg=${"%.3f".format(msPerLiveCall)}ms/fix ($liveCalls calls), " +
+          "fullClean=${"%.1f".format(cleanMs)}ms",
+      )
+      assertTrue("${hours}h live vs saved diff ${(relErr * 100)}% > 0.5%", relErr <= 0.005)
+      assertTrue("${hours}h liveAvg ${msPerLiveCall}ms/fix too slow", msPerLiveCall < 15.0)
+    }
+  }
 }
