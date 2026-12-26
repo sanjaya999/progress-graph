@@ -101,6 +101,12 @@ const openedChat = async () => {
   await tap(/^Arjun/);
   await find((node) => node.type.endsWith('EditText') && node.desc === 'Message');
 };
+/** For a run without part 3: the website lists a chat once it has a message. */
+async function startChat() {
+  await openedChat();
+  await send('Hello');
+  return openChatWith(arjun, maya.name);
+}
 
 // ---- The emulator ----
 
@@ -379,7 +385,7 @@ try {
   });
 
   await part(4, 'Photos, voice and GIFs', async () => {
-    chat ??= await openChatWith(arjun, maya.name);
+    chat ??= await startChat();
     const fileOf = async (who, task) => {
       const before = new Set(who.files.keys());
       await task();
@@ -570,7 +576,7 @@ try {
   });
 
   await part(6, 'Compare', async () => {
-    chat ??= await openChatWith(arjun, maya.name);
+    chat ??= await startChat();
     const compare = () => call(arjun, 'GET', `/api/social/conversations/${chat}/compare?range=week&dateKey=${new Date().toISOString().slice(0, 10)}`);
     const quiet = async () => {
       const seen = `${await phone.outline()}\n${JSON.stringify((await compare()).body)}`;
@@ -621,7 +627,7 @@ try {
   });
 
   await part(7, 'Away and back', async () => {
-    chat ??= await openChatWith(arjun, maya.name);
+    chat ??= await startChat();
     await open(arjun, `/chats/${chat}`);
     await field(arjun).waitFor();
     await step('7a. a message sent while the app is killed', async () => {
@@ -704,7 +710,7 @@ try {
   });
 
   await part(8, 'Calls', async () => {
-    chat ??= await openChatWith(arjun, maya.name);
+    chat ??= await startChat();
     const web = arjun.page;
     const key = (name) => web.getByRole('button', { name, exact: true });
     const microphone = async () => {
@@ -840,7 +846,7 @@ try {
   });
 
   await part(10, 'Every screen in the dark', async () => {
-    chat ??= await openChatWith(arjun, maya.name);
+    chat ??= await startChat();
     const visit = async (path, ready, name) => step(`10. ${name}`, async () => {
       await overview();
       await go(path);
