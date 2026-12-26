@@ -82,6 +82,7 @@ class WalkTrackerModule : Module() {
             "activityRecognition" to WalkRecordingService.hasActivityRecognitionPermission(context),
             "locationEnabled" to WalkRecordingService.isLocationEnabled(context),
             "batterySaver" to WalkRecordingService.isBatterySaver(context),
+            "backgroundRestricted" to WalkRecordingService.isBackgroundRestricted(context),
             "hasStepSensor" to hasStepSensor,
             "healthConnectStatus" to hcStatus,
             "healthConnectReadGranted" to hcRead,

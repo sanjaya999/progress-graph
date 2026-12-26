@@ -2,6 +2,7 @@ package expo.modules.walktracker
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -76,6 +77,8 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var stepSensor: Sensor? = null
   private var isScreenInteractive: Boolean = true
   private var screenReceiverRegistered: Boolean = false
+  private var usingGpsFallback: Boolean = false
+  private var storageFull: Boolean = false
 
   private var meta: ActiveWalkMeta? = null
   @Volatile private var stopping: Boolean = false
@@ -189,6 +192,15 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (WalkStorage.appendPoints(this, current.accountId, batch)) {
       pendingDiskPoints.clear()
       lastPointFlushMs = now
+      if (storageFull) {
+        storageFull = false
+        updateNotification(force = true)
+        emitDelta()
+      }
+    } else if (!storageFull) {
+      storageFull = true
+      updateNotification(force = true)
+      emitDelta()
     }
   }
 
@@ -196,7 +208,17 @@ class WalkRecordingService : Service(), SensorEventListener {
     val now = System.currentTimeMillis()
     if (!force && now - lastMetaSaveMs < META_SAVE_INTERVAL_MS) return
     lastMetaSaveMs = now
-    WalkStorage.saveMeta(this, current)
+    if (WalkStorage.saveMeta(this, current)) {
+      if (storageFull && pendingDiskPoints.isEmpty()) {
+        storageFull = false
+        updateNotification(force = true)
+        emitDelta()
+      }
+    } else if (!storageFull) {
+      storageFull = true
+      updateNotification(force = true)
+      emitDelta()
+    }
   }
 
   /**
@@ -609,6 +631,7 @@ class WalkRecordingService : Service(), SensorEventListener {
         }
         fusedClient = client
         fusedCallback = cb
+        usingGpsFallback = false
         currentLocationMode = mode
         return
       } catch (_: Exception) {
@@ -616,6 +639,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       }
     }
 
+    usingGpsFallback = true
     try {
       val mgr = getSystemService(Context.LOCATION_SERVICE) as LocationManager
       val listener = object : LocationListener {
@@ -810,10 +834,11 @@ class WalkRecordingService : Service(), SensorEventListener {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     val clock = if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
-    val statusLabel = when (current.status) {
-      "paused" -> "Paused"
-      "auto_paused" -> "Auto-paused"
-      "permission_lost" -> "Location permission needed"
+    val statusLabel = when {
+      storageFull -> "Storage full"
+      current.status == "paused" -> "Paused"
+      current.status == "auto_paused" -> "Auto-paused"
+      current.status == "permission_lost" -> "Location permission needed"
       else -> "Walking"
     }
 
@@ -889,7 +914,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     flushPendingPoints(force = true)
     val copy = points.toList()
     lastEmittedPointCount = copy.size
-    return buildSnapshotMap(this, current, copy)
+    return buildSnapshotMap(this, current, copy, isLiveService = true)
   }
 
   private fun markStopping() {
@@ -1011,7 +1036,13 @@ class WalkRecordingService : Service(), SensorEventListener {
       return pm.isPowerSaveMode
     }
 
-    private fun baseMetaMap(context: Context, meta: ActiveWalkMeta): MutableMap<String, Any?> {
+    fun isBackgroundRestricted(context: Context): Boolean {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+      val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+      return am.isBackgroundRestricted
+    }
+
+    private fun baseMetaMap(context: Context, meta: ActiveWalkMeta, isLiveService: Boolean): MutableMap<String, Any?> {
       val now = System.currentTimeMillis()
       val acc = meta.lastAccuracyM
       val gpsQuality = when {
@@ -1019,6 +1050,9 @@ class WalkRecordingService : Service(), SensorEventListener {
         acc <= 20f -> "good"
         else -> "weak"
       }
+      val bootTimeMs = now - SystemClock.elapsedRealtime()
+      val interruptedByReboot = !isLiveService && bootTimeMs > meta.lastTickMs + 5_000L
+      val svc = instance
       return mutableMapOf(
         "id" to meta.id,
         "accountId" to meta.accountId,
@@ -1033,12 +1067,21 @@ class WalkRecordingService : Service(), SensorEventListener {
         "gpsQuality" to gpsQuality,
         "locationEnabled" to isLocationEnabled(context),
         "batterySaver" to isBatterySaver(context),
+        "backgroundRestricted" to isBackgroundRestricted(context),
+        "usingGpsFallback" to (svc?.usingGpsFallback == true),
+        "storageFull" to (svc?.storageFull == true),
+        "interruptedByReboot" to interruptedByReboot,
         "approximateOnly" to (!hasFineLocation(context) && hasCoarseLocation(context)),
       )
     }
 
-    fun buildSnapshotMap(context: Context, meta: ActiveWalkMeta, pts: List<RawPoint>): Map<String, Any?> {
-      val map = baseMetaMap(context, meta)
+    fun buildSnapshotMap(
+      context: Context,
+      meta: ActiveWalkMeta,
+      pts: List<RawPoint>,
+      isLiveService: Boolean = false,
+    ): Map<String, Any?> {
+      val map = baseMetaMap(context, meta, isLiveService)
       map["points"] = pts.map { it.toMap() }
       return map
     }
@@ -1050,7 +1093,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       newPts: List<Map<String, Any?>>,
       totalPoints: Int,
     ): Map<String, Any?> {
-      val map = baseMetaMap(context, meta)
+      val map = baseMetaMap(context, meta, isLiveService = true)
       map["pointsFromIndex"] = fromIndex
       map["newPoints"] = newPts
       map["totalPoints"] = totalPoints

@@ -20,6 +20,7 @@ export interface WalkPermissionsStatus {
   activityRecognition: boolean;
   locationEnabled: boolean;
   batterySaver: boolean;
+  backgroundRestricted?: boolean;
   hasStepSensor: boolean;
   healthConnectStatus: 'available' | 'update_required' | 'unavailable';
   healthConnectReadGranted: boolean;
@@ -40,6 +41,10 @@ export interface ActiveWalkMetaSnapshot {
   gpsQuality: GpsQuality;
   locationEnabled: boolean;
   batterySaver: boolean;
+  backgroundRestricted?: boolean;
+  usingGpsFallback?: boolean;
+  storageFull?: boolean;
+  interruptedByReboot?: boolean;
   approximateOnly: boolean;
 }
 

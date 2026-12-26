@@ -482,10 +482,57 @@ export default function WalkRecordScreen() {
           ) : null}
 
           {meta?.batterySaver ? (
-            <View style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}>
+            <View
+              accessible
+              accessibilityLiveRegion="polite"
+              accessibilityLabel="Battery saver is on; GPS updates may be less frequent."
+              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+            >
               <BatteryLow size={15} color={colors.ink2} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
                 Battery saver is on; GPS updates may be less frequent.
+              </T>
+            </View>
+          ) : null}
+
+          {meta?.backgroundRestricted ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Background use is restricted. Tap to allow in settings."
+              onPress={WalkTracker.openAppSettings}
+              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
+            >
+              <AlertTriangle size={15} color={colors.semi} />
+              <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
+                Background use is restricted. Tap to allow in settings.
+              </T>
+            </Pressable>
+          ) : null}
+
+          {meta?.usingGpsFallback ? (
+            <View
+              accessible
+              accessibilityLiveRegion="polite"
+              accessibilityLabel="No Google Play services; using phone GPS directly."
+              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+            >
+              <SignalLow size={15} color={colors.ink2} />
+              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+                No Google Play services; using phone GPS directly.
+              </T>
+            </View>
+          ) : null}
+
+          {meta?.storageFull ? (
+            <View
+              accessible
+              accessibilityLiveRegion="polite"
+              accessibilityLabel="Storage is full. Free space so this walk can save."
+              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
+            >
+              <AlertTriangle size={15} color={colors.miss} />
+              <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
+                Storage is full. Free space so this walk can save.
               </T>
             </View>
           ) : null}
