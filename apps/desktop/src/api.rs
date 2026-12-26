@@ -93,3 +93,7 @@ pub fn execute(cmd:Command)->Result<Option<Snapshot>>{
     }
     client.snapshot().map(Some)
 }
+
+#[cfg(test)]
+#[path = "mock.rs"]
+mod mock;

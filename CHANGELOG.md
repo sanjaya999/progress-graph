@@ -5,6 +5,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+- Added the initial GPUI desktop client with email sign-in, registration, a 30-day momentum chart and goal check-ins.
+
 ## [1.7.7] - 2026-12-26
 ### Added
 - **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. GIFs, stickers and pictures also go in straight from the keyboard. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.

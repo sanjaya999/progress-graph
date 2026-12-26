@@ -1,4 +1,12 @@
-# Mobile app architecture
+# Client architecture
+
+## Desktop
+
+The Rust client in `apps/desktop` uses GPUI Kit for windowing and controls. The API adapter reads and writes credentials through Secret Service on Linux, Credential Manager on Windows and Keychain on macOS. It sends HTTPS requests on a background executor. Overview uses the server’s analytics points and summary. Check-ins use the local calendar day, ISO week or month. A failed write requires a manual retry.
+
+The separate media crate exercises native WebRTC with synthetic audio and video on runners. The client does not yet expose calls.
+
+## Mobile
 
 The Expo Router screens call the typed REST client in `apps/mobile/src/lib/api.ts`. The website and API use Next.js and Neon Postgres in the web repository. The app stores its session token in Expo SecureStore and sends it in the API's Bearer authorization header. Shared types, schemas, and scoring live in `packages/core`. [Website and API repository](https://github.com/sanjaya999/progress-graph-web)
 
