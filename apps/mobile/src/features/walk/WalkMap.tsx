@@ -210,27 +210,29 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
         rotateEnabled={false}
         pitchEnabled={false}
       >
-        {followCurrent && current && appActive ? (
-          <Camera
-            centerCoordinate={[current.lng, current.lat]}
-            zoomLevel={16}
-            animationDuration={0}
-          />
-        ) : bounds ? (
-          <Camera
-            bounds={{
-              ne: bounds.ne,
-              sw: bounds.sw,
-              paddingTop: 40,
-              paddingBottom: 40,
-              paddingLeft: 40,
-              paddingRight: 40,
-            }}
-            animationDuration={0}
-          />
-        ) : (
-          <Camera centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
-        )}
+        {appActive ? (
+          followCurrent && current ? (
+            <Camera
+              centerCoordinate={[current.lng, current.lat]}
+              zoomLevel={16}
+              animationDuration={0}
+            />
+          ) : bounds ? (
+            <Camera
+              bounds={{
+                ne: bounds.ne,
+                sw: bounds.sw,
+                paddingTop: 40,
+                paddingBottom: 40,
+                paddingLeft: 40,
+                paddingRight: 40,
+              }}
+              animationDuration={0}
+            />
+          ) : (
+            <Camera centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
+          )
+        ) : null}
 
         <ShapeSource id="walk-route" shape={routeShape}>
           <LineLayer
