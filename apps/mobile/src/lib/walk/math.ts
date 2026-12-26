@@ -625,3 +625,12 @@ export function formatCaloriesEstimate(kcal: number | null): string {
   if (kcal === null) return '—';
   return `~${Math.round(kcal)} kcal`;
 }
+
+/**
+ * When a walk ended whose recording had already stopped, because the phone closed the app. It may be
+ * found and finished a day later, so the last sign of walking counts and not the clock.
+ */
+export function walkEnd(walk: { startedAt: number; movingMs: number; points: readonly { timeMs: number }[] }, now: number): number {
+  const lastPoint = walk.points.reduce((last, pt) => Math.max(last, pt.timeMs), 0);
+  return Math.min(now, Math.max(lastPoint, walk.startedAt + walk.movingMs));
+}

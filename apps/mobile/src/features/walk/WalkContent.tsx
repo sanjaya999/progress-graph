@@ -4,7 +4,6 @@
  * weekly bars with target line, streak, best efforts, Strava-style walk feed,
  * and Health Connect controls.
  */
-import { formatDateKey } from '@progress-graph/core';
 import { router } from 'expo-router';
 import {
   Activity,
@@ -43,22 +42,16 @@ import { requestNotificationPermission } from '../../lib/notifications';
 import { outbox } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
-import { encodeRoute } from '../../lib/walk/codec';
 import {
-  buildPreviewRoute,
-  cleanTrack,
-  computeWalkMetrics,
-  defaultWalkTitle,
-  fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
   formatTime12h,
   formatWalkDurationShort,
 } from '../../lib/walk/math';
-import { markWalkSavedToHealthConnect, saveFinishedWalk, updateWalkSettings } from '../../lib/walk/store';
-import { WALK_FORMAT_VERSION } from '../../lib/walk/types';
+import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
+import { finishWalk } from './finishWalk';
 import { RoutePreview } from './RoutePreview';
 import type { WeekBar } from './useWalkData';
 
@@ -220,63 +213,10 @@ export function WalkContent({ data }: { data: WalkData }) {
     if (!activeWalk || !account) return;
     setSavingRecovered(true);
     try {
-      // Stop without clearing persisted files first; clear only after save succeeds.
-      const stopped = WalkTracker.stopRecording(false) ?? activeWalk;
-      const cleaned = cleanTrack(stopped.points);
-      const endedAt = Date.now();
-      const metrics = computeWalkMetrics({
-        cleanedPoints: cleaned,
-        serviceDistanceM: stopped.distanceM,
-        serviceMovingMs: stopped.movingMs,
-        steps: stopped.steps,
-        weightKg: data.weightKg,
-        startedAt: stopped.startedAt,
-        endedAt,
-      });
-      const encoded = cleaned.length >= 2 ? encodeRoute(cleaned) : null;
-      const walk: WalkRecord = {
-        version: WALK_FORMAT_VERSION,
-        id: stopped.id,
-        title: defaultWalkTitle(stopped.startedAt),
-        startedAt: stopped.startedAt,
-        endedAt,
-        dateKey: formatDateKey(new Date(stopped.startedAt)),
-        source: 'app',
-        sourceApp: null,
-        externalId: null,
-        distanceM: metrics.distanceM,
-        movingMs: metrics.movingMs,
-        elapsedMs: metrics.elapsedMs,
-        avgPaceSecPerKm: metrics.avgPaceSecPerKm,
-        elevationGainM: metrics.elevationGainM,
-        elevationLossM: metrics.elevationLossM,
-        steps: metrics.steps,
-        caloriesKcal: metrics.caloriesKcal,
-        weightKg: data.weightKg,
-        routeEncoded: encoded,
-        hasRoute: encoded !== null,
-        previewRoute: cleaned.length >= 2 ? buildPreviewRoute(cleaned) : null,
-        fastestKmSec: fastestKmPace(metrics.splits, metrics.distanceM, metrics.avgPaceSecPerKm),
-        updatedAt: endedAt,
-        deletedAt: null,
-      };
-      await saveFinishedWalk(walk);
-      WalkTracker.discardActiveWalk(account.id);
-      if (settings.saveToHealthConnect && permissions.healthConnectWriteGranted) {
-        const exported = await WalkTracker.writeWalkToHealthConnect({
-          id: walk.id,
-          title: walk.title,
-          startedAt: walk.startedAt,
-          endedAt: walk.endedAt,
-          distanceM: walk.distanceM,
-          steps: walk.steps,
-          route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
-        });
-        if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
-      }
+      const walk = await finishWalk(account.id, activeWalk, data.weightKg);
       data.setActiveWalk(null);
       await data.reload();
-      router.push(`/walk/${walk.id}`);
+      if (walk) router.push(`/walk/${walk.id}`);
     } catch {
       toast('Could not save walk. Your recording is still kept — try Finish again.', { alert: true });
     } finally {

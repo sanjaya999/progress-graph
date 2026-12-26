@@ -10,7 +10,6 @@
  *   recalculates the track only when points are added, and saves before clearing
  *   native in-progress files so a failed save never loses a walk.
  */
-import { formatDateKey } from '@progress-graph/core';
 import * as Linking from 'expo-linking';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -42,6 +41,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WalkTracker } from '../../modules/walk-tracker';
 import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
+import { finishWalk } from '../../src/features/walk/finishWalk';
 import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
@@ -49,13 +49,9 @@ import { haptics, toast } from '../../src/lib/haptics';
 import { useTheme } from '../../src/lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
-import { encodeRoute } from '../../src/lib/walk/codec';
 import {
-  buildPreviewRoute,
   cleanTrack,
   computeWalkMetrics,
-  defaultWalkTitle,
-  fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
@@ -63,15 +59,8 @@ import {
   rollingPaceSecPerKm,
   summarizeTrack,
 } from '../../src/lib/walk/math';
-import {
-  markWalkSavedToHealthConnect,
-  resolveWalkWeight,
-  saveFinishedWalk,
-  updateWalkSettings,
-  useWalkStore,
-} from '../../src/lib/walk/store';
-import { WALK_FORMAT_VERSION } from '../../src/lib/walk/types';
-import type { RawTrackPoint, WalkRecord } from '../../src/lib/walk/types';
+import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
+import type { RawTrackPoint } from '../../src/lib/walk/types';
 
 const HOLD_FINISH_MS = 1200;
 const SPRING_CONFIG = { stiffness: 260, damping: 2 * Math.sqrt(260), mass: 1, useNativeDriver: true };
@@ -139,76 +128,14 @@ export default function WalkRecordScreen() {
     finishingRef.current = true;
     setFinishing(true);
     try {
-      // Stop recording WITHOUT clearing persisted files first: only clear after save succeeds.
-      const stopped =
-        WalkTracker.stopRecording(false) ??
-        WalkTracker.getActiveWalk(accountId) ??
-        (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
-      if (!stopped) {
+      const walk = await finishWalk(
+        accountId,
+        metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null,
+        weightKg,
+      );
+      if (!walk) {
         exitRecordScreen();
         return;
-      }
-      const cleaned = cleanTrack(stopped.points);
-      const endedAt = Date.now();
-      const metrics = computeWalkMetrics({
-        cleanedPoints: cleaned,
-        serviceDistanceM: stopped.distanceM,
-        serviceMovingMs: stopped.movingMs,
-        steps: stopped.steps,
-        weightKg,
-        startedAt: stopped.startedAt,
-        endedAt,
-      });
-      const encoded = cleaned.length >= 2 ? encodeRoute(cleaned) : null;
-      const walk: WalkRecord = {
-        version: WALK_FORMAT_VERSION,
-        id: stopped.id,
-        title: defaultWalkTitle(stopped.startedAt),
-        startedAt: stopped.startedAt,
-        endedAt,
-        dateKey: formatDateKey(new Date(stopped.startedAt)),
-        source: 'app',
-        sourceApp: null,
-        externalId: null,
-        distanceM: metrics.distanceM,
-        movingMs: metrics.movingMs,
-        elapsedMs: metrics.elapsedMs,
-        avgPaceSecPerKm: metrics.avgPaceSecPerKm,
-        elevationGainM: metrics.elevationGainM,
-        elevationLossM: metrics.elevationLossM,
-        steps: metrics.steps,
-        caloriesKcal: metrics.caloriesKcal,
-        weightKg,
-        routeEncoded: encoded,
-        hasRoute: encoded !== null,
-        previewRoute: cleaned.length >= 2 ? buildPreviewRoute(cleaned) : null,
-        fastestKmSec: fastestKmPace(metrics.splits, metrics.distanceM, metrics.avgPaceSecPerKm),
-        updatedAt: endedAt,
-        deletedAt: null,
-      };
-      // Save and confirm persistence BEFORE clearing native in-progress files.
-      await saveFinishedWalk(walk);
-      WalkTracker.discardActiveWalk(accountId);
-
-      // The walk is safe by now, so a problem here must not look like a failed save.
-      if (settings.saveToHealthConnect) {
-        try {
-          const perms = await WalkTracker.getPermissionsStatus();
-          if (perms.healthConnectWriteGranted) {
-            const exported = await WalkTracker.writeWalkToHealthConnect({
-              id: walk.id,
-              title: walk.title,
-              startedAt: walk.startedAt,
-              endedAt: walk.endedAt,
-              distanceM: walk.distanceM,
-              steps: walk.steps,
-              route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
-            });
-            if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
-          }
-        } catch {
-          toast('Could not add the walk to Health Connect', { alert: true });
-        }
       }
       haptics.success();
       router.replace(`/walk/${walk.id}`);
@@ -217,7 +144,7 @@ export default function WalkRecordScreen() {
       finishingRef.current = false;
       setFinishing(false);
     }
-  }, [accountId, weightKg, settings.saveToHealthConnect]);
+  }, [accountId, weightKg]);
 
   const finishAndSave = useCallback(() => {
     if (!accountId || finishingRef.current) return;

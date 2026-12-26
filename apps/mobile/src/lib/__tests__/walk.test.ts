@@ -25,6 +25,7 @@ import {
   summarizeTrack,
   trimRoutePrivacy,
   walkStreak,
+  walkEnd,
 } from '../walk/math.ts';
 import { WalkRefused, createWalkQueue } from '../walk/queue.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
@@ -896,4 +897,14 @@ test('backup: a lost answer, a refused walk and a stop before queueing lose noth
   assert.equal(restarted.getQueue().pendingCount(), 0);
   await restarted.sync(server);
   assert.ok(rows.get('full')?.walk);
+});
+
+test('a walk found the next morning ends when the walking did', () => {
+  const startedAt = START_MS;
+  const morning = startedAt + 16 * 3_600_000;
+  const points = [{ timeMs: startedAt + 1_000 }, { timeMs: startedAt + 1_200_000 }];
+  assert.equal(walkEnd({ startedAt, movingMs: 1_100_000, points }, morning), startedAt + 1_200_000);
+  // Without GPS the moving time is all there is.
+  assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, morning), startedAt + 900_000);
+  assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, startedAt + 60_000), startedAt + 60_000);
 });
