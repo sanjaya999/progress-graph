@@ -7,7 +7,18 @@ const { withAndroidManifest } = require('expo/config-plugins');
 
 module.exports = function withHealthConnect(config) {
   return withAndroidManifest(config, (mod) => {
-    const app = mod.modResults.manifest.application?.[0];
+    const manifest = mod.modResults.manifest;
+    manifest.$ = manifest.$ || {};
+    manifest.$['xmlns:tools'] = manifest.$['xmlns:tools'] || 'http://schemas.android.com/tools';
+    manifest['uses-sdk'] = manifest['uses-sdk'] || [];
+    const hasOverride = manifest['uses-sdk'].some((u) =>
+      String(u.$?.['tools:overrideLibrary'] || '').includes('androidx.health.connect.client'),
+    );
+    if (!hasOverride) {
+      manifest['uses-sdk'].push({ $: { 'tools:overrideLibrary': 'androidx.health.connect.client' } });
+    }
+
+    const app = manifest.application?.[0];
     if (!app) return mod;
 
     // Android 13 and below: rationale filter on MainActivity.

@@ -77,9 +77,9 @@ export default function WalkRecordScreen() {
   // Load latest body weight for live calorie estimate.
   useEffect(() => {
     api.weight
-      .list(90)
-      .then(({ logs }) => {
-        if (logs.length > 0) setWeightKg(logs[0].weightKg);
+      .history('90d')
+      .then(({ weightLogs }) => {
+        if (weightLogs.length > 0) setWeightKg(weightLogs[0].weightKg);
       })
       .catch(() => {});
   }, []);

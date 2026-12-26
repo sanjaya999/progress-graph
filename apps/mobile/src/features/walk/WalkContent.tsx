@@ -9,7 +9,6 @@ import { router } from 'expo-router';
 import {
   Activity,
   ChevronRight,
-  Footprints,
   HeartPulse,
   MapPin,
   Play,
@@ -378,7 +377,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               </T>
             ) : null}
           </Row>
-          <ProgressBar progress={pct} color={targetMet ? colors.done : colors.primary} />
+          <ProgressBar percent={pct * 100} color={targetMet ? colors.done : colors.primary} />
         </View>
 
         {/* Distance, Time, Est. Calories */}
@@ -537,7 +536,6 @@ export function WalkContent({ data }: { data: WalkData }) {
         {feed.length === 0 ? (
           <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.lg }}>
             <EmptyState
-              icon={Footprints}
               text="No walks recorded yet. Tap Start walk to track your first route."
             />
           </View>
@@ -598,7 +596,7 @@ export function WalkContent({ data }: { data: WalkData }) {
       </Section>
 
       {/* Daily step target sheet */}
-      <Sheet open={targetSheet} onClose={() => setTargetSheet(false)} title="Daily step target">
+      <Sheet visible={targetSheet} onClose={() => setTargetSheet(false)} title="Daily step target">
         <View style={{ gap: SPACE.lg }}>
           <Field
             label="Steps per day"
@@ -633,7 +631,7 @@ export function WalkContent({ data }: { data: WalkData }) {
       </Sheet>
 
       {/* One-time weight sheet */}
-      <Sheet open={weightSheet} onClose={() => setWeightSheet(false)} title="Your weight">
+      <Sheet visible={weightSheet} onClose={() => setWeightSheet(false)} title="Your weight">
         <View style={{ gap: SPACE.lg }}>
           <T variant="caption">
             Used with the ACSM walking equation to estimate active calories burned. Also saved to your Nutrition weight log.

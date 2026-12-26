@@ -64,11 +64,11 @@ export function useWalkData() {
     try {
       const [status, weightRes] = await Promise.all([
         WalkTracker.getPermissionsStatus(),
-        api.weight.list(90).catch(() => ({ logs: [] })),
+        api.weight.history('90d').catch(() => ({ weightLogs: [] })),
       ]);
       setPermissions(status);
 
-      const latestWeight = weightRes.logs.length > 0 ? weightRes.logs[0].weightKg : null;
+      const latestWeight = weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
       setWeightKg(latestWeight);
       setWeightLoaded(true);
 

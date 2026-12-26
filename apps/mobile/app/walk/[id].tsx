@@ -462,7 +462,7 @@ export default function WalkDetailScreen() {
       </ScrollView>
 
       {/* Rename sheet */}
-      <Sheet open={renameOpen} onClose={() => setRenameOpen(false)} title="Rename walk">
+      <Sheet visible={renameOpen} onClose={() => setRenameOpen(false)} title="Rename walk">
         <View style={{ gap: SPACE.lg }}>
           <Field label="Title" value={titleInput} onChangeText={setTitleInput} placeholder="Morning walk" />
           <Button label="Save title" onPress={handleRename} />
@@ -470,7 +470,7 @@ export default function WalkDetailScreen() {
       </Sheet>
 
       {/* Share as image sheet */}
-      <Sheet open={shareOpen} onClose={() => setShareOpen(false)} title="Share walk">
+      <Sheet visible={shareOpen} onClose={() => setShareOpen(false)} title="Share walk">
         <View style={{ gap: SPACE.lg }}>
           <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
             <View style={{ flex: 1 }}>
