@@ -1860,10 +1860,11 @@ try {
           .filter((l) => /ProgressGraph:WalkRecording|PARTIAL_WAKE_LOCK.*com\.sanjaya/i.test(l))
           .map((l) => l.trim());
         const bstats = await shell(`dumpsys batterystats ${APP}`);
-        const wakeLine = bstats.split('\n').find((l) => /Wake lock|Total cpu time|Foreground service|GPS|Sensor/i.test(l))?.trim() ?? 'none';
-        const fgLine = bstats.split('\n').find((l) => /Foreground for:/i.test(l))?.trim() ?? '';
-        const cpuLine = bstats.split('\n').find((l) => /Total cpu time:/i.test(l))?.trim() ?? '';
-        const gpsLine = bstats.split('\n').find((l) => /GPS|Sensor/i.test(l))?.trim() ?? '';
+        const bLines = bstats.split('\n').map((l) => l.trim());
+        const wakeLocksBstats = bLines.filter((l) => /Wake lock .*ProgressGraph|Total wake lock/i.test(l)).slice(0, 2);
+        const fgLine = bLines.find((l) => /Foreground service|Foreground for:/i.test(l)) ?? '';
+        const cpuLine = bLines.find((l) => /Total cpu time:/i.test(l)) ?? '';
+        const gpsLine = bLines.find((l) => /Gps:|Sensor \d+:/i.test(l)) ?? '';
 
         await shell('input keyevent 224'); // KEYCODE_WAKEUP
         await shell('wm dismiss-keyguard').catch(() => {});
@@ -1871,7 +1872,7 @@ try {
         await find(/Hold to finish/, { timeout: 15_000 });
         const distNode = await find(/^\d+\.\d{2} km$/, { timeout: 10_000 });
         const distKm = parseFloat(distNode.text);
-        note(`screen-off: dist=${distKm}km, walkWakeLocks=${walkWakeLocks.length}, ${[cpuLine, fgLine, gpsLine || wakeLine].filter(Boolean).join(' | ')}`);
+        note(`screen-off: dist=${distKm}km, powerWakeLocks=${walkWakeLocks.length}, bstats=[${[...wakeLocksBstats, cpuLine, fgLine, gpsLine].filter(Boolean).join(' | ')}]`);
         if (walkWakeLocks.length > 0) {
           throw new Error(`WalkRecordingService held a PARTIAL_WAKE_LOCK while screen off: ${walkWakeLocks.join('; ')}`);
         }

@@ -590,9 +590,9 @@ class WalkRecordingService : Service(), SensorEventListener {
         maxUpdateDelayMs = 5000L
       }
       LocationMode.AUTO_PAUSED -> {
-        intervalMs = 5000L
-        minUpdateIntervalMs = 3000L
-        minDistanceM = 5f
+        intervalMs = 3000L
+        minUpdateIntervalMs = 1500L
+        minDistanceM = 3f
         maxUpdateDelayMs = 0L
       }
       LocationMode.STOPPED -> return
