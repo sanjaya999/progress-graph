@@ -50,8 +50,8 @@ import { useTheme } from '../../src/lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import {
+  computeWalkMetrics,
   createLiveTrack,
-  estimateCaloriesKcal,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
@@ -296,19 +296,24 @@ export default function WalkRecordScreen() {
   const currentPace = useMemo(() => rollingPaceSecPerKm(cleanedPoints, 20), [cleanedPoints]);
 
   const liveStats = useMemo(() => {
-    const distanceM = meta?.distanceM ?? 0;
-    const movingMs = meta?.movingMs ?? 0;
-    const avgPace = distanceM >= 20 && movingMs > 0 ? (movingMs / 1000) / (distanceM / 1000) : null;
-    const caloriesKcal = estimateCaloriesKcal(distanceM, movingMs, weightKg);
-    return {
-      distanceM,
-      movingMs,
-      avgPace,
-      currentPace,
+    const metrics = computeWalkMetrics({
+      cleanedPoints: [],
+      serviceDistanceM: meta?.distanceM ?? 0,
+      serviceMovingMs: meta?.movingMs ?? 0,
       steps: meta?.steps ?? 0,
-      caloriesKcal,
+      weightKg,
+      startedAt: meta?.startedAt ?? Date.now(),
+      endedAt: Date.now(),
+    });
+    return {
+      distanceM: metrics.distanceM,
+      movingMs: metrics.movingMs,
+      avgPace: metrics.avgPaceSecPerKm,
+      currentPace,
+      steps: metrics.steps,
+      caloriesKcal: metrics.caloriesKcal,
     };
-  }, [currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, weightKg]);
+  }, [currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
 
   const currentCoord = useMemo(() => {
     if (points.length === 0) return null;
