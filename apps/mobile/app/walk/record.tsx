@@ -25,7 +25,18 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  Alert,
+  Animated,
+  AppState,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WalkTracker } from '../../modules/walk-tracker';
@@ -78,6 +89,9 @@ export default function WalkRecordScreen() {
   const { colors, surfaces } = useTheme();
   const { settings } = useWalkStore();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
+  const isCompact = height < 680;
   const accountId = account?.id ?? null;
 
   const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
@@ -439,9 +453,9 @@ export default function WalkRecordScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: surfaces.canvas }}>
+    <View style={{ flex: 1, flexDirection: isLandscape ? 'row' : 'column', backgroundColor: surfaces.canvas }}>
       {/* Live full-screen map */}
-      <View style={{ flex: 1, position: 'relative' }}>
+      <View style={{ flex: 1, minHeight: isLandscape ? undefined : 150, position: 'relative' }}>
         <WalkMap
           points={cleanedPoints}
           current={currentCoord}
@@ -562,96 +576,124 @@ export default function WalkRecordScreen() {
         </View>
       </View>
 
-      {/* Bottom live metrics & controls panel */}
+      {/* Live metrics & controls panel (side-by-side in landscape, compact & scrollable in portrait so buttons stay reachable) */}
       <View
         style={{
           backgroundColor: surfaces.canvas,
-          borderTopWidth: HAIRLINE,
-          borderTopColor: colors.hairline,
-          paddingHorizontal: GUTTER,
-          paddingTop: SPACE.md,
-          paddingBottom: Math.max(SPACE.lg, insets.bottom + SPACE.md),
-          gap: SPACE.md,
+          ...(isLandscape
+            ? {
+                width: Math.min(340, Math.round(width * 0.5)),
+                borderLeftWidth: HAIRLINE,
+                borderLeftColor: colors.hairline,
+                paddingTop: Math.max(SPACE.sm, insets.top),
+              }
+            : {
+                maxHeight: Math.round(height * 0.62),
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+              }),
         }}
       >
-        {/* Hero time & distance */}
-        <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
-          <View style={{ flexShrink: 1 }}>
-            <T variant="caption">Time</T>
-            <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
-              {formatWalkClock(liveStats.movingMs)}
-            </T>
-          </View>
-          <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
-            <T variant="caption">Distance</T>
-            <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
-              {formatDistanceKm(liveStats.distanceM)}
-            </T>
-          </View>
-        </Row>
-
-        <Divider />
-
-        {/* Secondary 2x2 figures — stays legible at fontScale 1.3 on small screens */}
-        <View style={{ gap: SPACE.sm }}>
-          <Row>
-            {[
-              { label: 'Pace', value: formatPace(liveStats.currentPace) },
-              { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-            ].map((stat, idx) => (
-              <View
-                key={stat.label}
-                style={[
-                  { flex: 1, gap: 2 },
-                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                ]}
-              >
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.label}
-                </T>
-                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.value}
-                </T>
-              </View>
-            ))}
+        <ScrollView
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingHorizontal: GUTTER,
+            paddingTop: isCompact ? SPACE.sm : SPACE.md,
+            paddingBottom: SPACE.sm,
+            gap: isCompact ? SPACE.sm : SPACE.md,
+          }}
+        >
+          {/* Hero time & distance */}
+          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
+            <View style={{ flexShrink: 1 }}>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                Time
+              </T>
+              <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+                {formatWalkClock(liveStats.movingMs)}
+              </T>
+            </View>
+            <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                Distance
+              </T>
+              <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
+                {formatDistanceKm(liveStats.distanceM)}
+              </T>
+            </View>
           </Row>
-          <Row>
-            {[
-              { label: 'Steps', value: liveStats.steps.toLocaleString() },
-              { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
-            ].map((stat, idx) => (
-              <View
-                key={stat.label}
-                style={[
-                  { flex: 1, gap: 2 },
-                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                ]}
-              >
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.label}
-                </T>
-                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.value}
-                </T>
-              </View>
-            ))}
+
+          <Divider />
+
+          {/* Secondary 2x2 figures — stays legible at fontScale 1.3 on small screens */}
+          <View style={{ gap: isCompact ? SPACE.xs : SPACE.sm }}>
+            <Row>
+              {[
+                { label: 'Pace', value: formatPace(liveStats.currentPace) },
+                { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
+              ].map((stat, idx) => (
+                <View
+                  key={stat.label}
+                  style={[
+                    { flex: 1, gap: 2 },
+                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                  ]}
+                >
+                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.label}
+                  </T>
+                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.value}
+                  </T>
+                </View>
+              ))}
+            </Row>
+            <Row>
+              {[
+                { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
+              ].map((stat, idx) => (
+                <View
+                  key={stat.label}
+                  style={[
+                    { flex: 1, gap: 2 },
+                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                  ]}
+                >
+                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.label}
+                  </T>
+                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.value}
+                  </T>
+                </View>
+              ))}
+            </Row>
+          </View>
+
+          {/* Auto-pause row */}
+          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+            <T variant="label" style={{ flex: 1 }} numberOfLines={1} adjustsFontSizeToFit>
+              Auto-pause when still
+            </T>
+            <Toggle
+              label="Auto-pause when still"
+              value={meta?.autoPauseEnabled ?? settings.autoPauseEnabled}
+              onChange={handleToggleAutoPause}
+            />
           </Row>
-        </View>
+        </ScrollView>
 
-        {/* Auto-pause row */}
-        <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-          <T variant="label" style={{ flex: 1 }} numberOfLines={1} adjustsFontSizeToFit>
-            Auto-pause when still
-          </T>
-          <Toggle
-            label="Auto-pause when still"
-            value={meta?.autoPauseEnabled ?? settings.autoPauseEnabled}
-            onChange={handleToggleAutoPause}
-          />
-        </Row>
-
-        {/* Pause / Resume + Hold to finish */}
-        <Row style={{ gap: SPACE.md }}>
+        {/* Pinned Pause / Resume + Hold to finish so controls are always reachable */}
+        <Row
+          style={{
+            gap: SPACE.sm,
+            paddingHorizontal: GUTTER,
+            paddingTop: SPACE.xs,
+            paddingBottom: Math.max(SPACE.md, insets.bottom + SPACE.sm),
+          }}
+        >
           <Button
             variant="secondary"
             icon={isPaused ? Play : Pause}

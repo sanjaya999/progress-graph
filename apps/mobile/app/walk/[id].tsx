@@ -12,7 +12,7 @@ import * as Sharing from 'expo-sharing';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Pencil, Share2, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, ScrollView, View } from 'react-native';
+import { Alert, Image, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Text as SvgText } from 'react-native-svg';
 
@@ -122,6 +122,7 @@ export default function WalkDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
   const data = useWalkData();
   const mapRef = useRef<WalkMapHandle>(null);
 
@@ -522,7 +523,7 @@ export default function WalkDetailScreen() {
 
           <View
             style={{
-              height: 300,
+              height: Math.min(280, Math.max(180, Math.round(screenHeight * 0.36))),
               borderRadius: RADIUS.lg,
               backgroundColor: surfaces.sunken,
               borderWidth: HAIRLINE,
