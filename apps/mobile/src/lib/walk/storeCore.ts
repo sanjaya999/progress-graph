@@ -14,9 +14,9 @@
  *   route or preview route.
  * - The sync queue stores IDs only and hydrates the walk + route file on drain.
  */
-import { decodeRoute, serializeWalk } from './codec.ts';
+import { decodeRoute, deserializeWalk, serializeWalk } from './codec.ts';
 import { MAX_PREVIEW_POINTS, buildPreviewRoute, fastestKmPace, summarizeTrack } from './math.ts';
-import { createWalkQueue } from './queue.ts';
+import { WalkRefused, createWalkQueue } from './queue.ts';
 import type { WalkQueue, WalkSyncTransport } from './queue.ts';
 import { mergeDaySteps } from './steps.ts';
 import type { WalkRecord } from './types.ts';
@@ -54,6 +54,20 @@ export interface WalkStoreSnapshot {
 interface PersistedWalkIndex {
   walks: WalkRecord[];
   settings: WalkSettings;
+  /** How far this phone has read the account's walks. */
+  cursor?: number;
+}
+
+/** One page of changes from the account backup, oldest first. */
+export interface WalkChanges {
+  walks: readonly unknown[];
+  deleted: readonly string[];
+  after: number;
+  more: boolean;
+}
+
+export interface WalkBackupServer extends WalkSyncTransport {
+  changes(after: number): Promise<WalkChanges>;
 }
 
 export interface WalkStoreBackend {
@@ -166,6 +180,8 @@ export function createWalkStore(backend: WalkStoreBackend) {
   let storageCorrupt = false;
   let syncTransport: WalkSyncTransport | null = null;
   let opChain: Promise<unknown> = Promise.resolve();
+  let cursor = 0;
+  let syncing: { scope: string | null; done: Promise<void> } | null = null;
 
   let snapshot: WalkStoreSnapshot = {
     scope: null,
@@ -183,9 +199,23 @@ export function createWalkStore(backend: WalkStoreBackend) {
       if (!currentScope) return null;
       const found = walks.find((w) => w.id === id);
       if (!found) return null;
-      const routeEncoded = found.deletedAt === null && found.hasRoute ? await backend.readRoute(currentScope, id) : null;
+      if (found.deletedAt !== null) return null;
+      const routeEncoded = found.hasRoute ? await backend.readRoute(currentScope, id) : null;
+      // Never replace a backup that has the route with one that lost it.
+      if (found.hasRoute && routeEncoded === null && found.backedUpAt) throw new WalkRefused('Route file is missing');
       return serializeWalk({ ...found, routeEncoded });
     },
+    confirmed: (id, updatedAt) =>
+      enqueueOp(async () => {
+        const scope = assertWritable();
+        const nextWalks =
+          updatedAt === null
+            ? walks.filter((w) => w.id !== id || w.deletedAt === null)
+            : walks.map((w) => (w.id === id ? { ...w, backedUpAt: updatedAt } : w));
+        await persistIndex(scope, nextWalks, settings);
+        walks = nextWalks;
+        publish();
+      }),
   });
 
   function publish(): void {
@@ -215,11 +245,99 @@ export function createWalkStore(backend: WalkStoreBackend) {
   }
 
   async function persistIndex(scope: string, nextWalks: WalkRecord[], nextSettings: WalkSettings): Promise<void> {
-    const payload: PersistedWalkIndex = { walks: nextWalks, settings: nextSettings };
+    const payload: PersistedWalkIndex = { walks: nextWalks, settings: nextSettings, cursor };
     await backend.writeIndex(scope, JSON.stringify(payload));
   }
 
+  /** Queues what the backup lacks, also when the app stopped between saving a walk and queueing it. */
+  function queueMissing(): Promise<void> {
+    return enqueueOp(async () => {
+      if (!currentScope || storageCorrupt) return;
+      const waiting = new Set(walkQueue.entries().map((e) => e.op.id));
+      for (const walk of walks) {
+        if (walk.source !== 'app' || waiting.has(walk.id)) continue;
+        const known = walk.backedUpAt !== undefined;
+        if (walk.deletedAt !== null) {
+          if (known) await walkQueue.enqueueDelete(walk.id, walk.deletedAt, true);
+        } else if (walk.backedUpAt !== walk.updatedAt) {
+          await walkQueue.enqueueUpsert(walk, known);
+        }
+      }
+      publish();
+    });
+  }
+
+  /** Takes over what other phones saved, renamed or deleted. The newer version of a walk stays. */
+  async function merge(page: WalkChanges): Promise<void> {
+    const scope = assertWritable();
+    const byId = new Map(walks.map((w) => [w.id, w]));
+    for (const raw of page.walks) {
+      let walk: WalkRecord;
+      try {
+        walk = deserializeWalk(raw);
+      } catch {
+        // Written by a newer app. Unknown here, and safe on the server.
+        continue;
+      }
+      const mine = byId.get(walk.id);
+      if (mine && (mine.deletedAt !== null || mine.updatedAt >= walk.updatedAt)) {
+        if (mine.deletedAt === null) byId.set(walk.id, { ...mine, backedUpAt: walk.updatedAt });
+        continue;
+      }
+      if (walk.routeEncoded) await backend.writeRoute(scope, walk.id, walk.routeEncoded);
+      byId.set(walk.id, {
+        ...buildIndexEntry(walk, walk.routeEncoded),
+        backedUpAt: walk.updatedAt,
+        ...(mine?.savedToHealthConnect ? { savedToHealthConnect: true } : {}),
+      });
+    }
+    for (const id of page.deleted) {
+      if (!byId.has(id)) continue;
+      await backend.deleteRoute(scope, id);
+      byId.delete(id);
+    }
+    const previous = cursor;
+    cursor = Math.max(cursor, page.after);
+    const nextWalks = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt);
+    try {
+      await persistIndex(scope, nextWalks, settings);
+    } catch (error) {
+      cursor = previous;
+      throw error;
+    }
+    walks = nextWalks;
+    publish();
+  }
+
+  async function syncWith(server: WalkBackupServer): Promise<void> {
+    await queueMissing();
+    const scope = currentScope;
+    if (!scope || storageCorrupt) return;
+    await walkQueue.drain(server);
+    publish();
+    let more = true;
+    while (more && currentScope === scope) {
+      const page = await server.changes(cursor);
+      await enqueueOp(async () => {
+        if (currentScope === scope) await merge(page);
+      });
+      more = page.more && page.after > 0;
+    }
+  }
+
   return {
+    /** Sends what waits, then reads what changed elsewhere. Rejects when the server cannot be reached. */
+    sync(server: WalkBackupServer): Promise<void> {
+      if (syncing && syncing.scope === currentScope) return syncing.done;
+      // Another account's sync ends first; it stops at its next step.
+      const before = syncing?.done.catch(() => undefined) ?? Promise.resolve();
+      const run = { scope: currentScope, done: before.then(() => syncWith(server)) };
+      syncing = run;
+      return run.done.finally(() => {
+        if (syncing === run) syncing = null;
+      });
+    },
+
     getSnapshot(): WalkStoreSnapshot {
       return snapshot;
     },
@@ -243,6 +361,7 @@ export function createWalkStore(backend: WalkStoreBackend) {
         currentScope = scope;
         walks = [];
         settings = { ...DEFAULT_WALK_SETTINGS };
+        cursor = 0;
         storageCorrupt = false;
         await walkQueue.attach(scope);
 
@@ -275,6 +394,7 @@ export function createWalkStore(backend: WalkStoreBackend) {
               return;
             }
             const data = parsed as PersistedWalkIndex;
+            cursor = typeof data.cursor === 'number' && data.cursor > 0 ? data.cursor : 0;
             let migrated = false;
             const nextWalks: WalkRecord[] = [];
             for (const item of data.walks) {
@@ -342,7 +462,7 @@ export function createWalkStore(backend: WalkStoreBackend) {
         const nextWalks = walks.map((w) => (w.id === id ? updated : w));
         await persistIndex(scope, nextWalks, settings);
         walks = nextWalks;
-        await walkQueue.enqueueUpsert(updated, false);
+        await walkQueue.enqueueUpsert(updated, target.backedUpAt !== undefined);
         publish();
         if (syncTransport) void walkQueue.drain(syncTransport);
       });
@@ -366,7 +486,7 @@ export function createWalkStore(backend: WalkStoreBackend) {
         const nextWalks = walks.map((w) => (w.id === id ? tombstone : w));
         await persistIndex(scope, nextWalks, settings);
         walks = nextWalks;
-        await walkQueue.enqueueDelete(id, now, false);
+        await walkQueue.enqueueDelete(id, now, target.backedUpAt !== undefined);
         publish();
         if (syncTransport) void walkQueue.drain(syncTransport);
       });

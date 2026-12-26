@@ -33,13 +33,17 @@ export interface WalkQueueStorage {
   write: (value: string) => Promise<void>;
   /** Loads the full serialized walk (including route from disk) when sending an upsert. */
   loadWalk?: (id: string) => Promise<SerializedWalkV1 | null>;
+  /** The server has it. `updatedAt` is the version it got, or null for a delete. */
+  confirmed?: (id: string, updatedAt: number | null) => Promise<void>;
 }
 
-/** Network adapter to be implemented once the server API lands. */
 export interface WalkSyncTransport {
   upsertWalk(walk: SerializedWalkV1): Promise<void>;
   deleteWalk(id: string, deletedAt: number): Promise<void>;
 }
+
+/** The server got this walk and refuses it. It waits for the next sync and holds up nothing else. */
+export class WalkRefused extends Error {}
 
 interface PersistedWalkQueue {
   scope: string | null;
@@ -80,6 +84,21 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
   let nextSeq = 1;
   let list: WalkQueueEntry[] = [];
   let draining: Promise<{ sent: number; remaining: number }> | null = null;
+  let changes: Promise<unknown> = Promise.resolve();
+
+  /** One change at a time, each on top of the one before, also while a walk is being sent. */
+  function change(next: (current: WalkQueueEntry[]) => WalkQueueEntry[]): Promise<void> {
+    const activeScope = scope;
+    const run = changes.then(async () => {
+      if (scope !== activeScope) return;
+      const updated = next(list);
+      if (updated === list) return;
+      await persist(updated, nextSeq);
+      if (scope === activeScope) list = updated;
+    });
+    changes = run.catch(() => undefined);
+    return run;
+  }
 
   async function persist(entries: WalkQueueEntry[], seq: number): Promise<void> {
     if (!scope) throw new Error('No active account scope for walk queue');
@@ -121,68 +140,28 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
     async enqueueUpsert(walk: Pick<WalkRecord, 'id' | 'source'>, syncedBefore = false): Promise<void> {
       if (walk.source !== 'app') return;
       if (!scope) throw new Error('No active account scope for walk queue');
-      const existingIndex = list.findIndex((e) => e.op.id === walk.id);
-      let nextList: WalkQueueEntry[];
-      let nextSeqVal = nextSeq;
-      if (existingIndex >= 0) {
-        const prev = list[existingIndex];
-        nextList = list.map((e, i) =>
-          i === existingIndex
-            ? {
-                ...e,
-                op: { kind: 'walk.upsert', id: walk.id },
-                queuedAt: Date.now(),
-                syncedBefore: prev.syncedBefore || syncedBefore,
-              }
-            : e,
-        );
-      } else {
-        nextList = [
-          ...list,
-          {
-            seq: nextSeqVal++,
-            op: { kind: 'walk.upsert', id: walk.id },
-            queuedAt: Date.now(),
-            syncedBefore,
-          },
-        ];
-      }
-      await persist(nextList, nextSeqVal);
-      list = nextList;
-      nextSeq = nextSeqVal;
+      const op: WalkQueueOp = { kind: 'walk.upsert', id: walk.id };
+      await change((current) => {
+        const waiting = current.find((e) => e.op.id === walk.id);
+        if (!waiting) return [...current, { seq: nextSeq++, op, queuedAt: Date.now(), syncedBefore }];
+        const updated = { ...waiting, op, queuedAt: Date.now(), syncedBefore: waiting.syncedBefore || syncedBefore };
+        return current.map((e) => (e === waiting ? updated : e));
+      });
     },
 
     async enqueueDelete(id: string, deletedAt: number, syncedBefore = false): Promise<void> {
       if (!scope) throw new Error('No active account scope for walk queue');
-      const existingIndex = list.findIndex((e) => e.op.id === id);
-      let nextList: WalkQueueEntry[];
-      let nextSeqVal = nextSeq;
-      if (existingIndex >= 0) {
-        const prev = list[existingIndex];
-        if (prev.op.kind === 'walk.upsert' && !prev.syncedBefore && !syncedBefore) {
-          // Never reached the server: drop the unsent create/rename cleanly.
-          nextList = list.filter((_, i) => i !== existingIndex);
-        } else {
-          nextList = list.map((e, i) =>
-            i === existingIndex
-              ? { ...e, op: { kind: 'walk.delete', id, deletedAt }, queuedAt: Date.now(), syncedBefore: true }
-              : e,
-          );
+      const op: WalkQueueOp = { kind: 'walk.delete', id, deletedAt };
+      await change((current) => {
+        const waiting = current.find((e) => e.op.id === id);
+        if (!waiting) return [...current, { seq: nextSeq++, op, queuedAt: Date.now(), syncedBefore: true }];
+        // Never reached the server: drop the unsent create/rename cleanly.
+        if (waiting.op.kind === 'walk.upsert' && !waiting.syncedBefore && !syncedBefore) {
+          return current.filter((e) => e !== waiting);
         }
-      } else {
-        nextList = [
-          ...list,
-          {
-            seq: nextSeqVal++,
-            op: { kind: 'walk.delete', id, deletedAt },
-            queuedAt: Date.now(),
-            syncedBefore: true,
-          },
-        ];
-      }
-      await persist(nextList, nextSeqVal);
-      list = nextList;
-      nextSeq = nextSeqVal;
+        const updated = { ...waiting, op, queuedAt: Date.now(), syncedBefore: true };
+        return current.map((e) => (e === waiting ? updated : e));
+      });
     },
 
     entries(): readonly WalkQueueEntry[] {
@@ -201,30 +180,42 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
       draining = (async () => {
         let sent = 0;
         const activeScope = scope;
-        while (list.length > 0 && scope === activeScope) {
-          const head = list[0];
+        const tried = new Set<number>();
+        while (scope === activeScope) {
+          const next = list.find((e) => !tried.has(e.seq));
+          if (!next) break;
+          tried.add(next.seq);
+          // An answer can get lost after the server saved the walk, so from here on it counts as there.
+          const entry: WalkQueueEntry = next.syncedBefore ? next : { ...next, syncedBefore: true };
           try {
-            if (head.op.kind === 'walk.upsert') {
-              const serialized = storage.loadWalk ? await storage.loadWalk(head.op.id) : null;
-              if (!serialized) {
-                // Walk was removed locally before drain; drop stale upsert.
-                const nextList = list.slice(1);
-                await persist(nextList, nextSeq);
-                list = nextList;
-                continue;
+            if (entry !== next) await change((current) => current.map((e) => (e === next ? entry : e)));
+            if (!list.includes(entry)) {
+              // Changed or dropped a moment ago.
+              tried.delete(next.seq);
+              continue;
+            }
+            const { op } = entry;
+            if (op.kind === 'walk.upsert') {
+              // Null when the walk was removed here before it was sent.
+              const walk = storage.loadWalk ? await storage.loadWalk(op.id) : null;
+              if (scope !== activeScope) break;
+              if (walk) {
+                await transport.upsertWalk(walk);
+                sent++;
+                if (scope === activeScope) await storage.confirmed?.(op.id, walk.updatedAt);
               }
-              await transport.upsertWalk(serialized);
             } else {
-              await transport.deleteWalk(head.op.id, head.op.deletedAt);
+              await transport.deleteWalk(op.id, op.deletedAt);
+              sent++;
+              if (scope === activeScope) await storage.confirmed?.(op.id, null);
             }
             if (scope !== activeScope) break;
-            const nextList = list.slice(1);
-            await persist(nextList, nextSeq);
-            list = nextList;
-            sent++;
-          } catch {
+            // A rename or delete that came in meanwhile replaced the entry and still has to go out.
+            if (!list.includes(entry)) tried.delete(next.seq);
+            await change((current) => (current.includes(entry) ? current.filter((e) => e !== entry) : current));
+          } catch (error) {
             // Stop on network/server failure; retry on next drain.
-            break;
+            if (!(error instanceof WalkRefused)) break;
           }
         }
         return { sent, remaining: list.length };

@@ -20,7 +20,7 @@ import {
   createWalkStore,
   resolveWalkWeight,
 } from './storeCore';
-import type { WalkSettings, WalkStoreSnapshot } from './storeCore';
+import type { WalkBackupServer, WalkSettings, WalkStoreSnapshot } from './storeCore';
 import type { WalkRecord } from './types';
 
 export { DEFAULT_WALK_SETTINGS, computeWalkGoalFacts, resolveWalkWeight };
@@ -69,6 +69,10 @@ const store = createWalkStore({
 
 export function setWalkSyncTransport(transport: WalkSyncTransport | null): void {
   store.setSyncTransport(transport);
+}
+
+export function syncWalkStore(server: WalkBackupServer): Promise<void> {
+  return store.sync(server);
 }
 
 export function getWalkStoreSnapshot(): WalkStoreSnapshot {

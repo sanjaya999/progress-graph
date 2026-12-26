@@ -110,6 +110,8 @@ export interface WalkRecord {
   deletedAt: number | null;
   /** True once exported to Health Connect. */
   savedToHealthConnect?: boolean;
+  /** `updatedAt` of the version the account backup has. Stays on this phone. */
+  backedUpAt?: number;
 }
 
 /**

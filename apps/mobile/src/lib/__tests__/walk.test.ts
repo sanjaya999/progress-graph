@@ -26,12 +26,12 @@ import {
   trimRoutePrivacy,
   walkStreak,
 } from '../walk/math.ts';
-import { createWalkQueue } from '../walk/queue.ts';
+import { WalkRefused, createWalkQueue } from '../walk/queue.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
 import type { WalkStoreBackend } from '../walk/storeCore.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
-import type { CleanPoint, RawTrackPoint, WalkRecord } from '../walk/types.ts';
+import type { CleanPoint, RawTrackPoint, SerializedWalkV1, WalkRecord } from '../walk/types.ts';
 
 // Public park coordinates (Central Park, NYC — never a real person's location).
 const BASE_LAT = 40.7812;
@@ -772,4 +772,128 @@ test('D3: enhanceDarkMapStyle boosts contrast of roads, water, parks and labels'
   assert.equal(patched.layers[2].paint?.['fill-color'], '#1b3628');
   assert.equal(patched.layers[3].paint?.['line-color'], '#738299');
   assert.equal(patched.layers[4].paint?.['text-color'], '#f1f5f9');
+});
+
+/** The account backup as the server keeps it: newest edit wins, a deleted walk stays deleted. */
+function makeBackupServer() {
+  const rows = new Map<string, { walk: SerializedWalkV1 | null; revision: number }>();
+  let revision = 0;
+  const server = {
+    upsertWalk: async (walk: SerializedWalkV1) => {
+      const row = rows.get(walk.id);
+      if (!row || (row.walk && row.walk.updatedAt < walk.updatedAt)) rows.set(walk.id, { walk, revision: ++revision });
+    },
+    deleteWalk: async (id: string) => {
+      if (rows.get(id)?.walk) rows.set(id, { walk: null, revision: ++revision });
+    },
+    changes: async (after: number) => {
+      const changed = [...rows].filter(([, r]) => r.revision > after).sort((a, b) => a[1].revision - b[1].revision);
+      const page = changed.slice(0, 2);
+      return {
+        walks: page.flatMap(([, r]) => (r.walk ? [r.walk] : [])),
+        deleted: page.flatMap(([id, r]) => (r.walk ? [] : [id])),
+        after: page.at(-1)?.[1].revision ?? after,
+        more: changed.length > page.length,
+      };
+    },
+  };
+  return { server, rows };
+}
+
+const shownTitles = (store: ReturnType<typeof createWalkStore>) =>
+  store.getSnapshot().walks.filter((w) => w.deletedAt === null).map((w) => w.title).sort();
+
+test('backup: a second phone gets walks with routes, renames and deletes', async () => {
+  const { server, rows } = makeBackupServer();
+  const route = encodeRoute(makeStraightTrack(120, {}));
+  const one = makeMemoryBackend();
+  const two = makeMemoryBackend();
+  const phoneOne = createWalkStore(one.backend);
+  const phoneTwo = createWalkStore(two.backend);
+  await phoneOne.attach('user');
+  await phoneTwo.attach('user');
+  for (const id of ['a', 'b', 'c']) await phoneOne.saveFinishedWalk(makeWalkRecord(id, route, { title: id }));
+  await phoneOne.sync(server);
+  assert.equal(phoneOne.getQueue().pendingCount(), 0);
+
+  await phoneTwo.sync(server);
+  assert.deepEqual(shownTitles(phoneTwo), ['a', 'b', 'c']);
+  assert.equal(await phoneTwo.readWalkRoute('b'), route);
+  assert.ok(phoneTwo.getSnapshot().walks.every((w) => w.previewRoute && w.routeEncoded === null));
+
+  await phoneTwo.renameWalk('b', 'Park');
+  await phoneTwo.deleteWalk('c');
+  await phoneTwo.sync(server);
+  assert.equal(rows.get('c')?.walk, null);
+  await phoneOne.sync(server);
+  assert.deepEqual(shownTitles(phoneOne), ['Park', 'a']);
+  assert.equal(one.routes.has('user:c'), false);
+
+  // Neither phone has anything left to say, also after a restart.
+  const again = createWalkStore(one.backend);
+  await again.attach('user');
+  let calls = 0;
+  await again.sync({ ...server, upsertWalk: async () => { calls++; }, deleteWalk: async () => { calls++; } });
+  assert.equal(calls, 0);
+  assert.deepEqual(shownTitles(again), ['Park', 'a']);
+});
+
+test('backup: a rename or delete made while the walk is being sent still goes out', async () => {
+  const { server, rows } = makeBackupServer();
+  const store = createWalkStore(makeMemoryBackend().backend);
+  await store.attach('user');
+  await store.saveFinishedWalk(makeWalkRecord('a', null));
+  await store.saveFinishedWalk(makeWalkRecord('b', null));
+  await store.saveFinishedWalk(makeWalkRecord('c', null));
+  let first = true;
+  await store.sync({
+    ...server,
+    upsertWalk: async (walk) => {
+      await server.upsertWalk(walk);
+      if (!first) return;
+      first = false;
+      await store.renameWalk('a', 'Renamed');
+      await store.deleteWalk('b');
+    },
+  });
+  assert.equal(rows.get('a')?.walk?.title, 'Renamed');
+  assert.equal(rows.get('b')?.walk ?? null, null);
+  assert.ok(rows.get('c')?.walk);
+  assert.equal(store.getQueue().pendingCount(), 0);
+});
+
+test('backup: a lost answer, a refused walk and a stop before queueing lose nothing', async () => {
+  const { server, rows } = makeBackupServer();
+  const mem = makeMemoryBackend();
+  const store = createWalkStore(mem.backend);
+  await store.attach('user');
+  await store.saveFinishedWalk(makeWalkRecord('a', null));
+  // The server saved it, but the answer never came. Deleting it here must reach the server.
+  await assert.doesNotReject(store.getQueue().drain({
+    ...server,
+    upsertWalk: async (walk) => { await server.upsertWalk(walk); throw new Error('offline'); },
+  }));
+  await store.deleteWalk('a');
+  await store.sync(server);
+  assert.equal(rows.get('a')?.walk, null);
+
+  await store.saveFinishedWalk(makeWalkRecord('full', null));
+  await store.saveFinishedWalk(makeWalkRecord('ok', null));
+  await store.sync({
+    ...server,
+    upsertWalk: async (walk) => {
+      if (walk.id === 'full') throw new WalkRefused('Walk backup is full');
+      await server.upsertWalk(walk);
+    },
+  });
+  assert.ok(rows.get('ok')?.walk);
+  assert.deepEqual(store.getQueue().entries().map((e) => e.op.id), ['full']);
+
+  // The app stopped after the walk was saved and before it was queued.
+  mem.queues.clear();
+  const restarted = createWalkStore(mem.backend);
+  await restarted.attach('user');
+  assert.equal(restarted.getQueue().pendingCount(), 0);
+  await restarted.sync(server);
+  assert.ok(rows.get('full')?.walk);
 });

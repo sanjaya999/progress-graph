@@ -407,7 +407,7 @@ async function isOffline(): Promise<boolean> {
 }
 
 /** Endpoints only the server can answer. Offline mode refuses them without a request. */
-const SERVER_ONLY_PATHS = ['/api/auth/', '/api/assistant/', '/api/docs', '/api/reminders/test-email', '/api/social'];
+const SERVER_ONLY_PATHS = ['/api/auth/', '/api/assistant/', '/api/docs', '/api/reminders/test-email', '/api/social', '/api/walks'];
 
 // Loaded on first offline use, so online sessions never open the database.
 let localBackend: Promise<typeof import('./local')> | null = null;
