@@ -1,8 +1,8 @@
 name: Desktop
 on:
   push:
-    branches: [feat/desktop, staging, main]
-    paths: ['apps/desktop/contract/**', 'apps/desktop/src/**', 'apps/desktop/assets/**', 'apps/desktop/social/src/**', 'apps/desktop/Cargo.*', 'apps/desktop/smoke.sh', 'apps/desktop/licenses.py', '.github/workflows/desktop.yml']
+    branches: [feat/desktop, feat/desktop-notify, staging, main]
+    paths: ['apps/desktop/contract/**', 'apps/desktop/src/**', 'apps/desktop/assets/**', 'apps/desktop/social/src/**', 'apps/desktop/notify/src/**', 'apps/desktop/Cargo.*', 'apps/desktop/smoke.sh', 'apps/desktop/licenses.py', '.github/workflows/desktop.yml']
     tags: ['desktop-v*']
 permissions:
   contents: read
