@@ -1,6 +1,7 @@
 // The emulator's microphone and speaker, over its own gRPC interface: a runner has no sound card.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import grpc from '@grpc/grpc-js';
@@ -25,6 +26,15 @@ function voice() {
   }
   return wave;
 }
+
+/** The same voice for the runner's sound server, whose default source the emulator records. */
+let player;
+export function speak() {
+  const file = join(tmpdir(), 'voice.raw');
+  writeFileSync(file, voice());
+  player = spawn('sh', ['-c', `while paplay --raw --device=voice --rate=${RATE} --channels=1 --format=s16le ${file}; do :; done`], { stdio: 'ignore', detached: true });
+}
+export const hush = () => { if (player) try { process.kill(-player.pid); } catch { /* already gone */ } };
 
 /** Some emulators want the token they wrote beside their running device. */
 function pass() {
@@ -78,15 +88,17 @@ export function startSound(port) {
   talk();
 }
 
-/** How loud the phone's speaker is over the next seconds, 0 to 32767. */
-export async function loudness(seconds = 4) {
-  heard = [];
-  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-  const sound = Buffer.concat(heard);
+export function loudnessOf(sound) {
   let sum = 0;
   const count = Math.floor(sound.length / 2);
   for (let index = 0; index < count; index++) sum += sound.readInt16LE(index * 2) ** 2;
   return count ? Math.round(Math.sqrt(sum / count)) : 0;
+}
+/** How loud the phone's speaker is over the next seconds, 0 to 32767. */
+export async function loudness(seconds = 4) {
+  heard = [];
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  return loudnessOf(Buffer.concat(heard));
 }
 // What plays while nobody listens is not kept.
 setInterval(() => { if (heard.length > 5_000) heard = heard.slice(-500); }, 5_000).unref();

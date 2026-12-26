@@ -70,7 +70,20 @@ export async function openPage(who) {
       }
     };
   });
+  await who.context.addInitScript(() => {
+    window.__seen = [];
+    const mark = (what) => window.__seen.push(`${Math.round(performance.now())} ${what} ${document.visibilityState}`);
+    mark('start');
+    document.addEventListener('visibilitychange', () => mark('change'));
+  });
   const page = await who.context.newPage();
+  // Positions only: which chat they belong to stays out of the log.
+  who.receipts = [];
+  page.on('requestfinished', async (request) => {
+    if (request.method() !== 'POST' || !/receipts$/.test(new URL(request.url()).pathname)) return;
+    const response = await request.response().catch(() => null);
+    who.receipts.push(`${response?.status()} ${(request.postData() ?? '').replace(/"conversationId":"[^"]*",?/g, '')}`);
+  });
   who.page = page;
   who.files = new Map();
   page.setDefaultTimeout(25_000);

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as phone from './phone.mjs';
-import { loudness, soundProblems, startSound } from './sound.mjs';
+import { hush, loudness, loudnessOf, soundProblems, speak, startSound } from './sound.mjs';
 import { arjun, article, BASE, call, clean, closeBrowser, field, GOALS, hide, maya, media, menu, nima, open, openChatWith, openPage, picture, PREFIX, register, say, saying, setUp, shotWeb, stored, until } from './web.mjs';
 
 const { APP, OUT, find, fill, gone, has, hold, root, shell, shot, sleep, swipe, tap } = phone;
@@ -102,6 +102,19 @@ const openedChat = async () => {
 
 const rawLog = join(tmpdir(), 'logcat.txt');
 let logcat;
+/** Straight from the sound card, without any app. */
+async function microphoneLoudness() {
+  const answer = await root('cd /data/local/tmp; rm -f mic.wav; for d in 0 1 2; do timeout 4 tinycap mic.wav -D 0 -d $d -c 1 -r 44100 -b 16 -T 2 || timeout 4 tinycap mic.wav -D 0 -d $d -c 2 -r 48000 -b 16 -T 2; ls -l mic.wav && break; done');
+  const file = join(tmpdir(), 'mic.wav');
+  await phone.adb('pull', '/data/local/tmp/mic.wav', file).catch(() => {});
+  try {
+    return `${loudnessOf(readFileSync(file).subarray(44))} (${answer.trim().replaceAll('\n', ' ').slice(0, 300)})`;
+  } catch {
+    return `no recording: ${answer.trim().slice(0, 300)}`;
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
 async function prepare() {
   await phone.adb('root');
   await phone.adb('wait-for-device');
@@ -110,7 +123,10 @@ async function prepare() {
   await phone.adb('logcat', '-c');
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
   logcat.stdout.pipe(createWriteStream(rawLog));
+  speak();
   startSound(8554);
+  console.log('microphone:', await microphoneLoudness());
+  console.log('host microphone:', (await phone.adb('emu', 'avd', 'hostmicon').catch((error) => error.message)).trim(), await microphoneLoudness());
   await phone.startDriver();
   phone.installApp(process.env.APK);
   // Before any account is made.
@@ -120,6 +136,7 @@ async function prepare() {
 const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
 function saveLog() {
   logcat?.kill();
+  hush();
   const lines = readFileSync(rawLog, 'utf8').split('\n');
   const app = lines.filter((line) => NOISE.test(line));
   writeFileSync(join(OUT, 'logcat.txt'), app.map((line) => clean(line).slice(0, 400)).join('\n'));
@@ -139,6 +156,10 @@ console.log(`Accounts of this run start with ${PREFIX}`);
 let fatal = null;
 try {
   await prepare();
+  if (only.includes('sound')) {
+    console.log(readFileSync('/tmp/pulse.log', 'utf8').split('\n').filter((line) => /client|source|auth|fail|error|denied|protocol/i.test(line)).slice(0, 60).join('\n'));
+    throw new Error('Only the sound was tried');
+  }
 
   await part(1, 'Sign in and set up', async () => {
     await phone.launch();
@@ -259,7 +280,11 @@ try {
       await shot('chat_delivered_light');
       await open(arjun, `/chats/${chat}`);
       note(`the website's page is ${await arjun.page.evaluate(() => document.visibilityState)}`);
-      await find('Seen by Arjun');
+      const isSeen = await has('Seen by Arjun', 25_000);
+      if (!isSeen) {
+        note(`page: ${(await arjun.page.evaluate(() => [...window.__seen, `now ${document.visibilityState} focus ${document.hasFocus()}`])).join(', ')}; receipts: ${arjun.receipts.join(' ') || 'none'}`);
+        throw new Error('The phone never shows that it was seen');
+      }
       await shot('chat_seen_light');
     });
     await step('3d. reactions', async () => {

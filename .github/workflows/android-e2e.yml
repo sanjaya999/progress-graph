@@ -157,6 +157,18 @@ jobs:
           npm init -y > /dev/null
           npm install playwright@1.49.1 appium-uiautomator2-server@11.10.0 @grpc/grpc-js@1 @grpc/proto-loader@0.7 > /dev/null
           google-chrome --version
+      - name: A sound server for the emulator's microphone
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils > /dev/null
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sudo mkdir -p "$XDG_RUNTIME_DIR" && sudo chown "$(id -u)" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          pulseaudio -n --daemonize --exit-idle-time=-1 --log-target=file:/tmp/pulse.log -vv \
+            -L module-native-protocol-unix -L "module-null-sink sink_name=voice" -L "module-null-sink sink_name=speaker"
+          pactl set-default-sink speaker
+          pactl set-default-source voice.monitor
+          pactl info
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -165,7 +177,8 @@ jobs:
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          ONLY: ${{ inputs.only }}
+          # A commit that says [sound] only tries the microphone: no accounts.
+          ONLY: ${{ inputs.only || (contains(github.event.head_commit.message, '[sound]') && 'sound') || '' }}
           BASE_URL: ${{ env.EXPO_PUBLIC_API_URL }}
           APK: ${{ github.workspace }}/out/app.apk
           OUT: ${{ github.workspace }}/shots
@@ -178,7 +191,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -camera-back emulated -camera-front emulated
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -allow-host-audio -camera-back emulated -camera-front emulated
           script: node "$RUNNER_TEMP/e2e/run.mjs"
       - name: Accounts to delete
         if: always()
