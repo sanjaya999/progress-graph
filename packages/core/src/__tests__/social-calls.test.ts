@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callLine, callTime, createCallController, createCallSession, tuneOpus, videoStep } from '../social';
+import { callLine, callTime, createCallController, createCallSession, tuneOpus, tuneVideo, videoStep } from '../social';
 import type { CallBridge, CallConnection, CallEnd, CallPlatform, CallSession, CallSignal, CallStream, CallSummary, CallTrack, PeerTrust } from '../social';
 
 // ---------------------------------------------------------------------------
@@ -364,6 +364,17 @@ describe('quality', () => {
     expect(tuneOpus(tuned)).toBe(tuned);
     expect(tuneOpus('a=rtpmap:111 opus/48000/2\r\n')).toContain('\r\na=fmtp:111 minptime=10;');
     expect(tuneOpus('v=0\r\n')).toBe('v=0\r\n');
+  });
+
+  it('starts every kind of picture sharp, and leaves the rest alone', () => {
+    const sdp =
+      'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtpmap:9 H264/90000\r\na=fmtp:9 profile-level-id=640c1f\r\n';
+    const tuned = tuneVideo(sdp);
+    expect(tuned).toBe(
+      'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\na=rtpmap:96 VP8/90000\r\na=fmtp:96 x-google-start-bitrate=1000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtpmap:9 H264/90000\r\na=fmtp:9 profile-level-id=640c1f;x-google-start-bitrate=1000\r\n',
+    );
+    expect(tuneVideo(tuned)).toBe(tuned);
+    expect(tuneVideo('v=0\r\n')).toBe('v=0\r\n');
   });
 });
 
