@@ -50,11 +50,11 @@ pub fn configure(s: &mut Desktop, screen: &str) {
         }
         "friends" => Page::People,
         "more" => {
-            s.actions = "Fern".into();
+            s.actions = "Ash".into();
             Page::People
         }
         "report" => {
-            s.actions = "report-Fern".into();
+            s.actions = "report-Ash".into();
             Page::People
         }
         "newgroup" => {
