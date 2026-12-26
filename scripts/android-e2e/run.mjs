@@ -1151,6 +1151,7 @@ try {
       if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40) {
         throw new Error(`Expected < 0.40 km (no distance across 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
       }
+      await sleep(1_500);
       await phone.back();
       await sleep(400);
     });
