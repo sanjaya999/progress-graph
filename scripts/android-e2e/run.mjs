@@ -1092,8 +1092,11 @@ try {
     });
 
     await step('11d2. 130-second gap adds no distance and Finish from notification works with app closed', async () => {
-      await overview();
       await go('walk');
+      for (let look = 0; look < 5 && !(await has('Start walk', 500)); look++) {
+        await swipe(360, 400, 360, 1200);
+        await sleep(400);
+      }
       await find('Start walk', { timeout: 15_000 });
       const gapStartLat = 40.7900;
       await geoFix(-73.9665, gapStartLat, 30);
