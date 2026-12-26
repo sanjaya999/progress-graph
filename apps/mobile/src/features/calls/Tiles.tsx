@@ -12,9 +12,10 @@ import { streamUrl, videoView } from './platform';
 
 export type Person = Pick<SocialPerson, 'name' | 'avatarUrl'>;
 
-export function Picture({ url, mirror = false, front = false }: { url: string; mirror?: boolean; front?: boolean }) {
+/** Whole unless it may be cut: a laptop's wide picture that fills a tall phone shows only its middle quarter. */
+export function Picture({ url, mirror = false, front = false, cut = false }: { url: string; mirror?: boolean; front?: boolean; cut?: boolean }) {
   const VideoView = videoView();
-  return <VideoView streamURL={url} objectFit="cover" mirror={mirror} zOrder={front ? 1 : 0} style={StyleSheet.absoluteFill} />;
+  return <VideoView streamURL={url} objectFit={cut ? 'cover' : 'contain'} mirror={mirror} zOrder={front ? 1 : 0} style={StyleSheet.absoluteFill} />;
 }
 
 export function SpeakingFace({ person, size, speaking }: { person: Person; size: number; speaking: boolean }) {
@@ -34,7 +35,7 @@ const detailOf = (peer: CallPeer) => (peer.trust === 'changed' ? 'Security code 
 export const PeerTile = memo(function PeerTile({ peer, person, faceSize, named }: { peer: CallPeer; person: Person; faceSize: number; named: boolean }) {
   const url = peer.video ? streamUrl(peer.stream) : undefined;
   return (
-    <View accessible accessibilityLabel={sentence(person, peer)} style={styles.tile}>
+    <View accessible accessibilityLabel={sentence(person, peer)} style={[styles.tile, url && styles.behind]}>
       {url ? <Picture key={peer.videoTrackId} url={url} /> : <SpeakingFace person={person} size={faceSize} speaking={peer.speaking} />}
       {named ? <Name name={person.name} muted={!peer.audio} detail={detailOf(peer)} /> : null}
       {url && peer.speaking && named ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ring]} /> : null}
@@ -44,7 +45,7 @@ export const PeerTile = memo(function PeerTile({ peer, person, faceSize, named }
 
 export function OwnTile({ url, mirror, person, muted, faceSize }: { url?: string; mirror: boolean; person: Person; muted: boolean; faceSize: number }) {
   return (
-    <View accessible accessibilityLabel={muted ? 'You, muted' : 'You'} style={styles.tile}>
+    <View accessible accessibilityLabel={muted ? 'You, muted' : 'You'} style={[styles.tile, url && styles.behind]}>
       {url ? <Picture key={url} url={url} mirror={mirror} /> : <SpeakingFace person={person} size={faceSize} speaking={false} />}
       <Name name="You" muted={muted} detail={null} />
     </View>
@@ -116,13 +117,15 @@ export function SelfPicture({ url, mirror, area }: { url: string; mirror: boolea
       accessibilityLabel="Your picture"
       style={[styles.self, SELF, { transform: place.getTranslateTransform() }]}
     >
-      <Picture key={url} url={url} mirror={mirror} front />
+      <Picture key={url} url={url} mirror={mirror} front cut />
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   tile: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: CALL.tile, overflow: 'hidden' },
+  /** The bars beside a picture of another shape. */
+  behind: { backgroundColor: CALL.back },
   ring: { borderWidth: 3, borderColor: CALL.speaking },
   name: {
     position: 'absolute',

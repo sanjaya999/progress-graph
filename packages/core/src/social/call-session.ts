@@ -169,6 +169,21 @@ export function tuneOpus(sdp: string): string {
   return sdp.replace(new RegExp(`^a=rtpmap:${payload} [^\\r\\n]*`, 'm'), (map) => `${map}\r\n${next}`);
 }
 
+/** What a picture starts at between two people. Left alone it starts near 300 kbps, and blurry, and climbs for many seconds. */
+const VIDEO_START_KBPS = 1_000;
+
+/** Asks the other side to begin with a sharp picture. It still drops at once when the network has no room. */
+export function tuneVideo(sdp: string): string {
+  const setting = `x-google-start-bitrate=${VIDEO_START_KBPS}`;
+  let tuned = sdp;
+  for (const [map, payload] of sdp.matchAll(/^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000[^\r\n]*/gim)) {
+    const line = new RegExp(`^a=fmtp:${payload} [^\\r\\n]*`, 'm').exec(tuned)?.[0];
+    if (line?.includes(setting)) continue;
+    tuned = line ? tuned.replace(line, () => `${line};${setting}`) : tuned.replace(map, () => `${map}\r\na=fmtp:${payload} ${setting}`);
+  }
+  return tuned;
+}
+
 /** Every connection names itself in its descriptions, which shows when the other side began a new one. */
 const originOf = (sdp: string) => /^o=\S+ (\S+)/m.exec(sdp)?.[1] ?? null;
 
@@ -496,7 +511,9 @@ export function createCallSession(deps: CallSessionDeps) {
     function sendDescription() {
       const { type, sdp } = connection.localDescription ?? {};
       if ((type !== 'offer' && type !== 'answer') || !sdp) return;
-      transmit(peer, { type: 'description', description: { type, sdp: tuneOpus(sdp) } });
+      const tuned = tuneOpus(sdp);
+      // With more people each picture is small, and all of them would start at once.
+      transmit(peer, { type: 'description', description: { type, sdp: peers.size > 1 ? tuned : tuneVideo(tuned) } });
     }
 
     function resendLater() {
