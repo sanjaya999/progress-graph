@@ -18,6 +18,8 @@ export interface KeyboardPicture {
 export interface KeyboardPictureEvent {
   tag: number;
   picture: KeyboardPicture | null;
+  /** Where the keyboard found it on the web. Not every keyboard says, and no APK before runtime 1.1.29 passes it on. */
+  link?: string | null;
 }
 
 declare class KeyboardMediaNative extends NativeModule<{ onPicture: (event: KeyboardPictureEvent) => void }> {

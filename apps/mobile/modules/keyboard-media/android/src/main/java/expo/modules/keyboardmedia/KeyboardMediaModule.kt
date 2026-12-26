@@ -36,11 +36,13 @@ class KeyboardMediaModule : Module() {
     if (!content.clip.description.hasMimeType("image/*")) return content
     val parts = content.partition { item -> item.uri != null }
     val pictures = parts.first ?: return content
+    // One address, so it belongs to a picture only when there is just one.
+    val link = content.linkUri?.toString()?.takeIf { pictures.clip.itemCount == 1 }
     // Access to the files lasts as long as `pictures`.
     thread {
       for (index in 0 until pictures.clip.itemCount) {
         val picture = runCatching { copy(context, pictures.clip.getItemAt(index).uri) }.getOrNull()
-        sendEvent("onPicture", mapOf("tag" to tag, "picture" to picture))
+        sendEvent("onPicture", mapOf("tag" to tag, "picture" to picture, "link" to link))
       }
     }
     return parts.second

@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-12-26
+### Changed
+- **GIFs are sent as links**. GIFs from the search, from keyboards that share the address, and pasted GIPHY or Tenor links show in the chat without being uploaded, so they no longer use storage. They load straight from GIPHY or Tenor, which can see the reader's IP address. Other GIFs are still encrypted and uploaded. Links from the keyboard require the new APK with runtime `1.1.29`.
+### Fixed
+- **Voice notes play after Android rebuilds the screen**. Changing the text size, and possibly the wallpaper colors, left every voice note standing at 0:00 until the app was restarted.
+
 ## [1.7.7] - 2026-12-26
 ### Added
 - **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. GIFs, stickers and pictures also go in straight from the keyboard. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.

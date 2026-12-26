@@ -4,5 +4,6 @@ export * from './call-session';
 export * from './crypto';
 export * from './duel';
 export * from './emoji';
+export * from './gif';
 export * from './schemas';
 export * from './types';

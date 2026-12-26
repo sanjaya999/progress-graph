@@ -1,7 +1,8 @@
 /** Turns stored rows into what the screens show. Pure: everything secret arrives already decrypted. */
+import { gifLink } from '@progress-graph/core';
 import type { Conversation, MediaRef, MessageBody, SocialMessage, SocialPerson, SystemEvent } from '@progress-graph/core';
 
-import type { ChatMember, ChatReaction, SendState } from './contract';
+import type { ChatMedia, ChatMember, ChatReaction, SendState } from './contract';
 import { cleanName } from './names';
 
 /** Someone who left before this phone ever saw their profile. */
@@ -34,10 +35,16 @@ const MEDIA_WORDS: Record<MediaRef['kind'], [string, string]> = {
   voice: ['Voice message', 'voice messages'],
 };
 
+/** What a bubble shows. A message that is only a link to a GIF shows the GIF in place of the address. */
+export function shownContent(messageId: string, text: string, media: ChatMedia[]): { text: string; media: ChatMedia[] } {
+  const link = media.length ? null : gifLink(text);
+  return link ? { text: '', media: [{ id: `${messageId}:gif`, kind: 'gif', key: '', mime: 'image/gif', bytes: 0, link }] } : { text, media };
+}
+
 /** One line for a message: its text, or what it carries. */
 export function bodyLine(body: { text: string; media?: ReadonlyArray<Pick<MediaRef, 'kind'>> }): string {
   const text = body.text.replace(/\s+/g, ' ').trim();
-  if (text) return text;
+  if (text) return !body.media?.length && gifLink(text) ? MEDIA_WORDS.gif[0] : text;
   const media = body.media ?? [];
   if (!media.length) return '';
   const [one, many] = MEDIA_WORDS[media[0].kind];

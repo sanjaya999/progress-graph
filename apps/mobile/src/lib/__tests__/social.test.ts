@@ -652,6 +652,8 @@ describe('what a chat shows', () => {
   test('lines', () => {
     assert.equal(bodyLine({ text: ' a\n b ' }), 'a b');
     assert.equal(bodyLine({ text: '', media: [{ kind: 'voice' }] }), 'Voice message');
+    assert.equal(bodyLine({ text: 'https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif' }), 'GIF');
+    assert.equal(bodyLine({ text: 'https://example.com/a.gif' }), 'https://example.com/a.gif');
     assert.equal(bodyLine({ text: '', media: [{ kind: 'gif' }, { kind: 'photo' }] }), '2 files');
     const name = (id: string) => (id === 'me' ? 'You' : id);
     assert.equal(systemLine({ type: 'call', callId: 'k', video: false, outcome: 'missed', seconds: 0 }, 'bo', 'me', name), 'Missed voice call');

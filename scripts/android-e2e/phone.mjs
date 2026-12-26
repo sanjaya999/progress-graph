@@ -226,7 +226,8 @@ adb install -r out/keyboard.apk`);
   await shell('ime enable e2e.keyboard/.Keyboard && ime set e2e.keyboard/.Keyboard');
   return () => shell(`ime set ${before}; ime disable e2e.keyboard/.Keyboard`);
 }
-export const putPicture = (name, mime) => shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es name ${name} --es mime ${mime}`);
+export const putPicture = (name, mime, link) =>
+  shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es name ${name} --es mime ${mime}${link ? ` --es link ${link}` : ''}`);
 
 export function installApp(path) {
   execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });
