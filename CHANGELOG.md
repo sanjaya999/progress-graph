@@ -5,6 +5,15 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.12] - 2026-12-27
+### Added
+- **Desktop app for Windows, Linux and Mac** (0.1.0): overview, encrypted chats, people, voice and video calls, notifications, and updates by itself. It has its own version numbers.
+- **Walk warnings**: background use restricted, storage full, no Google Play services, and a phone that restarted during a walk.
+### Changed
+- **Recording a walk uses less battery**. With the screen off the phone sleeps between GPS readings instead of staying awake for the whole walk, and GPS and the step sensor stop while paused. Requires the new APK with runtime `1.1.31`.
+- **The notification of a walk shows the same distance as the app**, and auto-pause no longer stops a slow walk because of weak GPS. Turning location off and on during a walk goes on recording.
+- **Walk screens fit very large text** and read well with TalkBack.
+
 ## [1.7.11] - 2026-12-27
 ### Fixed
 - **Walks count the real distance with weak GPS**. The wandering of the GPS was counted as walking, up to almost twice the distance under trees and between buildings, and it added metres while standing still. The app needs no new APK.

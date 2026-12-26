@@ -2,6 +2,10 @@
 
 Progress Graph follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** across this repo, Git tags, and Android APK releases.
 
+## Desktop releases
+
+The desktop client has its own Cargo version, starting at `0.1.0`. Use `desktop-vMAJOR.MINOR.PATCH` tags. Publish as a prerelease with `make_latest: false`. Verify the Android release still owns `releases/latest` before and after publishing. Desktop updates must use a separate signed feed.
+
 ## Version Format: `vMAJOR.MINOR.PATCH`
 - **`MAJOR` (`X.0.0`)**: Breaking API or schema changes requiring manual migration, or major platform rewrites. **Always ask the user before bumping `MAJOR`.**
 - **`MINOR` (`1.X.0`)**: Significant new product milestones. **Always ask the user before bumping `MINOR`.**

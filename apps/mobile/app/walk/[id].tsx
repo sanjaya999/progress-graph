@@ -53,11 +53,13 @@ import { deleteWalk, readWalkRoute, renameWalk } from '../../src/lib/walk/store'
 import type { CleanPoint } from '../../src/lib/walk/types';
 
 function MiniLineChart({
+  label,
   values,
   unit,
   invertY = false,
   formatValue,
 }: {
+  label: string;
   values: readonly number[];
   unit: string;
   invertY?: boolean;
@@ -101,16 +103,25 @@ function MiniLineChart({
 
   if (values.length < 2) return null;
 
+  const lowLabel = `${invertY ? 'Fastest' : 'Low'} ${formatValue(min)} ${unit}`.trim();
+  const highLabel = `${invertY ? 'Slowest' : 'High'} ${formatValue(max)} ${unit}`.trim();
+
   return (
-    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ paddingHorizontal: GUTTER, height }}>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${label}, ${lowLabel}, ${highLabel}`}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ paddingHorizontal: GUTTER, height }}
+    >
       {width > 0 ? (
         <Svg width={width - GUTTER * 2} height={height}>
           <Path d={d} fill="none" stroke={colors.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
           <SvgText x={0} y={height - 4} fontSize={11} fill={colors.ink2}>
-            {`${invertY ? 'Fastest' : 'Low'} ${formatValue(min)} ${unit}`.trim()}
+            {lowLabel}
           </SvgText>
           <SvgText x={width - GUTTER * 2} y={height - 4} fontSize={11} fill={colors.ink2} textAnchor="end">
-            {`${invertY ? 'Slowest' : 'High'} ${formatValue(max)} ${unit}`.trim()}
+            {highLabel}
           </SvgText>
         </Svg>
       ) : null}
@@ -122,7 +133,8 @@ export default function WalkDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
-  const { height: screenHeight } = useWindowDimensions();
+  const { height: screenHeight, fontScale } = useWindowDimensions();
+  const isLargeText = fontScale >= 1.5;
   const data = useWalkData();
   const mapRef = useRef<WalkMapHandle>(null);
 
@@ -319,34 +331,84 @@ export default function WalkDetailScreen() {
     0,
   );
 
+  const primaryMetrics = [
+    { label: 'Moving time', value: formatWalkClock(walk.movingMs) },
+    { label: 'Elapsed time', value: formatWalkClock(walk.elapsedMs) },
+    { label: 'Avg pace', value: formatPace(walk.avgPaceSecPerKm) },
+  ];
+  const secondaryMetrics = [
+    { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
+    { label: 'Steps', value: walk.steps.toLocaleString() },
+    { label: 'Est. calories', value: formatCaloriesEstimate(walk.caloriesKcal) },
+  ];
+
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
-      {/* Header */}
-      <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T variant="heading" numberOfLines={1}>
-            {walk.title}
-          </T>
-          <T variant="caption" numberOfLines={2}>
-            {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
-            {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
-          </T>
+      {/* Header — splits actions and title into two rows at large font scale so title never clips */}
+      {isLargeText ? (
+        <View style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.xs }}>
+          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+            <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
+            <Row style={{ gap: SPACE.sm }}>
+              {isOwn ? (
+                <IconButton
+                  icon={Pencil}
+                  label="Rename walk"
+                  size={36}
+                  onPress={() => {
+                    setTitleInput(walk.title);
+                    setRenameOpen(true);
+                  }}
+                />
+              ) : null}
+              <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
+              {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
+            </Row>
+          </Row>
+          <View
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={`${walk.title}, ${longDate(walk.dateKey)} at ${formatTime12h(walk.startedAt)}`}
+          >
+            <T variant="heading">{walk.title}</T>
+            <T variant="caption">
+              {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
+              {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
+            </T>
+          </View>
         </View>
-        {isOwn ? (
-          <IconButton
-            icon={Pencil}
-            label="Rename walk"
-            size={36}
-            onPress={() => {
-              setTitleInput(walk.title);
-              setRenameOpen(true);
-            }}
-          />
-        ) : null}
-        <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
-        {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
-      </Row>
+      ) : (
+        <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
+          <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
+          <View
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={`${walk.title}, ${longDate(walk.dateKey)} at ${formatTime12h(walk.startedAt)}`}
+            style={{ flex: 1, minWidth: 0 }}
+          >
+            <T variant="heading" numberOfLines={1}>
+              {walk.title}
+            </T>
+            <T variant="caption" numberOfLines={2}>
+              {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
+              {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
+            </T>
+          </View>
+          {isOwn ? (
+            <IconButton
+              icon={Pencil}
+              label="Rename walk"
+              size={36}
+              onPress={() => {
+                setTitleInput(walk.title);
+                setRenameOpen(true);
+              }}
+            />
+          ) : null}
+          <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
+          {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
+        </Row>
+      )}
 
       <ScrollView contentContainerStyle={{ paddingBottom: Math.max(SPACE.xxl, insets.bottom + SPACE.xl) }}>
         {/* Route map */}
@@ -363,60 +425,88 @@ export default function WalkDetailScreen() {
 
         {/* Hero distance + primary metrics */}
         <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, paddingBottom: SPACE.lg, gap: SPACE.md }}>
-          <View>
+          <View accessible accessibilityLabel={`Distance: ${formatDistanceKm(walk.distanceM)}`}>
             <T variant="caption">Distance</T>
-            <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+            <T variant={isLargeText ? 'title' : 'hero'} numberOfLines={isLargeText ? undefined : 1} adjustsFontSizeToFit>
               {formatDistanceKm(walk.distanceM)}
             </T>
           </View>
 
-          <Row>
-            {[
-              { label: 'Moving time', value: formatWalkClock(walk.movingMs) },
-              { label: 'Elapsed time', value: formatWalkClock(walk.elapsedMs) },
-              { label: 'Avg pace', value: formatPace(walk.avgPaceSecPerKm) },
-            ].map((stat, idx) => (
-              <View
-                key={stat.label}
-                style={[
-                  { flex: 1, gap: 2 },
-                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                ]}
-              >
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.label}
-                </T>
-                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.value}
-                </T>
-              </View>
-            ))}
-          </Row>
+          {isLargeText ? (
+            <View style={{ gap: SPACE.sm }}>
+              {primaryMetrics.map((stat) => (
+                <View
+                  key={stat.label}
+                  accessible
+                  accessibilityLabel={`${stat.label}: ${stat.value}`}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
+                >
+                  <T variant="caption">{stat.label}</T>
+                  <T variant="strong">{stat.value}</T>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Row>
+              {primaryMetrics.map((stat, idx) => (
+                <View
+                  key={stat.label}
+                  accessible
+                  accessibilityLabel={`${stat.label}: ${stat.value}`}
+                  style={[
+                    { flex: 1, gap: 2 },
+                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                  ]}
+                >
+                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.label}
+                  </T>
+                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.value}
+                  </T>
+                </View>
+              ))}
+            </Row>
+          )}
 
           <Divider />
 
-          <Row>
-            {[
-              { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
-              { label: 'Steps', value: walk.steps.toLocaleString() },
-              { label: 'Est. calories', value: formatCaloriesEstimate(walk.caloriesKcal) },
-            ].map((stat, idx) => (
-              <View
-                key={stat.label}
-                style={[
-                  { flex: 1, gap: 2 },
-                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                ]}
-              >
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.label}
-                </T>
-                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                  {stat.value}
-                </T>
-              </View>
-            ))}
-          </Row>
+          {isLargeText ? (
+            <View style={{ gap: SPACE.sm }}>
+              {secondaryMetrics.map((stat) => (
+                <View
+                  key={stat.label}
+                  accessible
+                  accessibilityLabel={`${stat.label}: ${stat.value}`}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
+                >
+                  <T variant="caption">{stat.label}</T>
+                  <T variant="strong">{stat.value}</T>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Row>
+              {secondaryMetrics.map((stat, idx) => (
+                <View
+                  key={stat.label}
+                  accessible
+                  accessibilityLabel={`${stat.label}: ${stat.value}`}
+                  style={[
+                    { flex: 1, gap: 2 },
+                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                  ]}
+                >
+                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.label}
+                  </T>
+                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                    {stat.value}
+                  </T>
+                </View>
+              ))}
+            </Row>
+          )}
         </View>
 
         {/* Splits per km */}
@@ -433,8 +523,45 @@ export default function WalkDetailScreen() {
                       ? 0.85
                       : 0.35 + 0.65 * (1 - (split.paceSecPerKm - fastestSplit) / span);
                   const isFastest = summary.splits.length > 1 && split.paceSecPerKm === fastestSplit;
-                  return (
-                    <Row key={split.index} style={{ gap: SPACE.sm, alignItems: 'center' }}>
+                  const kmText = split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)} km`;
+                  const paceText = formatPace(split.paceSecPerKm).replace(' /km', '');
+                  const elevText =
+                    split.elevationDeltaM >= 0
+                      ? `+${Math.round(split.elevationDeltaM)}m`
+                      : `${Math.round(split.elevationDeltaM)}m`;
+                  const splitA11y = `${kmText}, pace ${formatPace(split.paceSecPerKm)}, elevation ${elevText}`;
+                  return isLargeText ? (
+                    <View key={split.index} accessible accessibilityLabel={splitA11y} style={{ gap: SPACE.xs }}>
+                      <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}>
+                        <T variant="label">{kmText}</T>
+                        <T variant="strong">{paceText}</T>
+                        <T variant="caption">{elevText}</T>
+                      </Row>
+                      <View
+                        style={{
+                          height: 10,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: surfaces.sunken,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: `${Math.round(ratio * 100)}%`,
+                            height: '100%',
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: isFastest ? colors.done : colors.primary,
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ) : (
+                    <View
+                      key={split.index}
+                      accessible
+                      accessibilityLabel={splitA11y}
+                      style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}
+                    >
                       <T variant="label" numberOfLines={1} style={{ minWidth: 48 }}>
                         {split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)}`}
                       </T>
@@ -457,14 +584,12 @@ export default function WalkDetailScreen() {
                         />
                       </View>
                       <T variant="strong" numberOfLines={1} style={{ minWidth: 56, textAlign: 'right' }}>
-                        {formatPace(split.paceSecPerKm).replace(' /km', '')}
+                        {paceText}
                       </T>
                       <T variant="caption" numberOfLines={1} style={{ minWidth: 44, textAlign: 'right' }}>
-                        {split.elevationDeltaM >= 0
-                          ? `+${Math.round(split.elevationDeltaM)}m`
-                          : `${Math.round(split.elevationDeltaM)}m`}
+                        {elevText}
                       </T>
-                    </Row>
+                    </View>
                   );
                 })}
               </View>
@@ -478,6 +603,7 @@ export default function WalkDetailScreen() {
             <Divider />
             <Section title="Pace">
               <MiniLineChart
+                label="Pace chart"
                 values={paceSeries}
                 unit=""
                 invertY
@@ -493,6 +619,7 @@ export default function WalkDetailScreen() {
             <Divider />
             <Section title="Elevation">
               <MiniLineChart
+                label="Elevation chart"
                 values={elevationSeries}
                 unit="m"
                 formatValue={(v) => String(Math.round(v))}
@@ -522,8 +649,19 @@ export default function WalkDetailScreen() {
           </Row>
 
           <View
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={
+              shareUri
+                ? `Walk share card preview for ${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkClock(walk.movingMs)}`
+                : renderingShare
+                  ? 'Preparing share image'
+                  : 'Share preview unavailable'
+            }
             style={{
-              height: Math.min(280, Math.max(180, Math.round(screenHeight * 0.36))),
+              height: isLargeText
+                ? Math.min(220, Math.max(150, Math.round(screenHeight * 0.28)))
+                : Math.min(280, Math.max(180, Math.round(screenHeight * 0.36))),
               borderRadius: RADIUS.lg,
               backgroundColor: surfaces.sunken,
               borderWidth: HAIRLINE,
