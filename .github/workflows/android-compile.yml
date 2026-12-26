@@ -79,6 +79,12 @@ jobs:
           CI: '1'
         run: npx expo prebuild --platform android --clean
 
+      - name: Walk tracker JVM unit tests
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :walk-tracker:testDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --build-cache
+
       - name: Configure release signing
         working-directory: apps/mobile/android
         env:
@@ -112,12 +118,6 @@ jobs:
           fs.writeFileSync(path, patched);
           NODE
           echo "Patched app/build.gradle for release PKCS12 signing."
-
-      - name: Walk tracker JVM unit tests
-        working-directory: apps/mobile/android
-        run: |
-          chmod +x gradlew
-          ./gradlew :walk-tracker:testDebugUnitTest --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --build-cache
 
       - name: Build
         working-directory: apps/mobile/android
