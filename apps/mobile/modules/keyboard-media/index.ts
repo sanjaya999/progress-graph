@@ -20,9 +20,9 @@ export interface KeyboardPictureEvent {
   picture: KeyboardPicture | null;
 }
 
-type KeyboardMediaNative = NativeModule<{ onPicture: (event: KeyboardPictureEvent) => void }> & {
+declare class KeyboardMediaNative extends NativeModule<{ onPicture: (event: KeyboardPictureEvent) => void }> {
   accept(tag: number): Promise<void>;
-};
+}
 
 const native = requireOptionalNativeModule<KeyboardMediaNative>('KeyboardMedia');
 
