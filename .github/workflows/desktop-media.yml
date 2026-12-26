@@ -1,0 +1,43 @@
+name: Desktop media
+on:
+  push:
+    branches: [feat/desktop, staging, main]
+    paths: ['apps/desktop/media/**', '.github/workflows/desktop-media.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-media-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  media:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop/media
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/media
+          cache-on-failure: true
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev libclang-dev libjpeg-dev libasound2-dev libpulse-dev clang-21
+          echo CC=clang-21 >> "$GITHUB_ENV"
+          echo CXX=clang++-21 >> "$GITHUB_ENV"
+      - run: cargo generate-lockfile
+      - run: cargo fmt
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: media-source
+          path: |
+            apps/desktop/media/Cargo.lock
+            apps/desktop/media/tests
+      - run: cargo test --locked
