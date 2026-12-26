@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+
+## [1.7.12] - 2026-12-27
 ### Added
 - **Desktop app for Windows, Linux and Mac** (0.1.0): overview, encrypted chats, people, voice and video calls, notifications, and updates by itself. It has its own version numbers.
 - **Walk warnings**: background use restricted, storage full, no Google Play services, and a phone that restarted during a walk.

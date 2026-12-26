@@ -524,7 +524,7 @@ try {
       await task();
       const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
       note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
-      if (!/\.(giphy|tenor|klipy)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+      if (!/\.(giphy\.com|tenor\.com|klipy\.com|imgur\.com|wikimedia\.org)$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
     };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -569,6 +569,31 @@ try {
         await shot('chat_keyboard_sticker_light', 1_500);
         await shotWeb(arjun, 'keyboard-pictures');
         note((await shell('logcat -d -s E2eKeyboard')).split('\n').filter((line) => /accepts/.test(line)).map((line) => line.slice(line.indexOf('field'))).join('; '));
+      } finally {
+        await restore();
+      }
+    });
+    await step('4g. links to GIFs pasted in the app', async () => {
+      const restore = await phone.useTestKeyboard();
+      try {
+        await openedChat();
+        await tap((node) => node.type.endsWith('EditText') && node.desc === 'Message');
+        await sleep(2_000);
+        for (const link of [
+          'https://tenor.com/view/hello-you-there-hi-hey-hey-you-gif-2071601017406156725',
+          'https://tenor.com/cDb7lM5k2q9.gif',
+          'https://gph.is/1LjlEFE',
+          'https://i.imgur.com/5gc7E.gif',
+          'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif',
+        ]) {
+          note(link);
+          await linkedGif(async () => {
+            await phone.putText(link);
+            await tap('Send');
+          });
+        }
+        await shot('chat_gif_links_light', 6_000);
+        await shotWeb(arjun, 'gif-links');
       } finally {
         await restore();
       }
