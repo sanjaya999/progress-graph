@@ -236,7 +236,8 @@ function Thread({ chat }: { chat: Chat }) {
             // The list's own header counts as its first child, so there always is one.
             ListHeaderComponent={<Below chat={chat} />}
             ListFooterComponent={<Above chat={chat} loading={loading} hasMore={hasMore} />}
-            maintainVisibleContentPosition={KEEP_PLACE}
+            // Not while empty: it would hold on to the footer, and the first messages would open at the oldest one.
+            maintainVisibleContentPosition={rows.length ? KEEP_PLACE : undefined}
             initialNumToRender={16}
             maxToRenderPerBatch={8}
             updateCellsBatchingPeriod={30}
