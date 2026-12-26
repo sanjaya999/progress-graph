@@ -1,14 +1,27 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
 mod messenger;
+mod auth;
+mod design;
+mod overview;
+mod chats;
+mod live;
+mod media;
+use design::*;
+use messenger::{Engine,Inbox,Op,id,list,name,new_id,text};
+use serde_json::{Value as V,json};
+use std::{collections::{HashMap,HashSet},sync::Arc,time::{Instant,Duration}};
+#[derive(Clone,Copy,PartialEq)]
+enum Page{Overview,People,Chats,Group,Details,Devices}
+
 mod api;
 #[cfg(debug_assertions)]
 mod fixture;
-use api::{Command, Snapshot};
+use api::{Client,Command, Snapshot};
 use gpui::assets::Assets;
 use gpui::component::{
     button::*,
-    chart::LineChart,
+    
     input::{Input, InputState},
     *,
 };
@@ -16,6 +29,12 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 struct Desktop {
+    page:Page,menu:bool,score:bool,range:&'static str,log:bool,
+    field:Entity<InputState>,compose:Entity<InputState>,secret:Entity<InputState>,
+    engine:Option<Engine>,inbox:Inbox,live:Option<live::Live>,online:HashSet<String>,typing:HashMap<String,Instant>,
+    busy:bool,dirty:bool,offline:bool,focused:bool,last_typing:Option<Instant>,last_sync:Instant,
+    selected:Vec<V>,reply:Option<V>,edit:Option<V>,retry:Option<(String,Op)>,actions:String,confirm:Option<Op>,
+    recording:Option<media::Recorder>,pictures:HashMap<String,Arc<gpui::Image>>,
     email: Entity<InputState>,
     password: Entity<InputState>,
     register: bool,
@@ -27,6 +46,13 @@ struct Desktop {
 impl Desktop {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut app = Self {
+            page:Page::Overview,menu:false,score:false,range:"30d",log:false,
+            field:cx.new(|cx|InputState::new(window,cx).placeholder("Enter a name")),
+            compose:cx.new(|cx|InputState::new(window,cx).placeholder("Write a message")),
+            secret:cx.new(|cx|InputState::new(window,cx).masked(true).placeholder("Recovery code")),
+            engine:None,inbox:Inbox::default(),live:None,online:HashSet::new(),typing:HashMap::new(),
+            busy:false,dirty:false,offline:false,focused:true,last_typing:None,last_sync:Instant::now(),
+            selected:vec![],reply:None,edit:None,retry:None,actions:String::new(),confirm:None,recording:None,pictures:HashMap::new(),
             email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
@@ -50,8 +76,15 @@ impl Desktop {
             if screen.starts_with("overview") {
                 app.data = Some(fixture::overview());
             }
+            fixture::configure(&mut app,&screen);
             return app;
         }
+        cx.spawn(async move|this,cx|{
+            loop{
+                Timer::after(Duration::from_millis(350)).await;
+                if this.update(cx,|s,cx|s.tick(cx)).is_err(){break}
+            }
+        }).detach();
         app.run(Command::Restore, cx);
         app
     }
@@ -63,6 +96,8 @@ impl Desktop {
         if self.loading {
             return;
         }
+        if self.busy&&matches!(cmd,Command::Logout){self.error=Some("Wait for the current action to finish.");cx.notify();return}
+        let range=if let Command::Range(value)=&cmd{*value}else{"30d"};
         self.loading = true;
         self.error = None;
         cx.notify();
@@ -72,7 +107,12 @@ impl Desktop {
                 this.loading = false;
                 match result {
                     Ok(data) => {
-                        this.data = data;
+                        let entering=this.data.is_none()&&data.is_some();
+                        this.data=data;
+                        this.range=range;
+                        if entering{this.social(Op::Refresh,cx)}
+                        if this.data.is_none(){this.reset();}
+
                         this.register = false;
                     }
                     Err(e) => this.error = Some(e),
@@ -83,317 +123,15 @@ impl Desktop {
         .detach();
     }
 
-    fn login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.loading {
-            return;
-        }
-        let email = self.email.read(cx).value().trim().to_string();
-        let password = self.password.read(cx).value().to_string();
-        if email.is_empty() || password.is_empty() || self.register && password.chars().count() < 8
-        {
-            self.error =
-                Some("Enter an email and password. New accounts need at least 8 characters.");
-            cx.notify();
-            return;
-        }
-        self.password
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.run(
-            Command::Login {
-                email,
-                password,
-                register: self.register,
-            },
-            cx,
-        );
-    }
-
-    fn form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .w(px(350.))
-            .gap_4()
-            .mt_16()
-            .child(
-                div()
-                    .text_3xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child(if self.register {
-                        "Create account"
-                    } else {
-                        "Sign in"
-                    }),
-            )
-            .child(Input::new(&self.email))
-            .child(Input::new(&self.password))
-            .child(
-                Button::new("submit")
-                    .primary()
-                    .rounded(px(20.))
-                    .disabled(self.loading)
-                    .label(if self.register {
-                        "Create account"
-                    } else {
-                        "Sign in"
-                    })
-                    .on_click(cx.listener(|s, _, w, cx| s.login(w, cx))),
-            )
-            .child(
-                Button::new("mode")
-                    .ghost()
-                    .disabled(self.loading)
-                    .label(if self.register {
-                        "Back to sign in"
-                    } else {
-                        "Create account"
-                    })
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.register = !s.register;
-                        s.error = None;
-                        cx.notify()
-                    })),
-            )
-    }
-
-    fn overview(&self, data: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement {
-        let points: Vec<_> = data.analytics["points"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| Some((p["label"].as_str()?.to_owned(), p["index"].as_f64()?)))
-            .collect();
-        let mut low = 100_f64;
-        let mut high = 100_f64;
-        for (_, value) in &points {
-            low = low.min(*value);
-            high = high.max(*value);
-        }
-        let margin = ((high - low) * 0.15).max(1.);
-        let summary = &data.analytics["summary"];
-        let mut content = v_flex()
-            .w_full()
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(data.day.format("%A, %B %-d").to_string()),
-            )
-            .child(
-                div()
-                    .text_3xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Overview"),
-            )
-            .child(
-                v_flex()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .rounded(px(16.))
-                    .p_5()
-                    .gap_2()
-                    .child("Momentum Index   ·   30 days")
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child(format!(
-                                "{:.1}",
-                                summary["currentIndex"].as_f64().unwrap_or(100.)
-                            )),
-                    )
-                    .child(format!(
-                        "100 = start of period    ·    {} day streak",
-                        summary["streakDays"]
-                    ))
-                    .when(!points.is_empty(), |v| {
-                        v.child(
-                            div().w_full().h(px(180.)).child(
-                                LineChart::new(points)
-                                    .x(|p| p.0.clone())
-                                    .y(|p| p.1)
-                                    .x_tick_count(6)
-                                    .y_domain(low - margin, high + margin)
-                                    .stroke(cx.theme().foreground)
-                                    .linear(),
-                            ),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Today’s goals"),
-            );
-        let goals = data.plans["goals"].as_array().unwrap();
-        if goals.is_empty() {
-            content = content.child("No goals yet.")
-        }
-        for (i, goal) in goals.iter().enumerate() {
-            let Some(id) = goal["id"].as_str() else {
-                continue;
-            };
-            let cadence = goal["cadence"].as_str().unwrap_or("daily");
-            let period = data
-                .day
-                .format(match cadence {
-                    "weekly" => "%G-W%V",
-                    "monthly" => "%Y-%m",
-                    _ => "%Y-%m-%d",
-                })
-                .to_string();
-            let status = data.plans["checkIns"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|c| c["goalId"] == id && c["periodKey"] == period)
-                .and_then(|c| c["status"].as_str());
-            let mut row = h_flex()
-                .gap_2()
-                .py_3()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .child(goal["title"].as_str().unwrap_or_default().to_owned())
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(cadence.to_owned()),
-                        ),
-                );
-            for (label, value) in [
-                ("Done", "done"),
-                ("Semi", "semi_done"),
-                ("Miss", "not_done"),
-            ] {
-                let id = id.to_owned();
-                let key = period.clone();
-                row = row.child(
-                    Button::new((value, i))
-                        .label(label)
-                        .rounded(px(20.))
-                        .disabled(self.loading)
-                        .when(status == Some(value), |b| b.primary())
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.run(Command::Check(id.clone(), key.clone(), value), cx)
-                        })),
-                );
-            }
-            content = content.child(row);
-        }
-        content
-    }
 }
-
-impl Render for Desktop {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = cx.theme().is_dark();
-        let mut header = h_flex()
-            .gap_3()
-            .w_full()
-            .pb_4()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex_1()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Progress Graph"),
-            )
-            .child(
-                Button::new("theme")
-                    .ghost()
-                    .label(if dark { "Light mode" } else { "Dark mode" })
-                    .on_click(move |_, w, cx| {
-                        Theme::change(
-                            if dark {
-                                ThemeMode::Light
-                            } else {
-                                ThemeMode::Dark
-                            },
-                            Some(w),
-                            cx,
-                        )
-                    }),
-            );
-        if let Some(data) = &self.data {
-            header = header.child(
-                data.profile["user"]["email"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned(),
-            );
-        }
-        if self.data.is_some() {
-            header = header
-                .child(
-                    Button::new("refresh")
-                        .label("Refresh")
-                        .disabled(self.loading)
-                        .on_click(cx.listener(|s, _, _, cx| s.run(Command::Refresh, cx))),
-                )
-                .child(
-                    Button::new("logout")
-                        .label("Sign out")
-                        .disabled(self.loading)
-                        .on_click(cx.listener(|s, _, _, cx| s.run(Command::Logout, cx))),
-                );
-        }
-        if self.data.is_none() && self.error.is_some() {
-            header = header.child(
-                Button::new("retry")
-                    .label("Retry")
-                    .disabled(self.loading)
-                    .on_click(cx.listener(|s, _, _, cx| s.run(Command::Restore, cx))),
-            );
-        }
-        let mut body = v_flex()
-            .w_full()
-            .max_w(px(1080.))
-            .p_6()
-            .gap_5()
-            .items_center()
-            .child(header);
-        if self.loading {
-            body = body.child("Loading…")
-        }
-        if let Some(error) = self.error {
-            body = body.child(error)
-        }
-        if let Some(data) = &self.data {
-            body = body.child(self.overview(data, cx))
-        } else if !self.loading {
-            body = body.child(self.form(cx))
-        }
-        div()
-            .id("page")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "enter" && s.data.is_none() {
-                    s.login(w, cx)
-                }
-                if e.keystroke.key == "r"
-                    && (e.keystroke.modifiers.control || e.keystroke.modifiers.platform)
-                {
-                    s.run(Command::Refresh, cx)
-                }
-            }))
-            .child(div().flex().justify_center().child(body))
-    }
-}
-
 fn main() {
     gpui::application().with_assets(Assets).run(|cx| {
+        cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex.ttf").as_slice())]).expect("Bundled Roboto Flex font");
         gpui::init(cx);
+        let narrow=cfg!(debug_assertions)&&std::env::var("PG_SCREENSHOT").unwrap_or_default().contains("narrow");
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(1100.), px(780.)), cx)),
-            window_min_size: Some(size(px(720.), px(500.))),
+            window_bounds: Some(WindowBounds::centered(None, size(px(if narrow{590.}else{1280.}),px(920.)), cx)),
+            window_min_size: Some(size(px(470.), px(480.))),
             ..Default::default()
         };
         gpui::open_window(options, cx, |window, cx| {
@@ -402,4 +140,154 @@ fn main() {
         })
         .detach_and_log_err(cx);
     });
+}
+
+impl Desktop{
+ fn take_field(&self,w:&mut Window,cx:&mut Context<Self>)->String{
+    let result=self.field.read(cx).value().trim().to_owned();
+    self.field.update(cx,|f,cx|f.set_value("",w,cx));result
+ }
+ fn reset(&mut self){
+    self.page=Page::Overview;self.engine=None;self.inbox=Inbox::default();self.live=None;
+    self.online.clear();self.typing.clear();self.retry=None;self.edit=None;self.reply=None;self.recording=None;
+    self.pictures.clear();self.confirm=None;self.selected.clear();self.offline=false;self.menu=false;self.dirty=false;
+ }
+ fn tick(&mut self,cx:&mut Context<Self>){
+    if self.data.is_none(){return}
+    let now=Instant::now();
+    let was=self.typing.len();self.typing.retain(|_,at|at.elapsed()<Duration::from_secs(5));
+    if was!=self.typing.len(){cx.notify()}
+    if let Some(live)=&self.live{
+        while let Ok(event)=live.events.try_recv(){
+            match event{
+                live::Event::Presence(user,on)=>{if on{self.online.insert(user);}else{self.online.remove(&user);}},
+                live::Event::Typing(room,user,on)=>if room==self.inbox.active{if on{self.typing.insert(user,now);}else{self.typing.remove(&user);}},
+                live::Event::Refresh=>self.dirty=true,
+                live::Event::Offline=>{self.offline=true;self.online.clear();self.typing.clear();}
+                live::Event::Online=>{self.offline=false;self.dirty=true;if let Some(engine)=&mut self.engine{engine.passes.clear();}}
+            }
+            cx.notify();
+        }
+        if self.page==Page::Chats && let Some(engine)=&self.engine && let Some(pass)=engine.passes.get(&self.inbox.active){
+            let writing=!self.compose.read(cx).value().is_empty();
+            if writing && self.last_typing.is_none_or(|at|at.elapsed()>Duration::from_secs(3)){
+                live.typing(pass.clone(),true);self.last_typing=Some(now);
+            }else if !writing&&self.last_typing.take().is_some(){live.typing(pass.clone(),false);}
+        }
+    }
+    if !self.busy&&!self.loading&&(self.dirty||self.last_sync.elapsed()>Duration::from_secs(if self.inbox.digits.is_empty(){60}else{3})){
+        self.dirty=false;self.social(Op::Refresh,cx);
+    }
+ }
+ fn social(&mut self,op:Op,cx:&mut Context<Self>){
+    if self.busy{return}
+    let Some(data)=&self.data else{return};
+    let user=id(&data.profile["user"]).to_owned();
+    let mut previous=self.engine.take();
+    if previous.is_none()&&cfg!(debug_assertions)&&std::env::var_os("PG_SCREENSHOT").is_some(){return}
+    self.busy=true;self.last_sync=Instant::now();
+    let seen=self.focused&&self.page==Page::Chats;
+    let refresh=matches!(op,Op::Refresh);
+    let sending=matches!(op,Op::Send{..});
+    let trigger=op.clone();
+    if !refresh{self.error=None}
+    cx.notify();
+    cx.spawn(async move |this,cx|{
+        let (engine,result)=cx.background_spawn(async move{
+            if previous.is_none() && let Ok(api)=Client::session(){previous=Some(Engine::new(api,user));}
+            let result=previous.as_mut().ok_or(api::STORE).and_then(|e|e.perform(op,seen));
+            (previous,result)
+        }).await;
+        let _=this.update(cx,|s,cx|{
+            s.busy=false;
+            if s.data.is_none(){return}
+            if let Some(e)=engine{
+                if s.live.is_none(){s.live=Some(live::Live::start(e.api.clone(),e.device.clone()))}
+                if let Some(live)=&s.live{live.watch(&e)}
+                if refresh && !s.focused{
+                    for room in &e.state.rooms{
+                        if room["muted"]==true||room["unread"]==0||room["lastMessage"]["senderId"]==e.user{continue}
+                        if s.inbox.rooms.iter().any(|old|id(old)==id(room)&&old["lastSeq"].as_u64()<room["lastSeq"].as_u64()){
+                            let body=text(&room["preview"]).to_owned();
+                            if body!="Encrypted message"{
+                                std::thread::spawn(move||{let _=notify_rust::Notification::new().summary("Progress Graph").body(&body).show();});
+                            }
+                        }
+                    }
+                }
+                s.inbox=e.state.clone();s.engine=Some(e);
+            }
+            match result{
+                Ok(())=>{
+                    if sending{s.retry=None;}
+                    if matches!(trigger,Op::Create(..)|Op::Open(_)){s.page=Page::Chats;s.selected.clear();s.typing.clear();s.reply=None;s.edit=None;s.actions.clear();}
+                    if matches!(trigger,Op::Leave){s.page=Page::Chats;}
+                    if !refresh{s.error=None}
+                }
+                Err(err)=>{
+                    if sending{s.retry=Some((s.inbox.active.clone(),trigger));}
+                    if !refresh||s.page!=Page::Overview{s.error=Some(err);}
+                }
+            }
+            cx.notify();
+        });
+    }).detach();
+ }
+ fn nav(&mut self,page:Page,w:&mut Window,cx:&mut Context<Self>){
+    self.page=page;self.menu=false;self.error=None;self.confirm=None;self.actions.clear();self.log=false;
+    self.field.update(cx,|f,cx|f.set_value("",w,cx));
+    if page!=Page::Overview{self.dirty=true}
+    cx.notify()
+ }
+ fn header(&self,narrow:bool,cx:&mut Context<Self>)->Div{
+    let p=Palette::get(cx);
+    let mut bar=h_flex().w_full().justify_between().gap_2().child(brand(narrow));
+    if let Some(data)=&self.data{
+        let mut rail=p.rail();
+        for (label,page) in [("Overview",Page::Overview),("Chats",Page::Chats),("People",Page::People)]{
+            let on=self.page==page ||page==Page::Chats&&matches!(self.page,Page::Group|Page::Details);
+            rail=rail.child(p.action(label,label,false).when(on,|b|b.bg(p.paper).shadow_sm()).on_click(cx.listener(move|s,_,w,cx|s.nav(page,w,cx))));
+        }
+        bar=bar.child(rail).child(div().id("profile").cursor_pointer().child(p.avatar(&name(&data.profile["user"]))).on_click(cx.listener(|s,_,_,cx|{s.menu=!s.menu;cx.notify()})));
+    }else{bar=bar.child(Self::theme_button(cx))}
+    bar
+ }
+ fn theme_button(cx:&App)->impl IntoElement{
+    let dark=cx.theme().is_dark();
+    Palette::get(cx).action("theme","",false).child(icon(if dark{"sun"}else{"moon"},17.)).on_click(move|_,w,cx|Theme::change(if dark{ThemeMode::Light}else{ThemeMode::Dark},Some(w),cx))
+ }
+}
+impl Render for Desktop{
+ fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+    let narrow=w.viewport_size().width<px(960.);
+    self.focused=w.is_window_active();
+    let p=Palette::get(cx);
+    let mut body=v_flex().w_full().max_w(px(1140.)).px(px(if narrow{16.}else{28.})).py_6().gap(px(GAP)).items_center();
+    if self.menu{body=body.child(h_flex().flex_wrap().gap_2().justify_end().w_full().child(Self::theme_button(cx))
+        .child(p.action("devices","Devices",false).on_click(cx.listener(|s,_,w,cx|s.nav(Page::Devices,w,cx))))
+        .child(p.action("refresh","Refresh",false).on_click(cx.listener(|s,_,_,cx|s.run(Command::Refresh,cx))))
+        .child(p.action("signout","Sign out",true).on_click(cx.listener(|s,_,w,cx|{s.compose.update(cx,|f,cx|f.set_value("",w,cx));s.take_field(w,cx);s.run(Command::Logout,cx)}))));}
+    if self.offline{body=body.child(p.caption("Offline · Reconnecting to messages…"))}
+    if self.loading || self.busy&&self.page!=Page::Overview&&self.inbox.me.is_null(){body=body.child(p.caption("Loading…"))}
+    if let Some(error)=self.error{body=body.child(h_flex().gap_3().child(p.caption(error)).child(p.action("retry","Retry",false).on_click(cx.listener(|s,_,_,cx|{
+        if s.data.is_some()&&s.page!=Page::Overview{
+            if let Some((room,op))=s.retry.clone() && room==s.inbox.active{s.social(op,cx)}else{s.social(Op::Refresh,cx)}
+        }else{s.run(Command::Restore,cx)}
+    }))))}
+    if let Some(data)=&self.data{
+        if self.page==Page::Overview{body=body.child(self.overview(data,narrow,cx))}
+        else{body=body.child(self.social_page(narrow,cx))}
+    }else if !self.loading{body=body.child(self.form(cx))}
+    v_flex().size_full().font_family(FONT).text_size(px(15.)).bg(p.canvas).text_color(p.ink)
+    .child(h_flex().flex_shrink_0().w_full().justify_center().py_3().px_4().bg(p.paper).border_b_1().border_color(p.line).child(self.header(narrow,cx).max_w(px(1084.))))
+    .child(div().id("scroll").flex_1().min_h_0().overflow_y_scroll().child(div().flex().justify_center().child(body)))
+    .on_key_down(cx.listener(|s,e:&KeyDownEvent,w,cx|{
+        if e.keystroke.key=="enter"{
+            if s.data.is_none(){s.login(w,cx)}else if s.page==Page::Chats&&!s.inbox.active.is_empty()&&s.inbox.unlocked{s.submit(w,cx)}
+        }
+        if e.keystroke.modifiers.control||e.keystroke.modifiers.platform{
+            match e.keystroke.key.as_str(){"1"=>s.nav(Page::Overview,w,cx),"2"=>s.nav(Page::Chats,w,cx),"3"=>s.nav(Page::People,w,cx),"r"=>if s.page==Page::Overview{s.run(Command::Range(s.range),cx)}else{s.social(Op::Refresh,cx)},_=>{}}
+        }
+    }))
+ }
 }
