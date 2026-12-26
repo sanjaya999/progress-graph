@@ -1,7 +1,7 @@
 use super::*;
 use progress_social::{Channel, Context as Seal};
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     process::{Child, Stdio},
     sync::mpsc::{self, Receiver, Sender},
     thread,
@@ -45,13 +45,23 @@ impl Drop for Bell {
     }
 }
 struct Process {
-    child: Child,
+    child: Option<Child>,
     pipe: Sender<V>,
+    frames:Arc<std::sync::Mutex<HashMap<String,Arc<RenderImage>>>>,
 }
 impl Drop for Process {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _=self.pipe.send(json!({"op":"stop"}));
+        if let Some(mut child)=self.child.take(){
+            thread::spawn(move||{
+                for _ in 0..20{
+                    if child.try_wait().ok().flatten().is_some(){return;}
+                    thread::sleep(Duration::from_millis(50));
+                }
+                let _=child.kill();
+                let _=child.wait();
+            });
+        }
     }
 }
 fn wake() {
@@ -91,15 +101,30 @@ impl Process {
                 }
             }
         });
+        let frames=Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let output_frames=frames.clone();
         thread::spawn(move || {
-            for line in BufReader::new(output).lines().map_while(Result::ok) {
-                if let Ok(v) = serde_json::from_str(&line) {
-                    post(&tx, v);
-                }
+            let mut reader=BufReader::new(output);
+            let mut line=String::new();
+            loop{
+                line.clear();
+                if !matches!(reader.read_line(&mut line),Ok(1..)){break;}
+                let Ok(v)=serde_json::from_str::<V>(&line) else{continue};
+                if let Some(key)=v["frame"].as_str(){
+                    let (Some(w @ 1..=960),Some(h @ 1..=960))=(v["width"].as_u64(),v["height"].as_u64())else{break;};
+                    let mut bytes=vec![0;(w*h*4) as usize];
+                    if reader.read_exact(&mut bytes).is_err(){break;}
+                    if let Some(buffer)=::image::RgbaImage::from_raw(w as u32,h as u32,bytes)
+                        && let Ok(mut images)=output_frames.lock(){
+                        let frame=::image::Frame::new(buffer);
+                        images.insert(key.to_owned(),Arc::new(RenderImage::new(vec![frame])));
+                        wake();
+                    }
+                }else{post(&tx,v);}
             }
             post(&tx, json!({"failed":true}));
         });
-        Some(Self { child, pipe })
+        Some(Self { child:Some(child), pipe, frames })
     }
 }
 pub struct Call {
@@ -120,6 +145,11 @@ pub struct Call {
     muted: bool,
     started: Instant,
     beat: Instant,
+    frames:HashMap<String,Arc<RenderImage>>,
+    camera:bool,
+    choices:Vec<String>,
+    camera_index:usize,
+    devices:bool,
     inputs: Vec<String>,
     outputs: Vec<String>,
     peers: HashMap<String, String>,
@@ -143,7 +173,7 @@ pub(crate) fn endpoint(api: &Client<'_>, action: &str, call: &V, device: &str) -
     let (url, body) = if action == "start" {
         (
             "social/calls".into(),
-            json!({"id":id(call),"deviceId":device,"conversationId":call["conversationId"],"video":false}),
+            json!({"id":id(call),"deviceId":device,"conversationId":call["conversationId"],"video":call["video"]==true}),
         )
     } else {
         (
@@ -166,6 +196,12 @@ fn can_ring(room: &V, summary: &V, me: &str, declined: bool) -> bool {
             .is_ok_and(|ts| (chrono::Utc::now() - ts.to_utc()).num_seconds() < 45)
 }
 impl Call {
+    fn camera_request(&self,on:bool){
+        self.send(json!({"op":"camera","enabled":on,"index":self.camera_index,"count":self.peers.len()+1}));
+    }
+    pub fn target(&self,tag:&str)->Option<AnyWindowHandle>{
+        self.window.filter(|_|tag==self.tag())
+    }
     fn tag(&self) -> String {
         format!("call-{}", id(&self.summary))
     }
@@ -255,7 +291,7 @@ impl Call {
             return false;
         }
         if self.ringing {
-            return !participants.iter().any(|p| p["userId"] == self.user);
+            return self.summary["status"]=="ringing" && !participants.iter().any(|p| p["userId"] == self.user);
         }
         if self.media.is_none() {
             return true;
@@ -287,6 +323,7 @@ impl Call {
                 self.send(json!({"op":"add","peer":d,"polite":self.user>*u}));
             }
         }
+        self.send(json!({"op":"layout","count":participants.len()}));
         self.peers = next;
         for msg in std::mem::take(&mut self.pending) {
             self.receive(msg);
@@ -338,7 +375,13 @@ impl Call {
             return;
         }
         *last = n;
+        if kind=="media"&&signal["video"]==false{self.frames.remove(device);}
         self.send(json!({"op":"receive","peer":device,"signal":signal}));
+    }
+    fn broadcast(&mut self,live:&live::Live){
+        for peer in self.peers.keys().cloned().collect::<Vec<_>>(){
+            self.transmit(live,&peer,json!({"type":"media","audio":!self.muted,"video":self.camera}));
+        }
     }
     fn transmit(&mut self, live: &live::Live, device: &str, mut signal: V) {
         let Some(user) = self.peers.get(device) else {
@@ -353,14 +396,14 @@ impl Call {
     }
 }
 impl Desktop {
-    pub fn dial(&mut self, cx: &mut Context<Self>) {
+    pub fn dial(&mut self, video:bool,cx: &mut Context<Self>) {
         let Some(room) = self.inbox.room() else {
             return;
         };
         let summary = if room["call"].is_object() {
             room["call"].clone()
         } else {
-            json!({"id":new_id(),"conversationId":id(room),"status":"starting","video":false})
+            json!({"id":new_id(),"conversationId":id(room),"status":"starting","video":video})
         };
         self.begin_call(summary, false, cx);
     }
@@ -442,7 +485,7 @@ impl Desktop {
             muted: false,
             started: Instant::now(),
             beat: Instant::now(),
-            inputs: vec![],
+            frames:HashMap::new(),camera:false,choices:vec![],camera_index:0,devices:false,inputs: vec![],
             outputs: vec![],
             peers: HashMap::new(),
             states: HashMap::new(),
@@ -544,7 +587,8 @@ impl Desktop {
         self.dirty = true;
     }
     fn finish_call(&mut self, cx: &mut Context<Self>) {
-        if let Some(c) = self.call.take() {
+        if let Some(mut c) = self.call.take() {
+            for (_,frame) in c.frames.drain(){cx.drop_image(frame,None);}
             if c.ringing {
                 self.declined
                     .insert(text(&c.summary["startedBy"]).into(), Instant::now());
@@ -573,6 +617,14 @@ impl Desktop {
         if c.media.is_some() && c.beat.elapsed().as_secs() >= 55 {
             c.request("here");
             c.beat = Instant::now();
+        }
+        if let Some(media)=&c.media && let Ok(mut images)=media.frames.lock() && !images.is_empty(){
+            for (key,image) in images.drain(){
+                if (key=="local"&&c.camera || c.peers.contains_key(&key)) && let Some(previous)=c.frames.insert(key,image){
+                    cx.drop_image(previous,None);
+                }
+            }
+            cx.notify();
         }
         while let Ok(v) = c.rx.try_recv() {
             if v["failed"] == true || v["dismiss"] == true {
@@ -616,10 +668,17 @@ impl Desktop {
                     return;
                 }
                 c.send(json!({"op":"init","ice":v["servers"]}));
+                if c.summary["video"]==true{c.camera_request(true);}
                 if !c.sync() {
                     self.finish_call(cx);
                     return;
                 }
+            }
+            if let Some(items)=v["cameras"].as_array(){c.choices=items.iter().map(|x|text(x).to_string()).collect();}
+            if let Some(on)=v["camera"].as_bool(){
+                c.camera=on;
+                if !on && let Some(img)=c.frames.remove("local"){cx.drop_image(img,None);}
+                if let Some(live)=&self.live {c.broadcast(live);}
             }
             if v["inputs"].is_array() {
                 c.inputs = list(&v["inputs"])
@@ -639,9 +698,10 @@ impl Desktop {
                 };
             }
             if v["error"].is_string() {
-                c.info = "Audio unavailable. Check device permissions.";
+                c.info=if v["error"]=="camera"{"Camera unavailable. Check permissions."}else{"Audio unavailable. Check device permissions."};
             }
             if let Some(state) = v["state"].as_str() {
+                if state=="Connected" && let Some(live)=&self.live{c.broadcast(live);}
                 c.states.insert(text(&v["peer"]).into(), state.into());
                 if state == "Failed" {
                     c.send(json!({"op":"restart"}));
@@ -657,7 +717,7 @@ impl Desktop {
     }
     fn call_window(&mut self, cx: &mut Context<Self>) {
         let view = cx.entity();
-        let size = size(px(380.), px(320.));
+        let size = size(px(440.), px(430.));
         let bounds = cx.primary_display().map(|d| {
             let r = d.visible_bounds();
             WindowBounds::Windowed(Bounds::new(
@@ -728,17 +788,30 @@ impl Render for Panel {
             .p_3();
         let connected = c.states.values().filter(|s| *s == "Connected").count();
         let status: String = if c.ringing {
-            "Incoming call".into()
-        } else if connected > 0 && !c.inputs.is_empty() {
+            if c.summary["video"]==true{"Incoming video call".into()}else{"Incoming voice call".into()}
+        } else if connected > 0 && !c.inputs.is_empty() && !c.info.contains("unavailable") {
             format!("Connected · {} in call", connected + 1)
         } else {
             c.info.into()
         };
+        if !c.frames.is_empty(){
+            let mut keys=c.frames.keys().filter(|key|*key=="local"||c.peers.contains_key(*key)).collect::<Vec<_>>();
+            keys.sort_by(|a,b|(**a=="local").cmp(&(**b=="local")).then(a.cmp(b)));
+            let columns=if keys.len()>1{2}else{1};
+            let mut tiles=v_flex().flex_1().min_h_0().w_full().gap_1();
+            for group in keys.chunks(columns){
+                let mut row=h_flex().flex_1().min_h_0().w_full().gap_1();
+                for key in group{
+                    row=row.child(img(c.frames[*key].clone()).flex_1().min_w_0().h_full().object_fit(ObjectFit::Contain));
+                }
+                tiles=tiles.child(row);
+            }
+            body=body.child(tiles);
+        }else{body=body.child(p.avatar(&c.label));}
         body = body
-            .child(p.avatar(&c.label))
             .child(title(c.label.clone(), 20.))
             .child(p.caption(status));
-        let mut bar = h_flex().gap_2();
+        let mut bar = h_flex().gap_1().flex_wrap().justify_center();
         if c.ringing {
             bar = bar.child(p.action("answer", "Answer", true).on_click(cx.listener(
                 |panel, _, _, cx| {
@@ -763,39 +836,36 @@ impl Render for Panel {
                                 if let Some(c) = &mut s.call {
                                     c.muted = !c.muted;
                                     c.send(json!({"op":"mute","muted":c.muted}));
+                                    if let Some(live)=&s.live{c.broadcast(live);}
                                     cx.notify();
                                 }
                             })
                         })),
                 )
                 .child(
-                    p.action("full", "Full screen", false)
+                    p.action("cam",if c.camera{"Stop video"}else{"Video"},c.camera).on_click(cx.listener(|panel,_,_,cx|{
+                        if let Some(c)=&panel.0.read(cx).call{c.camera_request(!c.camera);}
+                    })),
+                ).child(p.action("devices","Devices",c.devices).on_click(cx.listener(|panel,_,_,cx|{
+                    panel.0.update(cx,|s,cx|{if let Some(c)=&mut s.call{c.devices=!c.devices;cx.notify();}});
+                }))).child(
+                    p.action("full", "Full", false)
                         .on_click(|_, w, _| w.toggle_fullscreen()),
                 );
-            for (key, label, items) in [
-                ("input", "Mic", &c.inputs),
-                ("output", "Speaker", &c.outputs),
-            ] {
-                if !items.is_empty() {
-                    let mut row = h_flex().gap_1().flex_wrap();
-                    for (i, item) in items.iter().enumerate() {
-                        row = row.child(
-                            p.action(
-                                format!("{key}{i}"),
-                                format!("{label} {}", item.chars().take(23).collect::<String>()),
-                                false,
-                            )
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    if let Some(c) = &panel.0.read(cx).call {
-                                        c.send(json!({"op":key,"index":i}));
-                                    }
-                                },
-                            )),
-                        );
+            if c.devices{
+                let mut panel=v_flex().id("sources").max_h(px(130.)).overflow_y_scroll().gap_1();
+                for (key,label,items) in [("input","Mic",&c.inputs),("output","Speaker",&c.outputs),("camera","Camera",&c.choices)]{
+                    for (i,name) in items.iter().enumerate(){
+                        panel=panel.child(p.action(format!("{key}-{i}"),format!("{label} · {}",name.chars().take(32).collect::<String>()),false)
+                            .on_click(cx.listener(move|panel,_,_,cx|panel.0.update(cx,|s,cx|{
+                                if let Some(c)=&mut s.call{
+                                    if key=="camera"{c.camera_index=i;c.camera_request(true);}else{c.send(json!({"op":key,"index":i}));}
+                                    c.devices=false;cx.notify();
+                                }
+                            }))));
                     }
-                    body = body.child(row);
                 }
+                body=body.child(panel);
             }
         }
         bar = bar.child(
@@ -828,7 +898,7 @@ pub fn capture(
             } else {
                 480.
             }),
-            px(340.),
+            px(430.),
         ),
         cx,
     );
@@ -851,6 +921,16 @@ pub fn capture(
                 cx,
             );
             let ringing = screen.starts_with("ringing");
+            let mut frames=HashMap::new();
+            if screen.starts_with("video-"){
+                let bars=[[200,200,200,255],[10,200,200,255],[190,180,20,255],[0,164,8,255],[165,16,190,255],[16,34,198,255],[165,52,22,255]];
+                let pixels=::image::RgbaImage::from_fn(640,360,|x,y|{
+                    let mut c=bars[(x*7/640)as usize];
+                    if y>278 {c=[32,32,32,255];}
+                    ::image::Rgba(c)
+                });
+                frames.insert("demo".into(),Arc::new(RenderImage::new(vec![::image::Frame::new(pixels)])));
+            }
             let (tx, rx) = mpsc::channel();
             copy.update(cx, |s, _| {
                 s.call = Some(Call {
@@ -873,9 +953,9 @@ pub fn capture(
                     muted: false,
                     started: Instant::now(),
                     beat: Instant::now(),
-                    inputs: vec!["Built-in microphone".into()],
+                    frames,camera:screen.starts_with("video-"),choices:vec!["Built-in camera".into()],camera_index:0,devices:screen.starts_with("devices-call-"),inputs: vec!["Built-in microphone".into()],
                     outputs: vec!["Headphones".into()],
-                    peers: HashMap::new(),
+                    peers: HashMap::from([("demo".into(),"remote".into())]),
                     states: HashMap::from([("demo".into(), "Connected".into())]),
                     pending: vec![],
                     newest: HashMap::new(),

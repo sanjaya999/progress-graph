@@ -659,10 +659,11 @@ impl Desktop {
                                 },
                                 false,
                             )
-                            .on_click(cx.listener(|s, _, _, cx| s.dial(cx))),
+                            .on_click(cx.listener(|s, _, _, cx| s.dial(false,cx))),
                         )
                     },
                 )
+                .when(self.call.is_none()&&room["needsRotation"]!=true&&!room["call"].is_object(),|row|row.child(p.action("video","Video",false).on_click(cx.listener(|s,_,_,cx|s.dial(true,cx)))))
                 .child(go("Details", Page::Details, cx)),
         );
         let mut messages = v_flex()

@@ -412,6 +412,9 @@ fn main() {
                     Action::Open(room) => {
                         let shown = cx.update(|cx| {
                             cx.activate(true);
+                            if let Some(tag)=room.as_deref()
+                                && let Some(handle)=view.read(cx).call.as_ref().and_then(|c|c.target(tag))
+                                && handle.update(cx,|_,w,_|w.activate_window()).is_ok(){return true;}
                             if room.is_some() {
                                 view.update(cx, |s, cx| {
                                     s.requested = room;
@@ -453,7 +456,7 @@ fn open_main(
 ) -> Task<gpui::Result<(AnyWindowHandle, Entity<Desktop>)>> {
     #[cfg(debug_assertions)]
     if let Ok(screen) = std::env::var("PG_SCREENSHOT")
-        && (screen.starts_with("ringing-") || screen.starts_with("voice-"))
+        && (screen.starts_with("ringing-") || screen.starts_with("voice-") || screen.starts_with("video-") || screen.starts_with("devices-call-"))
     {
         return calls::capture(cx, view, screen);
     }
