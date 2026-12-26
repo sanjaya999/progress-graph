@@ -59,12 +59,14 @@ fn client(base: &'static str, user: &str) -> Engine {
     e
 }
 fn online(live: &Live) {
-    for _ in 0..20 {
-        if matches!(
-            live.events.recv_timeout(Duration::from_secs(5)).unwrap(),
-            Event::Online
-        ) {
-            return;
+    // Three rapid forced drops reach 4 * 1.26 seconds of jittered backoff.
+    // Bound the entire wait, including events queued before the disconnect.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        match live.events.recv_timeout(left) {
+            Ok(Event::Online) => return,
+            Ok(Event::Expired) | Err(_) => break,
+            _ => {}
         }
     }
     panic!("No reconnect")
@@ -181,7 +183,10 @@ fn exchange() {
             crate::calls::endpoint(&b.api, "join", &call, &b.device).unwrap();
             let ice = second.ice.lock().unwrap().clone();
             assert!(crate::calls::relay_servers(&b.api, &ice).is_some());
-            assert!(crate::calls::relay_servers(&b.api, "https://example.invalid/social/ice?ticket=x").is_none());
+            assert!(
+                crate::calls::relay_servers(&b.api, "https://example.invalid/social/ice?ticket=x")
+                    .is_none()
+            );
             for socket in [&live, &second] {
                 assert!(receive(socket)["call"]["status"] == "active");
             }

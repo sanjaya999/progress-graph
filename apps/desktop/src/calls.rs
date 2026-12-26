@@ -207,13 +207,18 @@ pub(crate) fn endpoint(api: &Client<'_>, action: &str, call: &V, device: &str) -
         .map(|v| v["call"].clone())
 }
 pub(crate) fn relay_servers(api: &Client<'_>, ice: &str) -> Option<V> {
-    let relay = Client { base: api.base, token: String::new() };
+    let relay = Client {
+        base: api.base,
+        token: String::new(),
+    };
     let path = ice.strip_prefix(api.base)?.strip_prefix('/')?;
     if !path.starts_with("social/ice?ticket=") {
         return None;
     }
     let mut media = relay.send("GET", path, None).ok()?;
-    media["iceServers"].is_array().then(|| media["iceServers"].take())
+    media["iceServers"]
+        .is_array()
+        .then(|| media["iceServers"].take())
 }
 fn can_ring(room: &V, summary: &V, me: &str, declined: bool) -> bool {
     room["muted"] != true
@@ -298,10 +303,7 @@ impl Call {
                 post(&tx, json!({"failed":true}));
                 return;
             };
-            if tx
-                .send(json!({"joined":summary,"servers":media}))
-                .is_err()
-            {
+            if tx.send(json!({"joined":summary,"servers":media})).is_err() {
                 let _ = endpoint(&api, "leave", &summary, &device);
             }
             wake();
@@ -668,7 +670,8 @@ impl Desktop {
     }
     pub fn poll_call(&mut self, cx: &mut Context<Self>) {
         let Some(c) = &mut self.call else { return };
-        if c.summary["status"] == "ringing" && c.joined()
+        if c.summary["status"] == "ringing"
+            && c.joined()
             && chrono::DateTime::parse_from_rfc3339(text(&c.summary["startedAt"]))
                 .is_ok_and(|ts| (chrono::Utc::now() - ts.to_utc()).num_seconds() >= 45)
         {
@@ -702,7 +705,8 @@ impl Desktop {
             && !images.is_empty()
         {
             for (key, image) in images.drain() {
-                if (key == "local" && c.camera || c.peers.contains_key(&key) && !c.no_video.contains(&key))
+                if (key == "local" && c.camera
+                    || c.peers.contains_key(&key) && !c.no_video.contains(&key))
                     && let Some(previous) = c.frames.insert(key, image)
                 {
                     cx.drop_image(previous, None);
@@ -856,7 +860,8 @@ impl Desktop {
                         if let Some(c) = &mut s.call {
                             c.window = None;
                             if c.ringing {
-                                s.declined.insert(text(&c.summary["startedBy"]).into(), Instant::now());
+                                s.declined
+                                    .insert(text(&c.summary["startedBy"]).into(), Instant::now());
                                 c.request("decline");
                             }
                         }
@@ -898,26 +903,46 @@ impl Render for Panel {
             } else {
                 "Incoming voice call".into()
             }
-        } else if connected > 0 && !c.inputs.is_empty() && !c.outputs.is_empty()
-            && !c.info.contains("unavailable") {
+        } else if connected > 0
+            && !c.inputs.is_empty()
+            && !c.outputs.is_empty()
+            && !c.info.contains("unavailable")
+        {
             let elapsed = chrono::DateTime::parse_from_rfc3339(text(&c.summary["answeredAt"]))
-                .map(|t| (chrono::Utc::now()-t.to_utc()).num_seconds().max(0))
+                .map(|t| (chrono::Utc::now() - t.to_utc()).num_seconds().max(0))
                 .unwrap_or_default();
-            let muted = if !c.silent.is_empty() { " · Muted" } else { "" };
-            format!("{} in call · {}:{:02}{muted}", connected + 1, elapsed/60, elapsed%60)
+            let muted = if !c.silent.is_empty() {
+                " · Muted"
+            } else {
+                ""
+            };
+            format!(
+                "{} in call · {}:{:02}{muted}",
+                connected + 1,
+                elapsed / 60,
+                elapsed % 60
+            )
         } else {
             c.info.into()
         };
         body = body.child(
-            h_flex().w_full().gap_3()
+            h_flex()
+                .w_full()
+                .gap_3()
                 .child(p.avatar(&c.label))
-                .child(v_flex().min_w_0().flex_1()
-                    .child(title(c.label.clone(), 18.).truncate())
-                    .child(p.caption(status)))
-                .when(!c.ringing, |header| header.child(
-                    p.action("full", "Full screen", false)
-                        .on_click(|_, w, _| w.toggle_fullscreen()),
-                )),
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .flex_1()
+                        .child(title(c.label.clone(), 18.).truncate())
+                        .child(p.caption(status)),
+                )
+                .when(!c.ringing, |header| {
+                    header.child(
+                        p.action("full", "Full screen", false)
+                            .on_click(|_, w, _| w.toggle_fullscreen()),
+                    )
+                }),
         );
         if !c.frames.is_empty() {
             let mut keys = c
@@ -931,8 +956,15 @@ impl Render for Panel {
                 keys.pop();
             }
             let columns = if keys.len() > 1 { 2 } else { 1 };
-            let mut tiles = v_flex().relative().flex_1().min_h_0().w_full().gap_1()
-                .rounded(px(16.)).overflow_hidden().bg(rgb(0x000000));
+            let mut tiles = v_flex()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .gap_1()
+                .rounded(px(16.))
+                .overflow_hidden()
+                .bg(rgb(0x000000));
             for group in keys.chunks(columns) {
                 let mut row = h_flex().flex_1().min_h_0().w_full().gap_1();
                 for key in group {
@@ -947,15 +979,29 @@ impl Render for Panel {
                 tiles = tiles.child(row);
             }
             if inset {
-                tiles = tiles.child(img(c.frames["local"].clone())
-                    .absolute().bottom_2().right_2().w(px(104.)).h(px(60.))
-                    .rounded(px(10.)).object_fit(ObjectFit::Contain));
+                tiles = tiles.child(
+                    img(c.frames["local"].clone())
+                        .absolute()
+                        .bottom_2()
+                        .right_2()
+                        .w(px(104.))
+                        .h(px(60.))
+                        .rounded(px(10.))
+                        .object_fit(ObjectFit::Contain),
+                );
             }
             body = body.child(tiles);
         } else {
-            body = body.child(h_flex().w_full().flex_1().min_h_0().justify_center()
-                .bg(p.paper).rounded(px(20.))
-                .child(p.avatar(&c.label).size(px(88.)).text_size(px(32.))));
+            body = body.child(
+                h_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .justify_center()
+                    .bg(p.paper)
+                    .rounded(px(20.))
+                    .child(p.avatar(&c.label).size(px(88.)).text_size(px(32.))),
+            );
         }
         let mut bar = h_flex().gap_1().flex_wrap().justify_center();
         if c.ringing {
@@ -968,21 +1014,24 @@ impl Render for Panel {
                 } else {
                     "Answer"
                 };
-                bar = bar.child(p.action(label, label, camera || !video).on_click(cx.listener(
-                    move |panel, _, _, cx| {
-                        panel.0.update(cx, |s, cx| {
-                            if let Some(c) = &mut s.call && c.ringing {
-                                progress_notify::clear(&c.tag());
-                                c.bell = None;
-                                c.ringing = false;
-                                c.start_video = camera;
-                                c.request("join");
-                                s.announce();
-                                cx.notify();
-                            }
-                        })
-                    },
-                )));
+                bar = bar.child(
+                    p.action(label, label, camera || !video)
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.0.update(cx, |s, cx| {
+                                if let Some(c) = &mut s.call
+                                    && c.ringing
+                                {
+                                    progress_notify::clear(&c.tag());
+                                    c.bell = None;
+                                    c.ringing = false;
+                                    c.start_video = camera;
+                                    c.request("join");
+                                    s.announce();
+                                    cx.notify();
+                                }
+                            })
+                        })),
+                );
             }
         } else {
             bar = bar
@@ -1069,13 +1118,15 @@ impl Render for Panel {
         }
         bar = bar.child(
             p.action("end", if c.ringing { "Decline" } else { "End" }, false)
-                .bg(p.soft[2]).text_color(p.tone[2])
+                .bg(p.soft[2])
+                .text_color(p.tone[2])
                 .on_click(cx.listener(|panel, _, _, cx| {
                     panel.0.update(cx, |s, cx| {
                         if let Some(c) = &s.call
                             && c.ringing
                         {
-                            s.declined.insert(text(&c.summary["startedBy"]).into(), Instant::now());
+                            s.declined
+                                .insert(text(&c.summary["startedBy"]).into(), Instant::now());
                             c.request("decline");
                         }
                         s.finish_call(cx);
@@ -1209,7 +1260,8 @@ mod tests {
         changed["participants"] = json!([{"userId":"me","deviceId":"elsewhere"}]);
         assert!(!can_ring(&room, &changed, "me", false));
         changed = call.clone();
-        changed["startedAt"] = json!((chrono::Utc::now()-chrono::Duration::seconds(46)).to_rfc3339());
+        changed["startedAt"] =
+            json!((chrono::Utc::now() - chrono::Duration::seconds(46)).to_rfc3339());
         assert!(!can_ring(&room, &changed, "me", false));
         changed = call;
         changed["status"] = json!("ended");
