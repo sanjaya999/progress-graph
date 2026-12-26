@@ -162,7 +162,7 @@ export function splitStepsByWakingHours(params: {
     return { dateKey: b.dateKey, floor, rem: exact - floor };
   });
 
-  let remainder = delta - shares.reduce((sum, s) => sum + s.floor, 0);
+  const remainder = delta - shares.reduce((sum, s) => sum + s.floor, 0);
   const byRemainder = [...shares].sort((a, b) => b.rem - a.rem);
   for (let i = 0; i < remainder && i < byRemainder.length; i++) {
     byRemainder[i].floor += 1;

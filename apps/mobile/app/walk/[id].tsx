@@ -135,14 +135,18 @@ export default function WalkDetailScreen() {
   const [renderingShare, setRenderingShare] = useState(false);
   const [loadedRoute, setLoadedRoute] = useState<string | null>(null);
 
+  const walkId = walk?.id ?? null;
+  const walkRouteEncoded = walk?.routeEncoded ?? null;
+  const walkHasRoute = Boolean(walk?.hasRoute);
+
   // Load full route from per-walk file on demand when opening an app walk.
   useEffect(() => {
-    if (!walk || walk.routeEncoded || !walk.hasRoute) {
+    if (!walkId || walkRouteEncoded || !walkHasRoute) {
       setLoadedRoute(null);
       return;
     }
     let active = true;
-    void readWalkRoute(walk.id)
+    void readWalkRoute(walkId)
       .then((encoded) => {
         if (active) setLoadedRoute(encoded);
       })
@@ -152,7 +156,7 @@ export default function WalkDetailScreen() {
     return () => {
       active = false;
     };
-  }, [walk?.id, walk?.routeEncoded, walk?.hasRoute]);
+  }, [walkId, walkRouteEncoded, walkHasRoute]);
 
   const effectiveRouteEncoded = walk?.routeEncoded ?? loadedRoute;
 
