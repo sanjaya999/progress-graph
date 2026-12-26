@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+
+## [1.7.7] - 2026-12-26
 ### Added
 - **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. GIFs, stickers and pictures also go in straight from the keyboard. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.
 - **Compare**. See your line beside your friends' for this week, last week or 30 days. Both sides turn it on, and only a line and a percentage are shared, never goals or check-ins.
