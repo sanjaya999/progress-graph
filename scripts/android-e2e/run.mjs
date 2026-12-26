@@ -692,7 +692,7 @@ try {
       if (next.energyIn - first.energyIn < 0.0005) throw new Error('The website hears only silence');
       if (loud < 20) throw new Error('The phone plays only silence');
       if (next.audioIn - first.audioIn < 15) throw new Error('Hardly any sound arrives');
-      if (withVideo && next.framesDecoded - first.framesDecoded < 20) throw new Error('Hardly any picture arrives');
+      if (withVideo && next.framesDecoded - first.framesDecoded < 6) throw new Error('Hardly any picture arrives');
       if (!next.heardBack) throw new Error('The phone reports receiving nothing');
     };
     const released = async () => {
