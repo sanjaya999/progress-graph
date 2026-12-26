@@ -107,6 +107,34 @@ describe('messages', () => {
     assert.deepEqual([quote?.text, quote?.media], ['', 'gif']);
   });
 
+  test('a page of a GIF is sent as its file, and what follows does not overtake it', async () => {
+    const { asha, bo, id, clock } = await pair();
+    const { send } = asha.engine.actions;
+    await Promise.all([send(id, { text: 'https://tenor.com/view/hello-gif-2071601017406156725' }), send(id, { text: 'haha' })]);
+    await clock.pass(3_000);
+    await send(id, { text: 'https://tenor.com/view/gone-gif-2071601017406156726' });
+    await clock.pass(3_000);
+    assert.deepEqual(bo.engine.thread(id).messages.map(({ text, media }) => media[0]?.link ?? text).slice(0, 3), [
+      'https://tenor.com/view/gone-gif-2071601017406156726', 'haha', 'https://media.tenor.com/HL_OJkbU77UAAAAC/hello.gif',
+    ]);
+  });
+
+  test('a GIF on another site goes as a link when it cannot be sent as a file', async () => {
+    const { asha, bo, id, clock, server } = await pair();
+    const asked: string[] = [];
+    server.beforeEach((name) => void asked.push(name));
+    for (const name of ['huge', 'blocked']) {
+      const link = `https://cdn.discordapp.com/attachments/1/2/${name}.gif?ex=1`;
+      await asha.engine.actions.send(id, { text: link });
+      await clock.pass(3_000);
+      assert.equal(bo.engine.thread(id).messages[0].text, link);
+    }
+    assert.equal(asked.includes('startMedia'), false);
+    await asha.engine.actions.send(id, { text: 'https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1' });
+    await clock.pass(3_000);
+    assert.equal(asked.includes('startMedia'), true);
+  });
+
   test('a refused one can be sent again or thrown away', async () => {
     const { asha, id, clock, server } = await pair();
     server.beforeEach((name) => {

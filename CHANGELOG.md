@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-26
+### Fixed
+- **More GIF links show in the chat**: files from Klipy, Imgur, Reddit, Pinterest, Tumblr and Wikimedia, Tenor pages, and short links from Tenor and GIPHY. A GIF from any other site, such as Discord, is fetched by the sender and sent as a file, up to 1.5 MB. The app needs no new APK.
+
 ## [1.7.8] - 2026-12-26
 ### Changed
 - **GIFs are sent as links**. GIFs from the search, from keyboards that share the address, and pasted GIPHY or Tenor links show in the chat without being uploaded, so they no longer use storage. They load straight from GIPHY or Tenor, which can see the reader's IP address. Other GIFs are still encrypted and uploaded. Links from the keyboard require the new APK with runtime `1.1.29`.
