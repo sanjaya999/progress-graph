@@ -82,6 +82,7 @@ class WalkTrackerModule : Module() {
             "activityRecognition" to WalkRecordingService.hasActivityRecognitionPermission(context),
             "locationEnabled" to WalkRecordingService.isLocationEnabled(context),
             "batterySaver" to WalkRecordingService.isBatterySaver(context),
+            "backgroundRestricted" to WalkRecordingService.isBackgroundRestricted(context),
             "hasStepSensor" to hasStepSensor,
             "healthConnectStatus" to hcStatus,
             "healthConnectReadGranted" to hcRead,
@@ -182,9 +183,8 @@ class WalkTrackerModule : Module() {
       val running = WalkRecordingService.instance?.currentSnapshot()
       if (running != null && running["accountId"] == accountId) {
         WalkRecordingService.stop(context, true)
-      } else {
-        WalkStorage.clearActive(context, accountId)
       }
+      WalkStorage.clearActive(context, accountId)
     }
 
     AsyncFunction("syncSensorSteps") { accountId: String, promise: Promise ->

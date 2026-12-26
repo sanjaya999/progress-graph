@@ -321,6 +321,11 @@ export function WalkContent({ data }: { data: WalkData }) {
         >
           <View style={{ gap: 2 }}>
             <T variant="strong">Unfinished walk recovered</T>
+            {activeWalk.interruptedByReboot ? (
+              <T variant="caption" color={colors.semi}>
+                Phone restarted during your walk.
+              </T>
+            ) : null}
             <T variant="caption">
               {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
               {activeWalk.points.length} points saved

@@ -4,6 +4,15 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Desktop app for Windows, Linux and Mac** (0.1.0): overview, encrypted chats, people, voice and video calls, notifications, and updates by itself. It has its own version numbers.
+- **Walk warnings**: background use restricted, storage full, no Google Play services, and a phone that restarted during a walk.
+### Changed
+- **Recording a walk uses less battery**. With the screen off the phone sleeps between GPS readings instead of staying awake for the whole walk, and GPS and the step sensor stop while paused. Requires the new APK with runtime `1.1.31`.
+- **The notification of a walk shows the same distance as the app**, and auto-pause no longer stops a slow walk because of weak GPS. Turning location off and on during a walk goes on recording.
+- **Walk screens fit very large text** and read well with TalkBack.
+
+## [1.7.11] - 2026-12-27
 ### Fixed
 - **Walks count the real distance with weak GPS**. The wandering of the GPS was counted as walking, up to almost twice the distance under trees and between buildings, and it added metres while standing still. The app needs no new APK.
 - **A walk made offline is saved to the account as soon as the connection returns**, and the Walk tab no longer shows a walk that has already ended.
@@ -22,9 +31,6 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **GIFs are sent as links**. GIFs from the search, from keyboards that share the address, and pasted GIPHY or Tenor links show in the chat without being uploaded, so they no longer use storage. They load straight from GIPHY or Tenor, which can see the reader's IP address. Other GIFs are still encrypted and uploaded. Links from the keyboard require the new APK with runtime `1.1.29`.
 ### Fixed
 - **Voice notes play after Android rebuilds the screen**. Changing the text size, and possibly the wallpaper colors, left every voice note standing at 0:00 until the app was restarted.
-
-- The GPUI desktop preview adds email sign-in, registration, check-ins, daily goals, a momentum chart and period scores in light and dark themes.
-- Desktop users can set up encrypted messages, approve a second device, manage friends and groups, and send pictures, replies, reactions, GIF links and voice notes. The desktop build includes a separate audio helper for voice notes.
 
 ## [1.7.7] - 2026-12-26
 ### Added
