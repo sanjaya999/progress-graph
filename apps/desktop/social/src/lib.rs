@@ -152,6 +152,12 @@ mod tests {
         };
         let a = identity("a");
         let b = identity("b");
+        let recovery = input["recovery"].as_str().unwrap();
+        let code = input["code"].as_str().unwrap().to_lowercase();
+        let seed = identity::recover_seed("b", &code, recovery, &b.public_key()).unwrap();
+        assert!(identity::Identity::from_seed(&seed).public_key() == b.public_key());
+        assert!(identity::recover_seed("a", &code, recovery, &b.public_key()).is_err());
+        assert!(identity::recover_seed("b", &code, recovery, &a.public_key()).is_err());
         let envelope = identity::Envelope {
             conversation: "room",
             epoch: 3,

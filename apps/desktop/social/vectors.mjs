@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  identityFromSeed, sealConversationKey, openConversationKey,
+  identityFromSeed, createRecoveryCode, sealSeedForRecovery, sealConversationKey, openConversationKey,
   encryptMessage, decryptMessage, encryptCallSignal, decryptCallSignal,
 } from '../../../packages/core/src/social/crypto.ts'
 import { messageBodySchema, callSignalSchema } from '../../../packages/core/src/social/schemas.ts'
@@ -21,6 +21,8 @@ if (process.argv[2] === 'generate') {
   const key = randomBytes(32)
   const a = identityFromSeed(randomBytes(32))
   const b = identityFromSeed(randomBytes(32))
+  const code = createRecoveryCode(randomBytes)
+  const recovery = sealSeedForRecovery(b.seed, code, "b", randomBytes)
   const envelope = sealConversationKey(key, a.privateKey, context(a,b), randomBytes)
   const values = [
     { v: 1, text: 'Morning · नमस्ते' },
@@ -32,7 +34,7 @@ if (process.argv[2] === 'generate') {
   ]
   writeFileSync('input.json', JSON.stringify({
     a: a.seed.toString('base64url'), b: b.seed.toString('base64url'),
-    envelope, key: key.toString('base64url'), values, packets,
+    code, recovery, envelope, key: key.toString('base64url'), values, packets,
   }), { mode: 0o600 })
 } else {
   const input = JSON.parse(readFileSync('input.json'))

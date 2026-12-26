@@ -63,3 +63,45 @@ impl Identity {
             .map_err(|_| InvalidPacket)
     }
 }
+
+pub fn recover_seed(
+    user: &str,
+    input: &str,
+    packet: &str,
+    expected_public_key: &str,
+) -> Result<[u8; 32], InvalidPacket> {
+    let code: String = input
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            ch => ch,
+        })
+        .collect();
+    if code.len() != 28
+        || !code
+            .chars()
+            .all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c))
+    {
+        return Err(InvalidPacket);
+    }
+    let mut key = chacha20poly1305::Key::default();
+    Hkdf::<Sha256>::new(Some(user.as_bytes()), code.as_bytes())
+        .expand(b"pg-social/v1/recovery", &mut key)
+        .expect("fixed key length");
+    let channel = Channel {
+        cipher: XChaCha20Poly1305::new(&key),
+        aad: json!(["pg-social/v1/recovery", user])
+            .to_string()
+            .into_bytes(),
+    };
+    let seed: [u8; 32] = channel
+        .open_bytes(packet)?
+        .try_into()
+        .map_err(|_| InvalidPacket)?;
+    if Identity::from_seed(&seed).public_key() != expected_public_key {
+        return Err(InvalidPacket);
+    }
+    Ok(seed)
+}
