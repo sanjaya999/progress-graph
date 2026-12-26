@@ -206,7 +206,7 @@ jobs:
             ARCHS="arm64-v8a"
             UNUSED="${UNUSED},lib/armeabi-v7a/**"
           fi
-          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures="${ARCHS}" \
+          ./gradlew assembleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --build-cache -PreactNativeArchitectures="${ARCHS}" \
             "-Pandroid.packagingOptions.excludes=${UNUSED}"
 
       - name: Verify APK Signature & Locate Output
