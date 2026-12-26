@@ -67,11 +67,13 @@ export function startSound(port) {
   listen();
 
   const wave = voice();
-  const talk = () => {
-    const stream = emulator.injectAudio(pass(), (error) => {
+  let stream;
+  let again = true;
+  const talk = (format = FORMAT) => {
+    stream = emulator.injectAudio(pass(), (error) => {
       clearInterval(timer);
       if (error) problem('microphone')(error);
-      setTimeout(talk, 1_000);
+      if (again) setTimeout(talk, 1_000);
     });
     stream.on('error', () => {});
     const started = Date.now();
@@ -80,12 +82,19 @@ export function startSound(port) {
       while (sent * STEP_MS <= Date.now() - started) {
         const size = (RATE * STEP_MS * 2) / 1000;
         const from = (sent * size) % (wave.length - (wave.length % size));
-        stream.write({ format: FORMAT, timestamp: Date.now() * 1000, audio: wave.subarray(from, from + size) });
+        stream.write({ format, timestamp: Date.now() * 1000, audio: wave.subarray(from, from + size) });
         sent++;
       }
     }, STEP_MS);
   };
   talk();
+  /** Ends the stream and starts another one, for trying ways. */
+  return async (format) => {
+    again = false;
+    stream.end();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    talk({ ...FORMAT, ...format });
+  };
 }
 
 export function loudnessOf(sound) {

@@ -192,7 +192,9 @@ jobs:
           disk-size: 8G
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -allow-host-audio -camera-back emulated -camera-front emulated
-          script: node "$RUNNER_TEMP/e2e/run.mjs"
+          script: |
+            grep -B45 'rpc injectAudio' "$ANDROID_HOME/emulator/lib/emulator_controller.proto" | head -80; "$ANDROID_HOME/emulator/emulator" -version | head -3; ls "$ANDROID_HOME/emulator/lib64" | grep -iE 'pulse|asound' || true; "$ANDROID_HOME/emulator/emulator" -help-audio || true
+            node "$RUNNER_TEMP/e2e/run.mjs"
       - name: Accounts to delete
         if: always()
         run: cat shots/accounts.txt || true

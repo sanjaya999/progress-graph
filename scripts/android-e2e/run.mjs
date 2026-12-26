@@ -124,8 +124,22 @@ async function prepare() {
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
   logcat.stdout.pipe(createWriteStream(rawLog));
   speak();
-  startSound(8554);
+  const retalk = startSound(8554);
   console.log('microphone:', await microphoneLoudness());
+  if (only.includes('sound')) {
+    const during = async (name, format) => {
+      const taken = microphoneLoudness();
+      await sleep(900);
+      await retalk(format);
+      console.log(name, await taken);
+    };
+    await during('started while recording:', {});
+    console.log('the recording after:', await microphoneLoudness());
+    await during('not real time:', { mode: 'MODE_UNSPECIFIED' });
+    await during('stereo flag, 48000:', { mode: 'MODE_UNSPECIFIED', samplingRate: 48_000 });
+    console.log('off:', (await phone.adb('emu', 'avd', 'hostmicoff').catch((error) => error.message)).trim(), await microphoneLoudness());
+    await during('off, started while recording:', {});
+  }
   console.log('host microphone:', (await phone.adb('emu', 'avd', 'hostmicon').catch((error) => error.message)).trim(), await microphoneLoudness());
   await phone.startDriver();
   phone.installApp(process.env.APK);
@@ -157,7 +171,11 @@ let fatal = null;
 try {
   await prepare();
   if (only.includes('sound')) {
-    console.log(readFileSync('/tmp/pulse.log', 'utf8').split('\n').filter((line) => /client|source|auth|fail|error|denied|protocol/i.test(line)).slice(0, 60).join('\n'));
+    const pulse = readFileSync('/tmp/pulse.log', 'utf8').split('\n');
+    const names = pulse.filter((line) => /Freed|application.name|media.name|Created (input|output)/.test(line));
+    console.log([...new Set(names)].slice(0, 40).join('\n'));
+    const at = pulse.findIndex((line) => /Created 3 /.test(line));
+    console.log('----', pulse.slice(at, at + 60).join('\n'));
     throw new Error('Only the sound was tried');
   }
 
