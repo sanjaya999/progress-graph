@@ -1,0 +1,527 @@
+/**
+ * Pure GPS track cleaning, elevation smoothing, splits, pace, simplification,
+ * privacy trimming, streaks and best-effort math.
+ * Free of React and native code so every edge case is unit-tested under node --test.
+ */
+import { addDays } from '../../../../../packages/core/src/periods.ts';
+import { estimateWalkCalories } from './calories.ts';
+import { decodeRoute } from './codec.ts';
+import type { CleanPoint, KmSplit, RawTrackPoint, WalkRecord, WalkSummary } from './types.ts';
+
+const EARTH_RADIUS_M = 6_371_000;
+const DEG_TO_RAD = Math.PI / 180;
+
+/** Drop points with worse horizontal accuracy than this (metres). */
+export const MAX_ACCURACY_M = 35;
+/** Drop GPS spikes implying faster speed than this (m/s, ~30.6 km/h). */
+export const MAX_PLAUSIBLE_SPEED_MPS = 8.5;
+/** Below this speed and within jitter radius, treat as stationary drift. */
+export const DRIFT_SPEED_MPS = 0.35;
+export const MIN_MOVE_METRES = 3;
+/** Minimum smoothed vertical delta (m) before accumulating climb or descent. */
+export const ELEVATION_HYSTERESIS_M = 3;
+
+/** Great-circle distance in metres between two WGS84 coordinates. */
+export function haversineM(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const dLat = (lat2 - lat1) * DEG_TO_RAD;
+  const dLng = (lng2 - lng1) * DEG_TO_RAD;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * DEG_TO_RAD) * Math.cos(lat2 * DEG_TO_RAD) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Cleans raw GPS samples:
+ * - Drops invalid coordinates and poor accuracy (> MAX_ACCURACY_M).
+ * - Drops points recorded while paused and starts a new segment on resume so
+ *   distance and polylines never bridge a pause.
+ * - Drops impossible GPS jumps (> MAX_PLAUSIBLE_SPEED_MPS).
+ * - Drops stationary drift when displacement is within jitter radius and implied speed is tiny.
+ */
+export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
+  const clean: CleanPoint[] = [];
+  let segment = 0;
+  let needNewSegment = false;
+
+  for (const pt of raw) {
+    if (pt.paused) {
+      if (clean.length > 0) needNewSegment = true;
+      continue;
+    }
+    if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng) || !Number.isFinite(pt.timeMs)) continue;
+    if (Math.abs(pt.lat) > 90 || Math.abs(pt.lng) > 180) continue;
+    if (pt.accuracyM != null && Number.isFinite(pt.accuracyM) && pt.accuracyM > MAX_ACCURACY_M) continue;
+
+    const altitudeM = pt.altitudeM != null && Number.isFinite(pt.altitudeM) ? pt.altitudeM : null;
+
+    if (clean.length === 0) {
+      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      continue;
+    }
+
+    const prev = clean[clean.length - 1];
+    if (pt.timeMs < prev.timeMs) continue;
+
+    if (needNewSegment) {
+      segment++;
+      needNewSegment = false;
+      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      continue;
+    }
+
+    const dtSec = (pt.timeMs - prev.timeMs) / 1000;
+    const distM = haversineM(prev.lat, prev.lng, pt.lat, pt.lng);
+
+    if (dtSec <= 0) continue;
+
+    const impliedSpeed = distM / dtSec;
+    // Reject impossible teleportation spikes (allow after very long gaps > 120 s).
+    if (dtSec <= 120 && impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
+
+    // Reject stationary GPS drift.
+    const jitterM = Math.max(MIN_MOVE_METRES, (pt.accuracyM ?? 0) * 0.45);
+    const providerSpeed = pt.speedMps != null && Number.isFinite(pt.speedMps) ? pt.speedMps : impliedSpeed;
+    if (distM < jitterM && impliedSpeed < DRIFT_SPEED_MPS && providerSpeed < DRIFT_SPEED_MPS) {
+      continue;
+    }
+
+    clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+  }
+
+  return clean;
+}
+
+/**
+ * Smooths elevation per segment using a 5-point centered moving average,
+ * returning one smoothed elevation (or null) per point.
+ */
+export function smoothElevation(points: readonly CleanPoint[], halfWindow = 2): Array<number | null> {
+  const out: Array<number | null> = new Array(points.length).fill(null);
+  for (let i = 0; i < points.length; i++) {
+    if (points[i].altitudeM === null) continue;
+    const seg = points[i].segment;
+    let sum = 0;
+    let count = 0;
+    const start = Math.max(0, i - halfWindow);
+    const end = Math.min(points.length - 1, i + halfWindow);
+    for (let j = start; j <= end; j++) {
+      if (points[j].segment !== seg) continue;
+      const alt = points[j].altitudeM;
+      if (alt !== null) {
+        sum += alt;
+        count++;
+      }
+    }
+    out[i] = count > 0 ? sum / count : null;
+  }
+  return out;
+}
+
+/**
+ * Computes elevation gain and loss from smoothed elevations using a hysteresis
+ * threshold so GPS altitude jitter does not inflate climb.
+ */
+export function computeElevation(points: readonly CleanPoint[]): { gainM: number; lossM: number } {
+  const smoothed = smoothElevation(points);
+  let gainM = 0;
+  let lossM = 0;
+  let anchor: number | null = null;
+  let anchorSeg = -1;
+
+  for (let i = 0; i < points.length; i++) {
+    const alt = smoothed[i];
+    if (alt === null) continue;
+    const seg = points[i].segment;
+    if (anchor === null || seg !== anchorSeg) {
+      anchor = alt;
+      anchorSeg = seg;
+      continue;
+    }
+    const diff = alt - anchor;
+    if (diff >= ELEVATION_HYSTERESIS_M) {
+      gainM += diff;
+      anchor = alt;
+    } else if (diff <= -ELEVATION_HYSTERESIS_M) {
+      lossM += -diff;
+      anchor = alt;
+    }
+  }
+
+  return { gainM: Math.round(gainM * 10) / 10, lossM: Math.round(lossM * 10) / 10 };
+}
+
+/**
+ * Summarises a cleaned track: distance, moving/elapsed time, average pace,
+ * smoothed elevation gain/loss, 1 km splits, and estimated net calories.
+ */
+export function summarizeTrack(
+  points: readonly CleanPoint[],
+  options: { steps: number; weightKg: number | null; startedAt?: number; endedAt?: number },
+): WalkSummary {
+  if (points.length === 0) {
+    const elapsedMs =
+      options.startedAt !== undefined && options.endedAt !== undefined
+        ? Math.max(0, options.endedAt - options.startedAt)
+        : 0;
+    return {
+      distanceM: 0,
+      movingMs: 0,
+      elapsedMs,
+      avgPaceSecPerKm: null,
+      elevationGainM: 0,
+      elevationLossM: 0,
+      steps: Math.max(0, Math.round(options.steps)),
+      caloriesKcal: options.weightKg !== null && options.weightKg > 0 ? 0 : null,
+      splits: [],
+    };
+  }
+
+  const smoothed = smoothElevation(points);
+  let distanceM = 0;
+  let movingMs = 0;
+
+  const splits: KmSplit[] = [];
+  let splitDist = 0;
+  let splitMs = 0;
+  let splitStartAlt: number | null = smoothed[0];
+  let lastKnownAlt: number | null = smoothed[0];
+
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    if (smoothed[i] !== null) lastKnownAlt = smoothed[i];
+    if (curr.segment !== prev.segment) continue;
+
+    const segDist = haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
+    const segMs = Math.max(0, curr.timeMs - prev.timeMs);
+
+    distanceM += segDist;
+    movingMs += segMs;
+
+    // Accumulate into 1 km splits, interpolating cleanly across km boundaries.
+    let remDist = segDist;
+    let remMs = segMs;
+    let currAlt = smoothed[i - 1] ?? lastKnownAlt;
+    const endAlt = smoothed[i] ?? currAlt;
+
+    while (splitDist + remDist >= 1000 && remDist > 0) {
+      const need = 1000 - splitDist;
+      const frac = need / remDist;
+      const partMs = remMs * frac;
+      const crossAlt = currAlt !== null && endAlt !== null ? currAlt + (endAlt - currAlt) * frac : endAlt;
+
+      const totalSplitMs = splitMs + partMs;
+      const elevDelta =
+        splitStartAlt !== null && crossAlt !== null ? Math.round((crossAlt - splitStartAlt) * 10) / 10 : 0;
+
+      splits.push({
+        index: splits.length + 1,
+        distanceM: 1000,
+        durationMs: Math.round(totalSplitMs),
+        paceSecPerKm: totalSplitMs / 1000,
+        elevationDeltaM: elevDelta,
+      });
+
+      remDist -= need;
+      remMs -= partMs;
+      currAlt = crossAlt;
+      splitDist = 0;
+      splitMs = 0;
+      splitStartAlt = crossAlt;
+    }
+
+    splitDist += remDist;
+    splitMs += remMs;
+    if (splitStartAlt === null && lastKnownAlt !== null) splitStartAlt = lastKnownAlt;
+  }
+
+  // Include final partial split if >= 50 m.
+  if (splitDist >= 50 && splitMs > 0) {
+    const elevDelta =
+      splitStartAlt !== null && lastKnownAlt !== null ? Math.round((lastKnownAlt - splitStartAlt) * 10) / 10 : 0;
+    splits.push({
+      index: splits.length + 1,
+      distanceM: Math.round(splitDist),
+      durationMs: Math.round(splitMs),
+      paceSecPerKm: (splitMs / 1000) * (1000 / splitDist),
+      elevationDeltaM: elevDelta,
+    });
+  }
+
+  const startedAt = options.startedAt ?? points[0].timeMs;
+  const endedAt = options.endedAt ?? points[points.length - 1].timeMs;
+  const elapsedMs = Math.max(movingMs, Math.max(0, endedAt - startedAt));
+  const { gainM, lossM } = computeElevation(points);
+  const avgPaceSecPerKm = distanceM >= 20 && movingMs > 0 ? (movingMs / 1000) / (distanceM / 1000) : null;
+  const caloriesKcal = estimateWalkCalories({
+    distanceM,
+    movingMs,
+    elevationGainM: gainM,
+    weightKg: options.weightKg,
+  });
+
+  return {
+    distanceM: Math.round(distanceM * 10) / 10,
+    movingMs: Math.round(movingMs),
+    elapsedMs: Math.round(elapsedMs),
+    avgPaceSecPerKm: avgPaceSecPerKm !== null ? Math.round(avgPaceSecPerKm * 10) / 10 : null,
+    elevationGainM: gainM,
+    elevationLossM: lossM,
+    steps: Math.max(0, Math.round(options.steps)),
+    caloriesKcal,
+    splits,
+  };
+}
+
+/**
+ * Current rolling pace (seconds/km) over the last `windowSec` seconds of the
+ * active segment, or null if not enough recent movement.
+ */
+export function rollingPaceSecPerKm(points: readonly CleanPoint[], windowSec = 20): number | null {
+  if (points.length < 2) return null;
+  const last = points[points.length - 1];
+  const cutoff = last.timeMs - windowSec * 1000;
+  let distM = 0;
+  let firstTime = last.timeMs;
+
+  for (let i = points.length - 1; i > 0; i--) {
+    const curr = points[i];
+    const prev = points[i - 1];
+    if (curr.segment !== last.segment || prev.segment !== last.segment) break;
+    distM += haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
+    firstTime = prev.timeMs;
+    if (prev.timeMs <= cutoff) break;
+  }
+
+  const dtSec = (last.timeMs - firstTime) / 1000;
+  if (distM < 8 || dtSec < 3) return null;
+  return (dtSec / distM) * 1000;
+}
+
+/** Perpendicular distance from point P to segment AB in degree space. */
+function perpDistSq(p: CleanPoint, a: CleanPoint, b: CleanPoint): number {
+  const dx = b.lng - a.lng;
+  const dy = b.lat - a.lat;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    const px = p.lng - a.lng;
+    const py = p.lat - a.lat;
+    return px * px + py * py;
+  }
+  const t = Math.max(0, Math.min(1, ((p.lng - a.lng) * dx + (p.lat - a.lat) * dy) / lenSq));
+  const projX = a.lng + t * dx;
+  const projY = a.lat + t * dy;
+  const ex = p.lng - projX;
+  const ey = p.lat - projY;
+  return ex * ex + ey * ey;
+}
+
+function douglasPeucker(pts: readonly CleanPoint[], toleranceSq: number): CleanPoint[] {
+  if (pts.length <= 2) return [...pts];
+  const keep = new Uint8Array(pts.length);
+  keep[0] = 1;
+  keep[pts.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, pts.length - 1]];
+
+  while (stack.length > 0) {
+    const [start, end] = stack.pop()!;
+    let maxDistSq = -1;
+    let index = -1;
+    for (let i = start + 1; i < end; i++) {
+      const d = perpDistSq(pts[i], pts[start], pts[end]);
+      if (d > maxDistSq) {
+        maxDistSq = d;
+        index = i;
+      }
+    }
+    if (maxDistSq > toleranceSq && index > start) {
+      keep[index] = 1;
+      stack.push([start, index], [index, end]);
+    }
+  }
+
+  const result: CleanPoint[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (keep[i]) result.push(pts[i]);
+  }
+  return result;
+}
+
+/**
+ * Simplifies a track per segment using Douglas-Peucker FOR DRAWING ONLY.
+ * Never use the simplified output to calculate distance, pace or splits.
+ */
+export function simplifyForDrawing(
+  points: readonly CleanPoint[],
+  toleranceDeg = 0.00004,
+  maxPoints = 350,
+): CleanPoint[] {
+  if (points.length <= 2) return [...points];
+
+  const segments: CleanPoint[][] = [];
+  for (const pt of points) {
+    if (segments.length === 0 || segments[segments.length - 1][0].segment !== pt.segment) {
+      segments.push([pt]);
+    } else {
+      segments[segments.length - 1].push(pt);
+    }
+  }
+
+  let tol = toleranceDeg;
+  let simplified = segments.flatMap((seg) => douglasPeucker(seg, tol * tol));
+  while (simplified.length > maxPoints && tol < 0.01) {
+    tol *= 1.6;
+    simplified = segments.flatMap((seg) => douglasPeucker(seg, tol * tol));
+  }
+  return simplified;
+}
+
+/**
+ * Hides the first and last `trimM` metres of a route (default 200 m) for
+ * privacy when sharing so a home address is not exposed.
+ * Returns an empty array if the walk is too short (<= trimM * 2 + 100 m).
+ */
+export function trimRoutePrivacy(points: readonly CleanPoint[], trimM = 200): CleanPoint[] {
+  if (points.length < 2) return [];
+  const cum: number[] = new Array(points.length).fill(0);
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const step = curr.segment === prev.segment ? haversineM(prev.lat, prev.lng, curr.lat, curr.lng) : 0;
+    cum[i] = cum[i - 1] + step;
+  }
+  const total = cum[cum.length - 1];
+  if (total <= trimM * 2 + 100) return [];
+  const startCutoff = trimM;
+  const endCutoff = total - trimM;
+  return points.filter((_, i) => cum[i] >= startCutoff && cum[i] <= endCutoff);
+}
+
+export interface BestEfforts {
+  longestWalkM: number | null;
+  fastestKmSec: number | null;
+  mostStepsDay: number | null;
+}
+
+/** Computes all-time best efforts from active walks and daily step history. */
+export function bestEfforts(
+  walks: readonly WalkRecord[],
+  dailySteps: Readonly<Record<string, number>>,
+): BestEfforts {
+  let longestWalkM: number | null = null;
+  let fastestKmSec: number | null = null;
+
+  for (const walk of walks) {
+    if (walk.deletedAt !== null) continue;
+    if (walk.distanceM > 0 && (longestWalkM === null || walk.distanceM > longestWalkM)) {
+      longestWalkM = walk.distanceM;
+    }
+    if (walk.distanceM >= 1000) {
+      if (walk.routeEncoded) {
+        try {
+          const pts = decodeRoute(walk.routeEncoded);
+          const summary = summarizeTrack(pts, { steps: walk.steps, weightKg: walk.weightKg });
+          for (const split of summary.splits) {
+            if (split.distanceM >= 990 && split.paceSecPerKm > 0) {
+              if (fastestKmSec === null || split.paceSecPerKm < fastestKmSec) {
+                fastestKmSec = split.paceSecPerKm;
+              }
+            }
+          }
+        } catch {
+          // Fall back to avgPace below.
+        }
+      } else if (walk.avgPaceSecPerKm !== null && walk.avgPaceSecPerKm > 0) {
+        if (fastestKmSec === null || walk.avgPaceSecPerKm < fastestKmSec) {
+          fastestKmSec = walk.avgPaceSecPerKm;
+        }
+      }
+    }
+  }
+
+  let mostStepsDay: number | null = null;
+  for (const steps of Object.values(dailySteps)) {
+    if (steps > 0 && (mostStepsDay === null || steps > mostStepsDay)) {
+      mostStepsDay = steps;
+    }
+  }
+
+  return { longestWalkM, fastestKmSec, mostStepsDay };
+}
+
+/**
+ * Consecutive days meeting `targetSteps` ending today, or ending yesterday if
+ * today has not hit the target yet.
+ */
+export function walkStreak(
+  dailySteps: Readonly<Record<string, number>>,
+  targetSteps: number,
+  todayKey: string,
+): number {
+  if (!(targetSteps > 0)) return 0;
+  let cursor = (dailySteps[todayKey] ?? 0) >= targetSteps ? todayKey : addDays(todayKey, -1);
+  let streak = 0;
+  while ((dailySteps[cursor] ?? 0) >= targetSteps) {
+    streak++;
+    cursor = addDays(cursor, -1);
+    if (streak > 3650) break;
+  }
+  return streak;
+}
+
+// ---- Formatting helpers (km, 12-hour AM/PM, plain text, no emoji) ----
+
+export function formatDistanceKm(metres: number): string {
+  const km = Math.max(0, metres) / 1000;
+  return km >= 100 ? `${km.toFixed(0)} km` : `${km.toFixed(2)} km`;
+}
+
+export function formatWalkClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+export function formatWalkDurationShort(ms: number): string {
+  const totalMin = Math.max(0, Math.round(ms / 60_000));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${m}m`;
+}
+
+export function formatPace(secPerKm: number | null): string {
+  if (secPerKm === null || !Number.isFinite(secPerKm) || secPerKm <= 0 || secPerKm > 3600) {
+    return '— /km';
+  }
+  const rounded = Math.round(secPerKm);
+  const m = Math.floor(rounded / 60);
+  const s = rounded % 60;
+  return `${m}:${String(s).padStart(2, '0')} /km`;
+}
+
+export function formatTime12h(epochMs: number): string {
+  const d = new Date(epochMs);
+  const h24 = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${m} ${period}`;
+}
+
+export function defaultWalkTitle(startedAt: number): string {
+  const h = new Date(startedAt).getHours();
+  if (h < 12) return 'Morning walk';
+  if (h < 17) return 'Afternoon walk';
+  if (h < 21) return 'Evening walk';
+  return 'Night walk';
+}
+
+export function formatCaloriesEstimate(kcal: number | null): string {
+  if (kcal === null) return '—';
+  return `~${Math.round(kcal)} kcal`;
+}
