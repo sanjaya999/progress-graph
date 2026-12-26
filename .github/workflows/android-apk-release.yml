@@ -19,6 +19,10 @@ on:
         description: 'API URL baked into the APK. Empty uses the branch server: staging → progress-graph-staging, main → progress-graph.'
         required: false
         default: ''
+      adi_registration_properties:
+        description: 'Optional Google Android Developer Verification snippet (adi-registration.properties). When set, builds a signed verification APK artifact without publishing a GitHub Release.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -104,6 +108,17 @@ jobs:
           echo "make_latest=${MAKE_LATEST}" >> "$GITHUB_OUTPUT"
           echo "release_name=${RELEASE_NAME}" >> "$GITHUB_OUTPUT"
 
+      # app.config.ts adds Firebase only when GOOGLE_SERVICES_JSON names an existing file.
+      - name: Add the Firebase config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then echo "::warning::No Firebase config; push notifications are off in this build."; exit 0; fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$RUNNER_TEMP/google-services.json"
+          jq -e '.client | length > 0' "$RUNNER_TEMP/google-services.json" > /dev/null
+          echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
       - name: Expo Prebuild (Android)
         working-directory: apps/mobile
         env:
@@ -159,6 +174,17 @@ jobs:
           NODE
           echo "Patched app/build.gradle for release PKCS12 signing."
 
+      - name: Inject Android Developer Verification Token (Optional)
+        if: ${{ inputs.adi_registration_properties != '' }}
+        working-directory: apps/mobile/android
+        env:
+          ADI_PROPS: ${{ inputs.adi_registration_properties }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          printf '%s\n' "$ADI_PROPS" > app/src/main/assets/adi-registration.properties
+          echo "Injected app/src/main/assets/adi-registration.properties for Google key-ownership verification."
+
       - name: Build Release APK with Gradle
         working-directory: apps/mobile/android
         env:
@@ -174,10 +200,14 @@ jobs:
         run: |
           chmod +x gradlew
           ARCHS="arm64-v8a,armeabi-v7a"
+          # The architecture flag only covers React Native. WebRTC and ML Kit bring theirs ready made.
+          UNUSED="lib/x86/**,lib/x86_64/**"
           if [[ "${APP_VARIANT}" == "staging" ]]; then
             ARCHS="arm64-v8a"
+            UNUSED="${UNUSED},lib/armeabi-v7a/**"
           fi
-          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures="${ARCHS}"
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures="${ARCHS}" \
+            "-Pandroid.packagingOptions.excludes=${UNUSED}"
 
       - name: Verify APK Signature & Locate Output
         id: apk
@@ -189,14 +219,43 @@ jobs:
             exit 1
           fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_PATH")
+          CERT_INFO=$("$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$APK_PATH")
           echo "$CERT_INFO"
           if echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
             echo "ERROR: APK is still signed with Android Debug key!"
             exit 1
           fi
+          if ! echo "$CERT_INFO" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"; then
+            echo "ERROR: APK Signature Scheme v2 verification failed!"
+            exit 1
+          fi
+          if [ -n "${{ inputs.adi_registration_properties }}" ]; then
+            if ! unzip -l "$APK_PATH" | grep -q "assets/adi-registration.properties"; then
+              echo "ERROR: assets/adi-registration.properties missing from verification APK!"
+              exit 1
+            fi
+            echo "Verified assets/adi-registration.properties is bundled in the signed APK."
+          fi
+          SHA256_RAW=$(echo "$CERT_INFO" | grep -m1 "certificate SHA-256 digest:" | awk '{print $NF}')
+          SHA256_COLON=$(echo "$SHA256_RAW" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')
+          PKG_ID="com.sanjaya.progressgraph"
+          if [[ "${{ steps.ver.outputs.variant }}" == "staging" ]]; then
+            PKG_ID="com.sanjaya.progressgraph.staging"
+          fi
+          {
+            echo "### Android Developer Verification"
+            echo "- **Package name:** \`${PKG_ID}\`"
+            echo "- **SHA-256 fingerprint:** \`${SHA256_COLON}\`"
+            echo "- **APK Signature Scheme v2:** verified (minSdk 24)"
+            if [ -n "${{ inputs.adi_registration_properties }}" ]; then
+              echo "- **Mode:** Key-ownership verification APK (\`assets/adi-registration.properties\` bundled; GitHub Release skipped)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           TAG_NAME="${{ steps.ver.outputs.tag }}"
           OUT_NAME="progress-graph-${TAG_NAME}.apk"
+          if [ -n "${{ inputs.adi_registration_properties }}" ]; then
+            OUT_NAME="progress-graph-${{ steps.ver.outputs.variant }}-adi-verification.apk"
+          fi
           LATEST_NAME="progress-graph-latest.apk"
           if [[ "${{ steps.ver.outputs.variant }}" == "staging" ]]; then
             LATEST_NAME="progress-graph-staging-latest.apk"
@@ -211,11 +270,12 @@ jobs:
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: progress-graph-${{ steps.ver.outputs.variant }}-android-apk
+          name: ${{ inputs.adi_registration_properties != '' && format('progress-graph-{0}-adi-verification-apk', steps.ver.outputs.variant) || format('progress-graph-{0}-android-apk', steps.ver.outputs.variant) }}
           path: ${{ steps.apk.outputs.file }}
           retention-days: 30
 
       - name: Extract Latest Changelog Notes
+        if: ${{ inputs.adi_registration_properties == '' }}
         id: notes
         run: |
           node <<'NODE'
@@ -228,6 +288,7 @@ jobs:
           cat release-notes.md
 
       - name: Publish GitHub Release with APK
+        if: ${{ inputs.adi_registration_properties == '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
@@ -245,6 +306,7 @@ jobs:
       # update stamped earlier. An OTA published while this APK built would then never
       # load, so publish the branch's JS again now that the APK is out.
       - name: Republish OTA Update Newer Than This APK
+        if: ${{ inputs.adi_registration_properties == '' }}
         working-directory: .
         run: gh workflow run mobile-ota-update.yml --ref "$GITHUB_REF_NAME" -f api_url="$API_URL"
         env:
