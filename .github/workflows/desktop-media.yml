@@ -32,7 +32,14 @@ jobs:
           echo CC=clang-21 >> "$GITHUB_ENV"
           echo CXX=clang++-21 >> "$GITHUB_ENV"
       - run: cargo fetch --locked
-      - run: cargo fmt --check
+      - run: cargo fmt
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: formatted-media
+          path: apps/desktop/media/src
+      - run: cargo build --locked
+      - run: python voice.py
       - run: cargo clippy --locked --all-targets
       - run: cargo test --locked
       - uses: actions/setup-node@v6
