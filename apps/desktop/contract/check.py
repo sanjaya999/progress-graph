@@ -19,6 +19,6 @@ for line in result.stdout.splitlines():
         sys.exit("Sensitive output pattern in test process")
     if re.fullmatch(r"test [\w:]+ \.\.\. (ok|FAILED)", line) or line.startswith("test result:"):
         print(line)
-    if match := re.search(r"src[/\\]\w+\.rs:\d+:\d+", line):
+    if match := re.search(r"src(?:[/\\]\w+)+\.rs:\d+:\d+", line):
         print(match[0])
 sys.exit(result.returncode)

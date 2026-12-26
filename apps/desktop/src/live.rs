@@ -12,8 +12,8 @@ use std::{
 };
 use tungstenite::{Message, stream::MaybeTlsStream};
 // UDP connect selects a local route without sending any packets.
-fn route()->Option<std::net::IpAddr>{
-    let socket=std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+fn route() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     Some(socket.local_addr().ok()?.ip())
 }
@@ -32,7 +32,7 @@ enum Request {
     Typing(String, bool),
 }
 pub struct Live {
-    pub ice:Arc<std::sync::Mutex<String>>,
+    pub ice: Arc<std::sync::Mutex<String>>,
     active: Arc<AtomicBool>,
     commands: Sender<Request>,
     pub events: Receiver<Event>,
@@ -46,18 +46,21 @@ impl Live {
     pub fn typing(&self, pass: String, on: bool) {
         let _ = self.commands.send(Request::Typing(pass, on));
     }
-    pub fn signal(&self,v:Value){let _=self.commands.send(Request::Signal(v));}
+    pub fn signal(&self, v: Value) {
+        let _ = self.commands.send(Request::Signal(v));
+    }
     pub fn activity(&self, value: bool) {
         self.active.store(value, Ordering::Release);
     }
     pub fn start(api: Client<'static>, device: String, initial: bool) -> Self {
         let active = Arc::new(AtomicBool::new(initial));
         let current = active.clone();
-        let ice=Arc::new(std::sync::Mutex::new(String::new()));let relay=ice.clone();
+        let ice = Arc::new(std::sync::Mutex::new(String::new()));
+        let relay = ice.clone();
         let (commands, rx) = mpsc::channel();
         let (tx, events) = mpsc::channel();
-        let emit=move |event|{
-            let sent=tx.send(event);
+        let emit = move |event| {
+            let sent = tx.send(event);
             crate::background::dispatch(crate::background::Action::Wake);
             sent
         };
@@ -72,9 +75,13 @@ impl Live {
                 let mut announced = current.load(Ordering::Acquire);
                 let opened = ticket.ok().and_then(|v| {
                     let address = text(&v["url"]);
-                    if let Ok(mut target)=relay.lock(){*target=text(&v["iceUrl"]).into();}
+                    if let Ok(mut target) = relay.lock() {
+                        *target = text(&v["iceUrl"]).into();
+                    }
                     if !address.starts_with("wss://")
-                        && !((cfg!(test) || crate::background::probe().is_some()) && api.base.starts_with("http://127.0.0.1:") && address.starts_with("ws://127.0.0.1:"))
+                        && !((cfg!(test) || crate::background::probe().is_some())
+                            && api.base.starts_with("http://127.0.0.1:")
+                            && address.starts_with("ws://127.0.0.1:"))
                     {
                         return None;
                     }
@@ -104,8 +111,8 @@ impl Live {
                     let start = ping;
                     let mut pong_due = false;
                     let mut last = std::time::SystemTime::now();
-                    let address=route();
-                    let mut checked=Instant::now();
+                    let address = route();
+                    let mut checked = Instant::now();
                     'socket: loop {
                         if last.elapsed().unwrap_or_default() > Duration::from_secs(10)
                             || start.elapsed() > Duration::from_secs(3300)
@@ -114,9 +121,12 @@ impl Live {
                             break;
                         }
                         last = std::time::SystemTime::now();
-                        if checked.elapsed()>=Duration::from_secs(3){
-                            if route()!=address {backoff=0;break;}
-                            checked=Instant::now();
+                        if checked.elapsed() >= Duration::from_secs(3) {
+                            if route() != address {
+                                backoff = 0;
+                                break;
+                            }
+                            checked = Instant::now();
                         }
                         let desired = current.load(Ordering::Acquire);
                         if desired != announced {
@@ -135,7 +145,7 @@ impl Live {
                         }
                         loop {
                             let frame = match rx.try_recv() {
-                                Ok(Request::Signal(v))=>v,
+                                Ok(Request::Signal(v)) => v,
                                 Ok(Request::Watch(passes)) => {
                                     for group in passes.chunks(100) {
                                         if ws
@@ -173,7 +183,10 @@ impl Live {
                         }
                         let raw = match ws.read() {
                             Ok(Message::Text(v)) => v,
-                            Ok(Message::Close(Some(frame))) if u16::from(frame.code)==4003=>{backoff=0;break;}
+                            Ok(Message::Close(Some(frame))) if u16::from(frame.code) == 4003 => {
+                                backoff = 0;
+                                break;
+                            }
                             Ok(Message::Close(_)) => break,
                             Ok(_) => continue,
                             Err(tungstenite::Error::Io(e))
@@ -195,7 +208,7 @@ impl Live {
                         };
                         let user = text(&v["userId"]).to_owned();
                         let event = match text(&v["t"]) {
-                            "signal"|"call"=>Event::Call(v),
+                            "signal" | "call" => Event::Call(v),
                             "typing" => Event::Typing(
                                 text(&v["conversationId"]).into(),
                                 user,
@@ -222,12 +235,21 @@ impl Live {
                 if emit(Event::Offline).is_err() {
                     return;
                 }
-                let delay=Duration::from_millis(backoff*(750+u64::from(uuid::Uuid::new_v4().as_bytes()[0])*2));
-                let address=route();
-                let until=Instant::now()+delay;
-                while let Some(remaining)=until.checked_duration_since(Instant::now()){
-                    if matches!(rx.recv_timeout(remaining.min(Duration::from_secs(2))),Err(mpsc::RecvTimeoutError::Disconnected)){return;}
-                    if address!=route(){break;}
+                let delay = Duration::from_millis(
+                    backoff * (750 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 2),
+                );
+                let address = route();
+                let until = Instant::now() + delay;
+                while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+                    if matches!(
+                        rx.recv_timeout(remaining.min(Duration::from_secs(2))),
+                        Err(mpsc::RecvTimeoutError::Disconnected)
+                    ) {
+                        return;
+                    }
+                    if address != route() {
+                        break;
+                    }
                 }
                 backoff = (backoff * 2).min(30);
             }

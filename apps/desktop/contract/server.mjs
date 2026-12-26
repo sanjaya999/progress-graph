@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 const peer = core.createIdentity(randomBytes)
 const users = new Map([['core',{id:'core', name:'Core', username:'core', publicKey:peer.publicKey}]])
 const rooms = new Map(), files = new Map(), sockets = new Map()
-const links=new Map(), recovery=new Map()
+const calls=new Map(), devices=new Map(), links=new Map(), recovery=new Map()
 let origin, friendship, blocked=false, expired=false, refused=0
 function check(type,body) {
   if(!type.safeParse(body).success) throw Error('contract')
@@ -145,7 +145,7 @@ const server=createServer(async(req,res)=>{
       return send({person:users.get(username),state:friendship??'none'})
     }
     case 'reports':check(schema.reportInputSchema,body);return send()
-    case 'blocks':assert(users.has(id)&&method==='PUT');blocked=true;friendship=undefined;return send()
+    case 'blocks':if(method==='GET')return send({blocked:[]});assert(users.has(id)&&method==='PUT');blocked=true;friendship=undefined;return send()
     case 'friends':{
       const partner=user==='alpha'?'beta':'alpha'
       if(method==='POST'){
@@ -168,8 +168,21 @@ const server=createServer(async(req,res)=>{
     case 'refused':return send({refused})
     case 'live':
       check(schema.liveInputSchema,body)
+      devices.set(user,body.deviceId)
       if(expired){refused++; res.writeHead(401);return res.end()}
-      return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
+      return send({iceUrl:origin+'/social/ice?ticket=fixture',url:origin.replace('http:','ws:')+'/connect?ticket='+user})
+    case 'calls':{
+      check(id?schema.callDeviceSchema:schema.callInputSchema,body)
+      const who={userId:user,deviceId:body.deviceId}
+      const call=id?calls.get(id):{...body,startedBy:user,status:'ringing',startedAt:new Date().toISOString(),participants:[who]}
+      assert(member(rooms.get(call.conversationId),user))
+      if(!id)calls.set(call.id,call)
+      if(sub==='join'){call.participants.push(who); call.status='active'}
+      if(sub==='here')assert(call.participants.some(p=>p.userId===user&&p.deviceId===body.deviceId))
+      if(sub==='leave'||sub==='decline')call.status='ended'
+      if(sub!=='here') for(const {person} of rooms.get(call.conversationId).members) sockets.get(person.id)?.send(JSON.stringify({t:'call',call}))
+      return send({call})
+    }
     case 'activity':return send({away:sockets.get(user).away,active:sockets.get(user).active})
     case 'drop':sockets.get(user)?.terminate();return send()
     case 'media':{
@@ -266,6 +279,12 @@ ws.on('connection',(socket,req)=>{
       return
     }
     check(schema.liveClientEventSchema,frame)
+    if(frame.t==='signal'){
+      const call=calls.get(frame.callId)
+      assert(call.conversationId===frame.pass&&call.status==='active')
+      assert(devices.get(frame.toUserId)===frame.toDeviceId)
+      sockets.get(frame.toUserId).send(JSON.stringify({t:'signal',fromUserId:user,fromDeviceId:devices.get(user),callId:call.id,conversationId:frame.pass,epoch:frame.epoch,data:frame.data}))
+    }
     if(frame.t==='typing'){
       const room=rooms.get(frame.pass)
       assert(member(room,user))

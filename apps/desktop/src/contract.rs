@@ -155,6 +155,30 @@ fn exchange() {
                 matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Typing(r,uid,true)) if uid=="alpha"&&r==room)
             );
         }
+        if has_beta {
+            b.perform(Op::Refresh,false).unwrap();
+            let receive=|socket:&Live|{
+                for _ in 0..48{
+                    if let Event::Call(v)=socket.events.recv_timeout(Duration::from_secs(5)).unwrap(){return v;}
+                }
+                panic!("missing call event")
+            };
+            let cid=new_id();
+            let call=crate::calls::endpoint(&a.api,"start",&json!({"id":cid,"conversationId":room}),&a.device).unwrap();
+            for socket in [&live,&second]{assert!(receive(socket)["call"]["status"]=="ringing");}
+            crate::calls::endpoint(&b.api,"join",&call,&b.device).unwrap();
+            for socket in [&live,&second]{assert!(receive(socket)["call"]["status"]=="active");}
+            let context=||Seal::Call{conversation:&room,epoch:1,id:&cid,sender:"alpha",device:&a.device,recipient:"beta"};
+            let signal=json!({"type":"media","audio":true,"video":false,"n":1,"toDeviceId":b.device});
+            let data=Channel::new(a.key(&room,1).unwrap(),context()).seal(&signal).unwrap();
+            live.signal(json!({"t":"signal","pass":a.passes[&room],"callId":cid,"epoch":1,"toUserId":"beta","toDeviceId":b.device,"data":data}));
+            let event=receive(&second);
+            assert!(event["fromDeviceId"]==a.device);
+            assert!(Channel::new(b.key(&room,1).unwrap(),context()).open(text(&event["data"])).unwrap()==signal);
+            crate::calls::endpoint(&b.api,"here",&call,&b.device).unwrap();
+            crate::calls::endpoint(&a.api,"leave",&call,&a.device).unwrap();
+            for socket in [&live,&second]{assert!(receive(socket)["call"]["status"]=="ended");}
+        }
         let api = a.api.clone();
         let check = |action: &str| {
             api.send(

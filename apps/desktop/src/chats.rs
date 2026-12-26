@@ -646,9 +646,23 @@ impl Desktop {
                         .child(title(label.to_owned(), 19.).truncate())
                         .child(p.caption(status)),
                 )
-                .when(self.call.is_none() && room["needsRotation"]!=true,|row|row.child(
-                    p.action("voice-call",if room["call"].is_object(){"Join"}else{"Call"},false)
-                        .on_click(cx.listener(|s,_,_,cx|s.dial(cx)))))
+                .when(
+                    self.call.is_none() && room["needsRotation"] != true,
+                    |row| {
+                        row.child(
+                            p.action(
+                                "voice-call",
+                                if room["call"].is_object() {
+                                    "Join"
+                                } else {
+                                    "Call"
+                                },
+                                false,
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| s.dial(cx))),
+                        )
+                    },
+                )
                 .child(go("Details", Page::Details, cx)),
         );
         let mut messages = v_flex()

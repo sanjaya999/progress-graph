@@ -2,6 +2,25 @@ use super::*;
 use progress_social::{Channel,Context as Seal};
 use std::{io::{BufRead,BufReader,Write},process::{Child,Stdio},sync::mpsc::{self,Receiver,Sender},thread};
 
+struct Bell(std::sync::mpsc::Sender<()>);
+impl Bell {
+    fn start()->Self{
+        let (stop,rx)=mpsc::channel();
+        thread::spawn(move||{
+            use rodio::Source;
+            let Ok((_out,device))=rodio::OutputStream::try_default() else{return};
+            let Ok(sink)=rodio::Sink::try_new(&device) else{return};
+            for _ in 0..15{
+                for hz in [523.25,659.25,783.99]{
+                    sink.append(rodio::source::SineWave::new(hz).take_duration(Duration::from_millis(135)).fade_in(Duration::from_millis(12)).amplify(0.10));
+                }
+                if !matches!(rx.recv_timeout(Duration::from_secs(3)),Err(mpsc::RecvTimeoutError::Timeout)){break;}
+            }
+        });
+        Self(stop)
+    }
+}
+impl Drop for Bell {fn drop(&mut self){let _=self.0.send(());}}
 struct Process{child:Child,pipe:Sender<V>}
 impl Drop for Process{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
 fn wake(){background::dispatch(background::Action::Wake);}
@@ -28,16 +47,16 @@ Some(Self{child,pipe})
 }
 }
 pub struct Call{
-summary:V, label:String, api:Client<'static>, user:String,device:String,epoch:u32,key:[u8;32],pass:String,
+bell:Option<Bell>,summary:V, label:String, api:Client<'static>, user:String,device:String,epoch:u32,key:[u8;32],pass:String,
 tx:Sender<V>,rx:Receiver<V>,media:Option<Process>,ringing:bool,checking:bool,muted:bool,started:Instant,beat:Instant,
 inputs:Vec<String>,outputs:Vec<String>,peers:HashMap<String,String>,states:HashMap<String,String>,pending:Vec<V>,newest:HashMap<(String,String),u64>,stamp:u64,info:&'static str,window:Option<AnyWindowHandle>,ice:String,
 }
 impl Drop for Call{
 fn drop(&mut self){
 progress_notify::clear(&self.tag());
-if self.joined(){self.request("leave");}
+if self.joined() && self.summary["status"]!="ended" && !background::fixture(){self.request("leave");}
 }}
-fn endpoint(api:&Client<'_>,action:&str,call:&V,device:&str)->api::Result<V>{
+pub(crate) fn endpoint(api:&Client<'_>,action:&str,call:&V,device:&str)->api::Result<V>{
 let (url,body)=if action=="start"{("social/calls".into(),json!({"id":id(call),"deviceId":device,"conversationId":call["conversationId"],"video":false}))}else{(format!("social/calls/{}/{action}",id(call)),json!({"deviceId":device}))};
 api.send("POST",&url,Some(body)).map(|v|v["call"].clone())
 }
@@ -120,7 +139,7 @@ let summary=if room["call"].is_object(){room["call"].clone()}else{json!({"id":ne
 self.begin_call(summary,false,cx);
 }
 fn begin_call(&mut self,summary:V,incoming:bool,cx:&mut Context<Self>){
-if self.call.is_some()||!self.inbox.unlocked||self.offline{return;}
+if self.call.is_some()||!self.inbox.unlocked||self.offline||background::fixture(){return;}
 let target=text(&summary["conversationId"]);
 let Some(room)=self.inbox.rooms.iter().find(|r|id(r)==target)else{return;};
 if incoming{
@@ -138,15 +157,15 @@ let ice=self.live.as_ref().and_then(|live|live.ice.lock().ok().map(|i|i.clone())
 let (Ok(key),Some(pass))=(e.key(target,epoch),e.passes.get(target))else{self.error=Some("Refresh messages before calling.");cx.notify();return;};
 let (tx,rx)=mpsc::channel();
 let action=if incoming{"check"}else if summary["status"]=="starting"{"start"}else{"join"};
-let call=Call{summary,label:text(&room["label"]).into(),api:e.api.clone(),user:e.user.clone(),device:e.device.clone(),epoch,key:*key,pass:pass.clone(),tx,rx,media:None,ringing:incoming,checking:incoming,muted:false,started:Instant::now(),beat:Instant::now(),inputs:vec![],outputs:vec![],peers:HashMap::new(),states:HashMap::new(),pending:vec![],newest:HashMap::new(),stamp:0,info:"Connecting…",window:None,ice};
+let call=Call{bell:None,summary,label:text(&room["label"]).into(),api:e.api.clone(),user:e.user.clone(),device:e.device.clone(),epoch,key:*key,pass:pass.clone(),tx,rx,media:None,ringing:incoming,checking:incoming,muted:false,started:Instant::now(),beat:Instant::now(),inputs:vec![],outputs:vec![],peers:HashMap::new(),states:HashMap::new(),pending:vec![],newest:HashMap::new(),stamp:0,info:"Connecting…",window:None,ice};
 call.request(action);
 self.call=Some(call);
 self.announce();
 if !incoming{self.call_window(cx);}
-let key=id(&self.call.as_ref().unwrap().summary).to_owned();
+let key=self.call.as_ref().unwrap().started;
 cx.spawn(async move|this,cx|loop{
 cx.background_executor().timer(Duration::from_secs(1)).await;
-if !this.update(cx,|s,cx|{if s.call.as_ref().is_none_or(|c|id(&c.summary)!=key){return false;}s.poll_call(cx);true}).unwrap_or(false){break;}
+if !this.update(cx,|s,cx|{if s.call.as_ref().is_none_or(|c|c.started!=key){return false;}s.poll_call(cx);true}).unwrap_or(false){break;}
 }).detach();
 cx.notify();
 }
@@ -191,7 +210,8 @@ self.finish_call(cx);return;
 }
 if v["ring"]==true{
 c.checking=false;
-progress_notify::show(progress_notify::Note{tag:c.tag(),title:c.label.clone(),body:"Incoming call".into(),silent:background::choice(notices::QUIET)});
+if !background::choice(notices::QUIET){c.bell=Some(Bell::start());}
+progress_notify::show(progress_notify::Note{tag:c.tag(),title:c.label.clone(),body:"Incoming call".into(),silent:true});
 self.call_window(cx);return;
 }
 if v["retry"]==true{c.info="Reconnecting…";c.beat=Instant::now()-Duration::from_secs(45);}
@@ -250,7 +270,7 @@ body=body.child(p.avatar(&c.label)).child(title(c.label.clone(),20.)).child(p.ca
 let mut bar=h_flex().gap_2();
 if c.ringing{
 bar=bar.child(p.action("answer","Answer",true).on_click(cx.listener(|panel,_,_,cx|panel.0.update(cx,|s,cx|{
-if let Some(c)=&mut s.call{progress_notify::clear(&c.tag());c.ringing=false;c.request("join");s.announce();cx.notify();}
+if let Some(c)=&mut s.call{progress_notify::clear(&c.tag());c.bell=None;c.ringing=false;c.request("join");s.announce();cx.notify();}
 }))));
 }else{
 bar=bar.child(p.action("mic",if c.muted{"Unmute"}else{"Mute"},false).on_click(cx.listener(|panel,_,_,cx|panel.0.update(cx,|s,cx|{
@@ -274,6 +294,8 @@ if let Some(c)=&s.call&&c.ringing{c.request("decline");}s.finish_call(cx);
 body.child(bar)
 }
 }
+#[cfg(test)]
+mod tests{use super::{can_ring,json};
 #[test]
 fn ringing_policy(){
 let room=json!({"muted":false});
@@ -282,4 +304,22 @@ assert!(can_ring(&room,&call,"me",false));
 assert!(!can_ring(&room,&call,"peer",false));
 assert!(!can_ring(&room,&call,"me",true));
 assert!(!can_ring(&json!({"muted":true}),&call,"me",false));
+}
+
+}
+#[cfg(debug_assertions)]
+pub fn capture(cx:&mut App,view:Entity<Desktop>,screen:String)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
+let bounds=WindowBounds::centered(None,size(px(if screen.contains("narrow"){380.}else{480.}),px(340.)),cx);
+let copy=view.clone();
+let task=gpui::open_window(WindowOptions{window_bounds:Some(bounds),..Default::default()},cx,move|w,cx|{
+w.set_window_title("Progress Graph");
+Theme::change(if screen.ends_with("dark"){ThemeMode::Dark}else{ThemeMode::Light},Some(w),cx);
+let ringing=screen.starts_with("ringing");
+let (tx,rx)=mpsc::channel();
+copy.update(cx,|s,_|s.call=Some(Call{
+summary:json!({"id":"sample","status":"ended"}),label:"Fern".into(),api:Client{base:"http://127.0.0.1:1",token:String::new()},user:String::new(),device:String::new(),epoch:1,key:progress_social::random_key(),pass:String::new(),tx,rx,media:None,ringing,checking:false,muted:false,started:Instant::now(),beat:Instant::now(),inputs:vec!["Built-in microphone".into()],outputs:vec!["Headphones".into()],peers:HashMap::new(),states:HashMap::from([("demo".into(),"Connected".into())]),pending:vec![],newest:HashMap::new(),stamp:0,info:"Connecting…",window:None,ice:String::new(),bell:None,
+}));
+cx.new(|_|Panel(copy))
+});
+cx.spawn(async move|_|task.await.map(|(handle,_)|(handle,view)))
 }

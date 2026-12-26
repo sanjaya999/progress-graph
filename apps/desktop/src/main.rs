@@ -376,6 +376,8 @@ fn main() {
     });
 }
 fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
+    #[cfg(debug_assertions)]
+    if let Ok(screen)=std::env::var("PG_SCREENSHOT") && (screen.starts_with("ringing-")||screen.starts_with("voice-")) {return calls::capture(cx,view,screen);}
     let options={        let narrow = cfg!(debug_assertions)
             && std::env::var("PG_SCREENSHOT")
                 .unwrap_or_default()

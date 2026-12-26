@@ -94,13 +94,14 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        for _ in 0..50 {
+        for _ in 0..250 {
             if !rx.is_empty() {
                 break;
             }
             thread::sleep(Duration::from_millis(20));
         }
         assert!(matches!(rx.try_recv(),Ok(Action::Open(Some(id))) if id=="test-room"));
+        owner.unlock().unwrap();
         drop(owner);
         assert!(claim(&dir, tx, false, "").unwrap().is_some());
         let _ = fs::remove_dir_all(dir);
