@@ -91,7 +91,12 @@ async function exercise(browser, app, desktop) {
   await page.addScriptTag({content:code})
   const polite = desktop>app
   let helper, felt, stamp = 0, deafUntil = 0
-  const send = msg => helper.stdin.write(JSON.stringify(msg)+'\n')
+  const born = Date.now(), trace = []
+  const note = (way,{type,description}) => trace.push(`${((Date.now()-born)/1000).toFixed(2)} ${way} ${type} ${description?.type??''}`)
+  const send = msg => {
+    if (msg.op!=='add') note('to desktop:',msg.signal ?? {type:msg.op})
+    helper.stdin.write(JSON.stringify(msg)+'\n')
+  }
   const tell = signal => page.evaluate(([them,signal])=>
     window.session.receive({callId:'call',userId:them,deviceId:them+'-device'},signal),
   [desktop,{...signal,n:stamp=Math.max(stamp+1,Date.now()),toDeviceId:app+'-device'}])
@@ -104,6 +109,7 @@ async function exercise(browser, app, desktop) {
       const msg = JSON.parse(line)
       if (child!==helper) return
       if (msg.error) console.error('helper:',msg.error)
+      if (msg.signal || msg.state || msg.debug) note('from desktop:',msg.signal ?? {type:msg.state ?? JSON.stringify(msg.debug)})
       if (msg.audible) felt.add('sound')
       if (msg.moving) felt.add('picture')
       if (msg.state==='Connected') work = work.then(()=>tell({type:'media',audio:true,video:true}))
@@ -119,6 +125,9 @@ async function exercise(browser, app, desktop) {
     while (!await test()) {
       if (Date.now()-from>45000) {
         console.error('the app misses',await page.evaluate(missing),'the desktop has',[...felt],await page.evaluate(traffic))
+        send({op:'debug'})
+        await delay(1500)
+        console.error(trace.filter(line=>!line.includes('candidate')).join('\n'))
         throw Error(`desktop ${polite?'gives way':'goes first'}: ${what}`)
       }
       await delay(200)

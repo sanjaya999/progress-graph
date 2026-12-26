@@ -532,6 +532,11 @@ async fn main() {
                     emit(json!({"error":"signal"}));
                 }
             }
+            "debug" if fixture => {
+                for p in peers.values() {
+                    emit(json!({"debug":[format!("{:?}", p.pc.signaling_state()), p.offer.is_some(), p.polite, p.queue.len()]}));
+                }
+            }
             "restart" => {
                 for (id, p) in &mut peers {
                     if p.pc.signaling_state() == SignalingState::Stable {
