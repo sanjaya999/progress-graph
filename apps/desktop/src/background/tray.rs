@@ -41,7 +41,7 @@ impl ksni::Tray for Status {
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         let mut data = pixels(self.unread > 0);
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.rotate_right(1);
         }
         vec![ksni::Icon {
