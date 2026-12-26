@@ -39,6 +39,10 @@ export const STORAGE_KEYS = {
   /** The account whose messages this phone holds, so another account's sign-in can delete them. */
   socialOwner: 'pg.socialOwner',
   emojiRecents: 'pg.emojiRecents',
+  /** Account-scoped local walks and walk settings. */
+  walkData: 'pg.walkData',
+  /** Account-scoped local queue of finished app walks pending backup. */
+  walkQueue: 'pg.walkQueue',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

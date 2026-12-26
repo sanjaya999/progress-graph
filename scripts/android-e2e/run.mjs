@@ -978,6 +978,580 @@ try {
     await visit('chat/new', 'New group', 'new_group_dark');
   });
 
+  await part(11, 'Walk tracking', async () => {
+    // Public park coordinates (Central Park, NYC — never a real person's location).
+    const geoFix = async (lng, lat, alt = 25) => {
+      await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
+    };
+    // ~7.2 m per 1.1 s (~6.5 m/s): realistic moving track safely under the 8.5 m/s GPS spike filter.
+    const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.25) => {
+      const lng = -73.9665;
+      for (let i = 0; i < steps; i++) {
+        const curveLng = lng + Math.sin(i / 10) * 0.00008;
+        await geoFix(curveLng, startLat + i * stepLat, baseAlt + i * altStep);
+        await sleep(1_100);
+      }
+      return { lat: startLat + steps * stepLat, alt: baseAlt + steps * altStep };
+    };
+    const scrollProfileTo = async (query) => {
+      await phone.key('KEYCODE_ESCAPE').catch(() => {});
+      await sleep(300);
+      for (let look = 0; look < 10 && !(await has(query)); look++) {
+        await swipe(360, 950, 360, 350);
+        await sleep(350);
+      }
+    };
+
+    await step('11a. enable Walk module and inspect permission state', async () => {
+      await go('profile');
+      await find('Profile', { timeout: 15_000 });
+      await scrollProfileTo(button('Walk Tracker'));
+      await tap(button('Walk Tracker'));
+      await sleep(600);
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      await find(/Allow location to draw GPS routes/, { timeout: 10_000 });
+      await shot('walk_permissions_light', 800);
+    });
+
+    await step('11b. grant permissions, set weight and inspect empty Walk tab', async () => {
+      await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`);
+      await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`);
+      await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`);
+      // Return to Overview then re-open Walk so permissions reload cleanly.
+      await overview();
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      if (await has('Add weight', 3_000)) {
+        await tap('Add weight');
+        await find('Save weight', { timeout: 10_000 });
+        const weightField = await until(input(0), 'weight field');
+        await phone.tapAt(weightField.x, weightField.y);
+        await sleep(400);
+        await shell('input text 70');
+        await sleep(300);
+        await tap('Save weight');
+        await sleep(800);
+      }
+      await shot('walk_empty_light', 800);
+    });
+
+    let nextLat = 40.7812;
+    let nextAlt = 25;
+    await step('11c. record a 1 km walk with GPS, background + screen off, and verify distance', async () => {
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      await geoFix(-73.9665, nextLat, nextAlt);
+      await tap('Start walk');
+      await allow(5_000);
+      await find(/Hold to finish/, { timeout: 20_000 });
+      // Dismiss first-use map notice if visible so map is clean.
+      const notice = await has(/Map tiles load from OpenFreeMap/, 1_000);
+      if (notice) await phone.tapAt(notice.x, notice.y);
+
+      // Feed ~520 m foreground track (72 points * ~7.2 m).
+      const afterFg = await feedTrack(nextLat + 0.000065, 72, 0.000065, nextAlt, 0.25);
+      nextLat = afterFg.lat;
+      nextAlt = afterFg.alt;
+      await shot('walk_recording_light', 1_000);
+
+      // Put app in background and turn screen off while walking another ~520 m.
+      await phone.key('KEYCODE_HOME');
+      await sleep(500);
+      await phone.key('KEYCODE_SLEEP');
+      await sleep(800);
+      const afterBg = await feedTrack(nextLat, 72, 0.000065, nextAlt, 0.2);
+      nextLat = afterBg.lat;
+      nextAlt = afterBg.alt;
+
+      // Wake screen and return to recording screen.
+      await phone.key('KEYCODE_WAKEUP');
+      await sleep(800);
+      await shell('wm dismiss-keyguard');
+      await go('walk/record');
+      await find(/Hold to finish/, { timeout: 20_000 });
+      const distNode = await has(/^\d+\.\d{2} km$/, 10_000);
+      note(`live distance after background + screen off: ${distNode?.text ?? 'not found'}`);
+      if (!distNode || parseFloat(distNode.text) < 0.7) {
+        throw new Error(`Expected >= 0.70 km after ~1.04 km track, got ${distNode?.text ?? 'none'}`);
+      }
+    });
+
+    await step('11d. kill process mid-walk, recover it, survive a failed save, then finish and inspect detail + share', async () => {
+      await phone.kill();
+      await sleep(1_500);
+      await phone.launch();
+      await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+      await go('walk');
+      await find('Unfinished walk recovered', { timeout: 20_000 });
+      note('process death recovery banner shown');
+
+      // Block route-file writes so saveFinishedWalk fails: the recovered walk must survive for retry.
+      const walksDir = `/data/user/0/${APP}/files/walks`;
+      await phone.root(`rm -rf ${walksDir} && touch ${walksDir} && chmod 000 ${walksDir}`);
+      await tap('Finish');
+      await sleep(1_500);
+      await find('Unfinished walk recovered', { timeout: 10_000 });
+      note('walk survived failed save and remained recoverable');
+
+      // Restore writable directory and retry Finish: must succeed cleanly.
+      await phone.root(`rm -f ${walksDir}`);
+      await tap('Finish');
+      await find('Moving time', { timeout: 20_000 });
+      await shot('walk_detail_light', 1_500);
+
+      // Open share sheet (200 m privacy trim ON by default, route visible since > 500 m).
+      await tap('Share walk');
+      await find('Hide start & end 200 m', { timeout: 15_000 });
+      await sleep(1_500);
+      await shot('walk_share_light', 800);
+      await phone.back();
+      await sleep(600);
+      await phone.back();
+      await find('Start walk', { timeout: 15_000 });
+      await shot('walk_filled_light', 1_000);
+      // Scroll down to capture the Strava-style walk feed card too.
+      await swipe(360, 1200, 360, 400);
+      await sleep(600);
+      await shot('walk_feed_light', 800);
+    });
+
+    await step('11d2. 130-second gap adds no distance and Finish from notification works with app closed', async () => {
+      await go('walk');
+      for (let look = 0; look < 5 && !(await has('Start walk', 500)); look++) {
+        await swipe(360, 400, 360, 1200);
+        await sleep(400);
+      }
+      await find('Start walk', { timeout: 15_000 });
+      const gapStartLat = 40.7900;
+      await geoFix(-73.9665, gapStartLat, 30);
+      await tap('Start walk');
+      await find(/Hold to finish/, { timeout: 20_000 });
+
+      // Walk ~72 m (10 points).
+      const afterLeg1 = await feedTrack(gapStartLat + 0.000065, 10, 0.000065, 30, 0.1);
+      // Capture light notification screenshot while recording.
+      await phone.key('KEYCODE_HOME');
+      await sleep(600);
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      await shot('walk_notification_light', 800);
+      await shell('cmd statusbar collapse');
+      await sleep(500);
+
+      // Wait 131 seconds (> 2 minute gap), then jump 500 m north and walk another ~72 m.
+      await sleep(131_000);
+      const jumpedLat = afterLeg1.lat + 500 / 111_111;
+      await geoFix(-73.9665, jumpedLat, 30);
+      await sleep(1_100);
+      await feedTrack(jumpedLat + 0.000065, 10, 0.000065, 30, 0.1);
+
+      // Close the app UI (recents swipe) while the foreground service stays alive, then tap Finish in notification.
+      await phone.key('KEYCODE_APP_SWITCH');
+      await sleep(800);
+      await swipe(540, 1200, 540, 200);
+      await sleep(800);
+      await phone.key('KEYCODE_HOME');
+      await sleep(600);
+
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      const finishBtn = await has(/^Finish$/i, 8_000);
+      if (!finishBtn) {
+        // Expand the notification row if action buttons are collapsed.
+        const notifRow = await has(/Walking|Auto-paused|Paused/, 5_000);
+        if (notifRow) {
+          await swipe(notifRow.x, notifRow.y, notifRow.x, notifRow.y + 220);
+          await sleep(600);
+        }
+      }
+      await tap(/^Finish$/i, { timeout: 10_000 });
+      // Short-walk guard may appear if moving time < 60 s; tap Save anyway if shown.
+      const saveAnyway = await has(/^save anyway$/i, 10_000);
+      if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+      await find('Moving time', { timeout: 25_000 });
+
+      const gapDistNode = await has(/^\d+\.\d{2} km$/, 8_000);
+      note(`saved distance across 130s + 500m gap: ${gapDistNode?.text ?? 'not found'}`);
+      if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40) {
+        throw new Error(`Expected < 0.40 km (no distance across 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
+      }
+      await sleep(1_500);
+      await phone.back();
+      await sleep(400);
+    });
+
+    await step('11e. inspect Walk auto-goal sources in Goal picker', async () => {
+      await go('plans');
+      await find('Plans', { timeout: 15_000 });
+      const addGoal = await has('Add goal', 5_000) ?? await has('New goal', 5_000);
+      if (addGoal) {
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        const autoRow = await has('Checks itself from', 5_000);
+        if (autoRow) {
+          await phone.tapAt(autoRow.x, autoRow.y);
+          await find('Walk distance', { timeout: 10_000 });
+          await shot('walk_goal_picker_light', 800);
+          await phone.back();
+          await sleep(400);
+        }
+        await phone.back();
+        await sleep(400);
+      }
+    });
+
+    await step('11f. dark mode screenshots of Walk screens', async () => {
+      await go('profile');
+      await find('Profile', { timeout: 15_000 });
+      await scrollProfileTo(button('Dark mode'));
+      await tap(button('Dark mode'));
+      await sleep(800);
+
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      await shot('walk_filled_dark', 1_000);
+
+      // Scroll to walk card and open detail in dark mode.
+      for (let look = 0; look < 4 && !(await has(/Morning walk|Afternoon walk|Evening walk|Night walk/)); look++) {
+        await swipe(360, 1200, 360, 450);
+        await sleep(400);
+      }
+      const card = await has(/Morning walk|Afternoon walk|Evening walk|Night walk/, 8_000);
+      if (card) {
+        await phone.tapAt(card.x, card.y);
+        await find('Moving time', { timeout: 15_000 });
+        await shot('walk_detail_dark', 1_500);
+        await tap('Share walk');
+        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await sleep(1_500);
+        await shot('walk_share_dark', 800);
+        await phone.back();
+        await sleep(500);
+        await phone.back();
+      }
+
+      // Dark mode live recording + notification screenshot (then discard).
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      await tap('Start walk');
+      await find(/Hold to finish/, { timeout: 20_000 });
+      await feedTrack(40.7850, 8, 0.000065, 28, 0.2);
+      await shot('walk_recording_dark', 1_000);
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      await shot('walk_notification_dark', 800);
+      await shell('cmd statusbar collapse');
+      await sleep(500);
+      await tap('Discard walk');
+      await find('Discard this walk?', { timeout: 10_000 });
+      await tap(/^discard$/i, { last: true });
+      await find('Start walk', { timeout: 15_000 });
+
+      // Dark mode goal picker screenshot.
+      await go('plans');
+      await find('Plans', { timeout: 15_000 });
+      const addGoal = await has('Add goal', 5_000) ?? await has('New goal', 5_000);
+      if (addGoal) {
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        const autoRow = await has('Checks itself from', 5_000);
+        if (autoRow) {
+          await phone.tapAt(autoRow.x, autoRow.y);
+          await find('Walk distance', { timeout: 10_000 });
+          await shot('walk_goal_picker_dark', 800);
+        }
+      }
+    });
+
+    await step('11g. a phone without the walks gets them back from the account', async () => {
+      const files = async () => Number(await phone.root(`find /data/data/${APP}/files/walks -name '*.route' 2>/dev/null | wc -l`));
+      const before = await files();
+      await phone.kill();
+      await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "delete from catalystLocalStorage where key like 'pg.walk%'"`);
+      await phone.root(`rm -rf /data/data/${APP}/files/walks`);
+      const left = await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select count(*) from catalystLocalStorage where key like 'pg.walk%'"`);
+      if (left.trim() !== '0' || (await files())) throw new Error(`The walks were not removed first: ${left}`);
+      await phone.launch();
+      await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+      await until(async () => (await files()) >= before, 'the routes from the account', 45_000);
+      await go('walk');
+      const card = /Morning walk|Afternoon walk|Evening walk|Night walk/;
+      for (let look = 0; look < 6 && !(await has(card)); look++) {
+        await swipe(360, 1200, 360, 450);
+        await sleep(400);
+      }
+      await tap(card);
+      await find('Moving time', { timeout: 15_000 });
+      await shot('walk_back_from_account', 2_500);
+      note(`${await files()} of ${before} routes came back`);
+      await phone.back();
+    });
+  });
+
+  await part(12, 'Walk on small screen with large text', async () => {
+    const geoFix = async (lng, lat, alt = 25) => {
+      await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
+    };
+    const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.2) => {
+      const lng = -73.9665;
+      for (let i = 0; i < steps; i++) {
+        const curveLng = lng + Math.sin(i / 10) * 0.00008;
+        await geoFix(curveLng, startLat + i * stepLat, baseAlt + i * altStep);
+        await sleep(1_100);
+      }
+      return { lat: startLat + steps * stepLat, alt: baseAlt + steps * altStep };
+    };
+    const scrollSmallTo = async (query, maxSwipes = 10) => {
+      for (let look = 0; look < maxSwipes && !(await has(query)); look++) {
+        await swipe(360, 950, 360, 350);
+        await sleep(350);
+      }
+    };
+    const scrollSmallTop = async (query, maxSwipes = 6) => {
+      for (let look = 0; look < maxSwipes && !(await has(query, 400)); look++) {
+        await swipe(360, 350, 360, 950);
+        await sleep(350);
+      }
+    };
+    const parseClockSec = (text) => {
+      const parts = String(text).split(':').map(Number);
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      return 0;
+    };
+
+    try {
+      await step('12a. switch to 720x1280 @ 320 dpi and font_scale 1.3, enable Walk and capture Profile + empty Walk (light)', async () => {
+        await shell('wm size 720x1280');
+        await shell('wm density 320');
+        await shell('settings put system font_scale 1.3');
+        await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`);
+        await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`);
+        await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`);
+        await phone.kill();
+        await sleep(1_000);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+        await go('profile');
+        await find('Profile', { timeout: 15_000 });
+        await scrollSmallTo(button('Walk Tracker'));
+        const walkSwitch = await find(button('Walk Tracker'), { timeout: 10_000 });
+        if (!walkSwitch.checked) {
+          await phone.tapAt(walkSwitch.x, walkSwitch.y);
+          await sleep(600);
+        }
+        await shot('walk_small_profile_light', 800);
+
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        await shot('walk_small_empty_light', 800);
+      });
+
+      let trackLat = 40.7812;
+      let trackAlt = 25;
+      await step('12b. 60-second recording with phone rotation and reopen from notification (no second recording)', async () => {
+        await geoFix(-73.9665, trackLat, trackAlt);
+        await tap('Start walk');
+        await allow(5_000);
+        const holdBtn = await find(/Hold to finish/, { timeout: 20_000 });
+        const pauseBtn = await find(/^Pause$/, { timeout: 10_000 });
+        if (holdBtn.box[3] > 1280 || pauseBtn.box[3] > 1280) {
+          throw new Error(`Buttons off-screen in small portrait: Pause=${pauseBtn.box}, Hold=${holdBtn.box}`);
+        }
+        const notice = await has(/Map tiles load from OpenFreeMap/, 1_000);
+        if (notice) await phone.tapAt(notice.x, notice.y);
+
+        // ~28 s foreground recording in portrait.
+        const afterLeg1 = await feedTrack(trackLat + 0.000065, 26, 0.000065, trackAlt, 0.2);
+        trackLat = afterLeg1.lat;
+        trackAlt = afterLeg1.alt;
+        await shot('walk_small_recording_light', 800);
+
+        const dist1Node = await find(/^\d+\.\d{2} km$/, { timeout: 8_000 });
+        const clock1Node = await find(/^\d{2}:\d{2}$/, { timeout: 8_000 });
+        const dist1 = parseFloat(dist1Node.text);
+        const clock1 = parseClockSec(clock1Node.text);
+
+        // Rotate the phone, verify controls stay reachable (app locks portrait or adapts to landscape), continue ~15 s.
+        await shell('settings put system accelerometer_rotation 0');
+        await shell('settings put system user_rotation 1');
+        await sleep(1_500);
+        const holdRot = await find(/Hold to finish/, { timeout: 15_000 });
+        const pauseRot = await find(/^Pause$/, { timeout: 10_000 });
+        if (holdRot.box[3] > 1280 || pauseRot.box[3] > 1280) {
+          throw new Error(`Buttons off-screen after rotation: Pause=${pauseRot.box}, Hold=${holdRot.box}`);
+        }
+        const afterLeg2 = await feedTrack(trackLat, 14, 0.000065, trackAlt, 0.2);
+        trackLat = afterLeg2.lat;
+        trackAlt = afterLeg2.alt;
+
+        // Background app, continue recording ~18 s (total > 60 s), then reopen from notification.
+        await phone.key('KEYCODE_HOME');
+        await sleep(600);
+        const afterLeg3 = await feedTrack(trackLat, 16, 0.000065, trackAlt, 0.2);
+        trackLat = afterLeg3.lat;
+        trackAlt = afterLeg3.alt;
+
+        await shell('cmd statusbar expand-notifications');
+        await sleep(800);
+        const notifTitle = await find(/Walking ·/, { timeout: 10_000 });
+        await phone.tapAt(notifTitle.x, notifTitle.y);
+        await find(/Hold to finish/, { timeout: 20_000 });
+
+        // Rotate back to portrait and verify figures continued with only one recording.
+        await shell('settings put system user_rotation 0');
+        await sleep(1_500);
+        const dist2Node = await find(/^\d+\.\d{2} km$/, { timeout: 10_000 });
+        const clock2Node = await find(/^\d{2}:\d{2}$/, { timeout: 10_000 });
+        const dist2 = parseFloat(dist2Node.text);
+        const clock2 = parseClockSec(clock2Node.text);
+        const walkNotifs = (await shell('dumpsys notification --noredact'))
+          .split('NotificationRecord(')
+          .slice(1)
+          .filter((rec) => rec.includes(`pkg=${APP}`) && rec.includes('walk_recording')).length;
+        note(`before rotate+notif: ${dist1} km / ${clock1}s; after: ${dist2} km / ${clock2}s; notifs=${walkNotifs}`);
+        if (!(dist2 > dist1) || !(clock2 > clock1) || clock2 < 50) {
+          throw new Error(`Recording did not continue cleanly: ${dist1}km/${clock1}s -> ${dist2}km/${clock2}s`);
+        }
+        if (walkNotifs !== 1) {
+          throw new Error(`Expected 1 walk notification, found ${walkNotifs}`);
+        }
+      });
+
+      await step('12c. recovery banner, detail, share, filled Walk and goal picker (light)', async () => {
+        await phone.kill();
+        await sleep(1_200);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk');
+        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await shot('walk_small_recovery_light', 800);
+
+        await tap('Finish');
+        const saveAnyway = await has(/^save anyway$/i, 3_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+        await find('Moving time', { timeout: 20_000 });
+        await shot('walk_small_detail_light', 1_500);
+
+        await tap('Share walk');
+        await find('Hide start & end 200 m', { timeout: 15_000 });
+        const shareBtn = await find('Share image', { timeout: 15_000 });
+        if (shareBtn.box[3] > 1280) {
+          throw new Error(`Share image button off-screen: ${shareBtn.box}`);
+        }
+        await sleep(1_200);
+        await shot('walk_small_share_light', 800);
+        await phone.back();
+        await sleep(500);
+        await phone.back();
+
+        await find('Start walk', { timeout: 15_000 });
+        await shot('walk_small_filled_light', 800);
+
+        await go('plans');
+        await find('Plans', { timeout: 15_000 });
+        const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        await scrollSmallTo('Checks itself from', 5);
+        const autoRow = await find('Checks itself from', { timeout: 10_000 });
+        await phone.tapAt(autoRow.x, autoRow.y);
+        await scrollSmallTo('Walk distance', 4);
+        await find('Walk distance', { timeout: 10_000 });
+        await shot('walk_small_goal_picker_light', 800);
+        await phone.back();
+        await sleep(400);
+        await phone.back();
+        await sleep(400);
+      });
+
+      await step('12d. dark mode small-screen screenshots (Profile, filled, detail, share, recording, recovery, empty, goal picker)', async () => {
+        await go('profile');
+        await find('Profile', { timeout: 15_000 });
+        await scrollSmallTo(button('Dark mode'));
+        await tap(button('Dark mode'));
+        await sleep(800);
+        await scrollSmallTop(button('Walk Tracker'), 8);
+        await find(button('Walk Tracker'), { timeout: 10_000 });
+        await shot('walk_small_profile_dark', 800);
+
+        await go('walk');
+        await scrollSmallTop('Start walk');
+        await find('Start walk', { timeout: 15_000 });
+        await shot('walk_small_filled_dark', 800);
+
+        // Open walk detail & share sheet in dark mode.
+        const cardQuery = /Morning walk|Afternoon walk|Evening walk|Night walk/;
+        await scrollSmallTo(cardQuery, 6);
+        const card = await find(cardQuery, { timeout: 10_000 });
+        await phone.tapAt(card.x, card.y);
+        await find('Moving time', { timeout: 15_000 });
+        await shot('walk_small_detail_dark', 1_500);
+
+        await tap('Share walk');
+        await find('Hide start & end 200 m', { timeout: 15_000 });
+        const shareBtnDark = await find('Share image', { timeout: 15_000 });
+        if (shareBtnDark.box[3] > 1280) {
+          throw new Error(`Share image button off-screen in dark mode: ${shareBtnDark.box}`);
+        }
+        await sleep(1_200);
+        await shot('walk_small_share_dark', 800);
+        await phone.back();
+        await sleep(500);
+
+        // Delete the walk so we can capture empty Walk tab in dark mode cleanly.
+        await tap('Delete walk');
+        await find('Delete this walk?', { timeout: 10_000 });
+        await tap(/^delete$/i, { last: true });
+        await scrollSmallTop('Start walk');
+        await find('Start walk', { timeout: 15_000 });
+        await shot('walk_small_empty_dark', 800);
+
+        // Recording & recovery banner in dark mode.
+        await tap('Start walk');
+        const holdDark = await find(/Hold to finish/, { timeout: 20_000 });
+        const pauseDark = await find(/^Pause$/, { timeout: 10_000 });
+        if (holdDark.box[3] > 1280 || pauseDark.box[3] > 1280) {
+          throw new Error(`Buttons off-screen in dark recording: Pause=${pauseDark.box}, Hold=${holdDark.box}`);
+        }
+        await feedTrack(40.7860, 6, 0.000065, 28, 0.2);
+        await shot('walk_small_recording_dark', 800);
+
+        await phone.kill();
+        await sleep(1_200);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk');
+        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await shot('walk_small_recovery_dark', 800);
+        await tap('Discard');
+        await find('Discard unfinished walk?', { timeout: 10_000 });
+        await tap(/^discard$/i, { last: true });
+        await find('Start walk', { timeout: 15_000 });
+
+        await go('plans');
+        await find('Plans', { timeout: 15_000 });
+        const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        await scrollSmallTo('Checks itself from', 5);
+        const autoRow = await find('Checks itself from', { timeout: 10_000 });
+        await phone.tapAt(autoRow.x, autoRow.y);
+        await scrollSmallTo('Walk distance', 4);
+        await find('Walk distance', { timeout: 10_000 });
+        await shot('walk_small_goal_picker_dark', 800);
+      });
+    } finally {
+      await shell('settings put system user_rotation 0').catch(() => {});
+      await shell('settings put system accelerometer_rotation 1').catch(() => {});
+      await shell('settings put system font_scale 1.0').catch(() => {});
+      await shell('wm size reset').catch(() => {});
+      await shell('wm density reset').catch(() => {});
+    }
+  });
+
   await part(9, 'Sign out', async () => {
     const left = async () => ({
       database: Number(await root(`find /data/data/${APP}/files -name 'social-*' | wc -l`)),

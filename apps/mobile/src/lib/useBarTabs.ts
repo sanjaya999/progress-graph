@@ -14,13 +14,14 @@ export function useBarTabs(): TabName[] {
   const online = status === 'signedIn';
   const gym = preferences.gymEnabled;
   const nutrition = preferences.nutritionEnabled;
+  const walk = Platform.OS === 'android' && deviceModules.walkEnabled;
   const screenTime = Platform.OS === 'android' && deviceModules.screenTimeEnabled;
   const vault = deviceModules.vaultEnabled;
   const documents = online && preferences.documentsEnabled === true;
   const assistant = online && deviceModules.assistantEnabled;
   return useMemo(
-    () => barTabs({ gym, nutrition, screenTime, vault, documents, assistant }),
-    [gym, nutrition, screenTime, vault, documents, assistant],
+    () => barTabs({ gym, nutrition, walk, screenTime, vault, documents, assistant }),
+    [gym, nutrition, walk, screenTime, vault, documents, assistant],
   );
 }
 

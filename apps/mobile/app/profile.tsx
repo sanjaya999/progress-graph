@@ -5,6 +5,7 @@ import {
   Dumbbell,
   FileText,
   FolderOpen,
+  Footprints,
   LayoutGrid,
   LogOut,
   MessageCircle,
@@ -128,6 +129,19 @@ export default function Profile() {
         />
         {Platform.OS === 'android' ? (
           <>
+            <Divider inset={GUTTER} />
+            <ListRow
+              icon={Footprints}
+              title="Walk Tracker"
+              detail="GPS routes, daily steps and calories"
+              right={
+                <Toggle
+                  label="Walk Tracker"
+                  value={deviceModules.walkEnabled}
+                  onChange={(walkEnabled) => updateDeviceModules({ walkEnabled })}
+                />
+              }
+            />
             <Divider inset={GUTTER} />
             <ListRow
               icon={Smartphone}
@@ -275,6 +289,13 @@ export default function Profile() {
       )}
       {Platform.OS === 'android' ? (
         <>
+          <Divider inset={GUTTER} />
+          <ListRow
+            icon={Footprints}
+            title="Walk"
+            detail="Routes, daily steps and Health Connect"
+            onPress={() => router.push('/walk')}
+          />
           <Divider inset={GUTTER} />
           <ListRow
             icon={Smartphone}

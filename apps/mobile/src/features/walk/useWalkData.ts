@@ -1,0 +1,263 @@
+/**
+ * Coordinates Walk tab state: permissions, Health Connect 30-day history &
+ * external walks, hardware step counter fallback, latest Nutrition body weight,
+ * recovered active walk, deduplicated feed, weekly bars, streak and best efforts.
+ */
+import { addDays } from '@progress-graph/core';
+import * as Application from 'expo-application';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
+
+import { WalkTracker } from '../../../modules/walk-tracker';
+import type { ActiveWalkSnapshot, NativeHealthConnectDay, NativeHealthConnectWalk, WalkPermissionsStatus } from '../../../modules/walk-tracker';
+import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { todayKey } from '../../lib/format';
+import { estimateStepCalories } from '../../lib/walk/calories';
+import { bestEfforts, walkStreak } from '../../lib/walk/math';
+import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
+import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
+import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
+
+export interface WeekBar {
+  dateKey: string;
+  label: string;
+  steps: number;
+  isToday: boolean;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const EMPTY_PERMS: WalkPermissionsStatus = {
+  location: 'none',
+  activityRecognition: false,
+  locationEnabled: false,
+  batterySaver: false,
+  hasStepSensor: false,
+  healthConnectStatus: 'unavailable',
+  healthConnectReadGranted: false,
+  healthConnectWriteGranted: false,
+};
+
+export function useWalkData() {
+  const { account } = useAuth();
+  const { walks: ownWalks, settings } = useWalkStore();
+  const today = todayKey();
+  const accountId = account?.id ?? null;
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [permissions, setPermissions] = useState<WalkPermissionsStatus>(EMPTY_PERMS);
+  const [hcDays, setHcDays] = useState<NativeHealthConnectDay[]>([]);
+  const [hcWalks, setHcWalks] = useState<NativeHealthConnectWalk[]>([]);
+  const [sensorSteps, setSensorSteps] = useState<Record<string, number>>({});
+  const [weightKg, setWeightKg] = useState<number | null>(settings.lastKnownWeightKg);
+  const [weightLoaded, setWeightLoaded] = useState(false);
+  const [activeWalk, setActiveWalk] = useState<ActiveWalkSnapshot | null>(null);
+
+  const load = useCallback(async (isRefresh = false) => {
+    if (!WalkTracker.available || !accountId) {
+      setLoading(false);
+      return;
+    }
+    if (isRefresh) setRefreshing(true);
+    try {
+      const [status, weightRes] = await Promise.all([
+        WalkTracker.getPermissionsStatus(),
+        api.weight.history('90d').catch(() => null),
+      ]);
+      setPermissions(status);
+
+      const apiWeight = weightRes && weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
+      const effectiveWeight = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
+      setWeightKg(effectiveWeight);
+      setWeightLoaded(true);
+      if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
+        void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
+      }
+
+      const active = WalkTracker.getActiveWalk(accountId);
+      setActiveWalk(active);
+
+      const reads: Promise<void>[] = [];
+      if (status.healthConnectReadGranted) {
+        reads.push(
+          WalkTracker.readHealthConnectDays(30).then(setHcDays).catch(() => setHcDays([])),
+          WalkTracker.readHealthConnectWalks(30).then(setHcWalks).catch(() => setHcWalks([])),
+        );
+      } else {
+        setHcDays([]);
+        setHcWalks([]);
+      }
+      if (status.activityRecognition) {
+        reads.push(
+          WalkTracker.syncSensorSteps(accountId).then(setSensorSteps).catch(() => {}),
+        );
+      } else {
+        setSensorSteps(WalkTracker.getSensorDailySteps(accountId));
+      }
+      await Promise.all(reads);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [accountId, settings.lastKnownWeightKg]);
+
+  useEffect(() => {
+    void load(false);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void load(false);
+    });
+    return () => sub.remove();
+  }, [load]);
+
+  const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {
+    if (Platform.OS !== 'android') return 'none';
+    const result = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+    ]);
+    await load(false);
+    if (result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED) {
+      return 'fine';
+    }
+    if (result[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED) {
+      return 'coarse';
+    }
+    return 'none';
+  }, [load]);
+
+  const requestActivityPermission = useCallback(async (): Promise<boolean> => {
+    if (Platform.OS !== 'android') return false;
+    if (Number(Platform.Version) < 29) {
+      await load(false);
+      return true;
+    }
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
+    await load(false);
+    return res === PermissionsAndroid.RESULTS.GRANTED;
+  }, [load]);
+
+  const requestHealthConnect = useCallback(async (includeWrite = false) => {
+    const res = await WalkTracker.requestHealthConnectPermissions(includeWrite);
+    await load(false);
+    return res;
+  }, [load]);
+
+  const externalWalks = useMemo<ExternalWalk[]>(
+    () =>
+      hcWalks.map((w) => ({
+        externalId: w.externalId,
+        title: w.title,
+        sourceApp: w.sourceApp,
+        startedAt: w.startedAt,
+        endedAt: w.endedAt,
+        dateKey: w.dateKey,
+        distanceM: w.distanceM,
+        steps: w.steps,
+        route: w.route.map((pt) => ({
+          lat: pt.lat,
+          lng: pt.lng,
+          timeMs: pt.timeMs,
+          altitudeM: pt.altitudeM,
+          segment: 0,
+        })),
+      })),
+    [hcWalks],
+  );
+
+  const feed = useMemo<WalkRecord[]>(
+    () =>
+      mergeWalkFeed({
+        ownWalks,
+        externalWalks,
+        ownPackageName: Application.applicationId,
+        weightKg,
+      }),
+    [ownWalks, externalWalks, weightKg],
+  );
+
+  /** Map of dateKey -> merged daily steps over the last 30 days. */
+  const dailyStepMap = useMemo(() => {
+    const hcMap = new Map(hcDays.map((d) => [d.dateKey, d]));
+    const byDate: Record<string, number> = {};
+    const distByDate: Record<string, number> = {};
+    for (let i = 0; i < 30; i++) {
+      const key = addDays(today, -i);
+      const hc = hcMap.get(key);
+      const dayOwnWalks = ownWalks.filter((w) => w.deletedAt === null && w.dateKey === key);
+      const merged = mergeDaySteps({
+        dateKey: key,
+        healthConnectSteps: permissions.healthConnectReadGranted && hc !== undefined ? hc.steps : null,
+        healthConnectDistanceM: permissions.healthConnectReadGranted && hc !== undefined ? hc.distanceM : null,
+        sensorSteps: permissions.activityRecognition && sensorSteps[key] !== undefined ? sensorSteps[key] : null,
+        appWalks: dayOwnWalks,
+      });
+      if (merged) {
+        byDate[key] = merged.steps;
+        distByDate[key] = merged.distanceM;
+      }
+    }
+    return { steps: byDate, distanceM: distByDate };
+  }, [hcDays, ownWalks, permissions.healthConnectReadGranted, permissions.activityRecognition, sensorSteps, today]);
+
+  const todaySummary = useMemo(() => {
+    const todayWalks = feed.filter((w) => w.dateKey === today);
+    const steps = dailyStepMap.steps[today] ?? 0;
+    const distanceM = dailyStepMap.distanceM[today] ?? todayWalks.reduce((s, w) => s + w.distanceM, 0);
+    const movingMs = todayWalks.reduce((s, w) => s + w.movingMs, 0);
+    const walkCalories = todayWalks.reduce((s, w) => s + (w.caloriesKcal ?? 0), 0);
+    const extraSteps = nonWalkSteps(steps, todayWalks);
+    const extraCalories = estimateStepCalories(extraSteps, weightKg);
+    const caloriesKcal = weightKg !== null ? walkCalories + (extraCalories ?? 0) : null;
+    return { steps, distanceM, movingMs, caloriesKcal };
+  }, [dailyStepMap, feed, today, weightKg]);
+
+  const weekBars = useMemo<WeekBar[]>(() => {
+    const bars: WeekBar[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const key = addDays(today, -i);
+      const [y, m, d] = key.split('-').map(Number);
+      const dayIndex = new Date(y, m - 1, d).getDay();
+      bars.push({
+        dateKey: key,
+        label: WEEKDAYS[dayIndex],
+        steps: dailyStepMap.steps[key] ?? 0,
+        isToday: i === 0,
+      });
+    }
+    return bars;
+  }, [dailyStepMap.steps, today]);
+
+  const streak = useMemo(
+    () => walkStreak(dailyStepMap.steps, settings.dailyStepTarget, today),
+    [dailyStepMap.steps, settings.dailyStepTarget, today],
+  );
+
+  const efforts = useMemo(
+    () => bestEfforts(feed, dailyStepMap.steps),
+    [feed, dailyStepMap.steps],
+  );
+
+  return {
+    available: WalkTracker.available,
+    loading,
+    refreshing,
+    reload: () => load(true),
+    permissions,
+    weightKg,
+    weightLoaded,
+    setWeightKg,
+    activeWalk,
+    setActiveWalk,
+    settings,
+    feed,
+    todaySummary,
+    weekBars,
+    streak,
+    efforts,
+    requestLocationPermission,
+    requestActivityPermission,
+    requestHealthConnect,
+  };
+}
