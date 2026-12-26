@@ -78,7 +78,17 @@ const matches = (query) => (node) => (typeof query === 'function' ? query(node)
 export async function find(query, { timeout = 20_000, last = false, optional = false } = {}) {
   const until = Date.now() + timeout;
   for (;;) {
-    const found = (await nodes()).filter(matches(query));
+    const screen = await nodes();
+    const found = screen.filter(matches(query));
+    // The system's own apps stall while the emulator starts, and say so over ours.
+    const stalled = screen.find(({ text }) => /isn't responding$/.test(text) && !text.startsWith('Progress Graph'));
+    if (stalled) {
+      console.log(stalled.text);
+      const close = screen.find(({ text }) => text === 'Close app');
+      if (close) await tapAt(close.x, close.y);
+      await sleep(1_000);
+      if (Date.now() < until) continue;
+    }
     if (found.length) return last ? found.at(-1) : found[0];
     if (Date.now() > until) {
       if (optional) return null;
