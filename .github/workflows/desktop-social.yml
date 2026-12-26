@@ -29,15 +29,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/social
-      - run: cargo generate-lockfile
-      - run: cargo fmt
-      - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
-        with:
-          name: social-formatted
-          path: |
-            apps/desktop/social/Cargo.lock
-            apps/desktop/social/src
+      - run: cargo fmt --check
       - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs generate
       - run: cargo test --locked
       - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs verify
