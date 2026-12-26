@@ -134,19 +134,27 @@ pub fn load(api: &Client, meta: &V) -> Result<Vec<u8>> {
 }
 fn transcode(data: Vec<u8>, args: &[&str]) -> Result<Vec<u8>> {
     let mut helper = std::env::current_exe().map_err(|_| CODEC)?;
+    // Cargo runs unit tests from the deps subdirectory of the application build.
+    #[cfg(test)]
+    helper.pop();
     helper.set_file_name(format!("pg-voice{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(test)]
+    assert!(helper.is_file());
     let mut command = Process::new(helper);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
+    #[cfg(test)]
+    command.stderr(Stdio::inherit());
+    #[cfg(not(test))]
+    command.stderr(Stdio::null());
     let mut child = command
         .args(["-v", "error", "-nostdin", "-protocol_whitelist", "pipe"])
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .map_err(|_| CODEC)?;
     let mut input = child.stdin.take().ok_or(CODEC)?;
@@ -154,6 +162,8 @@ fn transcode(data: Vec<u8>, args: &[&str]) -> Result<Vec<u8>> {
         let _ = input.write_all(&data);
     });
     let output = child.wait_with_output().map_err(|_| CODEC)?;
+    #[cfg(test)]
+    assert!(output.status.success());
     if !output.status.success() || output.stdout.is_empty() {
         return Err(CODEC);
     }

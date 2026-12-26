@@ -39,12 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev
-      - run: cargo fmt
-      - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
-        with:
-          name: formatted
-          path: apps/desktop/src
+      - run: cargo fmt --check
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -75,17 +70,18 @@ jobs:
           path: apps/desktop/codec
       - shell: bash
         run: |
-          python -c 'import sys; sys.stdout.buffer.write(bytes(96000))' |             ./codec/pg-voice -v error -nostdin -protocol_whitelist pipe -f s16le -ar 48000 -ch_layout mono -i pipe:0 -c:a libopus -b:a 24k -f webm pipe:1 |             ./codec/pg-voice -v error -nostdin -protocol_whitelist pipe -i pipe:0 -t 300 -ar 48000 -ac 1 -f s16le pipe:1 > synthetic.pcm
+          python -c 'import sys; sys.stdout.buffer.write(bytes(96000))' | \
+            ./codec/pg-voice -v error -nostdin -protocol_whitelist pipe -f s16le -ar 48000 -ch_layout mono -i pipe:0 -c:a libopus -b:a 24k -f webm pipe:1 | \
+            ./codec/pg-voice -v error -nostdin -protocol_whitelist pipe -i pipe:0 -t 300 -ar 48000 -ac 1 -f s16le pipe:1 > synthetic.pcm
           test -s synthetic.pcm
       - run: cargo build --locked
       - shell: bash
         run: |
-          mkdir -p target/debug/deps
           cp codec/pg-voice* target/debug/
-          cp codec/pg-voice* target/debug/deps/
           ./target/debug/pg-voice -version
           ./target/debug/pg-voice -hide_banner -L 2>&1 | grep "Lesser General Public"
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked media::tests::voice_round_trip -- --exact
       - run: python contract/check.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph
