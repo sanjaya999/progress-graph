@@ -2,7 +2,6 @@
 import { callLine } from '@progress-graph/core';
 import type { CallView } from '@progress-graph/core';
 import { useKeepAwake } from 'expo-keep-awake';
-import { StatusBar } from 'expo-status-bar';
 import { Bluetooth, ChevronDown, Ear, Headphones, Mic, MicOff, Phone, PhoneOff, ShieldAlert, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -94,7 +93,6 @@ export function CallScreen({ view }: { view: CallView }) {
 
   return (
     <View style={styles.screen} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
-      <StatusBar style="light" />
       {isTalking && (view.video || view.peers.some((peer) => peer.video)) ? <StayAwake /> : null}
 
       {isGrid ? (
