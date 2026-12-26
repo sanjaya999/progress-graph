@@ -5,6 +5,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.11] - 2026-12-27
+### Fixed
+- **Walks count the real distance with weak GPS**. The wandering of the GPS was counted as walking, up to almost twice the distance under trees and between buildings, and it added metres while standing still. The app needs no new APK.
+- **A walk made offline is saved to the account as soon as the connection returns**, and the Walk tab no longer shows a walk that has already ended.
+
 ## [1.7.10] - 2026-12-26
 ### Added
 - **Walk (Android)**. Record a walk with a live map, distance, pace, steps and estimated calories, also with the screen off. Each walk keeps its route, kilometre splits and elevation, and can be shared as a picture that hides where it starts and ends. Set a daily step target, or let steps, distance or minutes check off a goal. Steps and walks from other apps come in through Health Connect if you allow it. Requires the new APK with runtime `1.1.30`.
