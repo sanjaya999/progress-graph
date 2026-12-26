@@ -5,7 +5,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Fixed
-- **GIFs from Klipy show in the chat**: links to Klipy's GIF files are drawn like those of GIPHY and Tenor. The app needs no new APK.
+- **More GIF links show in the chat**: files from Klipy, Imgur, Reddit, Pinterest, Tumblr and Wikimedia, Tenor pages, and short links from Tenor and GIPHY. A GIF from any other site, such as Discord, is fetched by the sender and sent as a file, up to 1.5 MB. The app needs no new APK.
 
 ## [1.7.8] - 2026-12-26
 ### Changed

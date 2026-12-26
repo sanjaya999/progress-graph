@@ -18,9 +18,12 @@ import {
   encryptMessage,
   encryptReaction,
   encryptTitle,
+  gifElsewhere,
   gifLink,
+  gifPage,
   identityFromSeed,
   linkCheckCode,
+  MEDIA_LIMITS,
   messageBodySchema,
   normalizeRecoveryCode,
   openLinkSeed,
@@ -1773,6 +1776,22 @@ export function createEngine(deps: EngineDeps) {
     return safetyCode({ userId, publicKey: current.publicKey }, { userId: id, publicKey });
   }
 
+  type Found = { text: string; attachments: Attachment[] };
+  let finding: Promise<Found> = Promise.resolve({ text: '', attachments: [] });
+
+  /** What goes out for a message that may be a link to a GIF: a link naming the file, the file, or the text as it is. */
+  async function findGif(text: string): Promise<Found> {
+    try {
+      if (gifPage(text)) return { text: (await api.gifPage(text)) ?? text, attachments: [] };
+      const uri = gifElsewhere(text);
+      const bytes = uri ? await api.gifSize(uri) : null;
+      if (uri && bytes && bytes <= MEDIA_LIMITS.gif.maxBytes) return { text: '', attachments: [{ kind: 'gif', uri, mime: 'image/gif' }] };
+    } catch {
+      // Sent as a plain link.
+    }
+    return { text, attachments: [] };
+  }
+
   const actions: SocialActions = {
     async createProfile({ username, name, bio, avatar }) {
       await api.saveMe({ username, name, ...(bio === undefined ? {} : { bio: bio || null }) });
@@ -1986,18 +2005,21 @@ export function createEngine(deps: EngineDeps) {
       await pull(id);
     },
 
-    async send(id, { text, attachments = [], replyTo }) {
+    async send(id, { text, attachments: picked = [], replyTo }) {
       requireReady();
       openRow(id);
       const trimmed = text.trim();
-      if (!trimmed && !attachments.length) return;
+      if (!trimmed && !picked.length) return;
       if (trimmed.length > SOCIAL_LIMITS.messageText) {
         throw new Error(`Messages can have up to ${SOCIAL_LIMITS.messageText.toLocaleString()} characters.`);
       }
-      if (attachments.length > SOCIAL_LIMITS.mediaPerMessage) {
+      if (picked.length > SOCIAL_LIMITS.mediaPerMessage) {
         throw new Error(`Send up to ${SOCIAL_LIMITS.mediaPerMessage} files at a time.`);
       }
-      for (const attachment of attachments) await media.check(attachment);
+      for (const attachment of picked) await media.check(attachment);
+      // In turn, so what is written after a GIF does not overtake it.
+      finding = finding.then(() => (picked.length ? { text: trimmed, attachments: picked } : findGif(trimmed)));
+      const { text: words, attachments } = await finding;
       const itemId = createId(random);
       const held: Attachment[] = [];
       try {
@@ -2006,7 +2028,7 @@ export function createEngine(deps: EngineDeps) {
           id: itemId,
           conversationId: id,
           createdAt: new Date(now()).toISOString(),
-          body: { text: trimmed, ...(replyTo ? { replyTo } : {}), media: held.map((attachment) => ({ attachment })) },
+          body: { text: words, ...(replyTo ? { replyTo } : {}), media: held.map((attachment) => ({ attachment })) },
         });
       } catch (error) {
         // The picked files stay, for the person to try again with.
