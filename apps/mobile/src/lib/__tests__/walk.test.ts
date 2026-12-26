@@ -1080,3 +1080,15 @@ test('the live track agrees with the saved one on a long walk with a pause, and 
   assert.deepEqual(live(other), cleanTrack(other));
   assert.deepEqual(live([]), []);
 });
+
+test('a phone that always reports a speed of 0 still gets its walks measured, short ones too', () => {
+  const short = cleanedDistance(northward(0, 60, 0, { speedMps: 0 }));
+  assert.ok(Math.abs(short - 60) < 10, `expected ~60 m, got ${short}`);
+  for (const sigmaM of [3, 8]) {
+    const long = cleanedDistance(wander(northward(0, 1000, 0, { speedMps: 0 }), sigmaM, 7919));
+    assert.ok(Math.abs(long - 1000) < 100, `error of ${sigmaM} m: ${long} m`);
+  }
+  // The emulator's walk: 10 fixes 7.2 m apart.
+  const fast = Array.from({ length: 10 }, (_, i) => ({ lat: BASE_LAT + i * 0.000065, lng: BASE_LNG, timeMs: START_MS + i * 1100, accuracyM: 5, speedMps: 0 }));
+  assert.ok(Math.abs(cleanedDistance(fast) - 65) < 10, `expected ~65 m, got ${cleanedDistance(fast)}`);
+});

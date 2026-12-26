@@ -22,6 +22,13 @@ const BEST_ACCURACY_M = 3;
 /** Reported speeds below this mean standing still, give or take STILL_SIGMA (m/s). */
 const STILL_SPEED_MPS = 0.4;
 const STILL_SIGMA = 0.35;
+/**
+ * Some phones report a speed of 0 all the time. Someone who got this fast (m/s) from STILL_CHECK_MS before
+ * a fix to as long after it, and this many times the accuracy away, is walking whatever the phone says.
+ */
+const STILL_CHECK_MS = 15_000;
+const STILL_CHECK_MPS = 0.8;
+const STILL_CHECK_RADII = 2.5;
 
 export interface SmoothPoint {
   lat: number;
@@ -121,8 +128,13 @@ export function smoothStretch(fixes: readonly RawTrackPoint[]): SmoothPoint[] {
   const east = new Axis(size);
   const north = new Axis(size);
 
+  let before = 0;
+  let after = 0;
+
   for (let i = 0; i < size; i++) {
     const fix = fixes[i];
+    while (fixes[before].timeMs < fix.timeMs - STILL_CHECK_MS) before++;
+    while (after + 1 < size && fixes[after + 1].timeMs <= fix.timeMs + STILL_CHECK_MS) after++;
     times[i] = (fix.timeMs - fixes[0].timeMs) / 1000;
     const accuracy = fix.accuracyM != null && Number.isFinite(fix.accuracyM) ? fix.accuracyM : UNKNOWN_ACCURACY_M;
     const variance = (Math.max(BEST_ACCURACY_M, accuracy) / RADIUS_TO_SIGMA) ** 2 * SHARED_ERROR;
@@ -140,8 +152,13 @@ export function smoothStretch(fixes: readonly RawTrackPoint[]): SmoothPoint[] {
     }
     // Only standing still: a walking speed says nothing about the direction, and guessing it cuts corners.
     if (fix.speedMps != null && fix.speedMps >= 0 && fix.speedMps < STILL_SPEED_MPS) {
-      east.seeStill();
-      north.seeStill();
+      const [a, b] = [fixes[before], fixes[after]];
+      const moved = Math.hypot((b.lng - a.lng) * eastM, (b.lat - a.lat) * northM);
+      const walked = Math.max((STILL_CHECK_MPS * (b.timeMs - a.timeMs)) / 1000, STILL_CHECK_RADII * accuracy);
+      if (moved <= walked) {
+        east.seeStill();
+        north.seeStill();
+      }
     }
     east.done(i);
     north.done(i);
