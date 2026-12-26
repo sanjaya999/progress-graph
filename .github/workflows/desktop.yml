@@ -2,7 +2,7 @@ name: Desktop
 on:
   push:
     branches: [feat/desktop, staging, main]
-    paths: ['apps/desktop/src/**', 'apps/desktop/assets/**', 'apps/desktop/social/src/**', 'apps/desktop/Cargo.*', 'apps/desktop/smoke.sh', 'apps/desktop/licenses.py', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/contract/**', 'apps/desktop/src/**', 'apps/desktop/assets/**', 'apps/desktop/social/src/**', 'apps/desktop/Cargo.*', 'apps/desktop/smoke.sh', 'apps/desktop/licenses.py', '.github/workflows/desktop.yml']
     tags: ['desktop-v*']
 permissions:
   contents: read
@@ -33,11 +33,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev
-      - run: cargo update --workspace
-      - uses: actions/upload-artifact@v6
-        with:
-          name: lock
-          path: apps/desktop/Cargo.lock
       - run: cargo fmt
       - uses: actions/upload-artifact@v6
         with:

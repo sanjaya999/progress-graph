@@ -1,28 +1,38 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
-mod messenger;
 mod auth;
-mod design;
-mod overview;
 mod chats;
+mod design;
+mod gif;
 mod live;
 mod media;
-mod gif;
+mod messenger;
+mod overview;
 use design::*;
-use messenger::{Engine,Inbox,Op,id,list,name,new_id,text};
-use serde_json::{Value as V,json};
-use std::{collections::{HashMap,HashSet},sync::Arc,time::{Instant,Duration}};
-#[derive(Clone,Copy,PartialEq)]
-enum Page{Overview,People,Chats,Group,Details,Devices}
+use messenger::{Engine, Inbox, Op, id, list, name, new_id, text};
+use serde_json::{Value as V, json};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Overview,
+    People,
+    Chats,
+    Group,
+    Details,
+    Devices,
+}
 
 mod api;
 #[cfg(debug_assertions)]
 mod fixture;
-use api::{Client,Command, Snapshot};
+use api::{Client, Command, Snapshot};
 use gpui::assets::Assets;
 use gpui::component::{
     button::*,
-    
     input::{Input, InputState},
     *,
 };
@@ -30,12 +40,33 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 struct Desktop {
-    page:Page,menu:bool,score:bool,range:&'static str,log:bool,
-    field:Entity<InputState>,compose:Entity<InputState>,secret:Entity<InputState>,
-    engine:Option<Engine>,inbox:Inbox,live:Option<live::Live>,online:HashSet<String>,typing:HashMap<String,Instant>,
-    busy:bool,dirty:bool,offline:bool,focused:bool,last_typing:Option<Instant>,last_sync:Instant,
-    selected:Vec<V>,reply:Option<V>,edit:Option<V>,retry:Option<(String,Op)>,actions:String,confirm:Option<Op>,
-    recording:Option<media::Recorder>,pictures:HashMap<String,Arc<gpui::Image>>,
+    page: Page,
+    menu: bool,
+    score: bool,
+    range: &'static str,
+    log: bool,
+    field: Entity<InputState>,
+    compose: Entity<InputState>,
+    secret: Entity<InputState>,
+    engine: Option<Engine>,
+    inbox: Inbox,
+    live: Option<live::Live>,
+    online: HashSet<String>,
+    typing: HashMap<String, Instant>,
+    busy: bool,
+    dirty: bool,
+    offline: bool,
+    focused: bool,
+    last_typing: Option<Instant>,
+    last_sync: Instant,
+    selected: Vec<V>,
+    reply: Option<V>,
+    edit: Option<V>,
+    retry: Option<(String, Op)>,
+    actions: String,
+    confirm: Option<Op>,
+    recording: Option<media::Recorder>,
+    pictures: HashMap<String, Arc<gpui::Image>>,
     email: Entity<InputState>,
     password: Entity<InputState>,
     register: bool,
@@ -47,13 +78,37 @@ struct Desktop {
 impl Desktop {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut app = Self {
-            page:Page::Overview,menu:false,score:false,range:"30d",log:false,
-            field:cx.new(|cx|InputState::new(window,cx).placeholder("Enter a name")),
-            compose:cx.new(|cx|InputState::new(window,cx).placeholder("Write a message")),
-            secret:cx.new(|cx|InputState::new(window,cx).masked(true).placeholder("Recovery code")),
-            engine:None,inbox:Inbox::default(),live:None,online:HashSet::new(),typing:HashMap::new(),
-            busy:false,dirty:false,offline:false,focused:true,last_typing:None,last_sync:Instant::now(),
-            selected:vec![],reply:None,edit:None,retry:None,actions:String::new(),confirm:None,recording:None,pictures:HashMap::new(),
+            page: Page::Overview,
+            menu: false,
+            score: false,
+            range: "30d",
+            log: false,
+            field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
+            compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
+            secret: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder("Recovery code")
+            }),
+            engine: None,
+            inbox: Inbox::default(),
+            live: None,
+            online: HashSet::new(),
+            typing: HashMap::new(),
+            busy: false,
+            dirty: false,
+            offline: false,
+            focused: true,
+            last_typing: None,
+            last_sync: Instant::now(),
+            selected: vec![],
+            reply: None,
+            edit: None,
+            retry: None,
+            actions: String::new(),
+            confirm: None,
+            recording: None,
+            pictures: HashMap::new(),
             email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
@@ -77,15 +132,18 @@ impl Desktop {
             if screen.starts_with("overview") {
                 app.data = Some(fixture::overview());
             }
-            fixture::configure(&mut app,&screen);
+            fixture::configure(&mut app, &screen);
             return app;
         }
-        cx.spawn(async move|this,cx|{
-            loop{
-                Timer::after(Duration::from_millis(350)).await;
-                if this.update(cx,|s,cx|s.tick(cx)).is_err(){break}
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(350)).await;
+                if this.update(cx, |s, cx| s.tick(cx)).is_err() {
+                    break;
+                }
             }
-        }).detach();
+        })
+        .detach();
         app.run(Command::Restore, cx);
         app
     }
@@ -97,8 +155,16 @@ impl Desktop {
         if self.loading {
             return;
         }
-        if self.busy&&matches!(cmd,Command::Logout){self.error=Some("Wait for the current action to finish.");cx.notify();return}
-        let range=if let Command::Range(value)=&cmd{*value}else{"30d"};
+        if self.busy && matches!(cmd, Command::Logout) {
+            self.error = Some("Wait for the current action to finish.");
+            cx.notify();
+            return;
+        }
+        let range = if let Command::Range(value) = &cmd {
+            *value
+        } else {
+            "30d"
+        };
         self.loading = true;
         self.error = None;
         cx.notify();
@@ -108,11 +174,15 @@ impl Desktop {
                 this.loading = false;
                 match result {
                     Ok(data) => {
-                        let entering=this.data.is_none()&&data.is_some();
-                        this.data=data;
-                        this.range=range;
-                        if entering{this.social(Op::Refresh,cx)}
-                        if this.data.is_none(){this.reset();}
+                        let entering = this.data.is_none() && data.is_some();
+                        this.data = data;
+                        this.range = range;
+                        if entering {
+                            this.social(Op::Refresh, cx)
+                        }
+                        if this.data.is_none() {
+                            this.reset();
+                        }
 
                         this.register = false;
                     }
@@ -123,15 +193,25 @@ impl Desktop {
         })
         .detach();
     }
-
 }
 fn main() {
     gpui::application().with_assets(Assets).run(|cx| {
-        cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex.ttf").as_slice())]).expect("Bundled Roboto Flex font");
+        cx.text_system()
+            .add_fonts(vec![std::borrow::Cow::Borrowed(
+                include_bytes!("../assets/RobotoFlex.ttf").as_slice(),
+            )])
+            .expect("Bundled Roboto Flex font");
         gpui::init(cx);
-        let narrow=cfg!(debug_assertions)&&std::env::var("PG_SCREENSHOT").unwrap_or_default().contains("narrow");
+        let narrow = cfg!(debug_assertions)
+            && std::env::var("PG_SCREENSHOT")
+                .unwrap_or_default()
+                .contains("narrow");
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(if narrow{590.}else{1280.}),px(920.)), cx)),
+            window_bounds: Some(WindowBounds::centered(
+                None,
+                size(px(if narrow { 590. } else { 1280. }), px(920.)),
+                cx,
+            )),
             window_min_size: Some(size(px(470.), px(480.))),
             ..Default::default()
         };
@@ -143,153 +223,413 @@ fn main() {
     });
 }
 
-impl Desktop{
- fn take_field(&self,w:&mut Window,cx:&mut Context<Self>)->String{
-    let result=self.field.read(cx).value().trim().to_owned();
-    self.field.update(cx,|f,cx|f.set_value("",w,cx));result
- }
- fn reset(&mut self){
-    self.page=Page::Overview;self.engine=None;self.inbox=Inbox::default();self.live=None;
-    self.online.clear();self.typing.clear();self.retry=None;self.edit=None;self.reply=None;self.recording=None;
-    self.pictures.clear();self.confirm=None;self.selected.clear();self.offline=false;self.menu=false;self.dirty=false;
- }
- fn tick(&mut self,cx:&mut Context<Self>){
-    if self.data.is_none(){return}
-    let now=Instant::now();
-    let was=self.typing.len();self.typing.retain(|_,at|at.elapsed()<Duration::from_secs(5));
-    if was!=self.typing.len(){cx.notify()}
-    if let Some(live)=&self.live{
-        while let Ok(event)=live.events.try_recv(){
-            match event{
-                live::Event::Presence(user,on)=>{if on{self.online.insert(user);}else{self.online.remove(&user);}},
-                live::Event::Typing(room,user,on)=>if room==self.inbox.active{if on{self.typing.insert(user,now);}else{self.typing.remove(&user);}},
-                live::Event::Refresh=>self.dirty=true,
-                live::Event::Offline=>{self.offline=true;self.online.clear();self.typing.clear();}
-                live::Event::Online=>{self.offline=false;self.dirty=true;if let Some(engine)=&mut self.engine{engine.passes.clear();}}
-            }
-            cx.notify();
-        }
-        if self.page==Page::Chats && let Some(engine)=&self.engine && let Some(pass)=engine.passes.get(&self.inbox.active){
-            let writing=!self.compose.read(cx).value().is_empty();
-            if writing && self.last_typing.is_none_or(|at|at.elapsed()>Duration::from_secs(3)){
-                live.typing(pass.clone(),true);self.last_typing=Some(now);
-            }else if !writing&&self.last_typing.take().is_some(){live.typing(pass.clone(),false);}
-        }
+impl Desktop {
+    fn take_field(&self, w: &mut Window, cx: &mut Context<Self>) -> String {
+        let result = self.field.read(cx).value().trim().to_owned();
+        self.field.update(cx, |f, cx| f.set_value("", w, cx));
+        result
     }
-    if !self.busy&&!self.loading&&(self.dirty||self.last_sync.elapsed()>Duration::from_secs(if self.inbox.digits.is_empty(){60}else{3})){
-        self.dirty=false;self.social(Op::Refresh,cx);
+    fn reset(&mut self) {
+        self.page = Page::Overview;
+        self.engine = None;
+        self.inbox = Inbox::default();
+        self.live = None;
+        self.online.clear();
+        self.typing.clear();
+        self.retry = None;
+        self.edit = None;
+        self.reply = None;
+        self.recording = None;
+        self.pictures.clear();
+        self.confirm = None;
+        self.selected.clear();
+        self.offline = false;
+        self.menu = false;
+        self.dirty = false;
     }
- }
- fn social(&mut self,op:Op,cx:&mut Context<Self>){
-    if self.busy{return}
-    let Some(data)=&self.data else{return};
-    let user=id(&data.profile["user"]).to_owned();
-    let mut previous=self.engine.take();
-    if previous.is_none()&&cfg!(debug_assertions)&&std::env::var_os("PG_SCREENSHOT").is_some(){return}
-    self.busy=true;self.last_sync=Instant::now();
-    let seen=self.focused&&self.page==Page::Chats;
-    let refresh=matches!(op,Op::Refresh);
-    let sending=matches!(op,Op::Send{..});
-    let trigger=op.clone();
-    if !refresh{self.error=None}
-    cx.notify();
-    cx.spawn(async move |this,cx|{
-        let (engine,result)=cx.background_spawn(async move{
-            if previous.is_none() && let Ok(api)=Client::session(){previous=Some(Engine::new(api,user));}
-            let result=previous.as_mut().ok_or(api::STORE).and_then(|e|e.perform(op,seen));
-            (previous,result)
-        }).await;
-        let _=this.update(cx,|s,cx|{
-            s.busy=false;
-            if s.data.is_none(){return}
-            if let Some(e)=engine{
-                if s.live.is_none(){s.live=Some(live::Live::start(e.api.clone(),e.device.clone()))}
-                if let Some(live)=&s.live{live.watch(&e)}
-                if refresh && !s.focused{
-                    for room in &e.state.rooms{
-                        if room["muted"]==true||room["unread"]==0||room["lastMessage"]["senderId"]==e.user{continue}
-                        if s.inbox.rooms.iter().any(|old|id(old)==id(room)&&old["lastSeq"].as_u64()<room["lastSeq"].as_u64()){
-                            let body=text(&room["preview"]).to_owned();
-                            if body!="Encrypted message"{
-                                std::thread::spawn(move||{let _=notify_rust::Notification::new().summary("Progress Graph").body(&body).show();});
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        if self.data.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        let was = self.typing.len();
+        self.typing
+            .retain(|_, at| at.elapsed() < Duration::from_secs(5));
+        if was != self.typing.len() {
+            cx.notify()
+        }
+        if let Some(live) = &self.live {
+            while let Ok(event) = live.events.try_recv() {
+                match event {
+                    live::Event::Presence(user, on) => {
+                        if on {
+                            self.online.insert(user);
+                        } else {
+                            self.online.remove(&user);
+                        }
+                    }
+                    live::Event::Typing(room, user, on) => {
+                        if room == self.inbox.active {
+                            if on {
+                                self.typing.insert(user, now);
+                            } else {
+                                self.typing.remove(&user);
                             }
                         }
                     }
+                    live::Event::Refresh => self.dirty = true,
+                    live::Event::Offline => {
+                        self.offline = true;
+                        self.online.clear();
+                        self.typing.clear();
+                    }
+                    live::Event::Online => {
+                        self.offline = false;
+                        self.dirty = true;
+                        if let Some(engine) = &mut self.engine {
+                            engine.passes.clear();
+                        }
+                    }
                 }
-                s.inbox=e.state.clone();s.engine=Some(e);
-                for msg in s.inbox.messages.iter().rev().take(40){if let Some(url)=gif::link(text(&msg["body"]["text"])) && !s.pictures.contains_key(&url){s.photo(json!({"id":url,"link":url}),cx)}}
+                cx.notify();
             }
-            match result{
-                Ok(())=>{
-                    if sending{s.retry=None;}
-                    if matches!(trigger,Op::Create(..)|Op::Open(_)){s.page=Page::Chats;s.selected.clear();s.typing.clear();s.reply=None;s.edit=None;s.actions.clear();}
-                    if matches!(trigger,Op::Leave){s.page=Page::Chats;}
-                    if !refresh{s.error=None}
-                }
-                Err(err)=>{
-                    if sending{s.retry=Some((s.inbox.active.clone(),trigger));}
-                    if !refresh||s.page!=Page::Overview{s.error=Some(err);}
+            if self.page == Page::Chats
+                && let Some(engine) = &self.engine
+                && let Some(pass) = engine.passes.get(&self.inbox.active)
+            {
+                let writing = !self.compose.read(cx).value().is_empty();
+                if writing
+                    && self
+                        .last_typing
+                        .is_none_or(|at| at.elapsed() > Duration::from_secs(3))
+                {
+                    live.typing(pass.clone(), true);
+                    self.last_typing = Some(now);
+                } else if !writing && self.last_typing.take().is_some() {
+                    live.typing(pass.clone(), false);
                 }
             }
-            cx.notify();
-        });
-    }).detach();
- }
- fn nav(&mut self,page:Page,w:&mut Window,cx:&mut Context<Self>){
-    self.page=page;self.menu=false;self.error=None;self.confirm=None;self.actions.clear();self.log=false;
-    self.field.update(cx,|f,cx|f.set_value("",w,cx));
-    if page!=Page::Overview{self.dirty=true}
-    cx.notify()
- }
- fn header(&self,narrow:bool,cx:&mut Context<Self>)->Div{
-    let p=Palette::get(cx);
-    let mut bar=h_flex().w_full().justify_between().gap_2().child(brand(narrow));
-    if let Some(data)=&self.data{
-        let mut rail=p.rail();
-        for (label,page) in [("Overview",Page::Overview),("Chats",Page::Chats),("People",Page::People)]{
-            let on=self.page==page ||page==Page::Chats&&matches!(self.page,Page::Group|Page::Details);
-            rail=rail.child(p.action(label,label,false).when(on,|b|b.bg(p.paper).shadow_sm()).on_click(cx.listener(move|s,_,w,cx|s.nav(page,w,cx))));
         }
-        bar=bar.child(rail).child(div().id("profile").cursor_pointer().child(p.avatar(&name(&data.profile["user"]))).on_click(cx.listener(|s,_,_,cx|{s.menu=!s.menu;cx.notify()})));
-    }else{bar=bar.child(Self::theme_button(cx))}
-    bar
- }
- fn theme_button(cx:&App)->impl IntoElement{
-    let dark=cx.theme().is_dark();
-    Palette::get(cx).action("theme","",false).child(icon(if dark{"sun"}else{"moon"},17.)).on_click(move|_,w,cx|Theme::change(if dark{ThemeMode::Light}else{ThemeMode::Dark},Some(w),cx))
- }
+        if !self.busy
+            && !self.loading
+            && (self.dirty
+                || self.last_sync.elapsed()
+                    > Duration::from_secs(if self.inbox.digits.is_empty() { 60 } else { 3 }))
+        {
+            self.dirty = false;
+            self.social(Op::Refresh, cx);
+        }
+    }
+    fn social(&mut self, op: Op, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(data) = &self.data else { return };
+        let user = id(&data.profile["user"]).to_owned();
+        let mut previous = self.engine.take();
+        if previous.is_none()
+            && cfg!(debug_assertions)
+            && std::env::var_os("PG_SCREENSHOT").is_some()
+        {
+            return;
+        }
+        self.busy = true;
+        self.last_sync = Instant::now();
+        let seen = self.focused && self.page == Page::Chats;
+        let refresh = matches!(op, Op::Refresh);
+        let sending = matches!(op, Op::Send { .. });
+        let trigger = op.clone();
+        if !refresh {
+            self.error = None
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (engine, result) = cx
+                .background_spawn(async move {
+                    if previous.is_none()
+                        && let Ok(api) = Client::session()
+                    {
+                        previous = Some(Engine::new(api, user));
+                    }
+                    let result = previous
+                        .as_mut()
+                        .ok_or(api::STORE)
+                        .and_then(|e| e.perform(op, seen));
+                    (previous, result)
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                if s.data.is_none() {
+                    return;
+                }
+                if let Some(e) = engine {
+                    if s.live.is_none() {
+                        s.live = Some(live::Live::start(e.api.clone(), e.device.clone()))
+                    }
+                    if let Some(live) = &s.live {
+                        live.watch(&e)
+                    }
+                    if refresh && !s.focused {
+                        for room in &e.state.rooms {
+                            if room["muted"] == true
+                                || room["unread"] == 0
+                                || room["lastMessage"]["senderId"] == e.user
+                            {
+                                continue;
+                            }
+                            if s.inbox.rooms.iter().any(|old| {
+                                id(old) == id(room)
+                                    && old["lastSeq"].as_u64() < room["lastSeq"].as_u64()
+                            }) {
+                                let body = text(&room["preview"]).to_owned();
+                                if body != "Encrypted message" {
+                                    std::thread::spawn(move || {
+                                        let _ = notify_rust::Notification::new()
+                                            .summary("Progress Graph")
+                                            .body(&body)
+                                            .show();
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    s.inbox = e.state.clone();
+                    s.engine = Some(e);
+                    for msg in s.inbox.messages.iter().rev().take(40) {
+                        if let Some(url) = gif::link(text(&msg["body"]["text"]))
+                            && !s.pictures.contains_key(&url)
+                        {
+                            s.photo(json!({"id":url,"link":url}), cx)
+                        }
+                    }
+                }
+                match result {
+                    Ok(()) => {
+                        if sending {
+                            s.retry = None;
+                        }
+                        if matches!(trigger, Op::Create(..) | Op::Open(_)) {
+                            s.page = Page::Chats;
+                            s.selected.clear();
+                            s.typing.clear();
+                            s.reply = None;
+                            s.edit = None;
+                            s.actions.clear();
+                        }
+                        if matches!(trigger, Op::Leave) {
+                            s.page = Page::Chats;
+                        }
+                        if !refresh {
+                            s.error = None
+                        }
+                    }
+                    Err(err) => {
+                        if sending {
+                            s.retry = Some((s.inbox.active.clone(), trigger));
+                        }
+                        if !refresh || s.page != Page::Overview {
+                            s.error = Some(err);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn nav(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        self.menu = false;
+        self.error = None;
+        self.confirm = None;
+        self.actions.clear();
+        self.log = false;
+        self.field.update(cx, |f, cx| f.set_value("", w, cx));
+        if page != Page::Overview {
+            self.dirty = true
+        }
+        cx.notify()
+    }
+    fn header(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let p = Palette::get(cx);
+        let mut bar = h_flex()
+            .w_full()
+            .justify_between()
+            .gap_2()
+            .child(brand(narrow));
+        if let Some(data) = &self.data {
+            let mut rail = p.rail();
+            for (label, page) in [
+                ("Overview", Page::Overview),
+                ("Chats", Page::Chats),
+                ("People", Page::People),
+            ] {
+                let on = self.page == page
+                    || page == Page::Chats && matches!(self.page, Page::Group | Page::Details);
+                rail = rail.child(
+                    p.action(label, label, false)
+                        .when(on, |b| b.bg(p.paper).shadow_sm())
+                        .on_click(cx.listener(move |s, _, w, cx| s.nav(page, w, cx))),
+                );
+            }
+            bar = bar.child(rail).child(
+                div()
+                    .id("profile")
+                    .cursor_pointer()
+                    .child(p.avatar(&name(&data.profile["user"])))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.menu = !s.menu;
+                        cx.notify()
+                    })),
+            );
+        } else {
+            bar = bar.child(Self::theme_button(cx))
+        }
+        bar
+    }
+    fn theme_button(cx: &App) -> impl IntoElement {
+        let dark = cx.theme().is_dark();
+        Palette::get(cx)
+            .action("theme", "", false)
+            .child(icon(if dark { "sun" } else { "moon" }, 17.))
+            .on_click(move |_, w, cx| {
+                Theme::change(
+                    if dark {
+                        ThemeMode::Light
+                    } else {
+                        ThemeMode::Dark
+                    },
+                    Some(w),
+                    cx,
+                )
+            })
+    }
 }
-impl Render for Desktop{
- fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
-    let narrow=w.viewport_size().width<px(960.);
-    self.focused=w.is_window_active();
-    let p=Palette::get(cx);
-    let mut body=v_flex().w_full().max_w(px(1140.)).px(px(if narrow{16.}else{28.})).py_6().gap(px(GAP)).items_center();
-    if self.menu{body=body.child(h_flex().flex_wrap().gap_2().justify_end().w_full().child(Self::theme_button(cx))
-        .child(p.action("devices","Devices",false).on_click(cx.listener(|s,_,w,cx|s.nav(Page::Devices,w,cx))))
-        .child(p.action("refresh","Refresh",false).on_click(cx.listener(|s,_,_,cx|s.run(Command::Refresh,cx))))
-        .child(p.action("signout","Sign out",true).on_click(cx.listener(|s,_,w,cx|{s.compose.update(cx,|f,cx|f.set_value("",w,cx));s.take_field(w,cx);s.run(Command::Logout,cx)}))));}
-    if self.offline{body=body.child(p.caption("Offline · Reconnecting to messages…"))}
-    if self.loading || self.busy&&self.page!=Page::Overview&&self.inbox.me.is_null(){body=body.child(p.caption("Loading…"))}
-    if let Some(error)=self.error{body=body.child(h_flex().gap_3().child(p.caption(error)).child(p.action("retry","Retry",false).on_click(cx.listener(|s,_,_,cx|{
-        if s.data.is_some()&&s.page!=Page::Overview{
-            if let Some((room,op))=s.retry.clone() && room==s.inbox.active{s.social(op,cx)}else{s.social(Op::Refresh,cx)}
-        }else{s.run(Command::Restore,cx)}
-    }))))}
-    if let Some(data)=&self.data{
-        if self.page==Page::Overview{body=body.child(self.overview(data,narrow,cx))}
-        else{body=body.child(self.social_page(narrow,cx))}
-    }else if !self.loading{body=body.child(self.form(cx))}
-    v_flex().size_full().font_family(FONT).text_size(px(15.)).bg(p.canvas).text_color(p.ink)
-    .child(h_flex().flex_shrink_0().w_full().justify_center().py_3().px_4().bg(p.paper).border_b_1().border_color(p.line).child(self.header(narrow,cx).max_w(px(1084.))))
-    .child(div().id("scroll").flex_1().min_h_0().overflow_y_scroll().child(div().flex().justify_center().child(body)))
-    .on_key_down(cx.listener(|s,e:&KeyDownEvent,w,cx|{
-        if e.keystroke.key=="enter"{
-            if s.data.is_none(){s.login(w,cx)}else if s.page==Page::Chats&&!s.inbox.active.is_empty()&&s.inbox.unlocked{s.submit(w,cx)}
+impl Render for Desktop {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let narrow = w.viewport_size().width < px(960.);
+        self.focused = w.is_window_active();
+        let p = Palette::get(cx);
+        let mut body = v_flex()
+            .w_full()
+            .max_w(px(1140.))
+            .px(px(if narrow { 16. } else { 28. }))
+            .py_6()
+            .gap(px(GAP))
+            .items_center();
+        if self.menu {
+            body = body.child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .justify_end()
+                    .w_full()
+                    .child(Self::theme_button(cx))
+                    .child(
+                        p.action("devices", "Devices", false)
+                            .on_click(cx.listener(|s, _, w, cx| s.nav(Page::Devices, w, cx))),
+                    )
+                    .child(
+                        p.action("refresh", "Refresh", false)
+                            .on_click(cx.listener(|s, _, _, cx| s.run(Command::Refresh, cx))),
+                    )
+                    .child(p.action("signout", "Sign out", true).on_click(cx.listener(
+                        |s, _, w, cx| {
+                            s.compose.update(cx, |f, cx| f.set_value("", w, cx));
+                            s.take_field(w, cx);
+                            s.run(Command::Logout, cx)
+                        },
+                    ))),
+            );
         }
-        if e.keystroke.modifiers.control||e.keystroke.modifiers.platform{
-            match e.keystroke.key.as_str(){"1"=>s.nav(Page::Overview,w,cx),"2"=>s.nav(Page::Chats,w,cx),"3"=>s.nav(Page::People,w,cx),"r"=>if s.page==Page::Overview{s.run(Command::Range(s.range),cx)}else{s.social(Op::Refresh,cx)},_=>{}}
+        if self.offline {
+            body = body.child(p.caption("Offline · Reconnecting to messages…"))
         }
-    }))
- }
+        if self.loading || self.busy && self.page != Page::Overview && self.inbox.me.is_null() {
+            body = body.child(p.caption("Loading…"))
+        }
+        if let Some(error) = self.error {
+            body = body.child(
+                h_flex().gap_3().child(p.caption(error)).child(
+                    p.action("retry", "Retry", false)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            if s.data.is_some() && s.page != Page::Overview {
+                                if let Some((room, op)) = s.retry.clone()
+                                    && room == s.inbox.active
+                                {
+                                    s.social(op, cx)
+                                } else {
+                                    s.social(Op::Refresh, cx)
+                                }
+                            } else {
+                                s.run(Command::Restore, cx)
+                            }
+                        })),
+                ),
+            )
+        }
+        if let Some(data) = &self.data {
+            if self.page == Page::Overview {
+                body = body.child(self.overview(data, narrow, cx))
+            } else {
+                body = body.child(self.social_page(narrow, cx))
+            }
+        } else if !self.loading {
+            body = body.child(self.form(cx))
+        }
+        v_flex()
+            .size_full()
+            .font_family(FONT)
+            .text_size(px(15.))
+            .bg(p.canvas)
+            .text_color(p.ink)
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .w_full()
+                    .justify_center()
+                    .py_3()
+                    .px_4()
+                    .bg(p.paper)
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(self.header(narrow, cx).max_w(px(1084.))),
+            )
+            .child(
+                div()
+                    .id("scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(div().flex().justify_center().child(body)),
+            )
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "enter" {
+                    if s.data.is_none() {
+                        s.login(w, cx)
+                    } else if s.page == Page::Chats
+                        && !s.inbox.active.is_empty()
+                        && s.inbox.unlocked
+                    {
+                        s.submit(w, cx)
+                    }
+                }
+                if e.keystroke.modifiers.control || e.keystroke.modifiers.platform {
+                    match e.keystroke.key.as_str() {
+                        "1" => s.nav(Page::Overview, w, cx),
+                        "2" => s.nav(Page::Chats, w, cx),
+                        "3" => s.nav(Page::People, w, cx),
+                        "r" => {
+                            if s.page == Page::Overview {
+                                s.run(Command::Range(s.range), cx)
+                            } else {
+                                s.social(Op::Refresh, cx)
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }))
+    }
 }

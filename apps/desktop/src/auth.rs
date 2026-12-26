@@ -1,5 +1,5 @@
 use super::*;
-impl Desktop{
+impl Desktop {
     pub fn login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.loading {
             return;
@@ -26,7 +26,11 @@ impl Desktop{
     }
 
     pub fn form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Palette::get(cx).card().w(px(392.)).p_8().child(brand(false))
+        Palette::get(cx)
+            .card()
+            .w(px(392.))
+            .p_8()
+            .child(brand(false))
             .gap_4()
             .mt_16()
             .child(
@@ -69,5 +73,4 @@ impl Desktop{
                     })),
             )
     }
-
 }

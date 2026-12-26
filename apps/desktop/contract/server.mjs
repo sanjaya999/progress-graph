@@ -1,0 +1,145 @@
+import { createServer } from 'node:http'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { WebSocketServer } from 'ws'
+import * as core from '../../../packages/core/src/social/crypto.ts'
+import * as schema from '../../../packages/core/src/social/schemas.ts'
+import { strict as assert } from 'node:assert'
+
+const peer = core.createIdentity(randomBytes)
+const users = new Map([['core',{id:'core', name:'Core', username:'core', publicKey:peer.publicKey}]])
+const rooms = new Map(), files = new Map(), sockets = new Map()
+let origin
+function check(type,body) {
+  if(!type.safeParse(body).success) throw Error('contract')
+}
+function member(room,user) {
+  return room.members.some(m=>m.person.id===user)
+}
+function visible(room) {
+  const {keys, messages, ...view}=room
+  return {...view,lastMessage:messages.at(-1)??null,lastSeq:messages.length}
+}
+function add(room,user,body) {
+  check(schema.messageInputSchema,body)
+  assert(body.epoch===room.epoch)
+  const old=room.messages.find(m=>m.id===body.id)
+  if(old)return old
+  const message={...body,conversationId:room.id,senderId:user,seq:room.messages.length+1,
+    rev:++room.rev,createdAt:new Date().toISOString(),editedAt:null,deletedAt:null,system:null,reactions:[]}
+  room.messages.push(message)
+  for(const {person} of room.members)sockets.get(person.id)?.send(JSON.stringify({t:'message',message,rev:room.rev}))
+  return message
+}
+function coreClient(room,action) {
+  const envelope=room.keys.find(k=>k.recipientId==='core'&&k.epoch===room.epoch)
+  assert(envelope)
+  const key=core.openConversationKey(envelope.sealed,peer.privateKey,envelope)
+  const last=room.messages.at(-1)
+  if(action==='deleted') {assert(last.deletedAt&&last.ciphertext===null);return}
+  const value=core.decryptMessage(key,last.ciphertext,{...last,messageId:last.id})
+  check(schema.messageBodySchema,value)
+  if(action==='inspect'){
+    assert(value.text==='private-fixture-original')
+    const media=value.media[0]
+    const photo=core.decryptMedia(files.get(media.id),media.key)
+    assert(Buffer.from(photo).toString('ascii',8,12)==='WEBP')
+    const r=last.reactions[0]
+    assert(core.decryptReaction(key,r.ciphertext,{messageId:last.id,userId:r.userId})==='👍')
+    return
+  }
+  if(action==='edited'){assert(value.text==='private-fixture-edited');return}
+  const id=randomUUID(), msg={conversationId:room.id,epoch:room.epoch,senderId:'core',messageId:id}
+  const ciphertext=core.encryptMessage(key,{v:1,text:'private-fixture-reply',media:value.media},msg,randomBytes)
+  add(room,'core',{id,epoch:room.epoch,ciphertext,mediaIds:value.media?.map(m=>m.id)??[]})
+}
+function rotate(room,keys,user) {
+  assert.deepEqual(keys.envelopes.map(e=>e.userId).sort(),room.members.map(m=>m.person.id).sort())
+  for(const e of keys.envelopes)room.keys.push({...e,conversationId:room.id,epoch:keys.epoch,senderId:user,
+    senderPublicKey:users.get(user).publicKey,recipientId:e.userId})
+  room.epoch=keys.epoch
+  room.titleCiphertext=keys.titleCiphertext
+  room.titleEpoch=room.epoch
+}
+const server=createServer(async(req,res)=>{
+  const send=(value={ok:true})=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value))}
+  try {
+    const chunks=[]
+    for await(const part of req)chunks.push(part)
+    const bytes=Buffer.concat(chunks)
+    const url=new URL(req.url,origin)
+    if(url.pathname.startsWith('/file/')){
+      const key=url.pathname.split('/').at(-1)
+      if(req.method==='PUT'){files.set(key,bytes);return send()}
+      return res.end(files.get(key))
+    }
+    const body=bytes.length?JSON.parse(bytes):{}
+    const user=req.headers.authorization?.slice(7)
+    assert(['alpha','beta'].includes(user))
+    const [resource,id,sub,other]=url.pathname.slice('/social/'.length).split('/')
+    const method=req.method
+    const subject=users.get(user)
+    switch(resource){
+    case 'me':
+      if(method==='PUT'){check(schema.profileInputSchema,body);users.set(user,{id:user,name:user,...body,publicKey:null})}
+      return send({profile:users.get(user)??null})
+    case 'keys':
+      check(schema.identityInputSchema,body);subject.publicKey=body.publicKey;return send()
+    case 'links':return send({links:[]})
+    case 'friends':return send({friends:[...users.values()].filter(p=>p.id!==user),incoming:[],outgoing:[]})
+    case 'live':check(schema.liveInputSchema,body);return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
+    case 'drop':sockets.get(user)?.terminate();return send()
+    case 'media':{
+      if(id)return send({url:origin+'/file/'+id})
+      check(schema.mediaUploadSchema,body)
+      const file=randomUUID()
+      return send({id:file,uploadUrl:origin+'/file/'+file})
+    }
+    case 'receipts':check(schema.receiptsInputSchema,body);return send()
+    case 'conversations':{
+      if(!id){
+        if(method==='GET')return send({conversations:[...rooms.values()].filter(c=>member(c,user)).map(visible),hasMore:false})
+        check(schema.conversationInputSchema,body)
+        const room={id:body.id,kind:body.kind,keys:[],messages:[],rev:0,unread:0,muted:false,
+          members:[user,...body.memberIds].map(u=>({person:users.get(u),role:u===user?'admin':'member'}))}
+        rotate(room,body.keys,user);rooms.set(room.id,room)
+        return send({conversation:visible(room)})
+      }
+      const room=rooms.get(id)
+      if(!member(room,user)){res.statusCode=404;return send()}
+      if(sub==='keys')return send({keys:room.keys.filter(e=>e.recipientId===user),hasMore:false})
+      if(sub==='pass')return send({pass:id})
+      if(sub==='members'){
+        check(schema.memberRemovalSchema,body)
+        room.members=room.members.filter(m=>m.person.id!==other)
+        rotate(room,body.keys,user);return send({conversation:visible(room)})
+      }
+      if(sub==='messages'){
+        if(method==='GET')return send({messages:room.messages.slice().reverse(),hasMore:false,rev:room.rev})
+        return send({message:add(room,user,body)})
+      }
+      if(sub==='core'){coreClient(room,other);return send()}
+      break
+    }
+    case 'messages':{
+      const room=[...rooms.values()].find(r=>r.messages.some(m=>m.id===id))
+      assert(member(room,user))
+      const m=room.messages.find(m=>m.id===id)
+      if(sub==='reactions'){check(schema.reactionInputSchema,body);m.reactions.push({...body,userId:user,id:other})}
+      else if(method==='PATCH'){check(schema.messageEditSchema,body);Object.assign(m,body,{editedAt:new Date().toISOString()})}
+      else if(method==='DELETE'){m.ciphertext=null;m.deletedAt=new Date().toISOString()}
+      return send({message:m})
+    }
+    }
+    throw Error('route')
+  }catch{res.statusCode=400;send({error:'contract rejected'})}
+})
+const ws=new WebSocketServer({server})
+ws.on('connection',(socket,req)=>{
+  const user=new URL(req.url,origin).searchParams.get('ticket')
+  sockets.set(user,socket)
+  socket.on('message',data=>{
+    if(data.toString()==='ping')return socket.send('pong')
+    check(schema.liveClientEventSchema,JSON.parse(data))
+  })
+})
+server.listen(0,'127.0.0.1',()=>{origin='http://127.0.0.1:'+server.address().port;console.log(origin)})

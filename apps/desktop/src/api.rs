@@ -35,14 +35,20 @@ pub struct Client<'a> {
 
 impl Client<'_> {
     fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
-        let method=if body.is_some(){"POST"}else{"GET"};
-        self.send(method,path,body)
+        let method = if body.is_some() { "POST" } else { "GET" };
+        self.send(method, path, body)
     }
-    pub fn session()->Result<Self>{
-        let token=keyring::Entry::new("app.progress-graph.desktop","session").map_err(|_|STORE)?.get_password().map_err(|_|STORE)?;
-        Ok(Self{base:SERVER,token})
+    pub fn session() -> Result<Self> {
+        let token = keyring::Entry::new("app.progress-graph.desktop", "session")
+            .map_err(|_| STORE)?
+            .get_password()
+            .map_err(|_| STORE)?;
+        Ok(Self {
+            base: SERVER,
+            token,
+        })
     }
-    pub fn send(&self,method:&str,path:&str,body:Option<Value>)->Result<Value>{
+    pub fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
         let url = format!("{}/{path}", self.base);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
@@ -51,19 +57,21 @@ impl Client<'_> {
             .build()
             .into();
         let auth = format!("Bearer {}", self.token);
-        let response=match method{
-            "GET"=>agent.get(url).header("Authorization",&auth).call(),
-            "DELETE" if body.is_none()=>agent.delete(url).header("Authorization",&auth).call(),
-            _=>{
-                let mut req=match method{
-                    "POST"=>agent.post(url),
-                    "PUT"=>agent.put(url),
-                    "PATCH"=>agent.patch(url),
-                    "DELETE"=>agent.delete(url).force_send_body(),
-                    _=>return Err("Unsupported request."),
+        let response = match method {
+            "GET" => agent.get(url).header("Authorization", &auth).call(),
+            "DELETE" if body.is_none() => agent.delete(url).header("Authorization", &auth).call(),
+            _ => {
+                let mut req = match method {
+                    "POST" => agent.post(url),
+                    "PUT" => agent.put(url),
+                    "PATCH" => agent.patch(url),
+                    "DELETE" => agent.delete(url).force_send_body(),
+                    _ => return Err("Unsupported request."),
                 };
-                if !self.token.is_empty(){req=req.header("Authorization",&auth)}
-                req.send_json(body.unwrap_or_else(||json!({})))
+                if !self.token.is_empty() {
+                    req = req.header("Authorization", &auth)
+                }
+                req.send_json(body.unwrap_or_else(|| json!({})))
             }
         };
         let mut response = response.map_err(|err| match err {
@@ -71,8 +79,10 @@ impl Client<'_> {
                 "Check your email and password."
             }
             ureq::Error::StatusCode(401) => "Session expired. Sign out and sign in again.",
-            ureq::Error::StatusCode(404)=>"No match found.",
-            ureq::Error::StatusCode(409) if path.starts_with("social/")=>"The conversation changed. Refresh and retry.",
+            ureq::Error::StatusCode(404) => "No match found.",
+            ureq::Error::StatusCode(409) if path.starts_with("social/") => {
+                "The conversation changed. Refresh and retry."
+            }
             ureq::Error::StatusCode(409) => "Account already exists. Try signing in.",
             ureq::Error::StatusCode(400) => "Check your details and try again.",
             ureq::Error::StatusCode(_) => "Server unavailable. Try again later.",
@@ -83,7 +93,7 @@ impl Client<'_> {
             .read_json()
             .map_err(|_| "Unexpected server response.")
     }
-    fn snapshot(&self,range:&str) -> Result<Snapshot> {
+    fn snapshot(&self, range: &str) -> Result<Snapshot> {
         let day = Local::now().date_naive();
         let profile = self.request("auth/me", None)?;
         let plans = self.request(&format!("goals?dateKey={day}"), None)?;
@@ -112,7 +122,7 @@ pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
         base: SERVER,
         token: String::new(),
     };
-    let mut range="30d";
+    let mut range = "30d";
     if let Command::Login {
         email,
         password,
@@ -138,8 +148,13 @@ pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
             Err(_) => return Err(STORE),
         };
         match cmd {
-            Command::Range(value)=>range=value,
-            Command::Goal(title)=>{client.request("goals",Some(json!({"title":title,"category":"Personal","weight":5,"cadence":"daily"})))?;}
+            Command::Range(value) => range = value,
+            Command::Goal(title) => {
+                client.request(
+                    "goals",
+                    Some(json!({"title":title,"category":"Personal","weight":5,"cadence":"daily"})),
+                )?;
+            }
             Command::Logout => {
                 entry.delete_credential().map_err(|_| STORE)?;
                 let _ = client.request("auth/logout", Some(json!({})));
