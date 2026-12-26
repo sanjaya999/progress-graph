@@ -2,7 +2,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 pub fn link(text: &str) -> Option<String> {
     static FILE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?-u)^https://(?:(?:i|media\d?)\.giphy\.com|(?:c|media\d?)\.tenor\.com)/[\w%./=~-]+\.(?:gif|webp)(?:\?[\w%.&=~-]*)?$").unwrap()
+        Regex::new(r"(?-u)^https://(?:(?:i|media\d?)\.giphy\.com|(?:c|media\d?)\.tenor\.com|static\d?\.klipy\.com)/[\w%./=~-]+\.(?:gif|webp)(?:\?[\w%.&=~-]*)?$").unwrap()
     });
     static PAGE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?-u)^https://(?:www\.)?giphy\.com/(?:gifs|stickers)/(?:[\w%-]*-)?([A-Za-z0-9]{6,64})/?(?:\?[\w%.&=~-]*)?$").unwrap()
@@ -26,6 +26,7 @@ fn whole_message_only() {
         "https://media.tenor.com/VV3AonXYy7wAAAAC/hello-wave.gif",
         "https://media1.tenor.com/m/VV3AonXYy7wAAAAC/hello%20wave.gif",
         "https://c.tenor.com/VV3AonXYy7wAAAAC/tenor.gif",
+        "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/c4/95/8nqWzVvAM6d0SzIlv.gif",
     ] {
         assert_eq!(link(&format!(" {url}\n")).as_deref(), Some(url));
     }
@@ -53,6 +54,8 @@ fn whole_message_only() {
         "https://media.giphy.com\\@example.com/a.gif",
         "https://media.giphy.com/media/a/giphy.mp4",
         "https://tenor.com/view/hello-gif-123",
+        "https://klipy.com/gifs/hello-1",
+        "https://static.klipy.com.example.com/a.gif",
     ] {
         assert!(link(text).is_none());
     }
