@@ -1427,21 +1427,19 @@ try {
 
         await go('plans');
         await find('Plans', { timeout: 15_000 });
-        const addGoal = await has('Add goal', 5_000) ?? await has('New goal', 5_000);
-        if (addGoal) {
-          await phone.tapAt(addGoal.x, addGoal.y);
-          await sleep(800);
-          const autoRow = await has('Checks itself from', 5_000);
-          if (autoRow) {
-            await phone.tapAt(autoRow.x, autoRow.y);
-            await find('Walk distance', { timeout: 10_000 });
-            await shot('walk_small_goal_picker_light', 800);
-            await phone.back();
-            await sleep(400);
-          }
-          await phone.back();
-          await sleep(400);
-        }
+        const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        await scrollSmallTo('Checks itself from', 5);
+        const autoRow = await find('Checks itself from', { timeout: 10_000 });
+        await phone.tapAt(autoRow.x, autoRow.y);
+        await scrollSmallTo('Walk distance', 4);
+        await find('Walk distance', { timeout: 10_000 });
+        await shot('walk_small_goal_picker_light', 800);
+        await phone.back();
+        await sleep(400);
+        await phone.back();
+        await sleep(400);
       });
 
       await step('12d. dark mode small-screen screenshots (Profile, filled, detail, share, recording, recovery, empty, goal picker)', async () => {
@@ -1450,7 +1448,8 @@ try {
         await scrollSmallTo(button('Dark mode'));
         await tap(button('Dark mode'));
         await sleep(800);
-        await scrollSmallTo(button('Walk Tracker'));
+        await scrollSmallTop(button('Walk Tracker'), 8);
+        await find(button('Walk Tracker'), { timeout: 10_000 });
         await shot('walk_small_profile_dark', 800);
 
         await go('walk');
@@ -1509,17 +1508,15 @@ try {
 
         await go('plans');
         await find('Plans', { timeout: 15_000 });
-        const addGoal = await has('Add goal', 5_000) ?? await has('New goal', 5_000);
-        if (addGoal) {
-          await phone.tapAt(addGoal.x, addGoal.y);
-          await sleep(800);
-          const autoRow = await has('Checks itself from', 5_000);
-          if (autoRow) {
-            await phone.tapAt(autoRow.x, autoRow.y);
-            await find('Walk distance', { timeout: 10_000 });
-            await shot('walk_small_goal_picker_dark', 800);
-          }
-        }
+        const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
+        await phone.tapAt(addGoal.x, addGoal.y);
+        await sleep(800);
+        await scrollSmallTo('Checks itself from', 5);
+        const autoRow = await find('Checks itself from', { timeout: 10_000 });
+        await phone.tapAt(autoRow.x, autoRow.y);
+        await scrollSmallTo('Walk distance', 4);
+        await find('Walk distance', { timeout: 10_000 });
+        await shot('walk_small_goal_picker_dark', 800);
       });
     } finally {
       await shell('settings put system user_rotation 0').catch(() => {});

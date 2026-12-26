@@ -28,7 +28,9 @@ let darkStylePromise: Promise<string | null> | null = null;
 function loadHighContrastDarkStyle(): Promise<string | null> {
   if (cachedDarkStyleJson) return Promise.resolve(cachedDarkStyleJson);
   if (!darkStylePromise) {
-    darkStylePromise = fetch(OPENFREEMAP_DARK)
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 5_000);
+    darkStylePromise = fetch(OPENFREEMAP_DARK, { signal: abort.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!json || typeof json !== 'object') return null;
@@ -37,6 +39,7 @@ function loadHighContrastDarkStyle(): Promise<string | null> {
       })
       .catch(() => null)
       .finally(() => {
+        clearTimeout(timer);
         // Offline now is no reason to keep the dim map until the app restarts.
         darkStylePromise = null;
       });
@@ -118,7 +121,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 ) {
   const { mode, colors } = useTheme();
   const mapRef = useRef<MapViewRef>(null);
-  const [darkStyleJson, setDarkStyleJson] = useState<string | null>(cachedDarkStyleJson);
+  const [darkStyle, setDarkStyle] = useState<string | null>(cachedDarkStyleJson);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
 
   useEffect(() => {
@@ -127,15 +130,15 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
   }, []);
 
   useEffect(() => {
-    if (mode !== 'dark' || darkStyleJson) return;
+    if (mode !== 'dark' || darkStyle) return;
     let active = true;
     void loadHighContrastDarkStyle().then((json) => {
-      if (active && json) setDarkStyleJson(json);
+      if (active) setDarkStyle(json ?? OPENFREEMAP_DARK);
     });
     return () => {
       active = false;
     };
-  }, [mode, darkStyleJson]);
+  }, [mode, darkStyle]);
 
   useImperativeHandle(ref, () => ({
     async takeSnapshot(): Promise<string | null> {
@@ -177,7 +180,8 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     };
   }, [current]);
 
-  const mapStyle = mode === 'dark' ? (darkStyleJson ?? OPENFREEMAP_DARK) : OPENFREEMAP_LIGHT;
+  // A map whose style changes after it opened loses the route, so it opens once the style is known.
+  const mapStyle = mode === 'dark' ? darkStyle : OPENFREEMAP_LIGHT;
   const lineColor = colors.primary;
 
   // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.
@@ -198,115 +202,118 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   return (
     <View style={[styles.container, { backgroundColor: colors.sunken }, style]}>
-      <MapView
-        ref={mapRef}
-        style={StyleSheet.absoluteFill}
-        mapStyle={mapStyle}
-        logoEnabled={false}
-        attributionEnabled={false}
-        compassEnabled={false}
-        scrollEnabled={interactive}
-        zoomEnabled={interactive}
-        rotateEnabled={false}
-        pitchEnabled={false}
-      >
-        {appActive ? (
-          followCurrent && current ? (
-            <Camera
-              centerCoordinate={[current.lng, current.lat]}
-              zoomLevel={16}
-              animationDuration={0}
-            />
-          ) : bounds ? (
-            <Camera
-              defaultSettings={{
-                bounds: {
-                  ne: bounds.ne,
-                  sw: bounds.sw,
-                  paddingTop: 40,
-                  paddingBottom: 40,
-                  paddingLeft: 40,
-                  paddingRight: 40,
-                },
-              }}
-              animationDuration={0}
-            />
-          ) : (
-            <Camera centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
-          )
-        ) : null}
-
-        <ShapeSource id="walk-route" shape={routeShape}>
-          <LineLayer
-            id="walk-route-casing"
-            style={{
-              lineColor: colors.canvas,
-              lineWidth: 7,
-              lineCap: 'round',
-              lineJoin: 'round',
-              lineOpacity: 0.75,
-            }}
-          />
-          <LineLayer
-            id="walk-route-line"
-            style={{
-              lineColor,
-              lineWidth: 4.5,
-              lineCap: 'round',
-              lineJoin: 'round',
-            }}
-          />
-        </ShapeSource>
-
-        {showEndpoints ? (
-          <>
-            <ShapeSource id="walk-start" shape={startShape}>
-              <CircleLayer
-                id="walk-start-dot"
-                style={{
-                  circleRadius: 6,
-                  circleColor: colors.done,
-                  circleStrokeColor: colors.canvas,
-                  circleStrokeWidth: 2.5,
-                }}
+      {mapStyle ? (
+        <MapView
+          key={mode}
+          ref={mapRef}
+          style={StyleSheet.absoluteFill}
+          mapStyle={mapStyle}
+          logoEnabled={false}
+          attributionEnabled={false}
+          compassEnabled={false}
+          scrollEnabled={interactive}
+          zoomEnabled={interactive}
+          rotateEnabled={false}
+          pitchEnabled={false}
+        >
+          {appActive ? (
+            followCurrent && current ? (
+              <Camera
+                centerCoordinate={[current.lng, current.lat]}
+                zoomLevel={16}
+                animationDuration={0}
               />
-            </ShapeSource>
-            <ShapeSource id="walk-end" shape={endShape}>
-              <CircleLayer
-                id="walk-end-dot"
-                style={{
-                  circleRadius: 6,
-                  circleColor: colors.ink,
-                  circleStrokeColor: colors.canvas,
-                  circleStrokeWidth: 2.5,
+            ) : bounds ? (
+              <Camera
+                defaultSettings={{
+                  bounds: {
+                    ne: bounds.ne,
+                    sw: bounds.sw,
+                    paddingTop: 40,
+                    paddingBottom: 40,
+                    paddingLeft: 40,
+                    paddingRight: 40,
+                  },
                 }}
+                animationDuration={0}
               />
-            </ShapeSource>
-          </>
-        ) : null}
+            ) : (
+              <Camera centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
+            )
+          ) : null}
 
-        {current ? (
-          <ShapeSource id="walk-current" shape={currentShape}>
-            <CircleLayer
-              id="walk-current-halo"
+          <ShapeSource id="walk-route" shape={routeShape}>
+            <LineLayer
+              id="walk-route-casing"
               style={{
-                circleRadius: 14,
-                circleColor: colors.primary,
-                circleOpacity: 0.18,
+                lineColor: colors.canvas,
+                lineWidth: 7,
+                lineCap: 'round',
+                lineJoin: 'round',
+                lineOpacity: 0.75,
               }}
             />
-            <CircleLayer
-              id="walk-current-dot"
+            <LineLayer
+              id="walk-route-line"
               style={{
-                circleRadius: 7,
-                circleColor: colors.primary,
-                circleStrokeColor: colors.canvas,
-                circleStrokeWidth: 3,
+                lineColor,
+                lineWidth: 4.5,
+                lineCap: 'round',
+                lineJoin: 'round',
               }}
             />
           </ShapeSource>
-        ) : null}
-      </MapView>
+
+          {showEndpoints ? (
+            <>
+              <ShapeSource id="walk-start" shape={startShape}>
+                <CircleLayer
+                  id="walk-start-dot"
+                  style={{
+                    circleRadius: 6,
+                    circleColor: colors.done,
+                    circleStrokeColor: colors.canvas,
+                    circleStrokeWidth: 2.5,
+                  }}
+                />
+              </ShapeSource>
+              <ShapeSource id="walk-end" shape={endShape}>
+                <CircleLayer
+                  id="walk-end-dot"
+                  style={{
+                    circleRadius: 6,
+                    circleColor: colors.ink,
+                    circleStrokeColor: colors.canvas,
+                    circleStrokeWidth: 2.5,
+                  }}
+                />
+              </ShapeSource>
+            </>
+          ) : null}
+
+          {current ? (
+            <ShapeSource id="walk-current" shape={currentShape}>
+              <CircleLayer
+                id="walk-current-halo"
+                style={{
+                  circleRadius: 14,
+                  circleColor: colors.primary,
+                  circleOpacity: 0.18,
+                }}
+              />
+              <CircleLayer
+                id="walk-current-dot"
+                style={{
+                  circleRadius: 7,
+                  circleColor: colors.primary,
+                  circleStrokeColor: colors.canvas,
+                  circleStrokeWidth: 3,
+                }}
+              />
+            </ShapeSource>
+          ) : null}
+        </MapView>
+      ) : null}
 
       {/* Required OpenFreeMap & OpenStreetMap attribution kept visible on every map. */}
       <View
