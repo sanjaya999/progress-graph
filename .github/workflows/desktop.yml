@@ -48,6 +48,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - if: runner.os == 'Linux'
+        run: |
+          python -m pip install fonttools
+          python - <<'PYTHON'
+          from fontTools.ttLib import TTFont
+          from fontTools.varLib.instancer import instantiateVariableFont
+          for weight in [400,600,700]:
+              font=TTFont("assets/RobotoFlex.ttf")
+              axes={a.axisTag:a.defaultValue for a in font["fvar"].axes}
+              axes["wght"]=weight
+              instantiateVariableFont(font,axes,inplace=True,updateFontNames=True)
+              font.save(f"assets/RobotoFlex-{weight}.ttf")
+          PYTHON
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: fonts
+          path: apps/desktop/assets/RobotoFlex-*.ttf
       - run: python licenses.py
       - uses: actions/upload-artifact@v6
         with:

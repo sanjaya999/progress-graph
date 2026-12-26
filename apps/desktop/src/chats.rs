@@ -530,7 +530,8 @@ impl Desktop {
                     .cursor_pointer()
                     .when(selected, |d| d.bg(p.track))
                     .hover(move |d| d.bg(p.track))
-                    .child(p.avatar(&label))
+                    .child(p.avatar(&label).when(room["kind"]=="dm" && active_members(room).any(|person|self.online.contains(id(person))),|a|
+                        a.relative().child(div().absolute().bottom_0().right_0().size(px(11.)).rounded_full().bg(p.marks[0]).border_2().border_color(p.paper))))
                     .child(
                         v_flex()
                             .min_w_0()
@@ -605,7 +606,8 @@ impl Desktop {
                 )
                 .child(go("Details", Page::Details, cx)),
         );
-        let mut messages = v_flex().gap_3().py_3().border_y_1().border_color(p.line);
+        let mut messages = v_flex().id("history").h(self.history_height).overflow_y_scroll().track_scroll(&self.history_scroll)
+            .gap_3().py_3().border_y_1().border_color(p.line);
         if self.inbox.older {
             messages = messages.child(op_button("older", "Earlier messages", Op::Older, false, cx))
         }
@@ -613,7 +615,7 @@ impl Desktop {
             messages = messages.child(p.caption("Send the first message."))
         }
         for m in &self.inbox.messages {
-            messages = messages.child(self.bubble(m, room, cx))
+            messages = messages.child(self.bubble(m, room, cx).flex_shrink_0())
         }
         chat = chat.child(messages);
         if self.gif_search {
@@ -695,7 +697,7 @@ impl Desktop {
                 )
                 .child(
                     p.action("file", "", false)
-                        .child(icon("plus", 16.))
+                        .child(icon("plus", 16.).text_color(p.ink))
                         .on_click(cx.listener(|s, _, _, cx| s.pick(cx))),
                 )
                 .child(
@@ -704,7 +706,7 @@ impl Desktop {
                         if self.recording.is_some() { "Stop" } else { "" },
                         self.recording.is_some(),
                     )
-                    .child(icon("mic", 16.))
+                    .child(icon("mic", 16.).text_color(if self.recording.is_some(){p.paper}else{p.ink}))
                     .on_click(cx.listener(|s, _, _, cx| s.record(cx))),
                 )
                 .child(div().flex_1().min_w_0().child(Input::new(&self.compose)))
@@ -721,6 +723,8 @@ impl Desktop {
     }
     fn clear_compose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.gif_search = false;
+        self.last_typing=None;
+        self.draft.clear();
         self.reply = None;
         self.edit = None;
         self.actions.clear();

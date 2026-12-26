@@ -59,6 +59,10 @@ struct Desktop {
     offline: bool,
     focused: bool,
     last_typing: Option<Instant>,
+    draft: String,
+    edited_at: Instant,
+    history_scroll:ScrollHandle,
+    history_height:Pixels,
     last_sync: Instant,
     selected: Vec<V>,
     reply: Option<V>,
@@ -102,6 +106,10 @@ impl Desktop {
             offline: false,
             focused: true,
             last_typing: None,
+            draft:String::new(),
+            edited_at:Instant::now(),
+            history_scroll:ScrollHandle::new(),
+            history_height:px(520.),
             last_sync: Instant::now(),
             selected: vec![],
             reply: None,
@@ -167,13 +175,13 @@ impl Desktop {
         let range = if let Command::Range(value) = &cmd {
             *value
         } else {
-            "30d"
+            self.range
         };
         self.loading = true;
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { api::execute(cmd) }).await;
+            let result = cx.background_spawn(async move { api::execute(cmd,range) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
                 match result {
@@ -235,6 +243,11 @@ impl Desktop {
     }
     fn reset(&mut self) {
         self.page = Page::Overview;
+        self.range="30d";
+        self.gif_search=false;
+        self.last_typing=None;
+        self.draft.clear();
+        self.actions.clear();
         self.engine = None;
         self.inbox = Inbox::default();
         self.live = None;
@@ -301,7 +314,12 @@ impl Desktop {
                 && let Some(engine) = &self.engine
                 && let Some(pass) = engine.passes.get(&self.inbox.active)
             {
-                let writing = !self.compose.read(cx).value().is_empty();
+                let current=self.compose.read(cx).value();
+                if self.draft.as_str()!=current.as_ref(){
+                    self.draft=current.to_string();
+                    self.edited_at=now;
+                }
+                let writing = self.focused && !self.draft.is_empty() && self.edited_at.elapsed()<Duration::from_secs(5);
                 if writing
                     && self
                         .last_typing
@@ -398,6 +416,11 @@ impl Desktop {
                             }
                         }
                     }
+                    if e.state.active!=s.inbox.active || sending ||
+                        (s.history_scroll.offset().y+s.history_scroll.max_offset().y<px(48.)
+                         && e.state.messages.last().map(id)!=s.inbox.messages.last().map(id)){
+                        s.history_scroll.scroll_to_bottom();
+                    }
                     s.inbox = e.state.clone();
                     s.engine = Some(e);
                     if matches!(trigger, Op::Gifs(_)) {
@@ -451,6 +474,7 @@ impl Desktop {
         .detach();
     }
     fn nav(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        if page!=Page::Chats {self.recording=None;self.gif_search=false;}
         self.page = page;
         self.menu = false;
         self.error = None;
@@ -469,7 +493,7 @@ impl Desktop {
             .w_full()
             .justify_between()
             .gap_2()
-            .child(brand(narrow));
+            .child(div().flex_1().child(brand(narrow)));
         if let Some(data) = &self.data {
             let mut rail = p.rail();
             for (label, page) in [
@@ -485,7 +509,7 @@ impl Desktop {
                         .on_click(cx.listener(move |s, _, w, cx| s.nav(page, w, cx))),
                 );
             }
-            bar = bar.child(rail).child(
+            bar = bar.child(rail).child(h_flex().flex_1().justify_end().child(
                 div()
                     .id("profile")
                     .cursor_pointer()
@@ -494,7 +518,7 @@ impl Desktop {
                         s.menu = !s.menu;
                         cx.notify()
                     })),
-            );
+            ));
         } else {
             bar = bar.child(Self::theme_button(cx))
         }
@@ -504,7 +528,7 @@ impl Desktop {
         let dark = cx.theme().is_dark();
         Palette::get(cx)
             .action("theme", "", false)
-            .child(icon(if dark { "sun" } else { "moon" }, 17.))
+            .child(icon(if dark { "sun" } else { "moon" }, 17.).text_color(Palette::get(cx).ink))
             .on_click(move |_, w, cx| {
                 Theme::change(
                     if dark {
@@ -522,6 +546,7 @@ impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = w.viewport_size().width < px(960.);
         self.focused = w.is_window_active();
+        self.history_height=(w.viewport_size().height-px(if self.gif_search {570.}else{288.})).max(px(170.));
         let p = Palette::get(cx);
         let mut body = v_flex()
             .w_full()
@@ -621,6 +646,8 @@ impl Render for Desktop {
                 if e.keystroke.key == "enter" {
                     if s.data.is_none() {
                         s.login(w, cx)
+                    } else if s.page==Page::Chats && s.gif_search {
+                        s.social(Op::Gifs(s.field.read(cx).value().to_string()),cx)
                     } else if s.page == Page::Chats
                         && !s.inbox.active.is_empty()
                         && s.inbox.unlocked

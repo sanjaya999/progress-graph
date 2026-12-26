@@ -116,13 +116,13 @@ impl Client<'_> {
     }
 }
 
-pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
+pub fn execute(cmd: Command,mut range:&str) -> Result<Option<Snapshot>> {
     let entry = keyring::Entry::new("app.progress-graph.desktop", "session").map_err(|_| STORE)?;
     let mut client = Client {
         base: SERVER,
         token: String::new(),
     };
-    let mut range = "30d";
+
     if let Command::Login {
         email,
         password,

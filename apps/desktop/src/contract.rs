@@ -28,24 +28,34 @@ fn client(base: &'static str, user: &str) -> Engine {
     e.perform(Op::Refresh, false).unwrap();
     e.perform(Op::Setup(user.into()), false).unwrap();
     assert!(e.state.unlocked && !e.state.code.is_empty());
-    let code=e.state.code.clone();
+    let code = e.state.code.clone();
     e.perform(Op::Saved, false).unwrap();
-    let mut other=Engine::new(e.api.clone(),user.into());
-    other.memory=true;
-    other.perform(Op::Refresh,false).unwrap();
+    let mut other = Engine::new(e.api.clone(), user.into());
+    other.memory = true;
+    other.perform(Op::Refresh, false).unwrap();
     assert!(!other.state.unlocked);
-    other.perform(Op::Unlock(code),false).unwrap();
-    assert!(other.seed==e.seed);
-    let mut device=Engine::new(e.api.clone(),user.into());
-    device.memory=true;
-    device.perform(Op::Refresh,false).unwrap();
-    device.perform(Op::Link,false).unwrap();
-    e.perform(Op::Refresh,false).unwrap();
-    let request=&e.state.requests[0];
-    assert!(request["digits"]==device.state.digits && device.state.digits.chars().filter(char::is_ascii_digit).count()==30);
-    e.perform(Op::Approve(id(request).into(),true),false).unwrap();
-    device.perform(Op::Refresh,false).unwrap();
-    assert!(device.state.unlocked && device.seed==e.seed);
+    other.perform(Op::Unlock(code), false).unwrap();
+    assert!(other.seed == e.seed);
+    let mut device = Engine::new(e.api.clone(), user.into());
+    device.memory = true;
+    device.perform(Op::Refresh, false).unwrap();
+    device.perform(Op::Link, false).unwrap();
+    e.perform(Op::Refresh, false).unwrap();
+    let request = &e.state.requests[0];
+    assert!(
+        request["digits"] == device.state.digits
+            && device
+                .state
+                .digits
+                .chars()
+                .filter(char::is_ascii_digit)
+                .count()
+                == 30
+    );
+    e.perform(Op::Approve(id(request).into(), true), false)
+        .unwrap();
+    device.perform(Op::Refresh, false).unwrap();
+    assert!(device.state.unlocked && device.seed == e.seed);
     e
 }
 fn online(live: &Live) {
@@ -176,12 +186,12 @@ fn exchange() {
         );
         assert!(media::load(&a.api, &reply["media"][0]).unwrap() == bytes);
         if has_core {
-            assert!(reply["reactions"][0]["emoji"]=="👍");
+            assert!(reply["reactions"][0]["emoji"] == "👍");
             check("change");
-            a.perform(Op::Refresh,true).unwrap();
-            assert!(a.state.messages.last().unwrap()["body"]["text"]=="private-fixture-changed");
+            a.perform(Op::Refresh, true).unwrap();
+            assert!(a.state.messages.last().unwrap()["body"]["text"] == "private-fixture-changed");
             check("remove");
-            a.perform(Op::Refresh,true).unwrap();
+            a.perform(Op::Refresh, true).unwrap();
             assert!(!a.state.messages.last().unwrap()["deletedAt"].is_null());
         }
         if group {

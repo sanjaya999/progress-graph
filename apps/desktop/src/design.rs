@@ -72,6 +72,8 @@ impl Palette {
         let label = label.into();
         h_flex()
             .id(key.into())
+            .focusable().tab_stop(true)
+            .focus_visible(move |d|d.border_2().border_color(self.dim))
             .cursor_pointer()
             .justify_center()
             .gap_1()

@@ -11,7 +11,7 @@ pub fn overview() -> Snapshot {
     .enumerate()
     .map(|(i, index)| {
         let date = day - chrono::Duration::days(29 - i as i64);
-        json!({"index":index,"completionRate":([80,58,35,83,91,70,84][i%7]),"doneCount":3,"semiDoneCount":1,"notDoneCount":1,"pendingCount":1,"label":date.format("%b %-d").to_string()})
+        json!({"index":index,"completionRate":([80,58,35,83,91,70,84][i%7]),"doneCount":1,"semiDoneCount":1,"notDoneCount":0,"pendingCount":1,"label":date.format("%b %-d").to_string()})
     })
     .collect();
     Snapshot {
@@ -73,7 +73,7 @@ pub fn configure(s: &mut Desktop, screen: &str) {
             Page::Devices
         }
         "details" => Page::Details,
-        "empty" => return s.page = Page::Chats,
+        "empty" => {s.page=Page::Chats;return},
         "offline" => {
             s.offline = true;
             Page::Chats
@@ -84,7 +84,7 @@ pub fn configure(s: &mut Desktop, screen: &str) {
     state.rooms = vec![
         json!({"id":"dm","kind":"dm","label":"Fern","members":members[..2],"preview":"Meet at the trailhead at 7?","unread":0}),
         json!({"id":"group","kind":"group","label":"Weekend hikers","members":members,"preview":"The ridge looks beautiful.","unread":2}),
-        json!({"id":"other","kind":"dm","label":"Cloud","members":members[..2],"preview":"See you on Saturday!","unread":0}),
+        json!({"id":"other","kind":"dm","label":"Cloud","members":[members[0],members[3]],"preview":"See you on Saturday!","unread":0}),
     ];
     if route == "list" {
         return;

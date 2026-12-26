@@ -109,7 +109,7 @@ impl Desktop {
                                         .child(icon(
                                             ["arrow-up", "minus", "arrow-down"][trend],
                                             14.,
-                                        ))
+                                        ).text_color(p.tone[trend]))
                                         .child(format!(
                                             "{delta:+.1}  {}",
                                             ["Climbing", "Steady", "Slipping"][trend]
@@ -126,7 +126,7 @@ impl Desktop {
                         )
                     })),
             );
-        let plot = div().w_full().h(px(if narrow { 170. } else { 212. }));
+        let plot = div().w_full().h(px(if narrow { 170. } else { 188. }));
         chart = if points.is_empty() {
             chart.child(plot.child(p.caption("Check in to see your progress.")))
         } else if self.score {
@@ -272,7 +272,8 @@ impl Desktop {
         let latest = list(&data.analytics["points"]).last();
         let mut today = p
             .card()
-            .when(!narrow, |d| d.w(px(276.)))
+            .gap_2().p_4()
+            .when(!narrow, |d| d.w(px(300.)))
             .when(narrow, |d| d.w_full())
             .child(title("Today’s score", 17.))
             .child(title(
@@ -302,9 +303,8 @@ impl Desktop {
             if count > 0 {
                 meter = meter.child(
                     div()
-                        .flex_1()
-                        .flex_grow(1.)
-                        .flex_basis(relative(count as f32 / goals.len().max(1) as f32))
+                        .flex_grow(count as f32)
+                        .flex_basis(px(0.))
                         .h_full()
                         .bg(color),
                 )
@@ -353,7 +353,7 @@ impl Desktop {
                     p.action("log", "", true)
                         .px_4()
                         .h(px(40.))
-                        .child(icon("plus", 16.))
+                        .child(icon("plus", 16.).text_color(p.paper))
                         .child("Log")
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.log = !s.log;
