@@ -184,6 +184,12 @@ const server=createServer(async(req,res)=>{
       }
       if(sub==='keys')return send({keys:room.keys.filter(e=>e.recipientId===user),hasMore:false})
       if(sub==='pass')return send({pass:id})
+      if(sub==='members'&&method==='PUT'){
+        check(schema.roleInputSchema,body)
+        assert(room.members.find(m=>m.person.id===user).role==='admin')
+        room.members.find(m=>m.person.id===other).role=body.role
+        return send({conversation:visible(room)})
+      }
       if(sub==='members'){
         if(method==='POST'){
           check(schema.membersInputSchema,body)

@@ -72,7 +72,7 @@ struct Desktop {
     confirm: Option<Op>,
     recording: Option<media::Recorder>,
     pictures: HashMap<String, Arc<gpui::Image>>,
-    display_name:Entity<InputState>,
+    display_name: Entity<InputState>,
     email: Entity<InputState>,
     password: Entity<InputState>,
     register: bool,
@@ -120,7 +120,7 @@ impl Desktop {
             confirm: None,
             recording: None,
             pictures: HashMap::new(),
-            display_name:cx.new(|cx|InputState::new(window,cx).placeholder("Name (optional)")),
+            display_name: cx.new(|cx| InputState::new(window, cx).placeholder("Name (optional)")),
             email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
@@ -213,11 +213,17 @@ impl Desktop {
 fn main() {
     gpui::application().with_assets(Assets).run(|cx| {
         cx.text_system()
-            .add_fonts(vec![std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/RobotoFlex-400.ttf").as_slice(),
-            ),std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex-600.ttf").as_slice()),
-            std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex-700.ttf").as_slice(),
-            )])
+            .add_fonts(vec![
+                std::borrow::Cow::Borrowed(
+                    include_bytes!("../assets/RobotoFlex-400.ttf").as_slice(),
+                ),
+                std::borrow::Cow::Borrowed(
+                    include_bytes!("../assets/RobotoFlex-600.ttf").as_slice(),
+                ),
+                std::borrow::Cow::Borrowed(
+                    include_bytes!("../assets/RobotoFlex-700.ttf").as_slice(),
+                ),
+            ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
         let narrow = cfg!(debug_assertions)

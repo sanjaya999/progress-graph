@@ -358,22 +358,22 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-use super::{encode_voice,decode_voice};
-#[test]
-fn voice_round_trip() {
-    let tone = (0..48000)
-        .map(|n| ((n as f64 * 440. * std::f64::consts::TAU / 48000.).sin() * 8000.) as i16)
-        .flat_map(i16::to_le_bytes)
-        .collect();
-    let packet = encode_voice(tone, "48000").unwrap();
-    let (key, sealed) = progress_social::encrypt_media(&packet).unwrap();
-    let decoded = decode_voice(progress_social::decrypt_media(&key, &sealed).unwrap()).unwrap();
-    let samples = decoded.as_chunks::<2>().0;
-    assert!((47000..49000).contains(&samples.len()));
-    let crossings = samples
-        .windows(2)
-        .filter(|w| i16::from_le_bytes(w[0]) <= 0 && i16::from_le_bytes(w[1]) > 0)
-        .count();
-    assert!((425..455).contains(&crossings));
-}
+    use super::{decode_voice, encode_voice};
+    #[test]
+    fn voice_round_trip() {
+        let tone = (0..48000)
+            .map(|n| ((n as f64 * 440. * std::f64::consts::TAU / 48000.).sin() * 8000.) as i16)
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        let packet = encode_voice(tone, "48000").unwrap();
+        let (key, sealed) = progress_social::encrypt_media(&packet).unwrap();
+        let decoded = decode_voice(progress_social::decrypt_media(&key, &sealed).unwrap()).unwrap();
+        let samples = decoded.as_chunks::<2>().0;
+        assert!((47000..49000).contains(&samples.len()));
+        let crossings = samples
+            .windows(2)
+            .filter(|w| i16::from_le_bytes(w[0]) <= 0 && i16::from_le_bytes(w[1]) > 0)
+            .count();
+        assert!((425..455).contains(&crossings));
+    }
 }

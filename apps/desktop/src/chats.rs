@@ -17,6 +17,7 @@ fn op_button(
                     | Op::Delete(_)
                     | Op::Friend(_, false)
                     | Op::Member(_, false)
+                    | Op::Role(..)
                     | Op::Trust(_)
                     | Op::Report(..)
                     | Op::Approve(_, true)
@@ -59,6 +60,8 @@ impl Desktop {
                 Op::Report(..) => "Send this report?",
                 Op::Approve(..) => "Do all 30 digits match on both devices?",
                 Op::Member(..) => "Remove this member and rotate the group key?",
+                Op::Role(_, true) => "Allow this person to manage group members?",
+                Op::Role(_, false) => "Remove admin access?",
                 _ => "Remove this friend or request?",
             };
             return root.child(
@@ -417,12 +420,23 @@ impl Desktop {
                         .child(op_button("leave", "Leave chat", Op::Leave, false, cx)),
                 )
                 .child(title("Members", 18.));
-            for person in active_members(room) {
+            for member in list(&room["members"]) {
+                let person = &member["person"];
                 let mut row = h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(p.avatar(&name(person)))
                     .child(self.person(person));
                 if admin && id(person) != me && room["kind"] == "group" {
+                    let grant = member["role"] != "admin";
+                    let label = if grant { "Make admin" } else { "Remove admin" };
+                    row = row.child(op_button(
+                        format!("role{}", id(person)),
+                        label,
+                        Op::Role(id(person).into(), grant),
+                        false,
+                        cx,
+                    ));
                     row = row.child(op_button(
                         format!("remove{}", id(person)),
                         "Remove",
@@ -872,14 +886,18 @@ impl Desktop {
         for (i, word) in line.split_whitespace().enumerate() {
             if let Ok(url) = url::Url::parse(word)
                 && matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
                 && let Some(domain) = url.host_str()
             {
-                let link = word.to_string();
+                let link = url.to_string();
                 bubble = bubble.child(
                     p.action(format!("url{msg}-{i}"), format!("Open {domain}"), false)
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
-                            cx.open_url(&link)
+                            if open::that_detached(&link).is_err() {
+                                cx.open_url(&link);
+                            }
                         }),
                 )
             }

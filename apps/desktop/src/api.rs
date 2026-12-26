@@ -9,7 +9,7 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 pub enum Command {
     Restore,
     Login {
-        name:String,
+        name: String,
         email: String,
         password: String,
         register: bool,
@@ -138,9 +138,11 @@ pub fn execute(cmd: Command, mut range: &str) -> Result<Option<Snapshot>> {
         } else {
             "auth/login"
         };
-        let mut body=json!({"email":email,"password":password});
-        if register && !name.is_empty(){body["name"]=json!(name)}
-        let data=client.request(path,Some(body))?;
+        let mut body = json!({"email":email,"password":password});
+        if register && !name.is_empty() {
+            body["name"] = json!(name)
+        }
+        let data = client.request(path, Some(body))?;
         client.token = data["token"]
             .as_str()
             .filter(|s| !s.is_empty())

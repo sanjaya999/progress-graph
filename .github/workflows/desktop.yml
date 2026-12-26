@@ -39,12 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev
-      - run: cargo fmt
-      - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
-        with:
-          name: formatted
-          path: apps/desktop/src
+      - run: cargo fmt --check
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -54,7 +49,7 @@ jobs:
           name: licenses-${{ matrix.os }}
           path: apps/desktop/licenses.tsv
       - run: cargo build --locked
-      - run: cargo clippy --locked --all-targets
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - run: python -m pip install imageio-ffmpeg==0.6.0
       - run: python contract/check.py
       - if: runner.os == 'Linux'
@@ -89,3 +84,13 @@ jobs:
           } finally {
             if (!$app.HasExited) { $app.Kill() }
           }
+      - if: runner.os != 'Linux'
+        run: python -m pip install 'pillow>=12.1'
+      - if: runner.os != 'Linux'
+        run: python contract/capture.py
+      - if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: apps/desktop/shots
+          if-no-files-found: ignore

@@ -82,6 +82,7 @@ pub enum Op {
     Leave,
     Rename(String),
     Member(V, bool),
+    Role(String, bool),
     Older,
     Send { message: String, body: V },
     Edit(V, String),
@@ -737,6 +738,11 @@ impl Engine {
                 self.write("DELETE", &base, V::Null)?;
                 self.state.active.clear();
                 self.state.messages.clear();
+            }
+            Op::Role(user, grant) => {
+                let uri = format!("{base}/members/{}", path(&user));
+                let role = if grant { "admin" } else { "member" };
+                self.write("PUT", &uri, json!({"role":role}))?;
             }
             Op::Member(p, add) => return self.rotate(Some((p, add))),
             Op::Rename(title) => {

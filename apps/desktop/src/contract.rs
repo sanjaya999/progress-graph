@@ -88,15 +88,16 @@ fn exchange() {
     let mut a = client(base, "alpha");
     let mut b = client(base, "beta");
     a.perform(Op::Refresh, false).unwrap();
-    a.perform(Op::Search("@beta".into()),false).unwrap();
-    assert!(id(&a.state.found["person"])=="beta");
-    for accept in [false,true]{
-        a.perform(Op::Request("beta".into()),false).unwrap();
-        assert!(id(&a.state.people["outgoing"][0])=="beta");
-        b.perform(Op::Refresh,false).unwrap();
-        assert!(id(&b.state.people["incoming"][0])=="alpha");
-        b.perform(Op::Friend("alpha".into(),accept),false).unwrap();
-        a.perform(Op::Refresh,false).unwrap();
+    a.perform(Op::Search("@beta".into()), false).unwrap();
+    assert!(id(&a.state.found["person"]) == "beta");
+    for accept in [false, true] {
+        a.perform(Op::Request("beta".into()), false).unwrap();
+        assert!(id(&a.state.people["outgoing"][0]) == "beta");
+        b.perform(Op::Refresh, false).unwrap();
+        assert!(id(&b.state.people["incoming"][0]) == "alpha");
+        b.perform(Op::Friend("alpha".into(), accept), false)
+            .unwrap();
+        a.perform(Op::Refresh, false).unwrap();
         assert!(list(&a.state.people["outgoing"]).is_empty());
     }
     let people = list(&a.state.people["friends"]);
@@ -104,7 +105,7 @@ fn exchange() {
     let core = people.iter().find(|p| id(p) == "core").unwrap().clone();
     let live = Live::start(a.api.clone(), a.device.clone());
     online(&live);
-    let second=Live::start(b.api.clone(),b.device.clone());
+    let second = Live::start(b.api.clone(), b.device.clone());
     online(&second);
     let mut png = Cursor::new(vec![]);
     image::DynamicImage::new_rgb8(32, 32)
@@ -132,9 +133,13 @@ fn exchange() {
         let room = a.state.active.clone();
         live.watch(&a);
         if has_beta && !group {
-            assert!(matches!(live.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Presence(uid,true)) if uid=="beta"));
-            live.typing(a.passes[&room].clone(),true);
-            assert!(matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Typing(r,uid,true)) if uid=="alpha"&&r==room));
+            assert!(
+                matches!(live.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Presence(uid,true)) if uid=="beta")
+            );
+            live.typing(a.passes[&room].clone(), true);
+            assert!(
+                matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Typing(r,uid,true)) if uid=="alpha"&&r==room)
+            );
         }
         let api = a.api.clone();
         let check = |action: &str| {
@@ -159,13 +164,22 @@ fn exchange() {
             .unwrap();
         if has_beta {
             if !group {
-                assert!(matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Refresh)));
+                assert!(matches!(
+                    second.events.recv_timeout(Duration::from_secs(5)),
+                    Ok(Event::Refresh)
+                ));
             }
             b.perform(Op::Open(room.clone()), true).unwrap();
-            let receipt=a.get(&format!("conversations/{room}/messages")).unwrap();
+            let receipt = a.get(&format!("conversations/{room}/messages")).unwrap();
             assert!(!receipt["messages"][0]["ciphertext"].is_null());
-            a.perform(Op::Refresh,false).unwrap();
-            assert!(list(&a.room().unwrap()["members"]).iter().any(|m|id(&m["person"])=="beta"&&m["seenSeq"]==1&&m["deliveredSeq"]==1));
+            a.perform(Op::Refresh, false).unwrap();
+            assert!(
+                list(&a.room().unwrap()["members"])
+                    .iter()
+                    .any(|m| id(&m["person"]) == "beta"
+                        && m["seenSeq"] == 1
+                        && m["deliveredSeq"] == 1)
+            );
             let body = &b.state.messages[0]["body"];
             assert!(body["text"] == "private-fixture-original");
             assert!(media::load(&b.api, &body["media"][0]).unwrap() == bytes);
@@ -220,11 +234,24 @@ fn exchange() {
             assert!(!a.state.messages.last().unwrap()["deletedAt"].is_null());
         }
         if group {
-            a.perform(Op::Mute(true),false).unwrap();
-            assert!(a.room().unwrap()["muted"]==true);
-            a.perform(Op::Rename("Summit".into()),true).unwrap();
-            b.perform(Op::Refresh,true).unwrap();
-            assert!(b.room().unwrap()["label"]=="Summit");
+            a.perform(Op::Mute(true), false).unwrap();
+            assert!(a.room().unwrap()["muted"] == true);
+            a.perform(Op::Rename("Summit".into()), true).unwrap();
+            b.perform(Op::Refresh, true).unwrap();
+            assert!(b.room().unwrap()["label"] == "Summit");
+            for grant in [true, false] {
+                let role = Op::Role("beta".into(), grant);
+                a.perform(role, false).unwrap();
+                b.perform(Op::Refresh, false).unwrap();
+                let members = list(&b.room().unwrap()["members"]);
+                let peer = members.iter().find(|m| id(&m["person"]) == "beta").unwrap();
+                assert!((peer["role"] == "admin") == grant);
+            }
+            let mut changed = beta.clone();
+            changed["publicKey"] = core["publicKey"].clone();
+            a.pin(&changed, false).unwrap();
+            assert!(a.safe().is_err());
+            a.perform(Op::Refresh, true).unwrap();
             let old = *b.key(&room, 1).unwrap();
             a.perform(Op::Member(beta.clone(), false), true).unwrap();
             a.perform(op(), true).unwrap();
@@ -251,17 +278,18 @@ fn exchange() {
             check("reply");
             a.perform(Op::Refresh, true).unwrap();
             assert!(a.state.messages.last().unwrap()["body"]["text"] == "private-fixture-reply");
-            a.perform(Op::Member(beta.clone(),true),true).unwrap();
-            a.perform(op(),true).unwrap();
-            b.perform(Op::Open(room.clone()),true).unwrap();
-            assert!(b.key(&room,2).is_err() && b.key(&room,3).is_ok());
-            assert!(b.state.messages.last().unwrap()["body"]["text"]=="private-fixture-original");
-            b.perform(Op::Leave,false).unwrap();
+            a.perform(Op::Member(beta.clone(), true), true).unwrap();
+            a.perform(op(), true).unwrap();
+            b.perform(Op::Open(room.clone()), true).unwrap();
+            assert!(b.key(&room, 2).is_err() && b.key(&room, 3).is_ok());
+            assert!(b.state.messages.last().unwrap()["body"]["text"] == "private-fixture-original");
+            b.perform(Op::Leave, false).unwrap();
             assert!(b.state.room().is_none());
         }
     }
-    a.perform(Op::Friend("beta".into(),false),false).unwrap();
-    a.perform(Op::Report("beta".into(),"spam".into()),false).unwrap();
-    a.perform(Op::Block("beta".into()),false).unwrap();
-    assert!(a.perform(Op::Search("beta".into()),false).is_err());
+    a.perform(Op::Friend("beta".into(), false), false).unwrap();
+    a.perform(Op::Report("beta".into(), "spam".into()), false)
+        .unwrap();
+    a.perform(Op::Block("beta".into()), false).unwrap();
+    assert!(a.perform(Op::Search("beta".into()), false).is_err());
 }
