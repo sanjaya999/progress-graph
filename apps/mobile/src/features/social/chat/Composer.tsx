@@ -2,7 +2,7 @@
  * Where a message is written. Everything a keystroke changes lives here, so the list above never
  * redraws while typing. It also owns the space under it: the keyboard, the emoji panel or the inset.
  */
-import { insertEmoji, replaceShortcodes, SOCIAL_LIMITS } from '@progress-graph/core';
+import { gifLink, insertEmoji, replaceShortcodes, SOCIAL_LIMITS } from '@progress-graph/core';
 import type { ReplyRef } from '@progress-graph/core';
 import { Image } from 'expo-image';
 import { Camera, Check, Image as Gallery, Keyboard as KeyboardIcon, Mic, SendHorizontal, Smile, X } from 'lucide-react-native';
@@ -184,13 +184,15 @@ export const Composer = memo(function Composer({
     }, fail);
   };
 
+  /** A link where there is one, which the reader's phone loads itself; else the file. */
   const sendGif = useCallback(
-    (gif: Attachment) => {
+    (gif: string | Attachment) => {
       const replyTo = latest.current.context?.type === 'reply' ? replyRefOf(latest.current.context.message) : undefined;
       onContext(null);
       onSent();
-      social.send(chatId, { text: '', attachments: [gif], replyTo }).catch((error: unknown) => {
-        drop([gif]);
+      const content = typeof gif === 'string' ? { text: gif } : { text: '', attachments: [gif] };
+      social.send(chatId, { ...content, replyTo }).catch((error: unknown) => {
+        drop(content.attachments ?? []);
         fail(error);
       });
     },
@@ -198,11 +200,14 @@ export const Composer = memo(function Composer({
   );
 
   /** From the keyboard or the clipboard: a GIF goes at once, as from the panel; a picture waits for a caption. */
-  const receive = ({ tag, picture }: KeyboardPictureEvent) => {
+  const receive = ({ tag, picture, link }: KeyboardPictureEvent) => {
     if (tag !== findNodeHandle(input.current)) return;
-    if (!picture) return fail(new Error('This picture can’t be used.'));
-    const file = toAttachment({ ...picture, mimeType: picture.mime });
-    if (editing) return drop([file]);
+    const file = picture && toAttachment({ ...picture, mimeType: picture.mime });
+    const address = link ? gifLink(link) : null;
+    if (file && (editing || address)) drop([file]);
+    if (editing) return;
+    if (address) return sendGif(address);
+    if (!file) return fail(new Error('This picture can’t be used.'));
     if (file.kind === 'gif') return sendGif(file);
     attach(() => Promise.resolve([file]))();
   };

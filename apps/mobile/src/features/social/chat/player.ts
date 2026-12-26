@@ -1,6 +1,7 @@
 /** Plays one voice note at a time. Rows of other notes never redraw while one plays. */
 import { Audio } from 'expo-av';
 import { useSyncExternalStore } from 'react';
+import { AppState, Platform } from 'react-native';
 
 const RATES = [1, 1.5, 2] as const;
 const TICK_MS = 80;
@@ -35,6 +36,15 @@ export async function stopVoice(): Promise<void> {
   await old?.unloadAsync().catch(() => {});
 }
 
+/** Notes stop when the app is left, as they do on iOS. */
+if (Platform.OS === 'android') {
+  AppState.addEventListener('change', (next) => {
+    if (next !== 'background' || !state.playing) return;
+    if (sound) sound.pauseAsync().catch(() => {});
+    else void stopVoice();
+  });
+}
+
 export async function toggleVoice(id: string, uri: string): Promise<void> {
   if (state.id === id && sound) {
     if (state.playing) await sound.pauseAsync();
@@ -52,7 +62,9 @@ export async function toggleVoice(id: string, uri: string): Promise<void> {
       playsInSilentModeIOS: true,
       shouldDuckAndroid: true,
       playThroughEarpieceAndroid: false,
-      staysActiveInBackground: false,
+      // When Android builds the screen again in a running app (a new text size or wallpaper colors), expo-av
+      // never hears that the app is back and refuses to play. This skips its check; the listener above pauses instead.
+      staysActiveInBackground: Platform.OS === 'android',
     });
     const made = await Audio.Sound.createAsync(
       { uri },

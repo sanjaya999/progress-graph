@@ -132,7 +132,7 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 | `POST /live` | `{ deviceId }` → `LiveSession` |
 | `GET /ice?ticket=` | The `iceUrl` of a `LiveSession`, no session needed → `{ iceServers }`. `403` unless its owner is in a call now, which they are from the answer to `POST /calls` or `/join` on |
 | `PUT /push`, `DELETE /push` | Register `{ token, platform, deviceId }` or forget `{ deviceId }`. The ten newest devices are kept |
-| `GET /gifs?q=` | Search proxy → `{ gifs: { id, previewUrl, url, width, height }[] }`, trending without `q`, `404` unless `GIPHY_API_KEY` is set. The device downloads the small rendition, encrypts and sends it like any file, so friends never contact the GIF service |
+| `GET /gifs?q=` | Search proxy → `{ gifs: { id, previewUrl, url, width, height }[] }`, trending without `q`, `404` unless `GIPHY_API_KEY` is set. The device sends the GIF's address as the message; see GIFs |
 | `GET /live-key` | Public. `{ publicKey }`, the value for the Worker's `LIVE_PUBLIC_KEYS` |
 | `GET /api/cron/social-cleanup` | Bearer `CRON_SECRET`. Unsent media past an hour, expired links, calls left ringing, empty or silent. Works in batches of 500 until nothing is left or 40 seconds have passed. Vercel runs it once a day; have an outside timer call it hourly too. Every upload also clears up to 20 old files, so space comes back without it |
 
@@ -159,5 +159,7 @@ Full mesh, up to six people. Between each pair, the larger user id is the polite
 `last_seen_at` is set by starting, joining and `/here`. Older clients repeat `/join` instead: from the device already in the call that does the same as `/here`, sends no event, wakes no phone and is never `call_full`. Someone silent for three minutes is dropped whenever the call is read, started, joined, checked with `/here` or cleaned up, so a call whose phones died ends by itself and the DM can ring again. Such a call lasted until someone was last heard. Calling a person in a DM while still in a call with them ends that call and rings again.
 
 ## Media budget
+
+**GIFs** from the search, the keyboard or a pasted address are sent as a link, the whole text of an ordinary encrypted message, so the server stores nothing and cannot tell. A client draws a message that is only such a link as the GIF (`gifLink` in core) and loads it from the service itself, without a referrer. GIPHY forbids copies and proxies of its files. The price is that GIPHY or Tenor sees the reader's IP address. Only their own hosts count: any other address stays a link to tap, or a sender could learn who opened the chat and when. Clients from before show the link. A GIF that has no address, such as one from the gallery or from a keyboard that does not say, is sealed and uploaded like a photo.
 
 Pictures are resized, stripped of metadata and compressed **before** encryption, on the device: `MEDIA_LIMITS` in core. Try WebP at quality 0.72 and step down (0.72, 0.6, 0.5, 0.4, then a smaller edge) until under `targetBytes`; refuse above `maxBytes`. A blurred preview of at most 24 px travels inside the message.

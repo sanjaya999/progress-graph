@@ -5,7 +5,6 @@ import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'reac
 import { EmptyState, Field, Loading, T } from '../../../components/ui';
 import { errorMessage } from '../../../lib/api';
 import { social } from '../../../lib/social';
-import type { Attachment } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../../lib/tokens';
 
@@ -31,7 +30,7 @@ export function useGifSearch(isOpen: boolean): boolean {
   return isThere;
 }
 
-export function GifSearch({ onPick }: { onPick: (gif: Attachment) => void }) {
+export function GifSearch({ onPick }: { onPick: (link: string) => void }) {
   const { surfaces } = useTheme();
   const { width } = useWindowDimensions();
   const [query, setQuery] = useState('');
@@ -64,7 +63,7 @@ export function GifSearch({ onPick }: { onPick: (gif: Attachment) => void }) {
       <Pressable
         accessibilityRole="imagebutton"
         accessibilityLabel="Send GIF"
-        onPress={() => onPick({ uri: item.url, kind: 'gif', mime: 'image/gif', width: item.width, height: item.height })}
+        onPress={() => onPick(item.url)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <Image source={{ uri: item.previewUrl }} contentFit="cover" style={{ width: side, height: side, borderRadius: RADIUS.sm, backgroundColor: surfaces.sunken }} />

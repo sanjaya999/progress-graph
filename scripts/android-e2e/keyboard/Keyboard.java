@@ -27,7 +27,8 @@ public class Keyboard extends InputMethodService {
     @Override public void onReceive(Context context, Intent intent) {
       String name = intent.getStringExtra("name");
       ClipDescription description = new ClipDescription(name, new String[] {intent.getStringExtra("mime")});
-      InputContentInfo content = new InputContentInfo(Uri.parse("content://e2e.keyboard.files/" + name), description, null);
+      String link = intent.getStringExtra("link");
+      InputContentInfo content = new InputContentInfo(Uri.parse("content://e2e.keyboard.files/" + name), description, link == null ? null : Uri.parse(link));
       String[] accepted = getCurrentInputEditorInfo().contentMimeTypes;
       boolean taken = getCurrentInputConnection().commitContent(content, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
       Log.i("E2eKeyboard", "field accepts " + Arrays.toString(accepted) + ", taken " + taken);

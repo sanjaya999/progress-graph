@@ -89,6 +89,8 @@ export function MessageSheets({
       { text: 'Delete', style: 'destructive', onPress: () => void social.remove(shown.id).catch(fail) },
     ]);
   };
+  /** A GIF sent as a link is copied as that link. */
+  const words = shown.text || shown.media[0]?.link;
   const name = shown.mine ? 'You' : firstName(shown.sender.name);
 
   return (
@@ -106,14 +108,14 @@ export function MessageSheets({
         <View style={{ marginHorizontal: -GUTTER, marginBottom: -SPACE.md }}>
           {shown.state === 'failed' ? <ListRow icon={RotateCw} title="Send again" onPress={() => leave(andDone(() => social.retry(shown.id)))} /> : null}
           {canReact ? <ListRow icon={Reply} title="Reply" onPress={() => leave(andDone(() => onReply(shown)))} /> : null}
-          {shown.text && !shown.deleted && !shown.locked ? (
+          {words && !shown.deleted && !shown.locked ? (
             <ListRow
               icon={Copy}
               title="Copy"
               onPress={() =>
                 leave(
                   andDone(() => {
-                    void Clipboard.setStringAsync(shown.text).then(() => toast('Copied'));
+                    void Clipboard.setStringAsync(words).then(() => toast('Copied'));
                   }),
                 )
               }
