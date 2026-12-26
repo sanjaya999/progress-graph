@@ -68,6 +68,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var wakeLock: PowerManager.WakeLock? = null
 
   private var meta: ActiveWalkMeta? = null
+  @Volatile private var stopping: Boolean = false
   private val points = ArrayList<RawPoint>()
   private var lastAcceptedLoc: Location? = null
   private var lastAcceptedAccuracyM: Float = 0f
@@ -208,6 +209,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   }
 
   private fun startWalk(id: String, accountId: String, autoPause: Boolean, url: String) {
+    stopping = false
     // Idempotent: if already running this exact walk, just emit a delta.
     val running = meta
     if (running != null && running.id == id && running.accountId == accountId && (fusedCallback != null || legacyListener != null)) {
@@ -735,10 +737,15 @@ class WalkRecordingService : Service(), SensorEventListener {
   }
 
   fun currentSnapshot(): Map<String, Any?>? {
+    if (stopping) return null
     val current = meta ?: return null
     val copy = points.toList()
     lastEmittedPointCount = copy.size
     return buildSnapshotMap(this, current, copy)
+  }
+
+  private fun markStopping() {
+    stopping = true
   }
 
   private fun emitDelta() {
@@ -809,8 +816,10 @@ class WalkRecordingService : Service(), SensorEventListener {
     }
 
     fun stop(context: Context, clearPersisted: Boolean): Map<String, Any?>? {
-      val snapshot = instance?.currentSnapshot()
-      if (instance != null) {
+      val svc = instance
+      val snapshot = svc?.currentSnapshot()
+      if (svc != null) {
+        svc.markStopping()
         val intent = Intent(context, WalkRecordingService::class.java).apply {
           action = ACTION_STOP
           putExtra(EXTRA_CLEAR, clearPersisted)

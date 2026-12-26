@@ -182,9 +182,8 @@ class WalkTrackerModule : Module() {
       val running = WalkRecordingService.instance?.currentSnapshot()
       if (running != null && running["accountId"] == accountId) {
         WalkRecordingService.stop(context, true)
-      } else {
-        WalkStorage.clearActive(context, accountId)
       }
+      WalkStorage.clearActive(context, accountId)
     }
 
     AsyncFunction("syncSensorSteps") { accountId: String, promise: Promise ->
