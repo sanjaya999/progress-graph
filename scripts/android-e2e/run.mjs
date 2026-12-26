@@ -1768,6 +1768,7 @@ try {
       });
 
       await step('13f. bad GPS (2 km spike) and battery saver on during a walk', async () => {
+        await shell('dumpsys battery unplug');
         await shell('settings put global low_power 1');
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
@@ -1790,6 +1791,7 @@ try {
           throw new Error(`2 km GPS spike polluted distance: ${distKm} km`);
         }
         await shell('settings put global low_power 0');
+        await shell('dumpsys battery reset');
       });
 
       await step('13g. phone restarts mid-walk (adb reboot) -> recover and end when walking ended', async () => {
@@ -1839,6 +1841,7 @@ try {
     } finally {
       await shell('settings put secure location_mode 3').catch(() => {});
       await shell('settings put global low_power 0').catch(() => {});
+      await shell('dumpsys battery reset').catch(() => {});
       await shell('svc wifi enable').catch(() => {});
       await shell('svc data enable').catch(() => {});
       await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`).catch(() => {});
