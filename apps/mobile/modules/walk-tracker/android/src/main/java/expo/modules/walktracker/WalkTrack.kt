@@ -55,6 +55,10 @@ object WalkTrackMath {
   /** Reported speeds below this mean standing still, give or take STILL_SIGMA (m/s). */
   const val STILL_SPEED_MPS = 0.4
   const val STILL_SIGMA = 0.35
+  /** Ignore a reported standstill when position clearly moved in the 15 s window. */
+  const val STILL_CHECK_MS = 15_000L
+  const val STILL_CHECK_MPS = 0.8
+  const val STILL_CHECK_RADII = 2.5
 
   const val MAX_ACCURACY_M = 35.0
   const val MAX_PLAUSIBLE_SPEED_MPS = 8.5
@@ -180,8 +184,13 @@ object WalkTrackMath {
     val east = Axis(size)
     val north = Axis(size)
 
+    var before = 0
+    var after = 0
+
     for (i in 0 until size) {
       val fix = fixes[i]
+      while (fixes[before].timeMs < fix.timeMs - STILL_CHECK_MS) before++
+      while (after + 1 < size && fixes[after + 1].timeMs <= fix.timeMs + STILL_CHECK_MS) after++
       times[i] = (fix.timeMs - fixes[0].timeMs) / 1000.0
       val accuracy = fix.accuracyM?.takeIf { it.isFinite() } ?: UNKNOWN_ACCURACY_M
       val sigma = maxOf(BEST_ACCURACY_M, accuracy) / RADIUS_TO_SIGMA
@@ -199,8 +208,14 @@ object WalkTrackMath {
         north.seePosition(y, variance)
       }
       if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < STILL_SPEED_MPS) {
-        east.seeStill()
-        north.seeStill()
+        val a = fixes[before]
+        val b = fixes[after]
+        val moved = hypot((b.lng - a.lng) * eastM, (b.lat - a.lat) * northM)
+        val walked = maxOf((STILL_CHECK_MPS * (b.timeMs - a.timeMs)) / 1000.0, STILL_CHECK_RADII * accuracy)
+        if (moved <= walked) {
+          east.seeStill()
+          north.seeStill()
+        }
       }
       east.done(i)
       north.done(i)
@@ -350,6 +365,7 @@ class ForwardMotionFilter {
   private var originLat: Double = 0.0
   private var originLng: Double = 0.0
   private var lastFix: TrackFix? = null
+  private val recentFixes = ArrayDeque<TrackFix>()
 
   data class StepResult(
     val accepted: Boolean,
@@ -363,6 +379,7 @@ class ForwardMotionFilter {
     east = null
     north = null
     lastFix = null
+    recentFixes.clear()
   }
 
   fun rebuild(raw: List<TrackFix>) {
@@ -410,6 +427,8 @@ class ForwardMotionFilter {
       east = e
       north = n
       lastFix = fix
+      recentFixes.clear()
+      recentFixes.addLast(fix)
       return StepResult(true, fix.lat, fix.lng, 0.0, true)
     }
 
@@ -422,23 +441,35 @@ class ForwardMotionFilter {
     }
 
     lastFix = fix
+    recentFixes.addLast(fix)
+    while (recentFixes.size > 1 && recentFixes.first().timeMs < fix.timeMs - WalkTrackMath.STILL_CHECK_MS) {
+      recentFixes.removeFirst()
+    }
+
     val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
     val eastM = northM * maxOf(0.01, cos(originLat * WalkTrackMath.DEG_TO_RAD))
+    val oldest = recentFixes.first()
+    val dtLookbackSec = (fix.timeMs - oldest.timeMs) / 1000.0
+    val movedLookback = hypot((fix.lng - oldest.lng) * eastM, (fix.lat - oldest.lat) * northM)
+    val walkedLookback = maxOf(WalkTrackMath.STILL_CHECK_MPS * dtLookbackSec, WalkTrackMath.STILL_CHECK_RADII * acc)
+    val clearlyWalking = dtLookbackSec > 0.0 && movedLookback > walkedLookback
+
     val e = east!!
     val n = north!!
     e.predict(0, dt)
     n.predict(0, dt)
     e.seePosition((fix.lng - originLng) * eastM, variance)
     n.seePosition((fix.lat - originLat) * northM, variance)
-    if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < WalkTrackMath.STILL_SPEED_MPS) {
+    if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < WalkTrackMath.STILL_SPEED_MPS && !clearlyWalking) {
       e.seeStill()
       n.seeStill()
     }
 
     val smoothSpeed = hypot(e.v, n.v)
     val moving =
-      smoothSpeed >= WalkTrackMath.DRIFT_SPEED_MPS &&
-        (fix.speedMps == null || fix.speedMps >= WalkTrackMath.STILL_SPEED_MPS)
+      clearlyWalking ||
+        (smoothSpeed >= WalkTrackMath.DRIFT_SPEED_MPS &&
+          (fix.speedMps == null || fix.speedMps >= WalkTrackMath.STILL_SPEED_MPS))
     val smoothLat = originLat + n.x / northM
     val smoothLng = originLng + e.x / eastM
     return StepResult(true, smoothLat, smoothLng, smoothSpeed, moving)

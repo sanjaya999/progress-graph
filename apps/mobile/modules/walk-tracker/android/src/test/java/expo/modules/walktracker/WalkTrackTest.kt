@@ -56,6 +56,7 @@ class WalkTrackTest {
       "still_with_speed",
       "still_no_speed",
       "with_pause",
+      "walk_speed_zero",
     )
 
     for (name in names) {
@@ -182,5 +183,30 @@ class WalkTrackTest {
       }
     }
     assertTrue("walking away from pause anchor must resume even without reported speed", resumed)
+  }
+
+  @Test
+  fun autoPauseFilterTreatsAlwaysZeroSpeedPhoneAsWalkingWhenClearlyMoving() {
+    val filter = ForwardMotionFilter()
+    val baseLat = 40.7812
+    val baseLng = -73.9665
+    val t0 = 1_750_000_000_000L
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+
+    // Walk 30 seconds north at 1.3 m/s while the phone always reports speedMps = 0.0.
+    var movingCount = 0
+    for (s in 0 until 30) {
+      val st = filter.step(
+        TrackFix(
+          lat = baseLat + (s * 1.3) / northM,
+          lng = baseLng,
+          timeMs = t0 + s * 1000L,
+          accuracyM = 6.0,
+          speedMps = 0.0,
+        ),
+      )
+      if (s >= 15 && st.moving) movingCount++
+    }
+    assertTrue("phone reporting speed=0 while walking must be detected as moving", movingCount >= 10)
   }
 }
