@@ -4,6 +4,12 @@
 
 The Rust client in `apps/desktop` uses GPUI Kit for windowing and controls. The API adapter reads and writes credentials through Secret Service on Linux, Credential Manager on Windows and Keychain on macOS. It sends HTTPS requests on a background executor. Overview uses the server’s analytics points and summary. Check-ins use the local calendar day, ISO week or month. A failed write requires a manual retry.
 
+The desktop social client uses the same envelopes, recovery codes and device approval flow as the phone. It stores the account seed and trusted public keys in the system keychain. It keeps conversation keys and decrypted history in memory and drops them on sign-out. The WebSocket receives presence and typing events and triggers a refresh after message changes or a reconnect. A failed send can be retried with its original ID while the client remains open.
+
+A whole-message GIF link opens directly on an allowed GIPHY or Tenor host. That service receives the device IP address. The client disables redirects and sends no referrer or session header. Local attachments go through the encrypted media flow. Voice notes use the system FFmpeg executable through pipes, with Opus in WebM for recordings.
+
+The Desktop workflow runs the Rust client against loopback HTTP and WebSocket fixtures and a TypeScript core peer. In these tests credentials stay in memory. The host keychain, real microphone, speaker and notification permissions still need native desktop checks. Screenshot fixtures are only available in debug builds.
+
 The separate media crate exercises native WebRTC with synthetic audio and video on runners. The client does not yet expose calls.
 
 ## Mobile

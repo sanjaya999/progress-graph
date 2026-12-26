@@ -788,7 +788,7 @@ impl Desktop {
                     .border_color(p.dim)
                     .opacity(0.75)
                     .text_size(px(13.))
-                    .child(reply.to_string()),
+                    .child(if gif::link(reply).is_some(){"GIF".to_owned()}else{reply.to_string()}),
             )
         }
         for media in list(&body["media"]) {

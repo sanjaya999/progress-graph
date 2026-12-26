@@ -5,7 +5,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
-- Added the initial GPUI desktop client with email sign-in, registration, a 30-day momentum chart and goal check-ins.
+- The GPUI desktop preview adds email sign-in, registration, check-ins, daily goals, a momentum chart and period scores in light and dark themes.
+- Desktop users can set up encrypted messages, approve a second device, manage friends and groups, and send pictures, replies, reactions, GIF links and voice notes. Voice notes need FFmpeg with Opus support on the system path.
 
 ## [1.7.7] - 2026-12-26
 ### Added

@@ -344,6 +344,10 @@ impl Desktop {
     }
     fn social(&mut self, op: Op, cx: &mut Context<Self>) {
         if self.busy {
+            if !matches!(op,Op::Refresh) {
+                self.error=Some("Still syncing. Try again in a moment.");
+                cx.notify();
+            }
             return;
         }
         let Some(data) = &self.data else { return };
@@ -406,6 +410,8 @@ impl Desktop {
                             }) {
                                 let body = text(&room["preview"]).to_owned();
                                 if body != "Encrypted message" {
+                                    #[cfg(target_os="linux")]
+                                    let body=body.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;");
                                     std::thread::spawn(move || {
                                         let _ = notify_rust::Notification::new()
                                             .summary("Progress Graph")
@@ -455,7 +461,7 @@ impl Desktop {
                         if matches!(trigger, Op::Leave) {
                             s.page = Page::Chats;
                         }
-                        if !refresh {
+                        if !refresh || s.retry.is_none() && s.error==Some("Still syncing. Try again in a moment.") {
                             s.error = None
                         }
                     }
@@ -646,11 +652,11 @@ impl Render for Desktop {
                 if e.keystroke.key == "enter" {
                     if s.data.is_none() {
                         s.login(w, cx)
-                    } else if s.page==Page::Chats && s.gif_search {
+                    } else if s.page==Page::Chats && s.gif_search && s.field.read(cx).focus_handle(cx).is_focused(w) {
                         s.social(Op::Gifs(s.field.read(cx).value().to_string()),cx)
                     } else if s.page == Page::Chats
                         && !s.inbox.active.is_empty()
-                        && s.inbox.unlocked
+                        && s.inbox.unlocked && s.compose.read(cx).focus_handle(cx).is_focused(w)
                     {
                         s.submit(w, cx)
                     }

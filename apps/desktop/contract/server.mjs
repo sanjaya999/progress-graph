@@ -9,7 +9,7 @@ const peer = core.createIdentity(randomBytes)
 const users = new Map([['core',{id:'core', name:'Core', username:'core', publicKey:peer.publicKey}]])
 const rooms = new Map(), files = new Map(), sockets = new Map()
 const links=new Map(), recovery=new Map()
-let origin
+let origin, friendship, blocked=false
 function check(type,body) {
   if(!type.safeParse(body).success) throw Error('contract')
 }
@@ -118,7 +118,32 @@ const server=createServer(async(req,res)=>{
       if(request.box||method==='DELETE')links.delete(id)
       return send({box:request.box??null})
     }
-    case 'friends':return send({friends:[...users.values()].filter(p=>p.id!==user),incoming:[],outgoing:[]})
+    case 'people':{
+      const username=url.searchParams.get('username')
+      check(schema.personQuerySchema,{username})
+      assert(!blocked && users.has(username))
+      return send({person:users.get(username),state:friendship??'none'})
+    }
+    case 'reports':check(schema.reportInputSchema,body);return send()
+    case 'blocks':assert(users.has(id)&&method==='PUT');blocked=true;friendship=undefined;return send()
+    case 'friends':{
+      const partner=user==='alpha'?'beta':'alpha'
+      if(method==='POST'){
+        check(schema.friendInputSchema,body)
+        assert(!blocked&&body.userId===partner)
+        friendship=user
+        return send({state:'outgoing'})
+      }
+      if(method==='PUT'||method==='DELETE'){
+        assert(id===partner)
+        if(method==='PUT')assert(friendship===partner)
+        friendship=method==='PUT'?'friends':undefined
+        return send()
+      }
+      const list={friends:[users.get('core')],incoming:[],outgoing:[]}
+      if(friendship)list[friendship==='friends'?'friends':friendship===user?'outgoing':'incoming'].push(users.get(partner))
+      return send(list)
+    }
     case 'live':check(schema.liveInputSchema,body);return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
     case 'drop':sockets.get(user)?.terminate();return send()
     case 'media':{
@@ -139,11 +164,26 @@ const server=createServer(async(req,res)=>{
       }
       const room=rooms.get(id)
       if(!member(room,user)){res.statusCode=404;return send()}
+      if(!sub&&method==='PATCH'){
+        check(schema.conversationPatchSchema,body)
+        if(body.title){room.titleCiphertext=body.title.ciphertext;room.titleEpoch=body.title.epoch}
+        if(body.muted!==undefined)room.muted=body.muted
+        return send({conversation:visible(room)})
+      }
+      if(!sub&&method==='DELETE'){
+        room.members=room.members.filter(m=>m.person.id!==user)
+        return send()
+      }
       if(sub==='keys')return send({keys:room.keys.filter(e=>e.recipientId===user),hasMore:false})
       if(sub==='pass')return send({pass:id})
       if(sub==='members'){
-        check(schema.memberRemovalSchema,body)
-        room.members=room.members.filter(m=>m.person.id!==other)
+        if(method==='POST'){
+          check(schema.membersInputSchema,body)
+          for(const member of body.userIds)room.members.push({person:users.get(member),role:'member'})
+        }else{
+          check(schema.memberRemovalSchema,body)
+          room.members=room.members.filter(m=>m.person.id!==other)
+        }
         rotate(room,body.keys,user);return send({conversation:visible(room)})
       }
       if(sub==='messages'){

@@ -88,6 +88,17 @@ fn exchange() {
     let mut a = client(base, "alpha");
     let mut b = client(base, "beta");
     a.perform(Op::Refresh, false).unwrap();
+    a.perform(Op::Search("@beta".into()),false).unwrap();
+    assert!(id(&a.state.found["person"])=="beta");
+    for accept in [false,true]{
+        a.perform(Op::Request("beta".into()),false).unwrap();
+        assert!(id(&a.state.people["outgoing"][0])=="beta");
+        b.perform(Op::Refresh,false).unwrap();
+        assert!(id(&b.state.people["incoming"][0])=="alpha");
+        b.perform(Op::Friend("alpha".into(),accept),false).unwrap();
+        a.perform(Op::Refresh,false).unwrap();
+        assert!(list(&a.state.people["outgoing"]).is_empty());
+    }
     let people = list(&a.state.people["friends"]);
     let beta = people.iter().find(|p| id(p) == "beta").unwrap().clone();
     let core = people.iter().find(|p| id(p) == "core").unwrap().clone();
@@ -195,6 +206,11 @@ fn exchange() {
             assert!(!a.state.messages.last().unwrap()["deletedAt"].is_null());
         }
         if group {
+            a.perform(Op::Mute(true),false).unwrap();
+            assert!(a.room().unwrap()["muted"]==true);
+            a.perform(Op::Rename("Summit".into()),true).unwrap();
+            b.perform(Op::Refresh,true).unwrap();
+            assert!(b.room().unwrap()["label"]=="Summit");
             let old = *b.key(&room, 1).unwrap();
             a.perform(Op::Member(beta.clone(), false), true).unwrap();
             a.perform(op(), true).unwrap();
@@ -221,6 +237,17 @@ fn exchange() {
             check("reply");
             a.perform(Op::Refresh, true).unwrap();
             assert!(a.state.messages.last().unwrap()["body"]["text"] == "private-fixture-reply");
+            a.perform(Op::Member(beta.clone(),true),true).unwrap();
+            a.perform(op(),true).unwrap();
+            b.perform(Op::Open(room.clone()),true).unwrap();
+            assert!(b.key(&room,2).is_err() && b.key(&room,3).is_ok());
+            assert!(b.state.messages.last().unwrap()["body"]["text"]=="private-fixture-original");
+            b.perform(Op::Leave,false).unwrap();
+            assert!(b.state.room().is_none());
         }
     }
+    a.perform(Op::Friend("beta".into(),false),false).unwrap();
+    a.perform(Op::Report("beta".into(),"spam".into()),false).unwrap();
+    a.perform(Op::Block("beta".into()),false).unwrap();
+    assert!(a.perform(Op::Search("beta".into()),false).is_err());
 }

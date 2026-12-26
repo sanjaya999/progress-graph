@@ -11,6 +11,7 @@ fn login_dashboard_checkin_and_logout() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
         for (route, body) in [
+            ("POST /auth/register",json!({"token":"fixture"})),
             ("POST /auth/login", json!({"token":"fixture"})),
             (
                 "GET /auth/me",
@@ -46,7 +47,7 @@ fn login_dashboard_checkin_and_logout() {
                     len = n.parse().unwrap()
                 }
             }
-            assert_eq!(authorized, !route.ends_with("login"));
+            assert_eq!(authorized, !route.ends_with("login") && !route.ends_with("register"));
             let mut bytes = vec![0; len];
             std::io::Read::read_exact(&mut reader, &mut bytes).unwrap();
             if route.ends_with("checkins") {
@@ -61,6 +62,8 @@ fn login_dashboard_checkin_and_logout() {
         base: &base,
         token: String::new(),
     };
+    let registration=client.request("auth/register",Some(json!({"email":"example@example.invalid","password":"placeholder"}))).unwrap();
+    assert!(registration["token"].is_string());
     let session = client
         .request(
             "auth/login",

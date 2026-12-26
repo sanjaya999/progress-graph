@@ -119,6 +119,20 @@ fn transcode(data: Vec<u8>, args: &[&str]) -> Result<Vec<u8>> {
     }
     Ok(output.stdout)
 }
+fn encode_voice(samples:Vec<u8>,rate:&str)->Result<Vec<u8>>{transcode(
+                        samples,
+                        &[
+                            "-f", "s16le", "-ar", rate, "-ac", "1", "-i", "pipe:0", "-c:a",
+                            "libopus", "-b:a", "24k", "-f", "webm", "pipe:1",
+                        ],
+                    )}
+fn decode_voice(packet:Vec<u8>)->Result<Vec<u8>>{transcode(
+                        packet,
+                        &[
+                            "-i", "pipe:0", "-t", "300", "-ar", "48000", "-ac", "1", "-f", "s16le",
+                            "pipe:1",
+                        ],
+                    )}
 pub struct Recorder {
     stream: cpal::Stream,
     samples: Arc<Mutex<Vec<i16>>>,
@@ -183,13 +197,7 @@ impl Desktop {
             let rate = rec.rate.to_string();
             self.attach(
                 move || {
-                    let bytes = transcode(
-                        samples,
-                        &[
-                            "-f", "s16le", "-ar", &rate, "-ac", "1", "-i", "pipe:0", "-c:a",
-                            "libopus", "-b:a", "24k", "-f", "webm", "pipe:1",
-                        ],
-                    )?;
+                    let bytes = encode_voice(samples,&rate)?;
                     if bytes.len() > 1200000 {
                         return Err(LIMIT);
                     }
@@ -281,13 +289,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result: Result<()> = cx
                 .background_spawn(async move {
-                    let bytes = transcode(
-                        load(&api, &meta)?,
-                        &[
-                            "-i", "pipe:0", "-t", "300", "-ar", "48000", "-ac", "1", "-f", "s16le",
-                            "pipe:1",
-                        ],
-                    )?;
+                    let bytes = decode_voice(load(&api,&meta)?)?;
                     let samples = bytes
                         .as_chunks::<2>().0.iter().copied()
                         .map(i16::from_le_bytes)
@@ -346,4 +348,17 @@ impl Desktop {
         })
         .detach()
     }
+}
+
+#[test]
+fn voice_round_trip(){
+    let tone=(0..48000).map(|n| ((n as f64*440.*std::f64::consts::TAU/48000.).sin()*8000.) as i16)
+        .flat_map(i16::to_le_bytes).collect();
+    let packet=encode_voice(tone,"48000").unwrap();
+    let (key,sealed)=progress_social::encrypt_media(&packet).unwrap();
+    let decoded=decode_voice(progress_social::decrypt_media(&key,&sealed).unwrap()).unwrap();
+    let samples=decoded.as_chunks::<2>().0;
+    assert!((47000..49000).contains(&samples.len()));
+    let crossings=samples.windows(2).filter(|w| i16::from_le_bytes(w[0])<=0&&i16::from_le_bytes(w[1])>0).count();
+    assert!((425..455).contains(&crossings));
 }

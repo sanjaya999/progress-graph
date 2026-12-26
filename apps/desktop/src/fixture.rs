@@ -73,7 +73,10 @@ pub fn configure(s: &mut Desktop, screen: &str) {
             Page::Devices
         }
         "details" => Page::Details,
-        "empty" => {s.page=Page::Chats;return},
+        "empty" => {
+            s.page = Page::Chats;
+            return;
+        }
         "offline" => {
             s.offline = true;
             Page::Chats

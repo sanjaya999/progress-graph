@@ -106,10 +106,10 @@ impl Desktop {
                                         .gap_1()
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child(icon(
-                                            ["arrow-up", "minus", "arrow-down"][trend],
-                                            14.,
-                                        ).text_color(p.tone[trend]))
+                                        .child(
+                                            icon(["arrow-up", "minus", "arrow-down"][trend], 14.)
+                                                .text_color(p.tone[trend]),
+                                        )
                                         .child(format!(
                                             "{delta:+.1}  {}",
                                             ["Climbing", "Steady", "Slipping"][trend]
@@ -272,7 +272,8 @@ impl Desktop {
         let latest = list(&data.analytics["points"]).last();
         let mut today = p
             .card()
-            .gap_2().p_4()
+            .gap_2()
+            .p_4()
             .when(!narrow, |d| d.w(px(300.)))
             .when(narrow, |d| d.w_full())
             .child(title("Today’s score", 17.))

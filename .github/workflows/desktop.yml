@@ -58,7 +58,16 @@ jobs:
               font=TTFont("assets/RobotoFlex.ttf")
               axes={a.axisTag:a.defaultValue for a in font["fvar"].axes}
               axes["wght"]=weight
-              instantiateVariableFont(font,axes,inplace=True,updateFontNames=True)
+              instantiateVariableFont(font,axes,inplace=True)
+              style={400:'Regular',600:'SemiBold',700:'Bold'}[weight]
+              for record in font['name'].names:
+                  values={1:'Roboto Flex',2:style,4:'Roboto Flex '+style,6:'RobotoFlex-'+style,16:'Roboto Flex',17:style}
+                  if record.nameID in values:
+                      record.string=values[record.nameID].encode(record.getEncoding())
+              font['OS/2'].usWeightClass=weight
+              if weight==700:
+                  font['OS/2'].fsSelection=(font['OS/2'].fsSelection & ~64) | 32
+                  font['head'].macStyle |= 1
               font.save(f"assets/RobotoFlex-{weight}.ttf")
           PYTHON
       - if: runner.os == 'Linux'
@@ -73,6 +82,7 @@ jobs:
           path: apps/desktop/licenses.tsv
       - run: cargo build --locked
       - run: cargo clippy --locked --all-targets
+      - run: python -m pip install imageio-ffmpeg==0.6.0
       - run: python contract/check.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph
