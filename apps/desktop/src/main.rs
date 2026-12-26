@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
+mod activity;
 mod auth;
 mod chats;
 mod design;
@@ -58,6 +59,10 @@ struct Desktop {
     dirty: bool,
     offline: bool,
     focused: bool,
+    visible: bool,
+    idle: Duration,
+    sampling: Option<Task<()>>,
+    expired: bool,
     last_typing: Option<Instant>,
     draft: String,
     edited_at: Instant,
@@ -106,6 +111,10 @@ impl Desktop {
             dirty: false,
             offline: false,
             focused: true,
+            visible: window.is_visible(),
+            idle: Duration::MAX,
+            sampling: None,
+            expired: false,
             last_typing: None,
             draft: String::new(),
             edited_at: Instant::now(),
@@ -158,8 +167,35 @@ impl Desktop {
             }
         })
         .detach();
+        app.observe(window,cx);
         app.run(Command::Restore, cx);
         app
+    }
+    fn observe(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        cx.observe_window_activation(window,|s,w,_| s.focused=w.is_window_active()).detach();
+        cx.observe_window_visibility(window,|s,_,w,cx|{
+            s.visible=w.is_visible();
+            s.sample_activity(cx);
+        }).detach();
+        self.sample_activity(cx);
+    }
+    fn sample_activity(&mut self,cx:&mut Context<Self>) {
+        self.sampling=None;
+        if !self.visible {self.idle=Duration::MAX;self.announce();return;}
+        self.sampling=Some(cx.spawn(async move |this,cx| {
+            loop {
+                let idle=cx.background_spawn(async { activity::idle() }).await;
+                if !this.update(cx,|s,_|{
+                    s.idle=idle.unwrap_or_else(|| s.idle.saturating_add(Duration::from_secs(5)));
+                    s.announce();
+                    s.visible
+                }).unwrap_or(false){break;}
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+            }
+        }));
+    }
+    fn announce(&self){
+        if let Some(live)=&self.live {live.activity(activity::active(self.visible,false,self.idle));}
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
         #[cfg(debug_assertions)]
@@ -273,11 +309,12 @@ impl Desktop {
         self.confirm = None;
         self.selected.clear();
         self.offline = false;
+        self.expired=false;
         self.menu = false;
         self.dirty = false;
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
-        if self.data.is_none() {
+        if self.expired || self.data.is_none() {
             return;
         }
         let now = Instant::now();
@@ -311,6 +348,13 @@ impl Desktop {
                         self.offline = true;
                         self.online.clear();
                         self.typing.clear();
+                    }
+                    live::Event::Expired=>{
+                        self.expired=true;
+                        self.offline=false;
+                        self.error=Some(api::EXPIRED);
+                        cx.notify();
+                        return;
                     }
                     live::Event::Online => {
                         self.offline = false;
@@ -405,7 +449,7 @@ impl Desktop {
                 }
                 if let Some(e) = engine {
                     if s.live.is_none() {
-                        s.live = Some(live::Live::start(e.api.clone(), e.device.clone()))
+                        s.live = Some(live::Live::start(e.api.clone(), e.device.clone(),activity::active(s.visible,false,s.idle)))
                     }
                     if let Some(live) = &s.live {
                         live.watch(&e)
@@ -677,7 +721,10 @@ impl Render for Desktop {
                     .overflow_y_scroll()
                     .child(div().flex().justify_center().child(body)),
             )
+            .on_mouse_move(cx.listener(|s,_,_,_| {s.idle=Duration::ZERO;s.announce();}))
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                s.idle=Duration::ZERO;
+                s.announce();
                 if e.keystroke.key == "enter" {
                     if s.data.is_none() {
                         s.login(w, cx)

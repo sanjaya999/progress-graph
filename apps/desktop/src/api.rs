@@ -1,3 +1,4 @@
+pub const EXPIRED: &str = "Session expired. Sign out and sign in again.";
 use chrono::Local;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -79,7 +80,7 @@ impl Client<'_> {
             ureq::Error::StatusCode(401) if self.token.is_empty() => {
                 "Check your email and password."
             }
-            ureq::Error::StatusCode(401) => "Session expired. Sign out and sign in again.",
+            ureq::Error::StatusCode(401) => EXPIRED,
             ureq::Error::StatusCode(404) => "No match found.",
             ureq::Error::StatusCode(409) if path.starts_with("social/") => {
                 "The conversation changed. Refresh and retry."

@@ -103,9 +103,21 @@ fn exchange() {
     let people = list(&a.state.people["friends"]);
     let beta = people.iter().find(|p| id(p) == "beta").unwrap().clone();
     let core = people.iter().find(|p| id(p) == "core").unwrap().clone();
-    let live = Live::start(a.api.clone(), a.device.clone());
+    let live = Live::start(a.api.clone(), a.device.clone(), false);
     online(&live);
-    let second = Live::start(b.api.clone(), b.device.clone());
+    assert!(a.get("activity").unwrap()["away"]==true);
+    live.activity(true);
+    let wait_for=|active:bool|{
+        for _ in 0..60 {
+            if a.api.send("GET","social/activity",None).unwrap()["active"]==active{return;}
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("activity not updated")
+    };
+    wait_for(true);
+    live.activity(false);
+    wait_for(false);
+    let second = Live::start(b.api.clone(), b.device.clone(),true);
     online(&second);
     let mut png = Cursor::new(vec![]);
     image::DynamicImage::new_rgb8(32, 32)
@@ -213,6 +225,7 @@ fn exchange() {
             b.perform(op(), true).unwrap();
         }
         online(&live);
+        assert!(a.get("activity").unwrap()["away"]==true);
         a.perform(Op::Refresh, true).unwrap();
         let reply = &a.state.messages.last().unwrap()["body"];
         assert!(

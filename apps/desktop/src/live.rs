@@ -6,6 +6,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use std::sync::{Arc,atomic::{AtomicBool, Ordering}};
 use tungstenite::{Message, stream::MaybeTlsStream};
 pub enum Event {
     Refresh,
@@ -13,12 +14,14 @@ pub enum Event {
     Typing(String, String, bool),
     Offline,
     Online,
+    Expired,
 }
 enum Request {
     Watch(Vec<String>),
     Typing(String, bool),
 }
 pub struct Live {
+    active: Arc<AtomicBool>,
     commands: Sender<Request>,
     pub events: Receiver<Event>,
 }
@@ -31,14 +34,25 @@ impl Live {
     pub fn typing(&self, pass: String, on: bool) {
         let _ = self.commands.send(Request::Typing(pass, on));
     }
-    pub fn start(api: Client<'static>, device: String) -> Self {
+    pub fn activity(&self, value: bool) {
+        self.active.store(value, Ordering::Release);
+    }
+    pub fn start(api: Client<'static>, device: String, initial: bool) -> Self {
+        let active = Arc::new(AtomicBool::new(initial));
+        let current = active.clone();
         let (commands, rx) = mpsc::channel();
         let (tx, events) = mpsc::channel();
         thread::spawn(move || {
             let mut backoff = 1;
             loop {
-                let opened = api
-                    .send("POST", "social/live", Some(json!({"deviceId":device})))
+                let ticket = api
+                    .send("POST", "social/live", Some(json!({"deviceId":device})));
+                if matches!(ticket,Err(crate::api::EXPIRED)) {
+                    let _=tx.send(Event::Expired);
+                    return;
+                }
+                let mut announced = current.load(Ordering::Acquire);
+                let opened = ticket
                     .ok()
                     .and_then(|v| {
                         let address = text(&v["url"]);
@@ -47,7 +61,11 @@ impl Live {
                         {
                             return None;
                         }
-                        tungstenite::connect(address).ok()
+                        let mut url = url::Url::parse(address).ok()?;
+                        if !announced {
+                            url.query_pairs_mut().append_pair("away","1");
+                        }
+                        tungstenite::connect(url.as_str()).ok()
                     });
                 if let Some((mut ws, _)) = opened {
                     let tcp = match ws.get_mut() {
@@ -67,8 +85,20 @@ impl Live {
                     }
                     let mut ping = Instant::now();
                     let start = ping;
+                    let mut pong_due = false;
+                    let mut last = std::time::SystemTime::now();
                     'socket: loop {
-                        if start.elapsed() > Duration::from_secs(3300) {
+                        if last.elapsed().unwrap_or_default()>Duration::from_secs(10) || start.elapsed() > Duration::from_secs(3300) {
+                            backoff=0;
+                            break;
+                        }
+                        last=std::time::SystemTime::now();
+                        let desired=current.load(Ordering::Acquire);
+                        if desired!=announced {
+                            if ws.send(Message::Text(json!({"t":"activity","active":desired}).to_string().into())).is_err(){break;}
+                            announced=desired;
+                        }
+                        if pong_due && ping.elapsed()>Duration::from_secs(10){
                             break;
                         }
                         loop {
@@ -106,6 +136,7 @@ impl Live {
                                 break;
                             }
                             ping = Instant::now();
+                            pong_due=true;
                         }
                         let raw = match ws.read() {
                             Ok(Message::Text(v)) => v,
@@ -121,6 +152,7 @@ impl Live {
                             }
                             Err(_) => break,
                         };
+                        if raw.as_str()=="pong" {pong_due=false;continue;}
                         let Ok(v) = serde_json::from_str::<Value>(&raw) else {
                             continue;
                         };
@@ -141,6 +173,7 @@ impl Live {
                             return;
                         }
                     }
+                    if backoff==0 {backoff=1;continue;}
                     if start.elapsed() > Duration::from_secs(10) {
                         backoff = 1
                     }
@@ -149,7 +182,7 @@ impl Live {
                     return;
                 }
                 if matches!(
-                    rx.recv_timeout(Duration::from_secs(backoff)),
+                    rx.recv_timeout(Duration::from_millis(backoff * (750 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 2))),
                     Err(mpsc::RecvTimeoutError::Disconnected)
                 ) {
                     return;
@@ -157,6 +190,6 @@ impl Live {
                 backoff = (backoff * 2).min(30);
             }
         });
-        Self { commands, events }
+        Self { active,commands, events }
     }
 }

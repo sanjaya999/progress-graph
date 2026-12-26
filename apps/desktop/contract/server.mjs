@@ -165,6 +165,7 @@ const server=createServer(async(req,res)=>{
       return send(list)
     }
     case 'live':check(schema.liveInputSchema,body);return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
+    case 'activity':return send({away:sockets.get(user).away,active:sockets.get(user).active})
     case 'drop':sockets.get(user)?.terminate();return send()
     case 'media':{
       if(id)return send({url:origin+'/file/'+id})
@@ -248,10 +249,17 @@ const server=createServer(async(req,res)=>{
 const ws=new WebSocketServer({server})
 ws.on('connection',(socket,req)=>{
   const user=new URL(req.url,origin).searchParams.get('ticket')
+  socket.away=new URL(req.url,origin).searchParams.get('away')==='1'
+  socket.active=!socket.away
   sockets.set(user,socket)
   socket.on('message',data=>{
     if(data.toString()==='ping')return socket.send('pong')
     const frame=JSON.parse(data)
+    if(frame.t==='activity'){
+      assert(typeof frame.active==='boolean')
+      socket.active=frame.active
+      return
+    }
     check(schema.liveClientEventSchema,frame)
     if(frame.t==='typing'){
       const room=rooms.get(frame.pass)
