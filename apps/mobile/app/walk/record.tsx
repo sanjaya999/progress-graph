@@ -72,6 +72,8 @@ export default function WalkRecordScreen() {
   const holdAnim = useRef(new Animated.Value(0)).current;
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishingRef = useRef(false);
+  const autoPauseInitialRef = useRef(settings.autoPauseEnabled);
+  const finishActionRef = useRef<() => void>(() => {});
 
   // Load latest body weight for live calorie estimate.
   useEffect(() => {
@@ -176,7 +178,9 @@ export default function WalkRecordScreen() {
     void commitFinish();
   }, [accountId, snapshot, commitFinish]);
 
-  // Start or attach to the foreground walk recording service on mount.
+  finishActionRef.current = finishAndSave;
+
+  // Start or attach to the foreground walk recording service ONCE on mount.
   useEffect(() => {
     if (!accountId || !WalkTracker.available) return;
     let active = true;
@@ -186,7 +190,7 @@ export default function WalkRecordScreen() {
       const started = await WalkTracker.startRecording({
         id,
         accountId,
-        autoPauseEnabled: settings.autoPauseEnabled,
+        autoPauseEnabled: autoPauseInitialRef.current,
         notificationUrl: Linking.createURL('walk/record'),
       });
       if (!active) return;
@@ -202,14 +206,14 @@ export default function WalkRecordScreen() {
       if (next && next.accountId === accountId) setSnapshot(next);
     });
     const subAction = WalkTracker.addActionListener((action) => {
-      if (action === 'finish') void finishAndSave();
+      if (action === 'finish') finishActionRef.current();
     });
     return () => {
       active = false;
       subUpdate.remove();
       subAction.remove();
     };
-  }, [accountId, settings.autoPauseEnabled, finishAndSave]);
+  }, [accountId]);
 
   const cleanedPoints = useMemo(() => cleanTrack(snapshot?.points ?? []), [snapshot?.points]);
 

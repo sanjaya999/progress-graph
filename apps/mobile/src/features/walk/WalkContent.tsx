@@ -469,7 +469,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                     ? {
                         icon: Scale,
                         text: 'Add your weight once to estimate calories burned',
-                        action: 'Add',
+                        action: 'Add weight',
                         onPress: () => setWeightSheet(true),
                         onDismiss: () => void updateWalkSettings({ weightPromptDismissed: true }),
                       }

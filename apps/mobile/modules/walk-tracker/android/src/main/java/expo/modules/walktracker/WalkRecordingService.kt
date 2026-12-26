@@ -70,6 +70,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var initialStepCounter: Float? = null
   private var lastStepCounter: Float? = null
   private var stepsAtStartOfWalk: Int = 0
+  private var lastNotifyMs: Long = 0L
 
   private val ticker = object : Runnable {
     override fun run() {
@@ -122,6 +123,12 @@ class WalkRecordingService : Service(), SensorEventListener {
   }
 
   private fun startWalk(id: String, accountId: String, autoPause: Boolean, url: String) {
+    // Idempotent: if already running this exact walk, just emit the current snapshot.
+    val running = meta
+    if (running != null && running.id == id && running.accountId == accountId && (fusedCallback != null || legacyListener != null)) {
+      emitSnapshot()
+      return
+    }
     val existing = WalkStorage.readMeta(this, accountId)
     val now = System.currentTimeMillis()
     points.clear()
@@ -303,6 +310,9 @@ class WalkRecordingService : Service(), SensorEventListener {
           }
         }
         client.requestLocationUpdates(request, cb, Looper.getMainLooper())
+        client.lastLocation.addOnSuccessListener { loc ->
+          if (loc != null && points.isEmpty()) onLocation(loc)
+        }
         fusedClient = client
         fusedCallback = cb
         return
@@ -525,8 +535,11 @@ class WalkRecordingService : Service(), SensorEventListener {
       .build()
   }
 
-  private fun updateNotification() {
+  private fun updateNotification(force: Boolean = false) {
     val current = meta ?: return
+    val now = System.currentTimeMillis()
+    if (!force && now - lastNotifyMs < 2000L) return
+    lastNotifyMs = now
     val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     mgr.notify(NOTIFICATION_ID, buildNotification(current))
   }

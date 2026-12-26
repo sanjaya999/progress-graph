@@ -1003,8 +1003,8 @@ try {
           await sleep(400);
         }
       }
-      if (await has('Add', 2_000)) {
-        await tap('Add');
+      if (await has('Add weight', 2_000)) {
+        await tap('Add weight');
         await find('Save weight', { timeout: 10_000 });
         const weightField = await until(input(0), 'weight field');
         await phone.tapAt(weightField.x, weightField.y);
