@@ -282,7 +282,7 @@ try {
       await find('Edit message');
       await sleep(500);
       await shell('input keycombination 113 29');
-      await phone.type('Call me when you leave');
+      await phone.type('Call me when you leave', { over: true });
       await shot('chat_editing_light');
       await tap('Save');
       await article(arjun, 'Call me when you leave').waitFor();
