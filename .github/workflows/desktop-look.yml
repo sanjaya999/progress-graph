@@ -1,0 +1,53 @@
+name: Desktop look
+on:
+  push:
+    branches: [feat/desktop-release]
+    paths: ['.github/workflows/desktop-look.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-linux-x64
+          run-id: 51973476806
+          github-token: ${{ github.token }}
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq mesa-vulkan-drivers vulkan-tools xvfb xdotool imagemagick dbus-x11 fuse3 libxkbcommon-x11-0 libasound2-dev > /dev/null
+          mkdir shots; chmod +x downloads/*.AppImage
+          cat > t.sh <<'S'
+          export LIBGL_ALWAYS_SOFTWARE=1 HOME=$(mktemp -d); export XDG_RUNTIME_DIR=$HOME
+          vulkaninfo --summary 2>&1 | grep -E "deviceName|apiVersion|driverInfo"
+          one() { # name, command...
+            name=$1; shift
+            "$@" > shots/$name.log 2>&1 &
+            w=$(timeout 40 xdotool search --sync --onlyvisible --name '^Progress Graph$' | head -1)
+            sleep 4; import -window $w shots/$name-a.png
+            xdotool mousemove 300 300; sleep 2; import -window $w shots/$name-b.png
+            import -window root shots/$name-root.png
+            pkill -x progress-graph; sleep 2
+          }
+          one installed downloads/Progress-Graph-Linux.AppImage
+          (cd $HOME && $OLDPWD/downloads/Progress-Graph-Linux.AppImage --appimage-extract > /dev/null)
+          exe=$(find $HOME/squashfs-root -name progress-graph -type f | head -1)
+          one direct $exe
+          patchelf --remove-rpath $exe 2>/dev/null || true
+          mv $(dirname $exe)/lib $(dirname $exe)/lib-off
+          one system $exe
+          identify shots/*.png
+          S
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1400x1000x24" bash t.sh
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: look-${{ matrix.os }}
+          path: shots
