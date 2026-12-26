@@ -42,7 +42,7 @@ use gpui::*;
 struct Desktop {
     page: Page,
     menu: bool,
-    gif_search:bool,
+    gif_search: bool,
     score: bool,
     range: &'static str,
     log: bool,
@@ -81,7 +81,7 @@ impl Desktop {
         let mut app = Self {
             page: Page::Overview,
             menu: false,
-            gif_search:false,
+            gif_search: false,
             score: false,
             range: "30d",
             log: false,
@@ -139,7 +139,9 @@ impl Desktop {
         }
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(350)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(350))
+                    .await;
                 if this.update(cx, |s, cx| s.tick(cx)).is_err() {
                     break;
                 }
@@ -398,10 +400,12 @@ impl Desktop {
                     }
                     s.inbox = e.state.clone();
                     s.engine = Some(e);
-                    if matches!(trigger,Op::Gifs(_)){
-                        for item in &s.inbox.gifs{
-                            let url=&item["previewUrl"];
-                            if !s.pictures.contains_key(text(url)){s.photo(json!({"id":url,"link":url}),cx)}
+                    if matches!(trigger, Op::Gifs(_)) {
+                        for item in &s.inbox.gifs {
+                            let url = &item["previewUrl"];
+                            if !s.pictures.contains_key(text(url)) {
+                                s.photo(json!({"id":url,"link":url}), cx)
+                            }
                         }
                     }
                     for msg in s.inbox.messages.iter().rev().take(40) {
@@ -545,7 +549,7 @@ impl Render for Desktop {
                     .child(p.action("signout", "Sign out", true).on_click(cx.listener(
                         |s, _, w, cx| {
                             s.compose.update(cx, |f, cx| f.set_value("", w, cx));
-                            s.secret.update(cx, |f,cx|f.set_value("",w,cx));
+                            s.secret.update(cx, |f, cx| f.set_value("", w, cx));
                             s.take_field(w, cx);
                             s.run(Command::Logout, cx)
                         },

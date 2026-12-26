@@ -617,23 +617,44 @@ impl Desktop {
         }
         chat = chat.child(messages);
         if self.gif_search {
-            let mut choices=h_flex().flex_wrap().gap_2();
+            let mut choices = h_flex().flex_wrap().gap_2();
             for item in &self.inbox.gifs {
-                if let Some(image)=self.pictures.get(text(&item["previewUrl"])){
-                    let url=text(&item["url"]).to_owned();
-                    choices=choices.child(div().id(SharedString::from(url.clone())).cursor_pointer()
-                        .child(img(image.clone()).w(px(100.)).h(px(82.)).object_fit(ObjectFit::Contain))
-                        .on_click(cx.listener(move|s,_,w,cx|{
-                            if s.busy{return}
-                            s.compose.update(cx,|f,cx|f.set_value(url.clone(),w,cx));
-                            s.submit(w,cx)
-                        })))
+                if let Some(image) = self.pictures.get(text(&item["previewUrl"])) {
+                    let url = text(&item["url"]).to_owned();
+                    choices = choices.child(
+                        div()
+                            .id(SharedString::from(url.clone()))
+                            .cursor_pointer()
+                            .child(
+                                img(image.clone())
+                                    .w(px(100.))
+                                    .h(px(82.))
+                                    .object_fit(ObjectFit::Contain),
+                            )
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                if s.busy {
+                                    return;
+                                }
+                                s.compose
+                                    .update(cx, |f, cx| f.set_value(url.clone(), w, cx));
+                                s.submit(w, cx)
+                            })),
+                    )
                 }
             }
-            chat=chat.child(h_flex().gap_2().child(p.caption("GIPHY")).child(div().flex_1().child(Input::new(&self.field)))
-                .child(p.action("gif-query","Search",true).on_click(cx.listener(|s,_,_,cx|{
-                    s.social(Op::Gifs(s.field.read(cx).value().to_string()),cx)
-                })))).child(choices);
+            chat = chat
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(p.caption("GIPHY"))
+                        .child(div().flex_1().child(Input::new(&self.field)))
+                        .child(p.action("gif-query", "Search", true).on_click(cx.listener(
+                            |s, _, _, cx| {
+                                s.social(Op::Gifs(s.field.read(cx).value().to_string()), cx)
+                            },
+                        ))),
+                )
+                .child(choices);
         }
         if let Some(m) = self.edit.as_ref().or(self.reply.as_ref()) {
             chat = chat.child(
@@ -662,12 +683,15 @@ impl Desktop {
             h_flex()
                 .gap_2()
                 .child(
-                    p.action("gif-search","GIF",self.gif_search).on_click(cx.listener(|s,_,w,cx|{
-                        s.gif_search=!s.gif_search;
-                        s.take_field(w,cx);
-                        if s.gif_search{s.social(Op::Gifs(String::new()),cx)}
-                        cx.notify()
-                    }))
+                    p.action("gif-search", "GIF", self.gif_search)
+                        .on_click(cx.listener(|s, _, w, cx| {
+                            s.gif_search = !s.gif_search;
+                            s.take_field(w, cx);
+                            if s.gif_search {
+                                s.social(Op::Gifs(String::new()), cx)
+                            }
+                            cx.notify()
+                        })),
                 )
                 .child(
                     p.action("file", "", false)
@@ -696,7 +720,7 @@ impl Desktop {
             .child(chat)
     }
     fn clear_compose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.gif_search=false;
+        self.gif_search = false;
         self.reply = None;
         self.edit = None;
         self.actions.clear();

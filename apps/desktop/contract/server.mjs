@@ -8,6 +8,7 @@ import { strict as assert } from 'node:assert'
 const peer = core.createIdentity(randomBytes)
 const users = new Map([['core',{id:'core', name:'Core', username:'core', publicKey:peer.publicKey}]])
 const rooms = new Map(), files = new Map(), sockets = new Map()
+const links=new Map(), recovery=new Map()
 let origin
 function check(type,body) {
   if(!type.safeParse(body).success) throw Error('contract')
@@ -49,8 +50,25 @@ function coreClient(room,action) {
   }
   if(action==='edited'){assert(value.text==='private-fixture-edited');return}
   const id=randomUUID(), msg={conversationId:room.id,epoch:room.epoch,senderId:'core',messageId:id}
-  const ciphertext=core.encryptMessage(key,{v:1,text:'private-fixture-reply',media:value.media},msg,randomBytes)
-  add(room,'core',{id,epoch:room.epoch,ciphertext,mediaIds:value.media?.map(m=>m.id)??[]})
+  if(action==='change'){
+    last.ciphertext=core.encryptMessage(key,{...value,text:'private-fixture-changed'}, {...last,messageId:last.id},randomBytes)
+    last.editedAt=new Date().toISOString()
+    return
+  }
+  if(action==='remove'){
+    last.ciphertext=null
+    last.deletedAt=new Date().toISOString()
+    return
+  }
+  const photo=value.media[0]
+  const encrypted=core.encryptMedia(core.decryptMedia(files.get(photo.id),photo.key),randomBytes)
+  const file=randomUUID()
+  files.set(file,encrypted.sealed)
+  const media=[{...photo,id:file,key:encrypted.key}]
+  const ciphertext=core.encryptMessage(key,{v:1,text:'private-fixture-reply',media},msg,randomBytes)
+  const reply=add(room,'core',{id,epoch:room.epoch,ciphertext,mediaIds:[file]})
+  const ctx={messageId:id,userId:'core'}
+  reply.reactions.push({userId:'core',epoch:room.epoch,id:core.reactionId(key,'👍',ctx),ciphertext:core.encryptReaction(key,'👍',ctx,randomBytes)})
 }
 function rotate(room,keys,user) {
   assert.deepEqual(keys.envelopes.map(e=>e.userId).sort(),room.members.map(m=>m.person.id).sort())
@@ -83,8 +101,23 @@ const server=createServer(async(req,res)=>{
       if(method==='PUT'){check(schema.profileInputSchema,body);users.set(user,{id:user,name:user,...body,publicKey:null})}
       return send({profile:users.get(user)??null})
     case 'keys':
-      check(schema.identityInputSchema,body);subject.publicKey=body.publicKey;return send()
-    case 'links':return send({links:[]})
+      if(id==='recovery')return send(recovery.get(user))
+      check(schema.identityInputSchema,body)
+      recovery.set(user,body);subject.publicKey=body.publicKey;return send()
+    case 'links':{
+      if(method==='POST'){
+        check(schema.linkInputSchema,body)
+        const request={id:randomUUID(),publicKey:body.publicKey,user}
+        links.set(request.id,request)
+        return send(request)
+      }
+      if(!id)return send({links:[...links.values()].filter(x=>x.user===user&&!x.box)})
+      const request=links.get(id)
+      assert(request.user===user)
+      if(method==='PUT'){check(schema.linkApprovalSchema,body);request.box=body.box;return send()}
+      if(request.box||method==='DELETE')links.delete(id)
+      return send({box:request.box??null})
+    }
     case 'friends':return send({friends:[...users.values()].filter(p=>p.id!==user),incoming:[],outgoing:[]})
     case 'live':check(schema.liveInputSchema,body);return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
     case 'drop':sockets.get(user)?.terminate();return send()
