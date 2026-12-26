@@ -469,19 +469,52 @@ try {
       await arjun.page.getByRole('button', { name: 'Send', exact: true }).click();
       await until(async () => (await phone.nodes()).filter((node) => /voice note, /.test(node.desc)).length > held, 'the voice note on the phone', 40_000);
       await sleep(1_500);
+      // The newest is the website's own; the one the phone recorded is above it.
+      const notes = async () => (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).sort((a, b) => a.y - b.y);
+      const playing = async () => {
+        const screen = await phone.nodes();
+        const speed = screen.find(({ desc }) => /^Speed /.test(desc));
+        return speed && screen.find(({ text, y }) => /^\d:\d\d$/.test(text) && Math.abs(y - speed.y) < 25)?.text;
+      };
+      const play = async (which) => {
+        const { x, y } = (await notes()).at(which);
+        await phone.tapAt(x, y);
+        await find(/^Pause voice note/, { timeout: 6_000 });
+        const [loud, position] = await Promise.all([loudness(3), sleep(2_300).then(playing)]);
+        await gone(/^Pause voice note/, 15_000);
+        return { loud, position };
+      };
       const quiet = await loudness(2);
       // Several times, to tell a silent player from a speaker the emulator does not pass on.
-      const plays = [];
-      for (let round = 0; round < 4; round++) {
-        await tap(/^Play voice note/, { last: true });
-        await find(/^Pause voice note/, { timeout: 6_000 });
-        const [loud, position] = await Promise.all([loudness(3), sleep(2_000).then(phone.nodes).then((all) => all.filter(({ text }) => /^0:0\d$/.test(text)).at(-1)?.text)]);
-        plays.push({ loud, position });
-        if (!round) await shot('chat_voice_playing_light', 0);
-        await gone(/^Pause voice note/, 15_000);
+      const plays = [await play(-1)];
+      await shot('chat_voice_played_light', 0);
+      plays.push(await play(-1), await play(0));
+      // Android builds the screen again in the same process, which once left every note standing at 0:00.
+      const before = (await shell(`pidof ${APP}`)).trim();
+      try {
+        await shell('settings put system font_scale 1.1');
+        await sleep(5_000);
+      } finally {
+        await shell('settings put system font_scale 1.0');
       }
-      note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}`);
-      if (plays.filter(({ loud }) => loud >= 20 && loud >= quiet * 3).length < 3) throw new Error('The voice note makes no sound');
+      await sleep(5_000);
+      await openedChat();
+      await until(async () => (await notes()).length > 1, 'the notes again', 15_000);
+      const after = (await shell(`pidof ${APP}`)).trim();
+      plays.push(await play(-1), await play(0));
+      note(`the phone's speaker: ${quiet} before; while playing, and the position after 2 s: ${plays.map(({ loud, position }) => `${loud} at ${position}`).join(', ')}; the last two after the screen was built again${before === after ? '' : ', in a NEW process'}`);
+      if (before !== after) throw new Error('The app restarted instead of building its screen again');
+      if (plays.filter(({ loud }) => loud >= 60 && loud >= quiet * 3).length < 4) throw new Error('The voice notes make no sound');
+      if (plays.some(({ position }) => !/^0:0[23]$/.test(position))) throw new Error('The position does not follow the sound');
+      const { x, y } = (await notes()).at(0);
+      await phone.tapAt(x, y);
+      await sleep(700);
+      await phone.key(3);
+      await sleep(700);
+      const away = await loudness(2);
+      note(`after leaving the app: ${away}`);
+      await phone.launch();
+      if (away >= 60) throw new Error('The voice note plays on after the app is left');
     });
     /** A GIF sent as a link: drawn on the website from the service, with no file stored. */
     const linkedGif = async (task) => {
@@ -723,51 +756,6 @@ try {
       note(`Android's Settings the same way: ${await frames('com.android.settings')}`);
       await phone.launch();
     });
-  });
-
-  // Only when asked for: a note recorded a moment ago has twice been left standing at 0:00.
-  if (only.includes('10')) await part(10, 'Voice notes in a row', async () => {
-    await openedChat();
-    const playing = async () => {
-      const screen = await phone.nodes();
-      const speed = screen.find(({ desc }) => /^Speed /.test(desc));
-      return speed ? screen.find(({ text, y }) => /^\d:\d\d$/.test(text) && Math.abs(y - speed.y) < 25)?.text ?? 'no position' : 'ended';
-    };
-    const output = async () => (await shell('dumpsys media.audio_flinger')).split('\n')
-      .filter((line) => /Output thread|Standby|Total writes|Blocked in write|HAL frame|Frames written|numBlocked|delayed writes|Active Tracks|yes /.test(line)).map((line) => line.trim().slice(0, 170)).slice(0, 40).join('\n');
-    let stuck = 0;
-    for (let round = 1; round <= 10; round++) {
-      await step(`10. round ${round}`, async () => {
-        const held = (await phone.nodes()).filter(({ desc }) => /voice note, /.test(desc)).length;
-        await tap('Record a voice note');
-        if (await allow(round === 1 ? 4_000 : 0) && !(await has(/^Recording/, 1_000))) await tap('Record a voice note');
-        await find(/^Recording/);
-        await talk();
-        await sleep(1_500);
-        await tap('Send');
-        await until(async () => (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).length > Math.min(held, 3), 'the note', 20_000);
-        // Odd rounds at once, even ones after it was sent and the microphone is long closed.
-        if (round % 2 === 0) await sleep(5_000);
-        const note1 = (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).sort((a, b) => b.y - a.y)[0];
-        await phone.tapAt(note1.x, note1.y);
-        const seen = [];
-        for (let look = 0; look < 6 && seen.at(-1) !== 'ended'; look++) { await sleep(700); seen.push(await playing()); }
-        note(seen.join(' '));
-        if (seen.at(-1) !== '0:00') { await gone(/^Pause voice note/, 15_000); return; }
-        stuck++;
-        console.log(await output());
-        await sleep(3_000);
-        console.log(`3 s later\n${await output()}`);
-        console.log((await shell('dumpsys audio')).split('\n').filter((line) => /AudioPlaybackConfiguration|source:|requestAudioFocus|abandonAudioFocus|Audio mode|mode owner/i.test(line)).slice(-25).join('\n'));
-        await tap(/^Pause voice note/);
-        await sleep(500);
-        await tap(/^Play voice note/, { last: true });
-        await sleep(1_800);
-        note(`stuck; after pausing and playing again: ${await playing()}`);
-        await sleep(6_000);
-      });
-    }
-    note(`${stuck} of 10 stuck`);
   });
 
   await part(8, 'Calls', async () => {
