@@ -397,7 +397,8 @@ test('walk sync queue folds renames, drops unsent deletes, keeps tombstones, and
   assert.equal(queue.pendingCount(), 0);
 
   await queue.enqueueUpsert(appWalk);
-  await queue.enqueueUpsert({ ...appWalk, title: 'Park loop', updatedAt: START_MS + 700_000 });
+  const renamedWalk: WalkRecord = { ...appWalk, title: 'Park loop', updatedAt: START_MS + 700_000 };
+  await queue.enqueueUpsert(renamedWalk);
   assert.equal(queue.pendingCount(), 1);
   assert.equal(queue.entries()[0].op.kind, 'walk.upsert');
   // Queue entries store IDs only, never a second copy of the walk/route.
