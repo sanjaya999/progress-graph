@@ -1010,7 +1010,9 @@ try {
         await find('Save weight', { timeout: 10_000 });
         const weightField = await until(input(0), 'weight field');
         await phone.tapAt(weightField.x, weightField.y);
-        await phone.type('70');
+        await sleep(400);
+        await shell('input text 70');
+        await sleep(300);
         await tap('Save weight');
         await sleep(800);
       }
@@ -1020,6 +1022,8 @@ try {
     let nextLat = 40.7812;
     let nextAlt = 25;
     await step('11c. record a 1 km walk with GPS, background + screen off, and verify distance', async () => {
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
       await geoFix(-73.9665, nextLat, nextAlt);
       await tap('Start walk');
       await allow(5_000);
