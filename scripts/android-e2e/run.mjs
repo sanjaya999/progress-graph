@@ -1173,8 +1173,8 @@ try {
 
       const gapDistNode = await has(/^\d+\.\d{2} km$/, 8_000);
       note(`saved distance across 130s + 500m gap: ${gapDistNode?.text ?? 'not found'}`);
-      if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40) {
-        throw new Error(`Expected < 0.40 km (no distance across 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
+      if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40 || parseFloat(gapDistNode.text) < 0.08) {
+        throw new Error(`Expected 0.08 to 0.40 km (two walks of 65 m, nothing across the 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
       }
       await sleep(1_500);
       await phone.back();

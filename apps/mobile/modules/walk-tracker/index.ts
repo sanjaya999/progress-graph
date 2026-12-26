@@ -138,6 +138,9 @@ const DEFAULT_STATUS: WalkPermissionsStatus = {
   healthConnectWriteGranted: false,
 };
 
+/** The recorder takes a moment to stop, and still names a discarded walk until then. */
+let discardedId: string | null = null;
+
 export const WalkTracker = {
   available: native !== null,
   getPermissionsStatus: (): Promise<WalkPermissionsStatus> =>
@@ -157,9 +160,14 @@ export const WalkTracker = {
   setForeground: (active: boolean): void => { native?.setForeground(active); },
   stopRecording: (clearPersisted: boolean): ActiveWalkSnapshot | null =>
     native ? native.stopRecording(clearPersisted) : null,
-  getActiveWalk: (accountId: string): ActiveWalkSnapshot | null =>
-    native ? native.getActiveWalk(accountId) : null,
-  discardActiveWalk: (accountId: string): void => { native?.discardActiveWalk(accountId); },
+  getActiveWalk: (accountId: string): ActiveWalkSnapshot | null => {
+    const walk = native?.getActiveWalk(accountId) ?? null;
+    return walk && walk.id === discardedId ? null : walk;
+  },
+  discardActiveWalk: (accountId: string): void => {
+    discardedId = native?.getActiveWalk(accountId)?.id ?? discardedId;
+    native?.discardActiveWalk(accountId);
+  },
   syncSensorSteps: (accountId: string): Promise<Record<string, number>> =>
     native ? native.syncSensorSteps(accountId) : Promise.resolve({}),
   getSensorDailySteps: (accountId: string): Record<string, number> =>
