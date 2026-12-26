@@ -40,6 +40,8 @@ enum Job {
     Show(Note),
     Clear(String),
     ClearAll,
+    // The tray shows it on Windows.
+    #[cfg_attr(windows, expect(dead_code))]
     Count(u64),
 }
 static JOBS: OnceLock<Sender<Job>> = OnceLock::new();
