@@ -174,8 +174,8 @@ jobs:
         include:
           - { image: 'debian:13', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
           - { image: 'ubuntu:26.04', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
-          - { image: 'fedora:latest', setup: 'dnf install -yq alsa-lib fontconfig freetype vulkan-loader libwayland-client libX11 libX11-xcb libxcb dbus-libs' }
-          - { image: 'archlinux:latest', setup: 'pacman -Sy --noconfirm alsa-lib fontconfig freetype2 vulkan-icd-loader wayland libx11 libxcb dbus >/dev/null' }
+          - { image: 'fedora:latest', setup: 'dnf install -yq alsa-lib fontconfig freetype vulkan-loader libwayland-client libX11 libX11-xcb libxcb dbus-libs pulseaudio-libs glib2' }
+          - { image: 'archlinux:latest', setup: 'pacman -Sy --noconfirm alsa-lib fontconfig freetype2 vulkan-icd-loader wayland libx11 libxcb dbus libpulse glib2 >/dev/null' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -189,8 +189,9 @@ jobs:
             ${{ matrix.setup }}
             cd /tmp && cp /d/downloads/Progress-Graph-Linux.AppImage a && chmod +x a && ./a --appimage-extract > /dev/null
             cd $(dirname $(find squashfs-root -name progress-graph -type f | head -1))
-            ldd ./progress-graph | tee /tmp/l
+            ldd ./progress-graph ./progress-media | tee /tmp/l
             ! grep "not found" /tmp/l
+            ./progress-media --probe
             ./pg-voice -version | head -1'
 
   publish:
