@@ -784,12 +784,24 @@ impl Engine {
         }
         self.sync(seen)
     }
-    fn send(&mut self, message: &str, body: V, edit: bool) -> Result<()> {
+    fn send(&mut self, message: &str, mut body: V, edit: bool) -> Result<()> {
         self.safe()?;
         if self.room()?["needsRotation"] == true {
             self.rotate(None)?;
         }
         let room = &self.state.active;
+        let line=text(&body["text"]);
+        if let Some(page)=crate::gif::page(line){
+            if let Ok(data)=self.get(&format!("gifs/page?url={}",path(&page)))
+                && let Some(url)=crate::gif::link(text(&data["url"])) {
+                body["text"]=json!(url);
+            }
+        }else if !edit && list(&body["media"]).is_empty()
+            && let Some(url)=crate::gif::elsewhere(line)
+            && let Ok(file)=crate::media::outgoing_gif(&self.api,room,url){
+            body["text"]=json!("");
+            body["media"]=json!([file]);
+        }
         let epoch = number(&self.room()?["epoch"]);
         let channel = Channel::new(
             self.key(room, epoch)?,

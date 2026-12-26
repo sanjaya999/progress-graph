@@ -39,6 +39,13 @@ function coreClient(room,action) {
   if(action==='deleted') {assert(last.deletedAt&&last.ciphertext===null);return}
   const value=core.decryptMessage(key,last.ciphertext,{...last,messageId:last.id})
   check(schema.messageBodySchema,value)
+  if(action==='file'){
+    const item=value.media[0]
+    assert(!value.text && item.kind==='gif' && item.mime==='image/gif')
+    const bytes=core.decryptMedia(files.get(item.id),item.key)
+    assert(Buffer.from(bytes).equals(sample))
+    return
+  }
   if(action==='gif'){
     assert(value.text==='https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif')
     assert(!value.media && !last.mediaIds.length)
@@ -83,6 +90,7 @@ function rotate(room,keys,user) {
   room.titleCiphertext=keys.titleCiphertext
   room.titleEpoch=room.epoch
 }
+const sample=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')
 const server=createServer(async(req,res)=>{
   const send=(value={ok:true})=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value))}
   try {
@@ -90,6 +98,10 @@ const server=createServer(async(req,res)=>{
     for await(const part of req)chunks.push(part)
     const bytes=Buffer.concat(chunks)
     const url=new URL(req.url,origin)
+    if(url.pathname==='/test.gif'){
+      assert(!req.headers.authorization && !req.headers.referer)
+      return res.end(sample)
+    }
     if(url.pathname.startsWith('/file/')){
       const key=url.pathname.split('/').at(-1)
       if(req.method==='PUT'){files.set(key,bytes);return send()}
@@ -123,6 +135,9 @@ const server=createServer(async(req,res)=>{
       if(request.box||method==='DELETE')links.delete(id)
       return send({box:request.box??null})
     }
+    case 'gifs':
+      assert(id==='page' && url.searchParams.get('url')==='https://tenor.com/view/2071601017406156725')
+      return send({url:'https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif'})
     case 'people':{
       const username=url.searchParams.get('username')
       check(schema.personQuerySchema,{username})

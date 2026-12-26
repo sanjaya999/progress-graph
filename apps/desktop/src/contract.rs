@@ -234,7 +234,7 @@ fn exchange() {
             assert!(!a.state.messages.last().unwrap()["deletedAt"].is_null());
         }
         if has_core {
-            let url = "https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif";
+            let url = "https://tenor.com/view/hello-gif-2071601017406156725";
             let gif = Op::Send {
                 message: new_id(),
                 body: json!({"v":1,"text":url}),
@@ -246,6 +246,13 @@ fn exchange() {
             assert!(a.state.older && a.state.messages.len() == 2);
             a.perform(Op::Older, false).unwrap();
             assert!(a.state.messages.len() == 4);
+            let file = Op::Send {
+                message: new_id(),
+                body: json!({"v":1,"text":"https://example.invalid/test.gif"}),
+            };
+            a.perform(file,true).unwrap();
+            check("file");
+            assert!(a.room().unwrap()["preview"] == "GIF");
         }
         if group {
             a.perform(Op::Mute(true), false).unwrap();
