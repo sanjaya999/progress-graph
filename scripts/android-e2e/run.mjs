@@ -152,7 +152,7 @@ async function prepare() {
   phone.installApp(process.env.APK);
 }
 
-const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
+const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService|ExoPlayer|AudioTrack|AudioFlinger|AudioFocus|MediaCodec|audio_hw/;
 function saveLog() {
   logcat?.kill();
   const lines = readFileSync(rawLog, 'utf8').split('\n');
@@ -723,6 +723,51 @@ try {
       note(`Android's Settings the same way: ${await frames('com.android.settings')}`);
       await phone.launch();
     });
+  });
+
+  // Only when asked for: a note recorded a moment ago has twice been left standing at 0:00.
+  if (only.includes('10')) await part(10, 'Voice notes in a row', async () => {
+    await openedChat();
+    const playing = async () => {
+      const screen = await phone.nodes();
+      const speed = screen.find(({ desc }) => /^Speed /.test(desc));
+      return speed ? screen.find(({ text, y }) => /^\d:\d\d$/.test(text) && Math.abs(y - speed.y) < 25)?.text ?? 'no position' : 'ended';
+    };
+    const output = async () => (await shell('dumpsys media.audio_flinger')).split('\n')
+      .filter((line) => /Output thread|Standby|Total writes|Blocked in write|HAL frame|Frames written|numBlocked|delayed writes|Active Tracks|yes /.test(line)).map((line) => line.trim().slice(0, 170)).slice(0, 40).join('\n');
+    let stuck = 0;
+    for (let round = 1; round <= 10; round++) {
+      await step(`10. round ${round}`, async () => {
+        const held = (await phone.nodes()).filter(({ desc }) => /voice note, /.test(desc)).length;
+        await tap('Record a voice note');
+        if (await allow(round === 1 ? 4_000 : 0) && !(await has(/^Recording/, 1_000))) await tap('Record a voice note');
+        await find(/^Recording/);
+        await talk();
+        await sleep(1_500);
+        await tap('Send');
+        await until(async () => (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).length > Math.min(held, 3), 'the note', 20_000);
+        // Odd rounds at once, even ones after it was sent and the microphone is long closed.
+        if (round % 2 === 0) await sleep(5_000);
+        const note1 = (await phone.nodes()).filter(({ desc }) => /^Play voice note, /.test(desc)).sort((a, b) => b.y - a.y)[0];
+        await phone.tapAt(note1.x, note1.y);
+        const seen = [];
+        for (let look = 0; look < 6 && seen.at(-1) !== 'ended'; look++) { await sleep(700); seen.push(await playing()); }
+        note(seen.join(' '));
+        if (seen.at(-1) !== '0:00') { await gone(/^Pause voice note/, 15_000); return; }
+        stuck++;
+        console.log(await output());
+        await sleep(3_000);
+        console.log(`3 s later\n${await output()}`);
+        console.log((await shell('dumpsys audio')).split('\n').filter((line) => /AudioPlaybackConfiguration|source:|requestAudioFocus|abandonAudioFocus|Audio mode|mode owner/i.test(line)).slice(-25).join('\n'));
+        await tap(/^Pause voice note/);
+        await sleep(500);
+        await tap(/^Play voice note/, { last: true });
+        await sleep(1_800);
+        note(`stuck; after pausing and playing again: ${await playing()}`);
+        await sleep(6_000);
+      });
+    }
+    note(`${stuck} of 10 stuck`);
   });
 
   await part(8, 'Calls', async () => {
