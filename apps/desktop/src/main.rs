@@ -535,8 +535,8 @@ impl Desktop {
                 let on = self.page == page
                     || page == Page::Chats && matches!(self.page, Page::Group | Page::Details);
                 rail = rail.child(
-                    p.action(label, label, false)
-                        .when(on, |b| b.bg(p.paper).shadow_sm())
+                    p.action(label, label, on && cx.theme().is_dark())
+                        .when(on && !cx.theme().is_dark(), |b| b.bg(p.paper).shadow_sm())
                         .on_click(cx.listener(move |s, _, w, cx| s.nav(page, w, cx))),
                 );
             }

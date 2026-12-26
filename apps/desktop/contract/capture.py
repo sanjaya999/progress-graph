@@ -63,7 +63,7 @@ def capture(screen):
         app.kill()
         app.wait()
 
-for name in "login register overview period friends list dm group newgroup recovery unlock setup details devices empty offline".split():
+for name in "login register overview period friends more report list dm group newgroup recovery unlock setup details devices empty offline".split():
     for width in ["wide", "narrow"]:
         for mode in ["light", "dark"]:
             if not capture(f"{name}-{width}-{mode}"):

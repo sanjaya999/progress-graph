@@ -3,7 +3,7 @@ set -euo pipefail
 export LIBGL_ALWAYS_SOFTWARE=1
 export XDG_RUNTIME_DIR="${RUNNER_TEMP}/runtime"
 mkdir -m700 -p "$XDG_RUNTIME_DIR" shots
-for screen in login register overview period friends list dm group newgroup recovery unlock setup details devices empty offline; do
+for screen in login register overview period friends more report list dm group newgroup recovery unlock setup details devices empty offline; do
   for width in wide narrow; do
   for theme in light dark; do
     PG_SCREENSHOT="$screen-$width-$theme" "$1" &

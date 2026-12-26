@@ -49,6 +49,14 @@ pub fn configure(s: &mut Desktop, screen: &str) {
             Page::Overview
         }
         "friends" => Page::People,
+        "more" => {
+            s.actions = "Fern".into();
+            Page::People
+        }
+        "report" => {
+            s.actions = "report-Fern".into();
+            Page::People
+        }
         "newgroup" => {
             s.selected = people[1..3].to_vec();
             Page::Group

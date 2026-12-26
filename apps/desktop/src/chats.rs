@@ -330,21 +330,33 @@ impl Desktop {
                         false,
                         cx,
                     ))
-                    .child(op_button(
-                        format!("block{uid}"),
-                        "Block",
-                        Op::Block(uid.clone()),
-                        false,
-                        cx,
-                    ))
-                    .child(p.action(format!("report{uid}"), "Report", false).on_click(
+                    .child(p.action(format!("more{uid}"), "More", false).on_click(
                         cx.listener(move |s, _, _, cx| {
-                            s.actions = uid.clone();
+                            if s.actions == uid {
+                                s.actions.clear();
+                            } else {
+                                s.actions = uid.clone();
+                            }
                             cx.notify()
                         }),
                     ));
                 panel = panel.child(row);
                 if self.actions == id(person) {
+                    let uid = id(person).to_owned();
+                    let block = Op::Block(uid.clone());
+                    let report = p.action(format!("report{uid}"), "Report", false);
+                    panel = panel.child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(op_button(format!("block{uid}"), "Block", block, false, cx))
+                            .child(report.on_click(cx.listener(move |s, _, _, cx| {
+                                s.actions = format!("report-{uid}");
+                                cx.notify()
+                            }))),
+                    );
+                }
+                if self.actions == format!("report-{}", id(person)) {
                     let mut options = h_flex().flex_wrap().gap_2();
                     for reason in [
                         "spam",
