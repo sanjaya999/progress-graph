@@ -328,7 +328,7 @@ export default function WalkDetailScreen() {
           <T variant="heading" numberOfLines={1}>
             {walk.title}
           </T>
-          <T variant="caption" numberOfLines={1}>
+          <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
             {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
             {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
           </T>

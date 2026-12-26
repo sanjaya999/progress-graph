@@ -497,7 +497,7 @@ export function WalkContent({ data }: { data: WalkData }) {
             <View
               key={item.label}
               style={[
-                { flex: 1, gap: 2 },
+                { flex: 1, gap: 2, paddingRight: SPACE.xs },
                 idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
               ]}
             >
