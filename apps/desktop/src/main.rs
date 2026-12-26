@@ -41,16 +41,22 @@ use gpui::component::{
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
+struct Inputs {
+    field: Entity<InputState>,
+    compose: Entity<InputState>,
+    secret: Entity<InputState>,
+    display_name: Entity<InputState>,
+    email: Entity<InputState>,
+    password: Entity<InputState>,
+}
 struct Desktop {
+    inputs:Option<Inputs>,
     page: Page,
     menu: bool,
     gif_search: bool,
     score: bool,
     range: &'static str,
     log: bool,
-    field: Entity<InputState>,
-    compose: Entity<InputState>,
-    secret: Entity<InputState>,
     engine: Option<Engine>,
     inbox: Inbox,
     live: Option<live::Live>,
@@ -82,9 +88,6 @@ struct Desktop {
     confirm: Option<Op>,
     recording: Option<media::Recorder>,
     pictures: HashMap<String, Arc<gpui::Image>>,
-    display_name: Entity<InputState>,
-    email: Entity<InputState>,
-    password: Entity<InputState>,
     register: bool,
     loading: bool,
     error: Option<&'static str>,
@@ -92,7 +95,7 @@ struct Desktop {
 }
 
 impl Desktop {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<Self>) -> Self {
         let mut app = Self {
             page: Page::Overview,
             menu: false,
@@ -100,13 +103,7 @@ impl Desktop {
             score: false,
             range: "30d",
             log: false,
-            field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
-            compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
-            secret: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder("Recovery code")
-            }),
+            inputs:None,
             engine: None,
             inbox: Inbox::default(),
             live: None,
@@ -115,8 +112,8 @@ impl Desktop {
             busy: false,
             dirty: false,
             offline: false,
-            focused: true,
-            visible: window.is_visible() && !background::hidden(),
+            focused: false,
+            visible:false,
             muted:background::muted(),
             startup:background::startup::enabled(),
             requested:None,
@@ -138,6 +135,26 @@ impl Desktop {
             confirm: None,
             recording: None,
             pictures: HashMap::new(),
+            register: false,
+            loading: false,
+            error: None,
+            data: None,
+        };
+        #[cfg(debug_assertions)]
+        if background::probe().is_some(){fixture::configure(&mut app,"dm");return app;}
+        app.run(Command::Restore,cx);
+        app
+    }
+    fn ui(&self)->&Inputs{self.inputs.as_ref().expect("window controls")}
+    fn bind(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        self.inputs=Some(Inputs{
+            field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
+            compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
+            secret: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder("Recovery code")
+            }),
             display_name: cx.new(|cx| InputState::new(window, cx).placeholder("Name (optional)")),
             email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
             password: cx.new(|cx| {
@@ -145,29 +162,21 @@ impl Desktop {
                     .masked(true)
                     .placeholder("Password")
             }),
-            register: false,
-            loading: false,
-            error: None,
-            data: None,
-        };
+        });
+        self.visible=true;
+        self.focused=true;
+        self.idle=Duration::ZERO;
+        self.ui().compose.update(cx,|f,cx|f.set_value(self.draft.clone(),window,cx));
         #[cfg(debug_assertions)]
-        if let Ok(screen) = std::env::var("PG_SCREENSHOT") {
-            let mode = if screen.ends_with("-dark") {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            };
-            Theme::change(mode, Some(window), cx);
-            app.register = screen.starts_with("register");
-            if screen.starts_with("overview") {
-                app.data = Some(fixture::overview());
-            }
-            fixture::configure(&mut app, &screen);
-            return app;
+        if let Ok(screen)=std::env::var("PG_SCREENSHOT"){
+            let mode=if screen.ends_with("-dark"){ThemeMode::Dark}else{ThemeMode::Light};
+            Theme::change(mode,Some(window),cx);
+            self.register=screen.starts_with("register");
+            fixture::configure(self,&screen);
+            return;
         }
-        app.observe(window, cx);
-        app.run(Command::Restore, cx);
-        app
+        self.observe(window,cx);
+        if self.engine.is_some(){self.dirty=true;self.tick(cx);}
     }
     fn observe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |s, w, _| s.focused = w.is_window_active())
@@ -223,7 +232,7 @@ impl Desktop {
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
         #[cfg(debug_assertions)]
-        if std::env::var_os("PG_SCREENSHOT").is_some() {
+        if std::env::var_os("PG_SCREENSHOT").is_some() || background::probe().is_some() {
             return;
         }
         if self.loading {
@@ -295,17 +304,15 @@ fn main() {
         gpui::init(cx);
         let tray=if background::fixture(){None}else{background::tray::create(tx,background::muted())};
         let hidden=background::hidden();
-        let initial=open_main(cx,None,hidden);
+        let view=cx.new(Desktop::new);
         cx.spawn(async move |cx|{
             let (_owner,_tray)=(owner,tray);
-            let Ok((handle,view))=initial.await else {cx.update(|cx|cx.quit());return;};
-            let mut main=Some(handle);
-            if hidden{
-                cx.update(|cx|{
-                    let _=handle.update(cx,|_,window,_|window.remove_window());
-                    view.update(cx,|s,cx|s.conceal(cx));
-                });
-                main=None;
+            let mut main=None;
+            if !hidden {
+                let Ok((handle,_))=cx.update(|cx|open_main(cx,view.clone())).await else{cx.update(|cx|cx.quit());return;};
+                main=Some(handle);
+            }else{
+                background::mark("hidden");
             }
             while let Ok(action)=rx.recv().await {
                 use background::Action;
@@ -319,7 +326,8 @@ fn main() {
                             if room.is_some(){view.update(cx,|s,cx|{s.requested=room;s.tick(cx);});}
                             main.is_some_and(|handle|handle.update(cx,|_,window,_|window.activate_window()).is_ok())
                         });
-                        if !shown && let Ok((handle,_))=cx.update(|cx|open_main(cx,Some(view.clone()),false)).await{
+                        if shown{background::mark("activated");}else if let Ok((handle,_))=cx.update(|cx|open_main(cx,view.clone())).await{
+                            background::mark("visible");
                             main=Some(handle);
                         }
                     }
@@ -328,12 +336,12 @@ fn main() {
         }).detach();
     });
 }
-fn open_main(cx:&mut App,existing:Option<Entity<Desktop>>,hidden:bool)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
+fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
     let options={        let narrow = cfg!(debug_assertions)
             && std::env::var("PG_SCREENSHOT")
                 .unwrap_or_default()
                 .contains("narrow");
-        WindowOptions {show:!hidden,focus:!hidden,
+        WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
                 size(px(if narrow { 590. } else { 1280. }), px(920.)),
@@ -344,17 +352,7 @@ fn open_main(cx:&mut App,existing:Option<Entity<Desktop>>,hidden:bool)->Task<gpu
         }};
     gpui::open_window(options,cx,move |window,cx|{
         window.set_window_title("Progress Graph");
-        let view=if let Some(view)=existing {
-            view.update(cx,|s,cx|{
-                s.visible=true;
-                s.focused=true;
-                s.idle=Duration::ZERO;
-                s.observe(window,cx);
-                s.dirty=true;
-                s.tick(cx);
-            });
-            view
-        }else{cx.new(|cx|Desktop::new(window,cx))};
+        view.update(cx,|s,cx|s.bind(window,cx));
         let weak=view.downgrade();
         window.on_window_should_close(cx,move |_,cx|{
             let _=weak.update(cx,|s,cx|{
@@ -368,6 +366,7 @@ fn open_main(cx:&mut App,existing:Option<Entity<Desktop>>,hidden:bool)->Task<gpu
 
 impl Desktop {
     fn conceal(&mut self,cx:&mut Context<Self>){
+        if let Some(ui)=self.inputs.take(){self.draft=ui.compose.read(cx).value().to_string();}
         self.focused=false;
         self.visible=false;
         self.recording=None;
@@ -375,8 +374,8 @@ impl Desktop {
         self.sample_activity(cx);
     }
     fn take_field(&self, w: &mut Window, cx: &mut Context<Self>) -> String {
-        let result = self.field.read(cx).value().trim().to_owned();
-        self.field.update(cx, |f, cx| f.set_value("", w, cx));
+        let result = self.ui().field.read(cx).value().trim().to_owned();
+        self.ui().field.update(cx, |f, cx| f.set_value("", w, cx));
         result
     }
     fn reset(&mut self) {
@@ -456,11 +455,11 @@ impl Desktop {
                 }
                 cx.notify();
             }
-            if self.page == Page::Chats
+            if self.visible && self.page == Page::Chats
                 && let Some(engine) = &self.engine
                 && let Some(pass) = engine.passes.get(&self.inbox.active)
             {
-                let current = self.compose.read(cx).value();
+                let current = self.ui().compose.read(cx).value();
                 if self.draft.as_str() != current.as_ref() {
                     self.draft = current.to_string();
                     self.edited_at = now;
@@ -509,7 +508,7 @@ impl Desktop {
         let mut previous = self.engine.take();
         if previous.is_none()
             && cfg!(debug_assertions)
-            && std::env::var_os("PG_SCREENSHOT").is_some()
+            && (std::env::var_os("PG_SCREENSHOT").is_some() || background::probe().is_some())
         {
             return;
         }
@@ -657,7 +656,7 @@ impl Desktop {
         self.confirm = None;
         self.actions.clear();
         self.log = false;
-        self.field.update(cx, |f, cx| f.set_value("", w, cx));
+        self.ui().field.update(cx, |f, cx| f.set_value("", w, cx));
         if page != Page::Overview {
             self.dirty = true
         }
@@ -758,8 +757,8 @@ impl Render for Desktop {
                     .child(p.action("quit","Quit",false).on_click(|_,_,cx|cx.quit()))
                     .child(p.action("signout", "Sign out", true).on_click(cx.listener(
                         |s, _, w, cx| {
-                            s.compose.update(cx, |f, cx| f.set_value("", w, cx));
-                            s.secret.update(cx, |f, cx| f.set_value("", w, cx));
+                            s.ui().compose.update(cx, |f, cx| f.set_value("", w, cx));
+                            s.ui().secret.update(cx, |f, cx| f.set_value("", w, cx));
                             s.take_field(w, cx);
                             s.run(Command::Logout, cx)
                         },
@@ -839,13 +838,13 @@ impl Render for Desktop {
                         s.login(w, cx)
                     } else if s.page == Page::Chats
                         && s.gif_search
-                        && s.field.read(cx).focus_handle(cx).is_focused(w)
+                        && s.ui().field.read(cx).focus_handle(cx).is_focused(w)
                     {
-                        s.social(Op::Gifs(s.field.read(cx).value().to_string()), cx)
+                        s.social(Op::Gifs(s.ui().field.read(cx).value().to_string()), cx)
                     } else if s.page == Page::Chats
                         && !s.inbox.active.is_empty()
                         && s.inbox.unlocked
-                        && s.compose.read(cx).focus_handle(cx).is_focused(w)
+                        && s.ui().compose.read(cx).focus_handle(cx).is_focused(w)
                     {
                         s.submit(w, cx)
                     }

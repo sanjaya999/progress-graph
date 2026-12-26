@@ -48,12 +48,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: cargo metadata --format-version 1 > dependencies.json
-      - if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
-        with:
-          name: lock
-          path: apps/desktop/Cargo.lock
       - run: python licenses.py
       - uses: actions/upload-artifact@v6
         with:
@@ -93,6 +87,11 @@ jobs:
           ./target/debug/pg-voice -hide_banner -L 2>&1 | grep "Lesser General Public"
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: python contract/check.py
+      - run: python -m pip install psutil==7.0.0
+      - if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a python contract/resident.py
+      - if: runner.os != 'Linux'
+        run: python contract/resident.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph
       - if: runner.os == 'Linux'

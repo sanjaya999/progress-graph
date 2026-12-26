@@ -366,7 +366,7 @@ impl Desktop {
             content = content.child(
                 p.card()
                     .child(title("New daily goal", 18.))
-                    .child(Input::new(&self.field))
+                    .child(Input::new(&self.ui().field))
                     .child(p.action("add", "Add goal", true).on_click(cx.listener(
                         |s, _, w, cx| {
                             let title = s.take_field(w, cx);

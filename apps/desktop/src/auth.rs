@@ -4,14 +4,14 @@ impl Desktop {
         if self.loading {
             return;
         }
-        let name = self.display_name.read(cx).value().trim().to_owned();
+        let name = self.ui().display_name.read(cx).value().trim().to_owned();
         if self.register && name.encode_utf16().count() > 120 {
             self.error = Some("Use 120 characters or fewer for your name.");
             cx.notify();
             return;
         }
-        let email = self.email.read(cx).value().trim().to_string();
-        let password = self.password.read(cx).value().to_string();
+        let email = self.ui().email.read(cx).value().trim().to_string();
+        let password = self.ui().password.read(cx).value().to_string();
         if email.is_empty() || password.is_empty() || self.register && password.chars().count() < 8
         {
             self.error =
@@ -19,7 +19,7 @@ impl Desktop {
             cx.notify();
             return;
         }
-        self.password
+        self.ui().password
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.run(
             Command::Login {
@@ -57,10 +57,10 @@ impl Desktop {
                 "Sign in to see how your momentum is moving."
             }))
             .when(self.register, |panel| {
-                panel.child(Input::new(&self.display_name))
+                panel.child(Input::new(&self.ui().display_name))
             })
-            .child(Input::new(&self.email))
-            .child(Input::new(&self.password))
+            .child(Input::new(&self.ui().email))
+            .child(Input::new(&self.ui().password))
             .child(
                 Button::new("submit")
                     .primary()

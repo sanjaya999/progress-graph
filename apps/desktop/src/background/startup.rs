@@ -1,6 +1,7 @@
 use std::{io,fs,path::PathBuf};
 
 pub fn dir()->io::Result<PathBuf>{
+    if let Some(dir)=super::probe(){return Ok(dir);}
     Ok(dirs::config_dir().ok_or(io::ErrorKind::NotFound)?.join("progress-graph"))
 }
 pub fn enabled()->bool{dir().is_ok_and(|d|!d.join("manual").exists())}

@@ -38,3 +38,11 @@ pub fn inform(){
         });
     }
 }
+pub fn probe()->Option<std::path::PathBuf>{
+    if cfg!(debug_assertions){std::env::var_os("PG_RESIDENT_FIXTURE").map(Into::into)}else{None}
+}
+pub fn mark(label:&str){
+    if let Some(dir)=probe(){
+        let _=std::fs::write(dir.join(label),std::process::id().to_string());
+    }
+}

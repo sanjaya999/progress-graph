@@ -150,7 +150,7 @@ impl Desktop {
                 if inbox.me["profile"].is_null() {
                     panel = panel
                         .child("Choose a username")
-                        .child(Input::new(&self.field))
+                        .child(Input::new(&self.ui().field))
                 }
                 return panel.child(p.action("setup", "Create recovery code", true).on_click(
                     cx.listener(|s, _, w, cx| {
@@ -164,12 +164,12 @@ impl Desktop {
                 .child(p.caption(
                     "Use your recovery code or approve this computer from another device.",
                 ))
-                .child(Input::new(&self.secret))
+                .child(Input::new(&self.ui().secret))
                 .child(
                     p.action("unlock", "Unlock", true)
                         .on_click(cx.listener(|s, _, w, cx| {
-                            let code = s.secret.read(cx).value().to_string();
-                            s.secret.update(cx, |f, cx| f.set_value("", w, cx));
+                            let code = s.ui().secret.read(cx).value().to_string();
+                            s.ui().secret.update(cx, |f, cx| f.set_value("", w, cx));
                             s.social(Op::Unlock(code), cx)
                         })),
                 );
@@ -232,7 +232,7 @@ impl Desktop {
         let mut search = p.card().child(title("Find a friend", 18.)).child(
             h_flex()
                 .gap_2()
-                .child(div().flex_1().child(Input::new(&self.field)))
+                .child(div().flex_1().child(Input::new(&self.ui().field)))
                 .child(
                     p.action("search", "Find username", true)
                         .on_click(cx.listener(|s, _, w, cx| {
@@ -405,7 +405,7 @@ impl Desktop {
         if creating || room["kind"] == "group" {
             panel = panel
                 .child(p.caption("Group name"))
-                .child(Input::new(&self.field));
+                .child(Input::new(&self.ui().field));
             if !creating {
                 panel = panel.child(p.action("rename", "Save name", false).on_click(cx.listener(
                     |s, _, w, cx| {
@@ -686,7 +686,7 @@ impl Desktop {
                                 if s.busy {
                                     return;
                                 }
-                                s.compose
+                                s.ui().compose
                                     .update(cx, |f, cx| f.set_value(url.clone(), w, cx));
                                 s.submit(w, cx)
                             })),
@@ -698,10 +698,10 @@ impl Desktop {
                     h_flex()
                         .gap_2()
                         .child(p.caption("GIPHY"))
-                        .child(div().flex_1().child(Input::new(&self.field)))
+                        .child(div().flex_1().child(Input::new(&self.ui().field)))
                         .child(p.action("gif-query", "Search", true).on_click(cx.listener(
                             |s, _, _, cx| {
-                                s.social(Op::Gifs(s.field.read(cx).value().to_string()), cx)
+                                s.social(Op::Gifs(s.ui().field.read(cx).value().to_string()), cx)
                             },
                         ))),
                 )
@@ -762,7 +762,7 @@ impl Desktop {
                     }))
                     .on_click(cx.listener(|s, _, _, cx| s.record(cx))),
                 )
-                .child(div().flex_1().min_w_0().child(Input::new(&self.compose)))
+                .child(div().flex_1().min_w_0().child(Input::new(&self.ui().compose)))
                 .child(
                     p.action("send", "Send", true)
                         .on_click(cx.listener(|s, _, w, cx| s.submit(w, cx))),
@@ -782,11 +782,11 @@ impl Desktop {
         self.edit = None;
         self.actions.clear();
         self.recording = None;
-        self.compose.update(cx, |f, cx| f.set_value("", w, cx));
+        self.ui().compose.update(cx, |f, cx| f.set_value("", w, cx));
         cx.notify()
     }
     pub fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let t = self.compose.read(cx).value().trim().to_owned();
+        let t = self.ui().compose.read(cx).value().trim().to_owned();
         if self.busy || t.is_empty() {
             return;
         }
@@ -983,7 +983,7 @@ impl Desktop {
                         move |s, _, w, cx| {
                             s.clear_compose(w, cx);
                             s.edit = Some(original.clone());
-                            s.compose.update(cx, |f, cx| {
+                            s.ui().compose.update(cx, |f, cx| {
                                 f.set_value(text(&original["body"]["text"]).to_owned(), w, cx)
                             })
                         },
