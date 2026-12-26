@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **The notification of a walk shows the same distance as the app**, and auto-pause no longer stops a slow walk because of weak GPS. Turning location off and on during a walk goes on recording. Requires the new APK with runtime `1.1.31`.
 ### Fixed
 - **Walks count the real distance with weak GPS**. The wandering of the GPS was counted as walking, up to almost twice the distance under trees and between buildings, and it added metres while standing still. The app needs no new APK.
 - **A walk made offline is saved to the account as soon as the connection returns**, and the Walk tab no longer shows a walk that has already ended.
