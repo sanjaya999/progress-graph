@@ -270,7 +270,7 @@ export default function WalkRecordScreen() {
     })();
 
     const subUpdate = WalkTracker.addUpdateListener((delta) => {
-      if (!delta || delta.accountId !== accountId) return;
+      if (!delta || delta.accountId !== accountId || finishingRef.current) return;
       const { pointsFromIndex, newPoints, totalPoints, ...rest } = delta;
       const prevMeta = metaRef.current;
       if (prevMeta && prevMeta.id !== rest.id) {
@@ -440,7 +440,7 @@ export default function WalkRecordScreen() {
         <WalkMap
           points={cleanedPoints}
           current={currentCoord}
-          followCurrent
+          followCurrent={!finishing}
           style={StyleSheet.absoluteFill}
         />
 

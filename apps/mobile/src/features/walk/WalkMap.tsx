@@ -8,7 +8,7 @@ import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/
 import type { MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { T } from '../../components/ui';
@@ -115,6 +115,12 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
   const { mode, colors } = useTheme();
   const mapRef = useRef<MapViewRef>(null);
   const [darkStyleJson, setDarkStyleJson] = useState<string | null>(cachedDarkStyleJson);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (mode !== 'dark' || darkStyleJson) return;
@@ -200,11 +206,11 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
         rotateEnabled={false}
         pitchEnabled={false}
       >
-        {followCurrent && current ? (
+        {followCurrent && current && appActive ? (
           <Camera
             centerCoordinate={[current.lng, current.lat]}
             zoomLevel={16}
-            animationDuration={400}
+            animationDuration={0}
           />
         ) : bounds ? (
           <Camera
