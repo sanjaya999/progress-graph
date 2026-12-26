@@ -1,3 +1,4 @@
+pub mod identity;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use chacha20poly1305::{
     AeadCore, KeyInit, XChaCha20Poly1305, XNonce,
@@ -64,6 +65,9 @@ impl Channel {
                 ]),
             ),
         };
+        Self::derive(key,purpose,aad)
+    }
+    fn derive(key:&[u8;32],purpose:&str,aad:Value)->Self{
         let mut subkey = chacha20poly1305::Key::default();
         Hkdf::<Sha256>::new(None, key)
             .expand(purpose.as_bytes(), &mut subkey)
@@ -80,6 +84,9 @@ impl Channel {
         let mut padded = len.to_be_bytes().to_vec();
         padded.extend_from_slice(&bytes);
         padded.resize(padded.len().next_multiple_of(64), 0);
+        self.seal_bytes(&padded)
+    }
+    fn seal_bytes(&self,padded:&[u8])->Result<String,InvalidPacket>{
         let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
         let mut out = vec![1];
         out.extend_from_slice(&nonce);
@@ -89,7 +96,7 @@ impl Channel {
                     &nonce,
                     Payload {
                         aad: &self.aad,
-                        msg: &padded,
+                        msg: padded,
                     },
                 )
                 .map_err(|_| InvalidPacket)?,
@@ -97,7 +104,7 @@ impl Channel {
         Ok(B64.encode(out))
     }
 
-    pub fn open(&self, packet: &str) -> Result<Value, InvalidPacket> {
+    fn open_bytes(&self, packet: &str) -> Result<Vec<u8>, InvalidPacket> {
         let raw = B64.decode(packet).map_err(|_| InvalidPacket)?;
         if raw.len() < 41 || raw[0] != 1 {
             return Err(InvalidPacket);
@@ -112,6 +119,10 @@ impl Channel {
                 },
             )
             .map_err(|_| InvalidPacket)?;
+        Ok(clear)
+    }
+    pub fn open(&self,packet:&str)->Result<Value,InvalidPacket>{
+        let clear=self.open_bytes(packet)?;
         let (size, body) = clear.split_at_checked(4).ok_or(InvalidPacket)?;
         let size = u32::from_be_bytes(size.try_into().map_err(|_| InvalidPacket)?) as usize;
         serde_json::from_slice(body.get(..size).ok_or(InvalidPacket)?).map_err(|_| InvalidPacket)
@@ -130,6 +141,16 @@ mod tests {
             .try_into()
             .ok()
             .unwrap();
+        let identity=|name:&str|{
+            let bytes:[u8;32]=B64.decode(input[name].as_str().unwrap()).unwrap().try_into().ok().unwrap();
+            identity::Identity::from_seed(&bytes)
+        };
+        let a=identity("a");
+        let b=identity("b");
+        let envelope=identity::Envelope{conversation:"room",epoch:3,sender:"a",sender_key:&a.public_key(),recipient:"b",recipient_key:&b.public_key()};
+        let packet=input["envelope"].as_str().unwrap();
+        assert!(b.unwrap_key(packet,&envelope).unwrap()==key);
+        assert!(a.unwrap_key(packet,&envelope).is_err());
         let mut output = Vec::new();
         for (i, ctx) in [
             Context::Message {
@@ -164,6 +185,7 @@ mod tests {
             assert!(channel.open(&B64.encode(altered)).is_err());
             output.push(channel.seal(&clear).unwrap());
         }
+        output.push(a.wrap(&key,&envelope).unwrap());
         std::fs::write("output.json", serde_json::to_vec(&output).unwrap()).unwrap();
     }
 }
