@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+
+## [1.7.13] - 2026-12-27
 ### Fixed
 - **Changing the clock or the time zone during a walk** no longer freezes or inflates its time and pace.
 - **Very long walks stay quick**. The work for each GPS reading no longer grows with the walk, and coming back to the app loads only the new part of the route. Requires the new APK with runtime `1.1.32`.
