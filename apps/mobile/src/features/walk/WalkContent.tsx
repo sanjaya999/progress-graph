@@ -1,0 +1,653 @@
+/**
+ * Walk tab & sheet content: today's steps against target, start walk CTA,
+ * recovered unfinished walk banner, permission rows (never auto-prompted),
+ * weekly bars with target line, streak, best efforts, Strava-style walk feed,
+ * and Health Connect controls.
+ */
+import { formatDateKey } from '@progress-graph/core';
+import { router } from 'expo-router';
+import {
+  Activity,
+  ChevronRight,
+  Footprints,
+  HeartPulse,
+  MapPin,
+  Play,
+  Scale,
+  Target,
+} from 'lucide-react-native';
+import { useState } from 'react';
+import { Alert, Pressable, View } from 'react-native';
+import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
+
+import { WalkTracker } from '../../../modules/walk-tracker';
+import {
+  Button,
+  Divider,
+  EmptyState,
+  Field,
+  ListRow,
+  Loading,
+  ProgressBar,
+  Row,
+  Section,
+  Sheet,
+  T,
+  Toggle,
+} from '../../components/ui';
+import { useAuth } from '../../lib/auth';
+import { longDate, todayKey } from '../../lib/format';
+import { haptics, toast } from '../../lib/haptics';
+import { outbox } from '../../lib/sync';
+import { useTheme } from '../../lib/theme';
+import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
+import { encodeRoute } from '../../lib/walk/codec';
+import {
+  cleanTrack,
+  defaultWalkTitle,
+  formatCaloriesEstimate,
+  formatDistanceKm,
+  formatPace,
+  formatTime12h,
+  formatWalkDurationShort,
+  summarizeTrack,
+} from '../../lib/walk/math';
+import { markWalkSavedToHealthConnect, saveFinishedWalk, updateWalkSettings } from '../../lib/walk/store';
+import { WALK_FORMAT_VERSION } from '../../lib/walk/types';
+import type { WalkRecord } from '../../lib/walk/types';
+import { RoutePreview } from './RoutePreview';
+import type { WeekBar } from './useWalkData';
+
+type WalkData = ReturnType<typeof import('./useWalkData').useWalkData>;
+
+function WeekStepBars({ bars, target }: { bars: readonly WeekBar[]; target: number }) {
+  const { colors } = useTheme();
+  const [width, setWidth] = useState(0);
+  const height = 148;
+  const topPad = 14;
+  const labelH = 22;
+  const plotH = height - topPad - labelH;
+  const maxVal = Math.max(target * 1.15, ...bars.map((b) => b.steps), 1000);
+  const targetY = topPad + plotH - (target / maxVal) * plotH;
+
+  return (
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ paddingHorizontal: GUTTER, height }}
+    >
+      {width > 0 ? (
+        <Svg width={width - GUTTER * 2} height={height}>
+          <Line
+            x1={0}
+            y1={targetY}
+            x2={width - GUTTER * 2}
+            y2={targetY}
+            stroke={colors.ink3}
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
+          {bars.map((bar, i) => {
+            const innerW = width - GUTTER * 2;
+            const slotW = innerW / bars.length;
+            const barW = Math.min(28, Math.max(12, slotW * 0.48));
+            const x = i * slotW + (slotW - barW) / 2;
+            const h = bar.steps > 0 ? Math.max(4, (bar.steps / maxVal) * plotH) : 3;
+            const y = topPad + plotH - h;
+            const met = bar.steps >= target && target > 0;
+            const fill = met ? colors.done : bar.isToday ? colors.primary : colors.strong;
+            return (
+              <G key={bar.dateKey}>
+                <Rect x={x} y={y} width={barW} height={h} rx={4} fill={fill} />
+                <SvgText
+                  x={i * slotW + slotW / 2}
+                  y={height - 4}
+                  fontSize={11}
+                  fontWeight={bar.isToday ? '700' : '500'}
+                  fill={bar.isToday ? colors.ink : colors.ink2}
+                  textAnchor="middle"
+                >
+                  {bar.label}
+                </SvgText>
+              </G>
+            );
+          })}
+        </Svg>
+      ) : null}
+    </View>
+  );
+}
+
+function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) {
+  const { colors } = useTheme();
+  const dateText = `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}`}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: GUTTER,
+        paddingVertical: SPACE.md,
+        opacity: pressed ? 0.65 : 1,
+      })}
+    >
+      <Row style={{ gap: SPACE.md, alignItems: 'center' }}>
+        <RoutePreview routeEncoded={walk.routeEncoded} />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+            <T variant="strong" numberOfLines={1} style={{ flex: 1 }}>
+              {walk.title}
+            </T>
+            <ChevronRight size={16} color={colors.ink3} />
+          </Row>
+          <T variant="caption" numberOfLines={1}>
+            {dateText}
+            {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
+          </T>
+          <Row style={{ gap: SPACE.lg, paddingTop: 2 }}>
+            <View>
+              <T variant="strong">{formatDistanceKm(walk.distanceM)}</T>
+              <T variant="caption">Distance</T>
+            </View>
+            <View>
+              <T variant="strong">{formatWalkDurationShort(walk.movingMs)}</T>
+              <T variant="caption">Time</T>
+            </View>
+            <View>
+              <T variant="strong">{formatPace(walk.avgPaceSecPerKm)}</T>
+              <T variant="caption">Pace</T>
+            </View>
+          </Row>
+        </View>
+      </Row>
+    </Pressable>
+  );
+}
+
+export function WalkContent({ data }: { data: WalkData }) {
+  const { account } = useAuth();
+  const { colors, surfaces } = useTheme();
+  const [targetSheet, setTargetSheet] = useState(false);
+  const [targetInput, setTargetInput] = useState(String(data.settings.dailyStepTarget));
+  const [weightSheet, setWeightSheet] = useState(false);
+  const [weightInput, setWeightInput] = useState('');
+  const [savingRecovered, setSavingRecovered] = useState(false);
+
+  if (!data.available) {
+    return <EmptyState text="Android only for now" />;
+  }
+  if (data.loading) {
+    return <Loading />;
+  }
+
+  const { permissions, todaySummary, settings, weekBars, streak, efforts, feed, activeWalk } = data;
+  const pct = settings.dailyStepTarget > 0 ? Math.min(1, todaySummary.steps / settings.dailyStepTarget) : 0;
+  const targetMet = todaySummary.steps >= settings.dailyStepTarget && settings.dailyStepTarget > 0;
+  const needsWeight = data.weightLoaded && data.weightKg === null && !settings.weightPromptDismissed;
+
+  const handleStartWalk = async () => {
+    haptics.tap();
+    if (permissions.location === 'none') {
+      const granted = await data.requestLocationPermission();
+      if (granted === 'none') {
+        toast('Location permission is needed to record a route', { alert: true });
+        return;
+      }
+    }
+    router.push('/walk/record');
+  };
+
+  const handleFinishRecovered = async () => {
+    if (!activeWalk || !account) return;
+    setSavingRecovered(true);
+    try {
+      const stopped = WalkTracker.stopRecording(true) ?? activeWalk;
+      WalkTracker.discardActiveWalk(account.id);
+      const cleaned = cleanTrack(stopped.points);
+      const endedAt = Date.now();
+      const summary = summarizeTrack(cleaned, {
+        steps: stopped.steps,
+        weightKg: data.weightKg,
+        startedAt: stopped.startedAt,
+        endedAt,
+      });
+      const walk: WalkRecord = {
+        version: WALK_FORMAT_VERSION,
+        id: stopped.id,
+        title: defaultWalkTitle(stopped.startedAt),
+        startedAt: stopped.startedAt,
+        endedAt,
+        dateKey: formatDateKey(new Date(stopped.startedAt)),
+        source: 'app',
+        sourceApp: null,
+        externalId: null,
+        distanceM: Math.max(summary.distanceM, stopped.distanceM),
+        movingMs: Math.max(summary.movingMs, stopped.movingMs),
+        elapsedMs: Math.max(summary.elapsedMs, stopped.elapsedMs),
+        avgPaceSecPerKm: summary.avgPaceSecPerKm,
+        elevationGainM: summary.elevationGainM,
+        elevationLossM: summary.elevationLossM,
+        steps: stopped.steps,
+        caloriesKcal: summary.caloriesKcal,
+        weightKg: data.weightKg,
+        routeEncoded: cleaned.length >= 2 ? encodeRoute(cleaned) : null,
+        updatedAt: endedAt,
+        deletedAt: null,
+      };
+      await saveFinishedWalk(walk);
+      if (settings.saveToHealthConnect && permissions.healthConnectWriteGranted) {
+        const exported = await WalkTracker.writeWalkToHealthConnect({
+          id: walk.id,
+          title: walk.title,
+          startedAt: walk.startedAt,
+          endedAt: walk.endedAt,
+          distanceM: walk.distanceM,
+          steps: walk.steps,
+          route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
+        });
+        if (exported) await markWalkSavedToHealthConnect(walk.id);
+      }
+      data.setActiveWalk(null);
+      await data.reload();
+      router.push(`/walk/${walk.id}`);
+    } finally {
+      setSavingRecovered(false);
+    }
+  };
+
+  const handleDiscardRecovered = () => {
+    if (!account) return;
+    Alert.alert('Discard unfinished walk?', 'Its recorded route and steps will be removed.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          WalkTracker.discardActiveWalk(account.id);
+          data.setActiveWalk(null);
+        },
+      },
+    ]);
+  };
+
+  const handleSaveTarget = async () => {
+    const val = Math.round(Number(targetInput.replace(/[^\d]/g, '')));
+    if (!(val >= 500 && val <= 100_000)) {
+      toast('Enter a daily target between 500 and 100,000 steps', { alert: true });
+      return;
+    }
+    await updateWalkSettings({ dailyStepTarget: val });
+    haptics.success();
+    setTargetSheet(false);
+  };
+
+  const handleSaveWeight = async () => {
+    const val = Number(weightInput.trim().replace(',', '.'));
+    if (!(val >= 25 && val <= 350)) {
+      toast('Enter weight in kg between 25 and 350', { alert: true });
+      return;
+    }
+    await outbox.enqueue({ kind: 'weight.save', dateKey: todayKey(), weightKg: val });
+    data.setWeightKg(val);
+    haptics.success();
+    setWeightSheet(false);
+  };
+
+  const handleToggleHcWrite = async (on: boolean) => {
+    if (!on) {
+      await updateWalkSettings({ saveToHealthConnect: false });
+      return;
+    }
+    if (!permissions.healthConnectWriteGranted) {
+      const res = await data.requestHealthConnect(true);
+      if (!res.writeGranted) {
+        toast('Allow write access in Health Connect to save walks there', { alert: true });
+        return;
+      }
+    }
+    await updateWalkSettings({ saveToHealthConnect: true });
+    haptics.success();
+  };
+
+  return (
+    <>
+      {/* Recovered unfinished walk after process death or background recording */}
+      {activeWalk ? (
+        <View
+          style={{
+            marginHorizontal: GUTTER,
+            marginTop: SPACE.md,
+            padding: SPACE.lg,
+            borderRadius: RADIUS.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.strong,
+            backgroundColor: surfaces.raised,
+            gap: SPACE.md,
+          }}
+        >
+          <View style={{ gap: 2 }}>
+            <T variant="strong">Unfinished walk recovered</T>
+            <T variant="caption">
+              {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
+              {activeWalk.points.length} points saved
+            </T>
+          </View>
+          <Row style={{ gap: SPACE.sm }}>
+            <Button small label="Resume" onPress={() => router.push('/walk/record')} style={{ flex: 1 }} />
+            <Button
+              small
+              variant="secondary"
+              label="Finish"
+              loading={savingRecovered}
+              onPress={handleFinishRecovered}
+              style={{ flex: 1 }}
+            />
+            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} />
+          </Row>
+        </View>
+      ) : null}
+
+      {/* Today's hero summary */}
+      <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.lg }}>
+        <View style={{ gap: SPACE.xs }}>
+          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <T variant="label">Today&apos;s steps</T>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Daily step target ${settings.dailyStepTarget.toLocaleString()}`}
+              onPress={() => {
+                setTargetInput(String(settings.dailyStepTarget));
+                setTargetSheet(true);
+              }}
+              hitSlop={8}
+            >
+              <Row style={{ gap: 4 }}>
+                <Target size={13} color={colors.ink2} />
+                <T variant="label" style={{ textDecorationLine: 'underline' }}>
+                  Target {settings.dailyStepTarget.toLocaleString()}
+                </T>
+              </Row>
+            </Pressable>
+          </Row>
+          <Row style={{ alignItems: 'baseline', gap: SPACE.sm }}>
+            <T variant="hero">{todaySummary.steps.toLocaleString()}</T>
+            {targetMet ? (
+              <T variant="label" color={colors.done} style={{ fontWeight: '600' }}>
+                Target reached
+              </T>
+            ) : null}
+          </Row>
+          <ProgressBar progress={pct} color={targetMet ? colors.done : colors.primary} />
+        </View>
+
+        {/* Distance, Time, Est. Calories */}
+        <Row>
+          {[
+            { label: 'Distance', value: formatDistanceKm(todaySummary.distanceM) },
+            { label: 'Walk time', value: formatWalkDurationShort(todaySummary.movingMs) },
+            {
+              label: 'Est. calories',
+              value: formatCaloriesEstimate(todaySummary.caloriesKcal),
+            },
+          ].map((stat, idx) => (
+            <View
+              key={stat.label}
+              style={[
+                { flex: 1, gap: 2 },
+                idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+              ]}
+            >
+              <T variant="caption">{stat.label}</T>
+              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                {stat.value}
+              </T>
+            </View>
+          ))}
+        </Row>
+
+        {/* One-time weight prompt when Nutrition has no weight log yet */}
+        {needsWeight ? (
+          <View
+            style={{
+              padding: SPACE.md,
+              borderRadius: RADIUS.md,
+              backgroundColor: surfaces.sunken,
+              gap: SPACE.sm,
+            }}
+          >
+            <Row style={{ gap: SPACE.sm }}>
+              <Scale size={16} color={colors.ink} />
+              <T variant="label" muted={false} style={{ flex: 1 }}>
+                Add your weight once to estimate calories burned.
+              </T>
+            </Row>
+            <Row style={{ gap: SPACE.sm }}>
+              <Button small label="Add weight" onPress={() => setWeightSheet(true)} />
+              <Button
+                small
+                variant="ghost"
+                label="Not now"
+                onPress={() => updateWalkSettings({ weightPromptDismissed: true })}
+              />
+            </Row>
+          </View>
+        ) : null}
+
+        {/* Clear Start button */}
+        <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} />
+      </View>
+
+      {/* Permission cards: shown cleanly without auto-prompting; ask only after tap */}
+      {(permissions.location === 'none' || !permissions.activityRecognition || (permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted)) ? (
+        <>
+          <Divider />
+          <Section title="Permissions">
+            {permissions.location === 'none' ? (
+              <ListRow
+                icon={MapPin}
+                title="Location for GPS routes"
+                detail="Draws your walk on the map while recording"
+                right={<Button small variant="secondary" label="Allow" onPress={data.requestLocationPermission} />}
+              />
+            ) : null}
+            {!permissions.activityRecognition ? (
+              <>
+                {permissions.location === 'none' ? <Divider inset={GUTTER} /> : null}
+                <ListRow
+                  icon={Activity}
+                  title="Step counter"
+                  detail="Counts steps during walks and across the day"
+                  right={<Button small variant="secondary" label="Allow" onPress={data.requestActivityPermission} />}
+                />
+              </>
+            ) : null}
+            {permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted ? (
+              <>
+                {(permissions.location === 'none' || !permissions.activityRecognition) ? <Divider inset={GUTTER} /> : null}
+                <ListRow
+                  icon={HeartPulse}
+                  title="Connect Health Connect"
+                  detail="Reads 30-day steps and walks from other apps"
+                  right={
+                    <Button
+                      small
+                      variant="secondary"
+                      label="Connect"
+                      onPress={() => data.requestHealthConnect(false)}
+                    />
+                  }
+                />
+              </>
+            ) : null}
+          </Section>
+        </>
+      ) : null}
+
+      {/* This week bars + streak */}
+      <Divider />
+      <Section
+        title="This week"
+        action={
+          <T variant="label" color={streak > 0 ? colors.done : colors.ink2} style={{ fontWeight: '600' }}>
+            {streak > 0 ? `${streak} day streak` : 'No streak yet'}
+          </T>
+        }
+      >
+        <WeekStepBars bars={weekBars} target={settings.dailyStepTarget} />
+      </Section>
+
+      {/* Best efforts */}
+      <Divider />
+      <Section title="Best efforts">
+        <Row style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.lg }}>
+          {[
+            {
+              label: 'Longest walk',
+              value: efforts.longestWalkM !== null ? formatDistanceKm(efforts.longestWalkM) : '—',
+            },
+            {
+              label: 'Fastest km',
+              value: formatPace(efforts.fastestKmSec),
+            },
+            {
+              label: 'Most steps',
+              value: efforts.mostStepsDay !== null ? efforts.mostStepsDay.toLocaleString() : '—',
+            },
+          ].map((item, idx) => (
+            <View
+              key={item.label}
+              style={[
+                { flex: 1, gap: 2 },
+                idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+              ]}
+            >
+              <T variant="caption">{item.label}</T>
+              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                {item.value}
+              </T>
+            </View>
+          ))}
+        </Row>
+      </Section>
+
+      {/* Walks feed */}
+      <Divider />
+      <Section title="Walks">
+        {feed.length === 0 ? (
+          <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.lg }}>
+            <EmptyState
+              icon={Footprints}
+              text="No walks recorded yet. Tap Start walk to track your first route."
+            />
+          </View>
+        ) : (
+          feed.map((walk, idx) => (
+            <View key={walk.id}>
+              {idx > 0 ? <Divider inset={GUTTER} /> : null}
+              <WalkCard walk={walk} onPress={() => router.push(`/walk/${walk.id}`)} />
+            </View>
+          ))
+        )}
+      </Section>
+
+      {/* Health Connect & privacy footer */}
+      <Divider />
+      <Section title="Health Connect">
+        {permissions.healthConnectStatus === 'available' ? (
+          <>
+            <ListRow
+              icon={HeartPulse}
+              title={permissions.healthConnectReadGranted ? 'Health Connect connected' : 'Connect Health Connect'}
+              detail={
+                permissions.healthConnectReadGranted
+                  ? '30-day steps and walks synced'
+                  : 'Sync daily steps and walks from other apps'
+              }
+              right={
+                permissions.healthConnectReadGranted ? (
+                  <Button small variant="secondary" label="Manage" onPress={WalkTracker.openHealthConnectSettings} />
+                ) : (
+                  <Button small variant="secondary" label="Connect" onPress={() => data.requestHealthConnect(false)} />
+                )
+              }
+            />
+            <Divider inset={GUTTER} />
+            <ListRow
+              title="Save my walks to Health Connect"
+              detail="Off until you turn it on"
+              right={
+                <Toggle
+                  label="Save my walks to Health Connect"
+                  value={settings.saveToHealthConnect}
+                  onChange={handleToggleHcWrite}
+                />
+              }
+            />
+          </>
+        ) : (
+          <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md }}>
+            <T variant="caption">
+              Health Connect is not available on this device. Using the phone step sensor instead.
+            </T>
+          </View>
+        )}
+        <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
+          Walks and steps stay private to your account and are never shared with friends, Compare or the assistant.
+        </T>
+      </Section>
+
+      {/* Daily step target sheet */}
+      <Sheet open={targetSheet} onClose={() => setTargetSheet(false)} title="Daily step target">
+        <View style={{ gap: SPACE.lg }}>
+          <Field
+            label="Steps per day"
+            value={targetInput}
+            keyboardType="number-pad"
+            onChangeText={setTargetInput}
+            placeholder="8000"
+          />
+          <Row style={{ gap: SPACE.sm }}>
+            {[6000, 8000, 10000, 12000].map((preset) => (
+              <Pressable
+                key={preset}
+                accessibilityRole="button"
+                onPress={() => setTargetInput(String(preset))}
+                style={{
+                  flex: 1,
+                  minHeight: CONTROL.buttonSmall,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: surfaces.sunken,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <T variant="caption" muted={false} style={{ fontWeight: '600' }}>
+                  {(preset / 1000).toFixed(0)}k
+                </T>
+              </Pressable>
+            ))}
+          </Row>
+          <Button label="Save target" onPress={handleSaveTarget} />
+        </View>
+      </Sheet>
+
+      {/* One-time weight sheet */}
+      <Sheet open={weightSheet} onClose={() => setWeightSheet(false)} title="Your weight">
+        <View style={{ gap: SPACE.lg }}>
+          <T variant="caption">
+            Used with the ACSM walking equation to estimate active calories burned. Also saved to your Nutrition weight log.
+          </T>
+          <Field
+            label="Weight (kg)"
+            value={weightInput}
+            keyboardType="decimal-pad"
+            onChangeText={setWeightInput}
+            placeholder="70"
+          />
+          <Button label="Save weight" onPress={handleSaveWeight} />
+        </View>
+      </Sheet>
+    </>
+  );
+}

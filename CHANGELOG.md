@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Walk tracking (Android)**. Record GPS walks on OpenFreeMap (light and dark styles) with a foreground location service, live notification, auto-pause, crash recovery, 1 km splits, pace and elevation charts, ACSM net calorie estimates, Health Connect 30-day step and walk sync (with opt-in export), privacy-trimmed share images, and automatic Steps, Walk distance, and Walk minutes goals. Requires the new APK with runtime `1.1.30`.
 
 ## [1.7.8] - 2026-12-26
 ### Changed

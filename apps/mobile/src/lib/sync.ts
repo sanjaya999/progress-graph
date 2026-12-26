@@ -14,6 +14,7 @@ import { syncReminders } from './notifications';
 import { createOutbox, deliver } from './outbox';
 import type { OutboxOp, OutboxStatus } from './outbox';
 import { STORAGE_KEYS } from './storage';
+import { attachWalkStore } from './walk/store';
 
 export const readCache = createReadCache(AsyncStorage);
 
@@ -122,7 +123,7 @@ let scope: string | null = null;
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
   scope = cacheScope(userId, apiUrl);
-  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope)]);
+  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope), attachWalkStore(scope)]);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
 }
@@ -132,6 +133,7 @@ export async function detachSession(): Promise<void> {
   scope = null;
   outbox.detach();
   await attachGoalLinks(null);
+  await attachWalkStore(null);
   await readCache.setScope(null);
 }
 

@@ -24,3 +24,9 @@ test('the vault follows screen time in the bar', () => {
   assert.deepEqual(barTabs({ ...none, vault: true, documents: true }), ['index', 'plans', 'vault', 'files', 'analytics']);
   assert.deepEqual(barTabs({ ...none, screenTime: true, vault: true, assistant: true }), ['index', 'plans', 'phone', 'vault', 'analytics']);
 });
+
+test('walk takes a bottom tab when it fits and yields when five tabs are full', () => {
+  assert.deepEqual(barTabs({ ...none, walk: true }), ['index', 'plans', 'walk', 'analytics']);
+  assert.deepEqual(barTabs({ ...none, gym: true, nutrition: true, walk: true }), ['index', 'plans', 'gym', 'nutrition', 'analytics']);
+  assert.deepEqual(barTabs({ ...none, nutrition: true, walk: true }), ['index', 'plans', 'nutrition', 'walk', 'analytics']);
+});
