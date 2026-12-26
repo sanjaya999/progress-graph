@@ -16,7 +16,10 @@ export type GoalSource =
   | { kind: 'workout' | 'weight' | 'screen' }
   | { kind: 'protein' | 'calories' | 'waterMl'; target?: number }
   | { kind: 'sleep'; hours: number }
-  | { kind: 'bedtime'; time: string };
+  | { kind: 'bedtime'; time: string }
+  | { kind: 'steps'; target?: number }
+  | { kind: 'walkKm'; target: number }
+  | { kind: 'walkMin'; target: number };
 
 export interface AutoRule {
   source: GoalSource;
@@ -39,6 +42,7 @@ export interface DayFacts {
   nutrition?: Pick<NutritionDay, 'summary' | 'target' | 'weightLog' | 'logs'>;
   screen?: { usedMs: number; limitMs: number };
   night?: Night;
+  walk?: { steps: number | null; targetSteps: number; walkKm: number | null; walkMin: number | null };
 }
 
 const HOUR = 3_600_000;
@@ -77,6 +81,21 @@ function result(source: GoalSource, facts: DayFacts): RecordedCheckInStatus | nu
       const [hour, minute] = source.time.split(':').map(Number);
       const deadline = (hour < 12 ? hour + 24 : hour) * 60 + minute;
       return bedtimeMinutes(night.lastUse) <= deadline ? 'done' : 'not_done';
+    }
+    case 'steps': {
+      const walk = facts.walk;
+      if (!walk || walk.steps === null) return null;
+      return minimum(walk.steps, source.target ?? walk.targetSteps);
+    }
+    case 'walkKm': {
+      const walk = facts.walk;
+      if (!walk || walk.walkKm === null) return null;
+      return minimum(walk.walkKm, source.target);
+    }
+    case 'walkMin': {
+      const walk = facts.walk;
+      if (!walk || walk.walkMin === null) return null;
+      return minimum(walk.walkMin, source.target);
     }
   }
 }
@@ -204,8 +223,15 @@ export function parseRule(draft: SourceDraft, cadence: Cadence): AutoRule | stri
     case 'calories':
     case 'protein':
     case 'waterMl':
+    case 'steps':
       if (!amount.trim()) return { days, source: { kind } };
       if (!(value > 0 && value <= 1_000_000)) return 'Enter a positive target';
+      return { days, source: { kind, target: value } };
+    case 'walkKm':
+      if (!(value > 0 && value <= 500)) return 'Enter km up to 500';
+      return { days, source: { kind, target: value } };
+    case 'walkMin':
+      if (!(value > 0 && value <= 1440)) return 'Enter minutes up to 1440';
       return { days, source: { kind, target: value } };
     default:
       return { days, source: { kind } };

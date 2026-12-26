@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
-import { Bell, FolderOpen, MessageCircle } from 'lucide-react-native';
+import { Bell, FolderOpen, Footprints, MessageCircle } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncStatusStrip } from '../features/SyncStatusStrip';
@@ -78,6 +78,9 @@ export function Screen({
                 {title}
               </T>
             </View>
+            {Platform.OS === 'android' && deviceModules.walkEnabled && !tabs.includes('walk') ? (
+              <IconButton icon={Footprints} label="Walk" onPress={() => router.push('/walk')} />
+            ) : null}
             {assistant && online && deviceModules.assistantEnabled && !tabs.includes('chat') ? (
               <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
             ) : null}

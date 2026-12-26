@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 
 import { ScreenTime } from '../../modules/screen-time';
+import { WalkTracker } from '../../modules/walk-tracker';
 import { TimeWheelPicker } from '../components/TimeWheelPicker';
 import { Button, Field, Row, T } from '../components/ui';
 import { api } from '../lib/api';
@@ -12,6 +13,7 @@ import { haptics } from '../lib/haptics';
 import { formatClock, formatDuration } from '../lib/screenTime';
 import { useTheme } from '../lib/theme';
 import { CONTROL, SPACE } from '../lib/tokens';
+import { useWalkStore } from '../lib/walk/store';
 
 const labels = {
   manual: 'Manual',
@@ -20,12 +22,16 @@ const labels = {
   calories: 'Calories',
   waterMl: 'Water',
   weight: 'Weight logged',
+  steps: 'Steps',
+  walkKm: 'Walk distance',
+  walkMin: 'Walk minutes',
   screen: 'Screen time',
   sleep: 'Sleep',
   bedtime: 'Phone down by',
 };
-const units = { protein: 'g', calories: 'kcal', waterMl: 'ml', sleep: 'h' };
+const units = { protein: 'g', calories: 'kcal', waterMl: 'ml', sleep: 'h', steps: 'steps', walkKm: 'km', walkMin: 'min' };
 const phoneKinds = ['screen', 'sleep', 'bedtime'];
+const walkKinds = ['steps', 'walkKm', 'walkMin'];
 const kinds = Object.keys(labels) as SourceDraft['kind'][];
 
 function sourceLabel({ source }: AutoRule) {
@@ -44,9 +50,14 @@ function sourceLabel({ source }: AutoRule) {
     case 'protein':
     case 'calories':
     case 'waterMl':
+    case 'steps':
       return source.target
         ? `${label} ${source.kind === 'calories' ? '≤' : '≥'} ${source.target} ${units[source.kind]}`
         : `${label} target`;
+    case 'walkKm':
+      return `Walk ≥ ${source.target} km`;
+    case 'walkMin':
+      return `Walk ≥ ${source.target} min`;
     default:
       return label;
   }
@@ -76,6 +87,7 @@ export function AutoGoalPicker({ draft, cadence, onChange }: {
   onChange: (next: SourceDraft) => void;
 }) {
   const { colors } = useTheme();
+  const { settings: walkSettings } = useWalkStore();
   const [target, setTarget] = useState<NutritionTarget>();
   const [access, setAccess] = useState(ScreenTime.hasAccess);
   const { kind } = draft;
@@ -92,30 +104,45 @@ export function AutoGoalPicker({ draft, cadence, onChange }: {
   return (
     <>
       <View accessibilityRole="radiogroup">
-        {kinds.filter((key) => ScreenTime.available || !phoneKinds.includes(key)).map((key) => (
-          <Pressable
-            key={key}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: key === kind }}
-            onPress={() => {
-              if (key === kind) return;
-              haptics.select();
-              onChange({ ...draft, kind: key, amount: key === 'sleep' ? '7' : '' });
-            }}
-            style={({ pressed }) => ({
-              minHeight: CONTROL.iconButton, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <T style={{ flex: 1 }}>{labels[key]}</T>
-            {key === kind ? <Check color={colors.ink} size={18} /> : null}
-          </Pressable>
-        ))}
+        {kinds
+          .filter((key) => (ScreenTime.available || !phoneKinds.includes(key)) && (WalkTracker.available || !walkKinds.includes(key)))
+          .map((key) => (
+            <Pressable
+              key={key}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: key === kind }}
+              onPress={() => {
+                if (key === kind) return;
+                haptics.select();
+                const defaultAmount = key === 'sleep' ? '7' : key === 'walkKm' ? '3' : key === 'walkMin' ? '30' : '';
+                onChange({ ...draft, kind: key, amount: defaultAmount });
+              }}
+              style={({ pressed }) => ({
+                minHeight: CONTROL.iconButton, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <T style={{ flex: 1 }}>{labels[key]}</T>
+              {key === kind ? <Check color={colors.ink} size={18} /> : null}
+            </Pressable>
+          ))}
       </View>
-      {kind === 'protein' || kind === 'calories' || kind === 'waterMl' || kind === 'sleep' ? (
+      {kind === 'protein' || kind === 'calories' || kind === 'waterMl' || kind === 'sleep' || kind === 'steps' || kind === 'walkKm' || kind === 'walkMin' ? (
         <Field
           label={`${labels[kind]} ${kind === 'calories' ? '≤' : '≥'} (${units[kind]})`}
           value={draft.amount}
-          placeholder={kind === 'sleep' ? '7' : target ? `Daily target · ${target[kind]}` : 'Daily target'}
+          placeholder={
+            kind === 'sleep'
+              ? '7'
+              : kind === 'steps'
+                ? `Daily target · ${walkSettings.dailyStepTarget}`
+                : kind === 'walkKm'
+                  ? '3'
+                  : kind === 'walkMin'
+                    ? '30'
+                    : target
+                      ? `Daily target · ${target[kind]}`
+                      : 'Daily target'
+          }
           keyboardType="decimal-pad"
           onChangeText={(amount) => onChange({ ...draft, amount })}
         />
