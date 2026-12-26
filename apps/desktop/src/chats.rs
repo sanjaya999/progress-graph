@@ -330,16 +330,17 @@ impl Desktop {
                         false,
                         cx,
                     ))
-                    .child(p.action(format!("more{uid}"), "More", false).on_click(
-                        cx.listener(move |s, _, _, cx| {
-                            if s.actions == uid {
-                                s.actions.clear();
-                            } else {
-                                s.actions = uid.clone();
-                            }
-                            cx.notify()
-                        }),
-                    ));
+                    .child(
+                        p.action(format!("more{uid}"), "More", false)
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                if s.actions == uid {
+                                    s.actions.clear();
+                                } else {
+                                    s.actions = uid.clone();
+                                }
+                                cx.notify()
+                            })),
+                    );
                 panel = panel.child(row);
                 if self.actions == id(person) {
                     let uid = id(person).to_owned();

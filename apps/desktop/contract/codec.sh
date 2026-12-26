@@ -10,7 +10,7 @@ if [[ "${MSYSTEM:-}" == UCRT64 ]]; then
   suffix=".exe"
 fi
 jobs=4
-for spec in FFmpeg/FFmpeg:894da5ca7d742e4429ffb2af534fcda0103ef593 xiph/opus:ddbe48383984d56acd9e1ab6a090c54ca6b735a6; do
+for spec in FFmpeg/FFmpeg:b591b1fc0f69af869a2462963b96ef8aeeb456b6 xiph/opus:22244de5a79bd1d6d623c32e72bf1954b56235be; do
   repo=${spec%:*}
   version=${spec#*:}
   dir=${repo#*/}

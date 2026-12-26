@@ -64,32 +64,37 @@ pub fn picture(src: &[u8]) -> Result<(V, Vec<u8>)> {
     }
     Err(LIMIT)
 }
-fn gif_file(bytes:Vec<u8>)->Result<(V,Vec<u8>)>{
-    if !bytes.starts_with(b"GIF89a") && !bytes.starts_with(b"GIF87a"){return Err(FAILED)}
-                    if bytes.len() > 1500000 {
-                        return Err(LIMIT);
-                    }
-                    let (w, h) = image::ImageReader::new(Cursor::new(&bytes))
-                        .with_guessed_format()
-                        .map_err(|_| FAILED)?
-                        .into_dimensions()
-                        .map_err(|_| FAILED)?;
-                    if w.max(h) > 480 {
-                        return Err(LIMIT);
-                    }
-                    Ok((
-                        json!({"kind":"gif","width":w,"height":h,"mime":"image/gif"}),
-                        bytes,
-                    ))
+fn gif_file(bytes: Vec<u8>) -> Result<(V, Vec<u8>)> {
+    if !bytes.starts_with(b"GIF89a") && !bytes.starts_with(b"GIF87a") {
+        return Err(FAILED);
+    }
+    if bytes.len() > 1500000 {
+        return Err(LIMIT);
+    }
+    let (w, h) = image::ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|_| FAILED)?
+        .into_dimensions()
+        .map_err(|_| FAILED)?;
+    if w.max(h) > 480 {
+        return Err(LIMIT);
+    }
+    Ok((
+        json!({"kind":"gif","width":w,"height":h,"mime":"image/gif"}),
+        bytes,
+    ))
 }
-pub fn outgoing_gif(api:&Client,room:&str,url:&str)->Result<V>{
-    let url=url::Url::parse(url).map_err(|_|FAILED)?;
+pub fn outgoing_gif(api: &Client, room: &str, url: &str) -> Result<V> {
+    let url = url::Url::parse(url).map_err(|_| FAILED)?;
     #[cfg(test)]
-    let url=if api.base.starts_with("http://127.0.0.1:") && url.host_str()==Some("example.invalid"){
-        url::Url::parse(&format!("{}/test.gif",api.base)).map_err(|_|FAILED)?
-    }else{return Err(FAILED)};
-    let (meta,bytes)=gif_file(download(url.as_str(),1_500_000)?)?;
-    upload(api,room,meta,&bytes)
+    let url =
+        if api.base.starts_with("http://127.0.0.1:") && url.host_str() == Some("example.invalid") {
+            url::Url::parse(&format!("{}/test.gif", api.base)).map_err(|_| FAILED)?
+        } else {
+            return Err(FAILED);
+        };
+    let (meta, bytes) = gif_file(download(url.as_str(), 1_500_000)?)?;
+    upload(api, room, meta, &bytes)
 }
 pub fn upload(api: &Client, room: &str, mut meta: V, bytes: &[u8]) -> Result<V> {
     let (key, packet) = progress_social::encrypt_media(bytes).map_err(|_| FAILED)?;

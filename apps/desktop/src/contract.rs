@@ -250,7 +250,7 @@ fn exchange() {
                 message: new_id(),
                 body: json!({"v":1,"text":"https://example.invalid/test.gif"}),
             };
-            a.perform(file,true).unwrap();
+            a.perform(file, true).unwrap();
             check("file");
             assert!(a.room().unwrap()["preview"] == "GIF");
         }

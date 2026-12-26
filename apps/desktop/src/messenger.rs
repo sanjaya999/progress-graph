@@ -790,17 +790,20 @@ impl Engine {
             self.rotate(None)?;
         }
         let room = &self.state.active;
-        let line=text(&body["text"]);
-        if let Some(page)=crate::gif::page(line){
-            if let Ok(data)=self.get(&format!("gifs/page?url={}",path(&page)))
-                && let Some(url)=crate::gif::link(text(&data["url"])) {
-                body["text"]=json!(url);
+        let line = text(&body["text"]);
+        if let Some(page) = crate::gif::page(line) {
+            if let Ok(data) = self.get(&format!("gifs/page?url={}", path(&page)))
+                && let Some(url) = crate::gif::link(text(&data["url"]))
+            {
+                body["text"] = json!(url);
             }
-        }else if !edit && list(&body["media"]).is_empty()
-            && let Some(url)=crate::gif::elsewhere(line)
-            && let Ok(file)=crate::media::outgoing_gif(&self.api,room,url){
-            body["text"]=json!("");
-            body["media"]=json!([file]);
+        } else if !edit
+            && list(&body["media"]).is_empty()
+            && let Some(url) = crate::gif::elsewhere(line)
+            && let Ok(file) = crate::media::outgoing_gif(&self.api, room, url)
+        {
+            body["text"] = json!("");
+            body["media"] = json!([file]);
         }
         let epoch = number(&self.room()?["epoch"]);
         let channel = Channel::new(
