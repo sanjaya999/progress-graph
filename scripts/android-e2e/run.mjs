@@ -2029,6 +2029,199 @@ try {
         }
         await phone.back();
       });
+
+      await step('13m. 360dp polish audit (empty, 1 walk, 60 walks + gfxinfo, record, detail, share, goal picker, settings)', async () => {
+        try {
+          await shell('wm size 720x1280');
+          await shell('wm density 320');
+          await shell('cmd uimode night no');
+          await shell('settings put system font_scale 1.0');
+          await sleep(800);
+
+          // Discover the walkData key in RKStorage so we can seed empty / 1 walk / 60 walks cleanly.
+          const walkKey = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
+          if (!walkKey) throw new Error('No pg.walkData key in RKStorage');
+          const origRaw = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key='${walkKey}'"`)).trim();
+          const origData = JSON.parse(origRaw);
+          const sampleWalk = origData.walks.find((w) => w.previewRoute) ?? origData.walks[0];
+          const fs = await import('node:fs');
+          const writeWalkData = async (obj) => {
+            const sqlPath = '/tmp/walk_seed.sql';
+            const escaped = JSON.stringify(obj).replaceAll("'", "''");
+            fs.writeFileSync(sqlPath, `UPDATE catalystLocalStorage SET value='${escaped}' WHERE key='${walkKey}';\n`);
+            await phone.adb('push', sqlPath, '/data/local/tmp/walk_seed.sql');
+            await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage < /data/local/tmp/walk_seed.sql && rm -f /data/local/tmp/walk_seed.sql`);
+          };
+
+          // 1) Empty Walk tab: light 1.0, light 1.3, dark 1.3
+          await phone.kill();
+          await writeWalkData({ ...origData, walks: [] });
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
+          await shot('polish_walk_empty_light_10', 600);
+
+          await shell('settings put system font_scale 1.3');
+          await sleep(800);
+          await shot('polish_walk_empty_light_13', 600);
+
+          await shell('cmd uimode night yes');
+          await sleep(800);
+          await shot('polish_walk_empty_dark_13', 600);
+
+          // 2) Walk tab with 1 walk: light 1.0
+          await shell('cmd uimode night no');
+          await shell('settings put system font_scale 1.0');
+          await phone.kill();
+          await writeWalkData({ ...origData, walks: sampleWalk ? [sampleWalk] : [] });
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
+          await shot('polish_walk_one_light_10', 600);
+
+          // 3) 60 walks over 3 months: measure open time + dumpsys gfxinfo scrolling
+          const nowMs = Date.now();
+          const sixtyWalks = [];
+          const titles = ['Morning walk', 'Lunch walk', 'Evening walk', 'Park loop', 'River walk'];
+          for (let i = 0; i < 60; i++) {
+            const startedAt = nowMs - Math.round((i * 90 * 86_400_000) / 60) - 3_600_000;
+            const d = new Date(startedAt);
+            const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const distM = 1200 + (i % 7) * 650;
+            const movMs = Math.round((distM / 1.35) * 1000);
+            sixtyWalks.push({
+              ...(sampleWalk ?? {}),
+              id: `66666666-6666-4666-8666-${String(i + 1).padStart(12, '0')}`,
+              title: titles[i % titles.length],
+              startedAt,
+              endedAt: startedAt + movMs,
+              dateKey,
+              distanceM: distM,
+              movingMs: movMs,
+              elapsedMs: movMs,
+              avgPaceSecPerKm: Math.round((movMs / 1000) / (distM / 1000)),
+              steps: Math.round(distM * 1.32),
+              caloriesKcal: Math.round(distM * 0.055),
+              updatedAt: startedAt + movMs,
+              deletedAt: null,
+            });
+          }
+          await phone.kill();
+          await writeWalkData({ ...origData, walks: sixtyWalks });
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          const tOpen0 = Date.now();
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
+          const open60Ms = Date.now() - tOpen0;
+          await shot('polish_walk_60_light_10', 400);
+
+          await shell(`dumpsys gfxinfo ${APP} reset`);
+          for (let s = 0; s < 5; s++) {
+            await swipe(360, 1050, 360, 280);
+            await sleep(300);
+          }
+          const gfx = await shell(`dumpsys gfxinfo ${APP}`);
+          const gfxLines = gfx
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/.test(l));
+
+          // Scroll to Settings / Health Connect at bottom of Walk tab at light 1.3
+          await shell('settings put system font_scale 1.3');
+          await sleep(600);
+          for (let s = 0; s < 16 && !(await has('Health Connect', 200)); s++) {
+            await swipe(360, 1080, 360, 220);
+            await sleep(200);
+          }
+          await shot('polish_settings_light_13', 400);
+
+          // Dark 1.3 top of 60-walk tab
+          await shell('cmd uimode night yes');
+          await sleep(600);
+          for (let s = 0; s < 16 && !(await has('Start walk', 200)); s++) {
+            await swipe(360, 260, 360, 1100);
+            await sleep(200);
+          }
+          await shot('polish_walk_60_dark_13', 400);
+
+          // 4) Record screen: waiting/running light 1.3, paused dark 1.3
+          await shell('cmd uimode night no');
+          await sleep(500);
+          await tap('Start walk');
+          await find(/Hold to finish/, { timeout: 20_000 });
+          await shot('polish_record_wait_light_13', 500);
+          await feedTrack(40.7970, 5, 0.000065, 25, 0.2);
+          await shot('polish_record_run_light_13', 400);
+
+          await shell('cmd uimode night yes');
+          await sleep(500);
+          await tap(/^Pause$/);
+          await sleep(500);
+          await shot('polish_record_paused_dark_13', 400);
+          await tap('Discard walk');
+          await find('Discard this walk?', { timeout: 10_000 });
+          await tap(/^discard$/i, { last: true });
+          await find('Start walk', { timeout: 15_000 });
+
+          // 5) Detail & Share screens: light 1.3 and dark 1.3
+          await shell('cmd uimode night no');
+          await sleep(500);
+          const cardQuery = /Morning walk|Lunch walk|Evening walk|Park loop|River walk/;
+          for (let look = 0; look < 6 && !(await has(cardQuery, 300)); look++) {
+            await swipe(360, 1050, 360, 300);
+            await sleep(300);
+          }
+          const card = await find(cardQuery, { timeout: 10_000 });
+          await phone.tapAt(card.x, card.y);
+          await find('Moving time', { timeout: 20_000 });
+          await shot('polish_detail_light_13', 500);
+
+          await tap('Share walk');
+          await find('Share image', { timeout: 15_000 });
+          await sleep(1_000);
+          await shot('polish_share_light_13', 400);
+          await shell('cmd uimode night yes');
+          await sleep(600);
+          await shot('polish_share_dark_13', 400);
+          await tap('Close');
+          await sleep(400);
+          await shot('polish_detail_dark_13', 400);
+          await phone.back();
+
+          // 6) Goal picker (Walk auto-goal sources) light 1.3
+          await shell('cmd uimode night no');
+          await sleep(400);
+          await go('plans');
+          await find('Plans', { timeout: 15_000 });
+          const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
+          await phone.tapAt(addGoal.x, addGoal.y);
+          await sleep(700);
+          for (let look = 0; look < 6 && !(await has('Checks itself from', 300)); look++) {
+            await swipe(360, 1050, 360, 300);
+            await sleep(300);
+          }
+          const autoRow = await find('Checks itself from', { timeout: 10_000 });
+          await phone.tapAt(autoRow.x, autoRow.y);
+          for (let look = 0; look < 4 && !(await has('Walk distance', 300)); look++) {
+            await swipe(360, 1050, 360, 300);
+            await sleep(300);
+          }
+          await find('Walk distance', { timeout: 10_000 });
+          await shot('polish_goal_picker_light_13', 400);
+          await phone.back();
+
+          note(`60 walks: openTab=${open60Ms}ms, gfx=[${gfxLines.join(' | ')}]`);
+        } finally {
+          await shell('cmd uimode night no').catch(() => {});
+          await shell('settings put system font_scale 1.0').catch(() => {});
+          await shell('wm size reset').catch(() => {});
+          await shell('wm density reset').catch(() => {});
+        }
+      });
     } finally {
       await shell('settings put system font_scale 1.0').catch(() => {});
       await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND allow`).catch(() => {});
