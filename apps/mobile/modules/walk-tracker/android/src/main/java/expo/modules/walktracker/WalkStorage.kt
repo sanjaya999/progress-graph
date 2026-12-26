@@ -124,14 +124,21 @@ object WalkStorage {
     File(context.filesDir, "walk_points_${safeId(accountId)}.jsonl")
 
   @Synchronized
-  fun saveMeta(context: Context, meta: ActiveWalkMeta) {
+  fun saveMeta(context: Context, meta: ActiveWalkMeta): Boolean {
     val target = metaFile(context, meta.accountId)
-    target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, "${target.name}.tmp")
-    tmp.writeText(meta.toJson().toString())
-    if (!tmp.renameTo(target)) {
-      target.writeText(meta.toJson().toString())
-      tmp.delete()
+    return try {
+      target.parentFile?.mkdirs()
+      val payload = meta.toJson().toString()
+      tmp.writeText(payload)
+      if (!tmp.renameTo(target)) {
+        target.writeText(payload)
+        tmp.delete()
+      }
+      true
+    } catch (_: Exception) {
+      try { tmp.delete() } catch (_: Exception) {}
+      false
     }
   }
 
@@ -148,12 +155,26 @@ object WalkStorage {
   }
 
   @Synchronized
-  fun appendPoint(context: Context, accountId: String, point: RawPoint) {
-    val file = pointsFile(context, accountId)
-    file.parentFile?.mkdirs()
-    FileOutputStream(file, true).use { out ->
-      out.write((point.toJson().toString() + "\n").toByteArray(Charsets.UTF_8))
-      out.flush()
+  fun appendPoint(context: Context, accountId: String, point: RawPoint): Boolean =
+    appendPoints(context, accountId, listOf(point))
+
+  @Synchronized
+  fun appendPoints(context: Context, accountId: String, batch: List<RawPoint>): Boolean {
+    if (batch.isEmpty()) return true
+    return try {
+      val file = pointsFile(context, accountId)
+      file.parentFile?.mkdirs()
+      val sb = StringBuilder(batch.size * 120)
+      for (pt in batch) {
+        sb.append(pt.toJson().toString()).append('\n')
+      }
+      FileOutputStream(file, true).use { out ->
+        out.write(sb.toString().toByteArray(Charsets.UTF_8))
+        out.flush()
+      }
+      true
+    } catch (_: Exception) {
+      false
     }
   }
 

@@ -7,8 +7,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
@@ -49,27 +51,36 @@ import kotlin.math.sqrt
  *
  * - Uses FusedLocationProviderClient when Play Services are available, falling
  *   back to Android's LocationManager otherwise.
- * - Appends every point to disk immediately via WalkStorage (`noBackupFilesDir`)
- *   and throttles metadata writes to at most every 5 seconds plus state changes.
- * - Holds a PARTIAL_WAKE_LOCK while recording (released on manual pause, stop,
- *   permission loss, and destroy) so long screen-off walks never stall.
+ * - Batches GPS fixes up to 5 s while the screen is off (`maxUpdateDelayMillis`),
+ *   slows location requests to 5 s while auto-paused, and stops GPS + step sensor
+ *   completely while manually paused.
+ * - Relies on `FOREGROUND_SERVICE_TYPE_LOCATION` (no continuous PARTIAL_WAKE_LOCK)
+ *   so the CPU can sleep between location and hardware step-counter batches.
+ * - Batches step sensor events (`maxReportLatencyUs = 5 s`) and disk writes
+ *   (every 5 s or 5 points, flushed immediately on pause/stop/destroy), and skips
+ *   periodic notification updates while the screen is off.
  * - Uses each location's own `elapsedRealtimeNanos` timestamp in order.
  * - Splits segments on gaps over 2 minutes without bridging distance.
  * - Emits only incremental point deltas to JS, and emits nothing in the background.
  */
 class WalkRecordingService : Service(), SensorEventListener {
+  private enum class LocationMode { STOPPED, LIVE, SCREEN_OFF, AUTO_PAUSED }
+
   private val handler = Handler(Looper.getMainLooper())
   private var fusedClient: FusedLocationProviderClient? = null
   private var fusedCallback: LocationCallback? = null
   private var locationManager: LocationManager? = null
   private var legacyListener: LocationListener? = null
+  private var currentLocationMode: LocationMode = LocationMode.STOPPED
   private var sensorManager: SensorManager? = null
   private var stepSensor: Sensor? = null
-  private var wakeLock: PowerManager.WakeLock? = null
+  private var isScreenInteractive: Boolean = true
+  private var screenReceiverRegistered: Boolean = false
 
   private var meta: ActiveWalkMeta? = null
   @Volatile private var stopping: Boolean = false
   private val points = ArrayList<RawPoint>()
+  private val pendingDiskPoints = ArrayList<RawPoint>()
   private val trackFixes = ArrayList<TrackFix>()
   private val liveSmoother = LiveTrackSmoother()
   private val motionFilter = ForwardMotionFilter()
@@ -84,12 +95,38 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var stepsWhileAutoPaused: Int = 0
   private var lastNotifyMs: Long = 0L
   private var lastMetaSaveMs: Long = 0L
+  private var lastPointFlushMs: Long = 0L
   private var lastEmittedPointCount: Int = 0
 
   private val ticker = object : Runnable {
     override fun run() {
       onTick()
-      handler.postDelayed(this, 1000L)
+      scheduleTicker()
+    }
+  }
+
+  private val screenReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      when (intent?.action) {
+        Intent.ACTION_SCREEN_OFF -> {
+          isScreenInteractive = false
+          val current = meta ?: return
+          if (current.status == "recording") {
+            configureLocationUpdates(LocationMode.SCREEN_OFF)
+          }
+          scheduleTicker()
+        }
+        Intent.ACTION_SCREEN_ON -> {
+          isScreenInteractive = true
+          val current = meta ?: return
+          if (current.status == "recording") {
+            configureLocationUpdates(LocationMode.LIVE)
+            onTick()
+          }
+          updateNotification(force = true)
+          scheduleTicker()
+        }
+      }
     }
   }
 
@@ -98,41 +135,60 @@ class WalkRecordingService : Service(), SensorEventListener {
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
+    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+    isScreenInteractive = pm.isInteractive
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_SCREEN_ON)
+      addAction(Intent.ACTION_SCREEN_OFF)
+    }
+    ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    screenReceiverRegistered = true
     instance = this
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    flushPendingPoints(force = true)
+    meta?.let { saveMetaThrottled(it, force = true) }
+    super.onTaskRemoved(rootIntent)
   }
 
   override fun onDestroy() {
     handler.removeCallbacks(ticker)
+    flushPendingPoints(force = true)
+    meta?.let { saveMetaThrottled(it, force = true) }
     stopLocationUpdates()
     stopStepSensor()
-    releaseWakeLock()
+    if (screenReceiverRegistered) {
+      try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+      screenReceiverRegistered = false
+    }
     if (instance === this) instance = null
     super.onDestroy()
   }
 
-  private fun acquireWakeLock() {
-    try {
-      if (wakeLock == null) {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ProgressGraph:WalkRecording").apply {
-          setReferenceCounted(false)
-        }
-      }
-      if (wakeLock?.isHeld != true) {
-        wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
-      }
-    } catch (_: Exception) {
-      // Best effort; recording still runs as a foreground service.
-    }
+  private fun scheduleTicker() {
+    handler.removeCallbacks(ticker)
+    val current = meta ?: return
+    if (current.status == "paused" || current.status == "permission_lost") return
+    if (current.status == "auto_paused" && !isScreenInteractive) return
+    val delayMs = if (isScreenInteractive) SCREEN_ON_TICK_MS else SCREEN_OFF_TICK_MS
+    handler.postDelayed(ticker, delayMs)
   }
 
-  private fun releaseWakeLock() {
-    try {
-      if (wakeLock?.isHeld == true) {
-        wakeLock?.release()
-      }
-    } catch (_: Exception) {
-      // Already released.
+  private fun desiredRecordingLocationMode(): LocationMode =
+    if (isScreenInteractive) LocationMode.LIVE else LocationMode.SCREEN_OFF
+
+  private fun flushPendingPoints(force: Boolean = false) {
+    val current = meta ?: return
+    if (pendingDiskPoints.isEmpty()) return
+    val now = System.currentTimeMillis()
+    if (!force && pendingDiskPoints.size < POINT_FLUSH_BATCH_SIZE && now - lastPointFlushMs < POINT_FLUSH_INTERVAL_MS) {
+      return
+    }
+    val batch = ArrayList(pendingDiskPoints)
+    if (WalkStorage.appendPoints(this, current.accountId, batch)) {
+      pendingDiskPoints.clear()
+      lastPointFlushMs = now
     }
   }
 
@@ -221,10 +277,12 @@ class WalkRecordingService : Service(), SensorEventListener {
     val existing = WalkStorage.readMeta(this, accountId)
     val now = System.currentTimeMillis()
     points.clear()
+    pendingDiskPoints.clear()
     trackFixes.clear()
     liveSmoother.reset()
     motionFilter.reset()
     lastEmittedPointCount = 0
+    lastPointFlushMs = now
     if (existing != null && existing.id == id) {
       // Resuming a recovered walk after process death.
       points.addAll(WalkStorage.readPoints(this, accountId))
@@ -316,7 +374,6 @@ class WalkRecordingService : Service(), SensorEventListener {
     initialStepCounter = null
     stepsWhileAutoPaused = 0
     saveMetaThrottled(meta!!, force = true)
-    acquireWakeLock()
 
     val notification = buildNotification(meta!!)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -325,10 +382,9 @@ class WalkRecordingService : Service(), SensorEventListener {
       startForeground(NOTIFICATION_ID, notification)
     }
 
-    startLocationUpdates()
+    configureLocationUpdates(desiredRecordingLocationMode())
     startStepSensor()
-    handler.removeCallbacks(ticker)
-    handler.postDelayed(ticker, 1000L)
+    scheduleTicker()
     emitDelta()
   }
 
@@ -342,8 +398,13 @@ class WalkRecordingService : Service(), SensorEventListener {
     stepsWhileAutoPaused = 0
     pauseAnchorLatLng = motionFilter.smoothedPosition() ?: lastAcceptedLoc?.let { it.latitude to it.longitude }
     if (manual) {
-      releaseWakeLock()
+      stopLocationUpdates()
+      stopStepSensor()
+      initialStepCounter = null
+      lastStepCounter = null
       motionFilter.reset()
+    } else {
+      configureLocationUpdates(LocationMode.AUTO_PAUSED)
     }
     // Mark pause break in the persisted point log so distance never bridges it.
     lastAcceptedLoc?.let { loc ->
@@ -358,6 +419,7 @@ class WalkRecordingService : Service(), SensorEventListener {
           paused = true,
         )
         points.add(pausePt)
+        pendingDiskPoints.add(pausePt)
         trackFixes.add(
           TrackFix(
             lat = pausePt.lat,
@@ -369,21 +431,24 @@ class WalkRecordingService : Service(), SensorEventListener {
             paused = true,
           ),
         )
-        WalkStorage.appendPoint(this, current.accountId, pausePt)
       }
     }
+    flushPendingPoints(force = true)
     saveMetaThrottled(meta!!, force = true)
     updateNotification(force = true)
+    scheduleTicker()
     emitDelta()
   }
 
   private fun setResumed(extraSteps: Int = 0) {
     val current = meta ?: return
     if (!hasLocationPermission(this)) {
-      releaseWakeLock()
+      stopLocationUpdates()
       meta = current.copy(status = "permission_lost")
+      flushPendingPoints(force = true)
       saveMetaThrottled(meta!!, force = true)
       updateNotification(force = true)
+      scheduleTicker()
       emitDelta()
       return
     }
@@ -396,12 +461,13 @@ class WalkRecordingService : Service(), SensorEventListener {
     markMoving(now)
     pauseAnchorLatLng = null
     stepsWhileAutoPaused = 0
-    acquireWakeLock()
     saveMetaThrottled(meta!!, force = true)
-    if (fusedCallback == null && legacyListener == null) {
-      startLocationUpdates()
+    configureLocationUpdates(desiredRecordingLocationMode())
+    if (stepSensor == null) {
+      startStepSensor()
     }
     updateNotification(force = true)
+    scheduleTicker()
     emitDelta()
   }
 
@@ -409,17 +475,19 @@ class WalkRecordingService : Service(), SensorEventListener {
     handler.removeCallbacks(ticker)
     stopLocationUpdates()
     stopStepSensor()
-    releaseWakeLock()
     val current = meta
     if (current != null) {
       if (clearPersisted) {
+        pendingDiskPoints.clear()
         WalkStorage.clearActive(this, current.accountId)
       } else {
+        flushPendingPoints(force = true)
         WalkStorage.saveMeta(this, current)
       }
     }
     meta = null
     points.clear()
+    pendingDiskPoints.clear()
     trackFixes.clear()
     liveSmoother.reset()
     motionFilter.reset()
@@ -436,8 +504,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (!hasLocationPermission(this)) {
       if (current.status != "permission_lost") {
         stopLocationUpdates()
-        releaseWakeLock()
         meta = current.copy(status = "permission_lost", lastTickMs = now)
+        flushPendingPoints(force = true)
         saveMetaThrottled(meta!!, force = true)
         updateNotification(force = true)
         emitDelta()
@@ -455,6 +523,7 @@ class WalkRecordingService : Service(), SensorEventListener {
         setPaused(manual = false, idleDeductionMs = next.movingMs - movingMsAtLastMove)
         return
       }
+      flushPendingPoints(force = false)
       saveMetaThrottled(next, force = false)
     } else {
       meta = current.copy(lastTickMs = now)
@@ -465,14 +534,47 @@ class WalkRecordingService : Service(), SensorEventListener {
   }
 
   @SuppressLint("MissingPermission")
-  private fun startLocationUpdates() {
+  private fun configureLocationUpdates(mode: LocationMode) {
+    if (mode == LocationMode.STOPPED) {
+      stopLocationUpdates()
+      return
+    }
     if (!hasLocationPermission(this)) {
-      releaseWakeLock()
+      stopLocationUpdates()
       meta = meta?.copy(status = "permission_lost")
       emitDelta()
       return
     }
+    if (currentLocationMode == mode && (fusedCallback != null || legacyListener != null)) {
+      return
+    }
     stopLocationUpdates()
+
+    val intervalMs: Long
+    val minUpdateIntervalMs: Long
+    val minDistanceM: Float
+    val maxUpdateDelayMs: Long
+    when (mode) {
+      LocationMode.LIVE -> {
+        intervalMs = 1500L
+        minUpdateIntervalMs = 1000L
+        minDistanceM = 1f
+        maxUpdateDelayMs = 0L
+      }
+      LocationMode.SCREEN_OFF -> {
+        intervalMs = 1500L
+        minUpdateIntervalMs = 1000L
+        minDistanceM = 2f
+        maxUpdateDelayMs = 5000L
+      }
+      LocationMode.AUTO_PAUSED -> {
+        intervalMs = 5000L
+        minUpdateIntervalMs = 3000L
+        minDistanceM = 5f
+        maxUpdateDelayMs = 0L
+      }
+      LocationMode.STOPPED -> return
+    }
 
     val playServicesOk =
       GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
@@ -480,10 +582,13 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (playServicesOk) {
       try {
         val client = LocationServices.getFusedLocationProviderClient(this)
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1500L)
-          .setMinUpdateIntervalMillis(1000L)
-          .setMinUpdateDistanceMeters(1f)
-          .build()
+        val builder = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
+          .setMinUpdateIntervalMillis(minUpdateIntervalMs)
+          .setMinUpdateDistanceMeters(minDistanceM)
+        if (maxUpdateDelayMs > 0L) {
+          builder.setMaxUpdateDelayMillis(maxUpdateDelayMs)
+        }
+        val request = builder.build()
         val cb = object : LocationCallback() {
           override fun onLocationResult(result: LocationResult) {
             // Process batched fixes strictly in chronological order using elapsedRealtimeNanos.
@@ -491,16 +596,20 @@ class WalkRecordingService : Service(), SensorEventListener {
               if (it.elapsedRealtimeNanos > 0L) it.elapsedRealtimeNanos else it.time * 1_000_000L
             }
             for (loc in ordered) onLocation(loc)
+            if (ordered.size > 1) flushPendingPoints(force = true)
           }
         }
         client.requestLocationUpdates(request, cb, Looper.getMainLooper())
-        client.lastLocation.addOnSuccessListener { loc ->
-          if (loc != null && points.isEmpty() && isFreshLastLocation(loc)) {
-            onLocation(loc)
+        if (points.isEmpty()) {
+          client.lastLocation.addOnSuccessListener { loc ->
+            if (loc != null && points.isEmpty() && isFreshLastLocation(loc)) {
+              onLocation(loc)
+            }
           }
         }
         fusedClient = client
         fusedCallback = cb
+        currentLocationMode = mode
         return
       } catch (_: Exception) {
         // Fall through to LocationManager.
@@ -514,21 +623,26 @@ class WalkRecordingService : Service(), SensorEventListener {
         @Deprecated("Deprecated in API 29")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         override fun onProviderEnabled(provider: String) {
-          startLocationUpdates()
+          val activeMode = currentLocationMode
+          currentLocationMode = LocationMode.STOPPED
+          if (activeMode != LocationMode.STOPPED) {
+            configureLocationUpdates(activeMode)
+          }
           emitDelta()
         }
         override fun onProviderDisabled(provider: String) = emitDelta()
       }
-      if (mgr.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-        mgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1500L, 1f, listener, Looper.getMainLooper())
-      }
-      if (mgr.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-        mgr.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 2f, listener, Looper.getMainLooper())
+      val gpsEnabled = mgr.isProviderEnabled(LocationManager.GPS_PROVIDER)
+      if (gpsEnabled) {
+        mgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, minDistanceM, listener, Looper.getMainLooper())
+      } else if (mgr.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+        mgr.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs.coerceAtLeast(3000L), minDistanceM.coerceAtLeast(2f), listener, Looper.getMainLooper())
       }
       locationManager = mgr
       legacyListener = listener
+      currentLocationMode = mode
     } catch (_: SecurityException) {
-      releaseWakeLock()
+      stopLocationUpdates()
       meta = meta?.copy(status = "permission_lost")
       emitDelta()
     }
@@ -543,6 +657,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     }
     legacyListener = null
     locationManager = null
+    currentLocationMode = LocationMode.STOPPED
   }
 
   private fun onLocation(loc: Location) {
@@ -609,8 +724,9 @@ class WalkRecordingService : Service(), SensorEventListener {
       paused = false,
     )
     points.add(pt)
+    pendingDiskPoints.add(pt)
     trackFixes.add(fix)
-    WalkStorage.appendPoint(this, current.accountId, pt)
+    flushPendingPoints(force = false)
     lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
     if (step.moving) {
       markMoving(nowWall)
@@ -632,7 +748,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (!hasActivityRecognitionPermission(this)) return
     val mgr = getSystemService(Context.SENSOR_SERVICE) as SensorManager
     val sensor = mgr.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return
-    mgr.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+    // Batch hardware step counter events up to 5 s so the sensor hub can sleep the AP without losing steps.
+    mgr.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, STEP_BATCH_LATENCY_US)
     sensorManager = mgr
     stepSensor = sensor
   }
@@ -759,7 +876,8 @@ class WalkRecordingService : Service(), SensorEventListener {
   private fun updateNotification(force: Boolean = false) {
     val current = meta ?: return
     val now = System.currentTimeMillis()
-    if (!force && now - lastNotifyMs < 2000L) return
+    if (!force && !isScreenInteractive) return
+    if (!force && now - lastNotifyMs < NOTIFY_INTERVAL_MS) return
     lastNotifyMs = now
     val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     mgr.notify(NOTIFICATION_ID, buildNotification(current))
@@ -768,6 +886,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   fun currentSnapshot(): Map<String, Any?>? {
     if (stopping) return null
     val current = meta ?: return null
+    flushPendingPoints(force = true)
     val copy = points.toList()
     lastEmittedPointCount = copy.size
     return buildSnapshotMap(this, current, copy)
@@ -794,9 +913,14 @@ class WalkRecordingService : Service(), SensorEventListener {
     private const val AUTO_PAUSE_IDLE_MS = 20_000L
     private const val AUTO_RESUME_STEPS = 6
     private const val GAP_BREAK_MS = 120_000L
-    private const val META_SAVE_INTERVAL_MS = 5_000L
+    private const val META_SAVE_INTERVAL_MS = 15_000L
+    private const val POINT_FLUSH_INTERVAL_MS = 5_000L
+    private const val POINT_FLUSH_BATCH_SIZE = 5
+    private const val NOTIFY_INTERVAL_MS = 5_000L
+    private const val SCREEN_ON_TICK_MS = 1_000L
+    private const val SCREEN_OFF_TICK_MS = 10_000L
+    private const val STEP_BATCH_LATENCY_US = 5_000_000
     private const val MAX_LAST_LOCATION_AGE_NANOS = 10_000_000_000L
-    private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
 
     private const val ACTION_START = "expo.modules.walktracker.START"
     private const val ACTION_PAUSE = "expo.modules.walktracker.PAUSE"
