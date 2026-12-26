@@ -51,13 +51,12 @@ import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import {
   createLiveTrack,
-  computeWalkMetrics,
+  estimateCaloriesKcal,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
   formatWalkClock,
   rollingPaceSecPerKm,
-  summarizeTrack,
 } from '../../src/lib/walk/math';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
 import type { RawTrackPoint } from '../../src/lib/walk/types';
@@ -248,7 +247,21 @@ export default function WalkRecordScreen() {
       const isFg = state === 'active';
       WalkTracker.setForeground(isFg);
       if (isFg) {
-        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+        // Fetch only new points since we backgrounded instead of re-serializing multi-hour point arrays.
+        const existingId = metaRef.current?.id;
+        const delta = existingId ? WalkTracker.getActiveWalkDelta(accountId, pointsRef.current.length) : null;
+        if (delta && delta.id === existingId && delta.pointsFromIndex === pointsRef.current.length) {
+          const { pointsFromIndex: _from, newPoints, totalPoints: _total, ...rest } = delta;
+          metaRef.current = rest;
+          setMeta(rest);
+          if (newPoints.length > 0) {
+            const nextPts = [...pointsRef.current, ...newPoints];
+            pointsRef.current = nextPts;
+            setPoints(nextPts);
+          }
+        } else {
+          applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+        }
       }
     });
 
@@ -276,43 +289,26 @@ export default function WalkRecordScreen() {
     finishActionRef.current();
   }, [finishParam, accountId, applyFullSnapshot]);
 
-  // Recalculate cleaned track and track summary ONLY when points are added, never on timer ticks.
+  // Recalculate cleaned track ONLY when points are added, and compute live stats in O(1)
+  // using the native LiveTrackSmoother distance (never re-scanning all points with summarizeTrack).
   const [liveTrack] = useState(createLiveTrack);
   const cleanedPoints = useMemo(() => liveTrack(points), [liveTrack, points]);
-  const trackSummary = useMemo(
-    () =>
-      cleanedPoints.length >= 2
-        ? summarizeTrack(cleanedPoints, {
-            steps: 0,
-            weightKg: null,
-            startedAt: cleanedPoints[0].timeMs,
-            endedAt: cleanedPoints[cleanedPoints.length - 1].timeMs,
-          })
-        : undefined,
-    [cleanedPoints],
-  );
   const currentPace = useMemo(() => rollingPaceSecPerKm(cleanedPoints, 20), [cleanedPoints]);
 
   const liveStats = useMemo(() => {
-    const metrics = computeWalkMetrics({
-      cleanedPoints,
-      serviceDistanceM: meta?.distanceM ?? 0,
-      serviceMovingMs: meta?.movingMs ?? 0,
-      steps: meta?.steps ?? 0,
-      weightKg,
-      startedAt: meta?.startedAt ?? Date.now(),
-      endedAt: Date.now(),
-      trackSummary,
-    });
+    const distanceM = meta?.distanceM ?? 0;
+    const movingMs = meta?.movingMs ?? 0;
+    const avgPace = distanceM >= 20 && movingMs > 0 ? (movingMs / 1000) / (distanceM / 1000) : null;
+    const caloriesKcal = estimateCaloriesKcal(distanceM, movingMs, weightKg);
     return {
-      distanceM: metrics.distanceM,
-      movingMs: metrics.movingMs,
-      avgPace: metrics.avgPaceSecPerKm,
+      distanceM,
+      movingMs,
+      avgPace,
       currentPace,
-      steps: metrics.steps,
-      caloriesKcal: metrics.caloriesKcal,
+      steps: meta?.steps ?? 0,
+      caloriesKcal,
     };
-  }, [cleanedPoints, trackSummary, currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
+  }, [currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, weightKg]);
 
   const currentCoord = useMemo(() => {
     if (points.length === 0) return null;

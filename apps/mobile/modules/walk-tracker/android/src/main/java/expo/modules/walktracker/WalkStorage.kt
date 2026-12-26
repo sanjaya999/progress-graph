@@ -7,6 +7,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FileReader
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -67,6 +68,7 @@ data class ActiveWalkMeta(
   val movingMs: Long,
   val lastTickMs: Long,
   val lastAccuracyM: Float?,
+  val lastTickElapsedMs: Long? = null,
 ) {
   fun toJson(): JSONObject = JSONObject().apply {
     put("id", id)
@@ -80,6 +82,7 @@ data class ActiveWalkMeta(
     put("movingMs", movingMs)
     put("lastTickMs", lastTickMs)
     if (lastAccuracyM != null) put("lastAccuracyM", lastAccuracyM.toDouble())
+    if (lastTickElapsedMs != null) put("lastTickElapsedMs", lastTickElapsedMs)
   }
 
   companion object {
@@ -95,6 +98,7 @@ data class ActiveWalkMeta(
       movingMs = obj.optLong("movingMs", 0L),
       lastTickMs = obj.optLong("lastTickMs", obj.getLong("startedAt")),
       lastAccuracyM = if (obj.has("lastAccuracyM") && !obj.isNull("lastAccuracyM")) obj.getDouble("lastAccuracyM").toFloat() else null,
+      lastTickElapsedMs = if (obj.has("lastTickElapsedMs") && !obj.isNull("lastTickElapsedMs")) obj.getLong("lastTickElapsedMs") else null,
     )
   }
 }
@@ -177,7 +181,9 @@ object WalkStorage {
     } catch (_: Exception) {
       // A full disk can leave half a batch behind; the whole batch is written again later.
       try {
-        if (file.length() > before) FileOutputStream(file, true).use { it.channel.truncate(before) }
+        if (file.exists() && file.length() > before) {
+          RandomAccessFile(file, "rw").use { it.setLength(before) }
+        }
       } catch (_: Exception) {
         // Nothing more to do; reading skips a broken line.
       }
