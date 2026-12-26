@@ -78,6 +78,20 @@ elif sys.platform == "win32":
     clean = {"SystemRoot": os.environ["SystemRoot"], "PATH": os.environ["SystemRoot"] + r"\System32"}
     run(exe.with_name("pg-voice.exe"), "-version", env=clean, stdout=subprocess.DEVNULL)
     print("ok   voice helper runs without developer tools")
+    def known(key):
+        try:
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software\\Classes\\" + key).Close()
+            return True
+        except FileNotFoundError:
+            return False
+
+    # A click on a notification is such a link.
+    until("opens its links and names its notifications", lambda: known("progressgraph") and known("AppUserModelId\\ProgressGraph.Desktop"))
+    before = subprocess.run(["powershell", "-c", "(Get-Process progress-graph).Count"], capture_output=True, text=True).stdout
+    os.startfile("progressgraph://chat/none")
+    time.sleep(5)
+    assert subprocess.run(["powershell", "-c", "(Get-Process progress-graph).Count"], capture_output=True, text=True).stdout == before
+    print("ok   a link goes to the running app")
     run(base / "Update.exe", "--silent", "uninstall", check=False)
     until("uninstalls", lambda: not exe.exists())
     try:
@@ -86,6 +100,7 @@ elif sys.platform == "win32":
         raise SystemExit("FAIL still starts at sign-in")
     except FileNotFoundError:
         print("ok   no longer starts at sign-in")
+    assert not known("progressgraph") and not known("AppUserModelId\\ProgressGraph.Desktop"), "Links are left behind"
 else:
     image = next(downloads.glob("*.dmg"))
     volume = pathlib.Path(tempfile.mkdtemp())
