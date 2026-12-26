@@ -39,6 +39,9 @@ pub fn program() -> io::Result<PathBuf> {
 #[cfg(windows)]
 pub fn forget() {
     let _ = register(false, "");
+    if let Some(app) = crate::notices::app() {
+        progress_notify::forget(&app);
+    }
 }
 #[cfg(not(windows))]
 fn entry(path: PathBuf, contents: String, on: bool) -> io::Result<()> {

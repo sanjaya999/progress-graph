@@ -1,11 +1,11 @@
 name: Update lockfile
 
-# Resolves pnpm-lock.yaml on a runner after a feature branch changes a package.json,
+# Resolves the lock files on a runner after a feature branch changes a package.json or Cargo.toml,
 # so nobody has to install dependencies on a laptop.
 on:
   push:
     branches: ['feat/**']
-    paths: ['**/package.json', '.github/workflows/lockfile.yml']
+    paths: ['**/package.json', '**/Cargo.toml', '.github/workflows/lockfile.yml']
 
 permissions:
   contents: write
@@ -21,11 +21,21 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --lockfile-only --no-frozen-lockfile
+      - name: Resolve the desktop app
+        run: |
+          [[ -d apps/desktop ]] || exit 0
+          rustup toolchain install stable --profile minimal
+          for dir in apps/desktop apps/desktop/*/; do
+            [[ -f $dir/Cargo.toml ]] || continue
+            cargo +stable metadata --manifest-path "$dir/Cargo.toml" --format-version 1 > /dev/null
+            git add "$dir/Cargo.lock"
+          done
       - name: Commit the lockfile
         run: |
-          git diff --quiet pnpm-lock.yaml && exit 0
+          git add pnpm-lock.yaml
+          git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'chore: update lockfile' pnpm-lock.yaml
+          git commit -m 'chore: update lockfile'
           git pull --rebase
           git push

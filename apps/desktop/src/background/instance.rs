@@ -29,6 +29,7 @@ pub fn claim(dir: &Path, tx: Sender, background: bool, link: &str) -> io::Result
             if background {
                 return Ok(None);
             }
+            allow_front();
             for _ in 0..40 {
                 if let Ok(s) = fs::read_to_string(&port)
                     && let Ok(number) = s.parse::<u16>()
@@ -63,6 +64,19 @@ pub fn claim(dir: &Path, tx: Sender, background: bool, link: &str) -> io::Result
         }
     });
     Ok(Some(lock))
+}
+
+/// Windows lets only the program that was just started come to the front, and that is this one.
+fn allow_front() {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn AllowSetForegroundWindow(process: u32) -> i32;
+        }
+        // Any process, since the number of the running copy isn't known here.
+        unsafe { AllowSetForegroundWindow(u32::MAX) };
+    }
 }
 
 #[cfg(test)]

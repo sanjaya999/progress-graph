@@ -9,6 +9,7 @@ mod gif;
 mod live;
 mod media;
 mod messenger;
+mod notices;
 mod overview;
 mod update;
 use design::*;
@@ -69,6 +70,7 @@ struct Desktop {
     focused: bool,
     visible: bool,
     muted: bool,
+    board: progress_notify::Board,
     startup: bool,
     requested: Option<String>,
     cadence: Option<Task<()>>,
@@ -116,6 +118,7 @@ impl Desktop {
             focused: false,
             visible:false,
             muted:background::muted(),
+            board:Default::default(),
             startup:background::startup::enabled(),
             requested:None,
             cadence:None,
@@ -276,6 +279,7 @@ impl Desktop {
                             std::thread::spawn(||{let _=background::startup::configure(true);});
                         }
                         if entering {
+                            progress_notify::ask();
                             this.social(Op::Refresh, cx)
                         }
                         if this.data.is_none() {
@@ -301,6 +305,7 @@ fn main() {
     update::begin();
     let Some((owner,tx,rx))=background::begin() else{return};
     background::recovery::start();
+    notices::begin();
     update::watch();
     let app=gpui::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
     app.on_reopen(|_|background::dispatch(background::Action::Open(None)));
@@ -329,8 +334,9 @@ fn main() {
         let hidden=background::hidden();
         let view=cx.new(Desktop::new);
         cx.spawn(async move |cx|{
-            let (_owner,_tray)=(owner,tray);
+            let _owner=owner;
             let mut main=None;
+            let mut shown=(0,background::muted());
             if !hidden {
                 let Ok((handle,_))=cx.update(|cx|open_main(cx,view.clone())).await else{cx.update(|cx|cx.quit());return;};
                 main=Some(handle);
@@ -341,7 +347,7 @@ fn main() {
                 use background::Action;
                 match action {
                     Action::Quit=>{cx.update(|cx|cx.quit());break;}
-                    Action::Mute=>cx.update(|cx|view.update(cx,|s,_|{s.muted=!s.muted;background::toggle(s.muted);})),
+                    Action::Mute=>cx.update(|cx|view.update(cx,|s,cx|{s.mute();cx.notify();})),
                     Action::Wake=>cx.update(|cx|view.update(cx,|s,cx|{s.tick(cx);s.renew(cx);})),
                     Action::Open(room)=>{
                         let shown=cx.update(|cx|{
@@ -354,6 +360,12 @@ fn main() {
                             main=Some(handle);
                         }
                     }
+                }
+                let status=cx.update(|cx|view.read(cx).status());
+                if status!=shown{
+                    shown=status;
+                    progress_notify::count(status.0);
+                    if let Some(tray)=&tray{tray.show(status.0,status.1);}
                 }
             }
         }).detach();
@@ -435,6 +447,29 @@ impl Desktop {
         self.requested=None;
         self.menu = false;
         self.dirty = false;
+        self.board=Default::default();
+        progress_notify::clear_all();
+    }
+    /// Shows what is new since the last look and takes away what has been read, here or elsewhere.
+    fn notice(&mut self,user:&str){
+        if self.inbox.me.is_null(){return;}
+        if !self.inbox.unlocked{
+            self.board=Default::default();
+            progress_notify::clear_all();
+            return;
+        }
+        let looking=(self.focused && self.page==Page::Chats).then_some(self.inbox.active.as_str());
+        let items=notices::waiting(&self.inbox,user,background::choice(notices::PRIVATE));
+        let (new,done)=self.board.update(&items,looking);
+        for tag in done{progress_notify::clear(&tag);}
+        if !self.muted{new.into_iter().take(5).for_each(notices::show);}
+    }
+    /// For the tray and the app's icon.
+    fn status(&self)->(u64,bool){(notices::count(&self.inbox),self.muted)}
+    fn mute(&mut self){
+        self.muted=!self.muted;
+        background::choose("muted",self.muted);
+        if self.muted{progress_notify::clear_all();}
     }
     fn expire(&mut self,cx:&mut Context<Self>){
         if self.expired{return;}
@@ -442,11 +477,7 @@ impl Desktop {
         self.data=None;
         self.expired=true;
         self.error=Some("Session expired. Sign in again.");
-        if !self.visible && !self.muted {
-            std::thread::spawn(||{
-                let _=notify_rust::Notification::new().summary("Progress Graph").body("Session expired. Sign in again.").show();
-            });
-        }
+        if !self.visible && !self.muted {notices::tell("Session expired. Sign in again.");}
         cx.notify();
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -523,6 +554,12 @@ impl Desktop {
                 }
             }
         }
+        if let Some(tag)=&self.requested
+            && let Some(page)=if tag.starts_with(notices::FRIEND){Some(Page::People)}else if tag.starts_with(notices::DEVICE){Some(Page::Devices)}else{None}{
+                self.page=page;
+                self.requested=None;
+                cx.notify();
+        }
         if !self.busy && !self.loading && self.engine.is_some()
             && let Some(room)=self.requested.take()
             && self.inbox.rooms.iter().any(|r|id(r)==room){
@@ -598,35 +635,6 @@ impl Desktop {
                     if let Some(live) = &s.live {
                         live.watch(&e)
                     }
-                    if refresh && !s.focused && !s.muted {
-                        for room in &e.state.rooms {
-                            if room["muted"] == true
-                                || room["unread"] == 0
-                                || room["lastMessage"]["senderId"] == e.user
-                            {
-                                continue;
-                            }
-                            if s.inbox.rooms.iter().any(|old| {
-                                id(old) == id(room)
-                                    && old["lastSeq"].as_u64() < room["lastSeq"].as_u64()
-                            }) {
-                                let body = text(&room["preview"]).to_owned();
-                                if body != "Encrypted message" {
-                                    #[cfg(target_os = "linux")]
-                                    let body = body
-                                        .replace('&', "&amp;")
-                                        .replace('<', "&lt;")
-                                        .replace('>', "&gt;");
-                                    std::thread::spawn(move || {
-                                        let _ = notify_rust::Notification::new()
-                                            .summary("Progress Graph")
-                                            .body(&body)
-                                            .show();
-                                    });
-                                }
-                            }
-                        }
-                    }
                     if e.state.active != s.inbox.active
                         || sending
                         || (s.history_scroll.offset().y + s.history_scroll.max_offset().y < px(48.)
@@ -635,6 +643,7 @@ impl Desktop {
                         s.history_scroll.scroll_to_bottom();
                     }
                     s.inbox = e.state.clone();
+                    s.notice(&e.user);
                     s.engine = Some(e);
                     if matches!(trigger, Op::Gifs(_)) {
                         for item in &s.inbox.gifs {
@@ -652,7 +661,8 @@ impl Desktop {
                         }
                     }
                 }
-                if s.dirty || s.requested.is_some(){background::dispatch(background::Action::Wake);}
+                // Also brings the tray up to date.
+                background::dispatch(background::Action::Wake);
                 match result {
                     Ok(()) => {
                         if sending {
@@ -749,6 +759,13 @@ impl Desktop {
         }
         bar
     }
+    fn option(key:&'static str,labels:[&'static str;2],file:&'static str,cx:&mut Context<Self>)->impl IntoElement+use<>{
+        let on=background::choice(file);
+        Palette::get(cx).action(key,labels[on as usize],false).on_click(cx.listener(move |_,_,_,cx|{
+            background::choose(file,!on);
+            cx.notify();
+        }))
+    }
     fn theme_button(cx: &App) -> impl IntoElement {
         let dark = cx.theme().is_dark();
         Palette::get(cx)
@@ -802,6 +819,14 @@ impl Render for Desktop {
                         if background::startup::configure(!s.startup).is_ok(){s.startup=!s.startup;}else{s.error=Some("Could not change startup settings.");}
                         cx.notify();
                     })))
+                    .child(p.action("notify",if self.muted{"Notifications · Off"}else{"Notifications · On"},false).on_click(cx.listener(|s,_,_,cx|{
+                        s.mute();
+                        background::dispatch(background::Action::Wake);
+                        cx.notify();
+                    })))
+                    .when(!self.muted,|row|row
+                        .child(Self::option("sound",["Sound · On","Sound · Off"],notices::QUIET,cx))
+                        .child(Self::option("text",["Message text · Shown","Message text · Hidden"],notices::PRIVATE,cx)))
                     .child(p.action("quit","Quit",false).on_click(|_,_,cx|cx.quit()))
                     .child(p.action("signout", "Sign out", true).on_click(cx.listener(
                         |s, _, w, cx| {
