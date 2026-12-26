@@ -3,6 +3,7 @@ extern crate gpui_kit as gpui;
 mod activity;
 mod background;
 mod auth;
+mod calls;
 mod chats;
 mod design;
 mod gif;
@@ -53,6 +54,8 @@ struct Inputs {
 }
 struct Desktop {
     inputs:Option<Inputs>,
+    call: Option<calls::Call>,
+    declined:HashMap<String,Instant>,
     page: Page,
     menu: bool,
     gif_search: bool,
@@ -100,6 +103,7 @@ struct Desktop {
 impl Desktop {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut app = Self {
+            call:None,declined:HashMap::new(),
             page: Page::Overview,
             menu: false,
             gif_search: false,
@@ -239,7 +243,7 @@ impl Desktop {
     }
     fn announce(&self) {
         if let Some(live) = &self.live {
-            live.activity(activity::active(self.visible, false, self.idle));
+            live.activity(activity::active(self.visible, self.call.as_ref().is_some_and(|c|c.joined()), self.idle));
         }
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
@@ -415,6 +419,7 @@ impl Desktop {
     }
     /// Applies a waiting update while nobody is looking.
     fn renew(&mut self,cx:&mut Context<Self>){
+        if self.call.is_some(){return;}
         if self.visible {cx.notify();}
         else if !self.busy && self.draft.is_empty() && self.recording.is_none() && update::apply(true) {cx.quit();}
     }
@@ -424,6 +429,7 @@ impl Desktop {
         result
     }
     fn reset(&mut self) {
+        self.call=None;self.declined.clear();
         self.page = Page::Overview;
         self.range = "30d";
         self.gif_search = false;
@@ -491,6 +497,7 @@ impl Desktop {
         if was != self.typing.len() {
             cx.notify()
         }
+        let mut events=Vec::new();
         if let Some(live) = &self.live {
             while let Ok(event) = live.events.try_recv() {
                 match event {
@@ -510,6 +517,7 @@ impl Desktop {
                             }
                         }
                     }
+                    live::Event::Call(event)=>events.push(event),
                     live::Event::Refresh => self.dirty = true,
                     live::Event::Offline => {
                         self.offline = true;
@@ -521,6 +529,7 @@ impl Desktop {
                         return;
                     }
                     live::Event::Online => {
+                        if let Some(c)=&mut self.call{c.reconnect();}
                         self.offline = false;
                         self.dirty = true;
                         if let Some(engine) = &mut self.engine {
@@ -554,6 +563,8 @@ impl Desktop {
                 }
             }
         }
+        for v in events {self.call_event(v,cx);}
+        self.poll_call(cx);
         if let Some(tag)=&self.requested
             && let Some(page)=if tag.starts_with(notices::FRIEND){Some(Page::People)}else if tag.starts_with(notices::DEVICE){Some(Page::Devices)}else{None}{
                 self.page=page;
@@ -645,6 +656,7 @@ impl Desktop {
                     s.inbox = e.state.clone();
                     s.notice(&e.user);
                     s.engine = Some(e);
+                    s.catch_calls(cx);
                     if matches!(trigger, Op::Gifs(_)) {
                         for item in &s.inbox.gifs {
                             let url = &item["previewUrl"];
@@ -740,9 +752,9 @@ impl Desktop {
                 );
             }
             bar = bar.child(rail).child(
-                h_flex().flex_1().justify_end().gap_2().when(update::ready(),|row|row.child(
+                h_flex().flex_1().justify_end().gap_2().when(update::ready() && self.call.is_none(),|row|row.child(
                     p.action("update",if narrow {"Update"} else {"Restart to update"},false)
-                        .on_click(|_,_,cx|if update::apply(false){cx.quit()}),
+                        .on_click(cx.listener(|s,_,_,cx|if s.call.is_none() && update::apply(false){cx.quit()})),
                 )).child(
                     div()
                         .id("profile")

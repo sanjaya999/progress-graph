@@ -19,6 +19,7 @@ fn route()->Option<std::net::IpAddr>{
 }
 pub enum Event {
     Refresh,
+    Call(Value),
     Presence(String, bool),
     Typing(String, String, bool),
     Offline,
@@ -27,9 +28,11 @@ pub enum Event {
 }
 enum Request {
     Watch(Vec<String>),
+    Signal(Value),
     Typing(String, bool),
 }
 pub struct Live {
+    pub ice:Arc<std::sync::Mutex<String>>,
     active: Arc<AtomicBool>,
     commands: Sender<Request>,
     pub events: Receiver<Event>,
@@ -43,12 +46,14 @@ impl Live {
     pub fn typing(&self, pass: String, on: bool) {
         let _ = self.commands.send(Request::Typing(pass, on));
     }
+    pub fn signal(&self,v:Value){let _=self.commands.send(Request::Signal(v));}
     pub fn activity(&self, value: bool) {
         self.active.store(value, Ordering::Release);
     }
     pub fn start(api: Client<'static>, device: String, initial: bool) -> Self {
         let active = Arc::new(AtomicBool::new(initial));
         let current = active.clone();
+        let ice=Arc::new(std::sync::Mutex::new(String::new()));let relay=ice.clone();
         let (commands, rx) = mpsc::channel();
         let (tx, events) = mpsc::channel();
         let emit=move |event|{
@@ -67,6 +72,7 @@ impl Live {
                 let mut announced = current.load(Ordering::Acquire);
                 let opened = ticket.ok().and_then(|v| {
                     let address = text(&v["url"]);
+                    if let Ok(mut target)=relay.lock(){*target=text(&v["iceUrl"]).into();}
                     if !address.starts_with("wss://")
                         && !((cfg!(test) || crate::background::probe().is_some()) && api.base.starts_with("http://127.0.0.1:") && address.starts_with("ws://127.0.0.1:"))
                     {
@@ -129,6 +135,7 @@ impl Live {
                         }
                         loop {
                             let frame = match rx.try_recv() {
+                                Ok(Request::Signal(v))=>v,
                                 Ok(Request::Watch(passes)) => {
                                     for group in passes.chunks(100) {
                                         if ws
@@ -188,6 +195,7 @@ impl Live {
                         };
                         let user = text(&v["userId"]).to_owned();
                         let event = match text(&v["t"]) {
+                            "signal"|"call"=>Event::Call(v),
                             "typing" => Event::Typing(
                                 text(&v["conversationId"]).into(),
                                 user,
@@ -226,6 +234,7 @@ impl Live {
         });
         Self {
             active,
+            ice,
             commands,
             events,
         }

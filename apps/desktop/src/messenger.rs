@@ -222,7 +222,7 @@ impl Engine {
             (!body.is_null()).then_some(body),
         )
     }
-    fn key(&self, room: &str, epoch: u32) -> Result<&Key> {
+    pub(crate) fn key(&self, room: &str, epoch: u32) -> Result<&Key> {
         self.keys.get(&(room.to_owned(), epoch)).ok_or(LOCKED)
     }
     fn decrypt(&self, m: &V) -> V {
