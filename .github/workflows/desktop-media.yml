@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: desktop-media-${{ github.ref }}
+  group: desktop-mesh-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   media:
@@ -39,3 +39,11 @@ jobs:
           name: media-formatted
           path: apps/desktop/media/tests
       - run: cargo test --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node -e "require('fs').writeFileSync('package.json','{}')"
+      - run: npm install --no-save --workspaces=false playwright@1.56.1
+      - run: npx playwright install chromium
+      - run: node browser.cjs
+        timeout-minutes: 4
