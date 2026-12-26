@@ -176,6 +176,10 @@ impl Peer {
                         .await
                         .map_err(|_| ())?;
                     self.local(id, answer, "answer").await?;
+                    // An answer cannot add the picture to an offer of sound alone.
+                    if !string(&d["sdp"]).contains("\nm=video") {
+                        self.negotiate(id, false).await?;
+                    }
                 }
             }
             _ => {}

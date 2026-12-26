@@ -53,11 +53,11 @@ function join([me,them]) {
   window.session = session
 }
 
-/** What the app hears and sees of the desktop, measured in the page. */
-async function seen() {
+/** What the app does not hear or see of the desktop yet, measured in the page. */
+async function missing() {
   const [peer] = window.session.view().peers
-  if (!peer?.stream || peer.link!=='connected') return false
-  const video = window.video ??= Object.assign(document.createElement('video'),{muted:true,autoplay:true})
+  if (!peer?.stream || peer.link!=='connected') return ['connection']
+  const video = window.video ??= Object.assign(document.createElement('video'),{autoplay:true})
   if (video.srcObject!==peer.stream) { video.srcObject = peer.stream; window.range = [255,0] }
   if (video.readyState>=2) {
     const pixel = document.createElement('canvas').getContext('2d')
@@ -65,7 +65,10 @@ async function seen() {
     const [y] = pixel.getImageData(0,0,1,1).data
     window.range = [Math.min(window.range[0],y),Math.max(window.range[1],y)]
   }
-  return peer.speaking && peer.video && window.range[1]-window.range[0]>80
+  return [
+    !peer.speaking && 'sound', !peer.video && 'camera shown as on',
+    window.range[1]-window.range[0]<=80 && 'moving picture',
+  ].filter(Boolean)
 }
 
 async function exercise(browser, app, desktop) {
@@ -101,14 +104,14 @@ async function exercise(browser, app, desktop) {
     const from = Date.now()
     while (!await test()) {
       if (Date.now()-from>45000) {
-        console.error(await page.evaluate(()=>JSON.stringify(window.session.view().peers.map(({stream,...p})=>p))),[...felt])
-        throw Error(what)
+        console.error('the app misses',await page.evaluate(missing),'the desktop has',[...felt])
+        throw Error(`desktop ${polite?'gives way':'goes first'}: ${what}`)
       }
       await delay(200)
     }
     console.log(`desktop ${polite?'gives way':'goes first'}: ${what} (${((Date.now()-from)/1000).toFixed(1)} s)`)
   }
-  const both = what => until(what,async()=>felt.has('sound') && await page.evaluate(seen))
+  const both = what => until(what,async()=>felt.has('sound') && !(await page.evaluate(missing)).length)
   try {
     felt = new Set()
     await page.evaluate(join,[app,desktop])
@@ -134,6 +137,8 @@ async function exercise(browser, app, desktop) {
 ;(async()=>{
   const browser = await chromium.launch({channel:'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
   try {
-    await Promise.all([exercise(browser,'ada','bob'),exercise(browser,'bob','ada')])
+    const ends = await Promise.allSettled([exercise(browser,'ada','bob'),exercise(browser,'bob','ada')])
+    const failed = ends.find(end=>end.status==='rejected')
+    if (failed) throw failed.reason
   } finally { await browser.close() }
 })().catch(error=>{console.error(error.message);process.exitCode=1})
