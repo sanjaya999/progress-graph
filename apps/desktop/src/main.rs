@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
 mod api;
+#[cfg(debug_assertions)]
+mod fixture;
 use api::{Command, Snapshot};
 use gpui::assets::Assets;
 use gpui::component::{
@@ -35,10 +37,28 @@ impl Desktop {
             error: None,
             data: None,
         };
+        #[cfg(debug_assertions)]
+        if let Ok(screen) = std::env::var("PG_SCREENSHOT") {
+            let mode = if screen.ends_with("-dark") {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            };
+            Theme::change(mode, Some(window), cx);
+            app.register = screen.starts_with("register");
+            if screen.starts_with("overview") {
+                app.data = Some(fixture::overview());
+            }
+            return app;
+        }
         app.run(Command::Restore, cx);
         app
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PG_SCREENSHOT").is_some() {
+            return;
+        }
         if self.loading {
             return;
         }
@@ -183,6 +203,8 @@ impl Desktop {
                                 LineChart::new(points)
                                     .x(|p| p.0.clone())
                                     .y(|p| p.1)
+                                    .x_tick_count(6)
+                                    .stroke(cx.theme().foreground)
                                     .linear(),
                             ),
                         )
@@ -296,7 +318,7 @@ impl Render for Desktop {
                     .to_owned(),
             );
         }
-        if self.data.is_some() || self.error.is_some() {
+        if self.data.is_some() {
             header = header
                 .child(
                     Button::new("refresh")
@@ -310,6 +332,14 @@ impl Render for Desktop {
                         .disabled(self.loading)
                         .on_click(cx.listener(|s, _, _, cx| s.run(Command::Logout, cx))),
                 );
+        }
+        if self.data.is_none() && self.error.is_some() {
+            header = header.child(
+                Button::new("retry")
+                    .label("Retry")
+                    .disabled(self.loading)
+                    .on_click(cx.listener(|s, _, _, cx| s.run(Command::Restore, cx))),
+            );
         }
         let mut body = v_flex()
             .w_full()

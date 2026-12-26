@@ -49,3 +49,28 @@ jobs:
         with:
           name: screenshots
           path: apps/desktop/shots
+      - if: runner.os == 'macOS'
+        run: |
+          PG_SCREENSHOT=login-light target/debug/progress-graph &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 8
+          kill -0 "$pid"
+          swift - "$pid" <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let pid = Int(CommandLine.arguments[1])!
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String:Any]]
+          guard windows.contains(where: { $0["kCGWindowOwnerPID"] as? Int == pid && $0["kCGWindowLayer"] as? Int == 0 }) else { exit(1) }
+          SWIFT
+      - if: runner.os == 'Windows'
+        run: |
+          $env:PG_SCREENSHOT = 'login-light'
+          $app = Start-Process target/debug/progress-graph.exe -PassThru
+          try {
+            Start-Sleep -Seconds 10
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -eq 0) { throw 'Window did not open' }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }

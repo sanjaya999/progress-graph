@@ -3,10 +3,17 @@ set -euo pipefail
 export LIBGL_ALWAYS_SOFTWARE=1
 export XDG_RUNTIME_DIR="${RUNNER_TEMP}/runtime"
 mkdir -m700 -p "$XDG_RUNTIME_DIR" shots
-"$1" &
-pid=$!
-trap 'kill "$pid" 2>/dev/null || true' EXIT
-window=$(timeout 40 xdotool search --sync --onlyvisible --name '^Progress Graph$' | head -1)
-sleep 4
-kill -0 "$pid"
-import -window "$window" shots/login.png
+for screen in login register overview; do
+  for theme in light dark; do
+    PG_SCREENSHOT="$screen-$theme" "$1" &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    window=$(timeout 40 xdotool search --sync --onlyvisible --name '^Progress Graph$' | head -1)
+    sleep 3
+    kill -0 "$pid"
+    import -window "$window" "shots/$screen-$theme.png"
+    kill "$pid"
+    wait "$pid" || true
+    trap - EXIT
+  done
+done
