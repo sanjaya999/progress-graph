@@ -4,7 +4,7 @@ const {spawn} = require('node:child_process')
 const fs = require('node:fs/promises')
 const {setTimeout:delay} = require('node:timers/promises')
 
-async function exercise(browser, count) {
+async function exercise(browser, count, helper=false) {
   const page = await browser.newPage()
   await page.goto('about:blank')
   console.log('Starting browser media sources', count)
@@ -83,6 +83,7 @@ async function exercise(browser, count) {
     }
     return window.peers.map(pc=>pc.localDescription.sdp)
   },count)
+  if(helper)return require("./helper.cjs")(page,offers)
   for(const [i,sdp] of offers.entries())await fs.writeFile('offer'+i,sdp)
   console.log('Offers ready')
   const child=spawn('cargo',['test','--locked','--test','mesh','chromium','--','--ignored','--nocapture'],{
@@ -123,5 +124,6 @@ async function exercise(browser, count) {
   const browser=await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
   try{
     for(const count of [1,2])await exercise(browser,count)
+    for(const count of [1,2])await exercise(browser,count,true)
   }finally{await browser.close()}
 })().catch(()=>{console.error('Chromium media exchange failed');process.exitCode=1})

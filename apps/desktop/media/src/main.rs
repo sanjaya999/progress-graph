@@ -1,5 +1,5 @@
 mod camera;
-use libwebrtc::{video_source::native::NativeVideoSource,video_stream::native::NativeVideoStream};
+use libwebrtc::{video_source::native::NativeVideoSource, video_stream::native::NativeVideoStream};
 // Private stdin and stdout belong to the parent. Never print SDP or ICE to diagnostics.
 use futures_util::StreamExt;
 use libwebrtc::{
@@ -157,33 +157,45 @@ fn devices(f: &PeerConnectionFactory) -> (Vec<String>, Vec<String>) {
 }
 #[tokio::main(worker_threads = 2)]
 async fn main() {
-    if std::env::args().any(|a| a == "--probe") { return; }
+    if std::env::args().any(|a| a == "--probe") {
+        return;
+    }
     std::panic::set_hook(Box::new(|_| {}));
     let fixture = cfg!(debug_assertions) && std::env::args().any(|s| s == "--tone");
     let factory = PeerConnectionFactory::default();
+    if !fixture && !factory.acquire_platform_adm() {
+        emit(json!({"error":"device"}));
+        return;
+    }
     let mut hardware = devices(&factory);
     if !fixture {
         emit(json!({"inputs":hardware.0,"outputs":hardware.1}));
     }
     let track = audio(&factory, fixture);
-    let video=NativeVideoSource::new(VideoResolution{width:1280,height:720},false);
-    let video_track=factory.create_video_track("camera",video.clone());
+    let video = NativeVideoSource::new(
+        VideoResolution {
+            width: 1280,
+            height: 720,
+        },
+        false,
+    );
+    let video_track = factory.create_video_track("camera", video.clone());
     video_track.set_enabled(false);
-    let mut capture:Option<camera::Camera>=None;
-    let mut index=0;
-    let mut count=2;
-    let mut choices=if fixture{vec![]}else{camera::cameras()};
+    let mut capture: Option<camera::Camera> = None;
+    let mut index = 0;
+    let mut count = 2;
+    let mut choices = Vec::<String>::new();
     emit(json!({"cameras":choices}));
-    if fixture{
+    if fixture {
         video_track.set_enabled(true);
-        let source=video.clone();
-        tokio::spawn(async move{
-            let mut clock=tokio::time::interval(Duration::from_millis(40));
-            for i in 0..1200{
+        let source = video.clone();
+        tokio::spawn(async move {
+            let mut clock = tokio::time::interval(Duration::from_millis(40));
+            for i in 0..1200 {
                 clock.tick().await;
-                let mut buffer=I420Buffer::new_black(320,180);
-                buffer.data_mut().0.fill(if i%20<10{32}else{216});
-                source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0,buffer));
+                let mut buffer = I420Buffer::new_black(320, 180);
+                buffer.data_mut().0.fill(if i % 20 < 10 { 32 } else { 216 });
+                source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, buffer));
             }
         });
     }
@@ -202,29 +214,43 @@ async fn main() {
     let mut timer = tokio::time::interval(Duration::from_secs(3));
     loop {
         let v = tokio::select! {
-        v=rx.recv()=>match v{Some(v)=>v,None=>break},
-        _=timer.tick(),if !fixture=>{
-        if capture.as_mut().is_some_and(camera::Camera::ended){
-            capture=None;video_track.set_enabled(false);
-            choices=camera::cameras();emit(json!({"cameras":choices,"camera":false,"error":"camera"}));
-        }
-        let current=devices(&factory);
-        if current!=hardware{hardware=current;emit(json!({"inputs":hardware.0,"outputs":hardware.1}));}
-        continue;
-        }
+            v = rx.recv() => match v { Some(v) => v, None => break },
+            _ = timer.tick(), if !fixture => {
+                if capture.as_mut().is_some_and(camera::Camera::ended) {
+                    capture = None;
+                    video_track.set_enabled(false);
+                    emit(json!({"camera":false,"error":"camera"}));
+                }
+                let current = devices(&factory);
+                if current != hardware {
+                    hardware = current;
+                    emit(json!({"inputs":hardware.0,"outputs":hardware.1}));
+                }
+                continue;
+            }
         };
         let id = string(&v["peer"]);
         match string(&v["op"]) {
-            "stop"=>break,
-            "camera"|"layout"=>{
-                let next=v["count"].as_u64().unwrap_or(2) as usize;
-                if v["op"]=="layout" && (count==next||capture.is_none()){count=next;continue;}
-                count=next;
-                index=v["index"].as_u64().map_or(index,|n|n as usize);
+            "stop" => break,
+            "devices" => {
+                choices = camera::cameras();
+                emit(json!({"cameras":choices}));
+            }
+            "camera" | "layout" => {
+                let next = v["count"].as_u64().unwrap_or(2) as usize;
+                if v["op"] == "layout" && (count == next || capture.is_none()) {
+                    count = next;
+                    continue;
+                }
+                count = next;
+                index = v["index"].as_u64().map_or(index, |n| n as usize);
                 drop(capture.take());
-                if v["enabled"]!=false{
-                    capture=camera::Camera::start(video.clone(),index,count);
-                    if capture.is_none(){choices=camera::cameras();emit(json!({"cameras":choices,"error":"camera"}));}
+                if v["enabled"] != false {
+                    capture = camera::Camera::start(video.clone(), index, count);
+                    if capture.is_none() {
+                        choices = camera::cameras();
+                        emit(json!({"cameras":choices,"error":"camera"}));
+                    }
                 }
                 video_track.set_enabled(capture.is_some());
                 emit(json!({"camera":capture.is_some()}));
@@ -283,21 +309,28 @@ async fn main() {
                 let key = id.to_owned();
                 let runtime = tokio::runtime::Handle::current();
                 pc.on_track(Some(Box::new(move |e| {
-                    if let MediaStreamTrack::Video(t)=e.track {
-                        let key=key.clone();
-                        runtime.spawn(async move{
-                            let mut stream=NativeVideoStream::new(t);
-                            let mut last=std::time::Instant::now();
-                            let mut range=(255u8,0u8);
-                            while let Some(frame)=stream.next().await{
-                                if last.elapsed()<Duration::from_millis(42){continue;}
-                                last=std::time::Instant::now();
-                                let mut buffer=frame.buffer.to_i420();
-                                if fixture{
-                                    let y=buffer.data().0[0];
-                                    range=(range.0.min(y),range.1.max(y));
-                                    if range.1-range.0>80{emit(json!({"moving":key}));break;}
-                                }else{camera::output(&key,&mut buffer);}
+                    if let MediaStreamTrack::Video(t) = e.track {
+                        let key = key.clone();
+                        runtime.spawn(async move {
+                            let mut stream = NativeVideoStream::new(t);
+                            let mut last = std::time::Instant::now();
+                            let mut range = (255u8, 0u8);
+                            while let Some(frame) = stream.next().await {
+                                if last.elapsed() < Duration::from_millis(42) {
+                                    continue;
+                                }
+                                last = std::time::Instant::now();
+                                let mut buffer = frame.buffer.to_i420();
+                                if fixture {
+                                    let y = buffer.data().0[0];
+                                    range = (range.0.min(y), range.1.max(y));
+                                    if range.1 - range.0 > 80 {
+                                        emit(json!({"moving":key}));
+                                        break;
+                                    }
+                                } else {
+                                    camera::output(&key, &mut buffer);
+                                }
                             }
                         });
                     } else if fixture && let MediaStreamTrack::Audio(t) = e.track {
@@ -318,15 +351,28 @@ async fn main() {
                     }
                 })));
                 if pc
-                    .add_track(MediaStreamTrack::Audio(track.clone()), &["stream".to_owned()])
+                    .add_track(
+                        MediaStreamTrack::Audio(track.clone()),
+                        &["stream".to_owned()],
+                    )
                     .is_err()
                 {
                     emit(json!({"error":"device"}));
                     continue;
                 }
-                let _=pc.set_bitrate(BitrateSettings{max_bitrate_bps:Some(2500000),..Default::default()});
-                if pc.add_track(MediaStreamTrack::Video(video_track.clone()),&["stream".to_owned()]).is_err(){
-                    emit(json!({"error":"camera"}));continue;
+                let _ = pc.set_bitrate(BitrateSettings {
+                    max_bitrate_bps: Some(2500000),
+                    ..Default::default()
+                });
+                if pc
+                    .add_track(
+                        MediaStreamTrack::Video(video_track.clone()),
+                        &["stream".to_owned()],
+                    )
+                    .is_err()
+                {
+                    emit(json!({"error":"camera"}));
+                    continue;
                 }
                 let mut p = Peer {
                     pc,
@@ -355,5 +401,11 @@ async fn main() {
             }
             _ => {}
         }
+    }
+    drop(capture);
+    drop(peers);
+    drop(track);
+    if !fixture {
+        factory.release_platform_adm();
     }
 }
