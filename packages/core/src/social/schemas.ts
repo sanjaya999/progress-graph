@@ -154,6 +154,7 @@ export const pushInputSchema = z.strictObject({
   token: z.string().min(1).max(4_096), platform: z.enum(['android', 'ios']), deviceId: deviceIdSchema,
 });
 export const gifQuerySchema = z.strictObject({ q: z.string().trim().max(60).default('') });
+export const gifPageQuerySchema = z.strictObject({ url: z.string().trim().max(1_000) });
 
 // ---------------------------------------------------------------------------
 // Decrypted content. It comes from another person's client, so it is checked like any other input.
