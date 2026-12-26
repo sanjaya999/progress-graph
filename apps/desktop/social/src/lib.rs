@@ -1,78 +1,169 @@
-use base64::{Engine,engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use chacha20poly1305::{XChaCha20Poly1305,KeyInit,AeadCore,XNonce,aead::{Aead,Payload,OsRng}};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use chacha20poly1305::{
+    AeadCore, KeyInit, XChaCha20Poly1305, XNonce,
+    aead::{Aead, OsRng, Payload},
+};
 use hkdf::Hkdf;
-use serde_json::{Value,json};
+use serde_json::{Value, json};
 use sha2::Sha256;
 
-pub enum Context<'a>{
- Message{conversation:&'a str,epoch:u32,sender:&'a str,id:&'a str},
- Call{conversation:&'a str,epoch:u32,id:&'a str,sender:&'a str,device:&'a str,recipient:&'a str},
+pub enum Context<'a> {
+    Message {
+        conversation: &'a str,
+        epoch: u32,
+        sender: &'a str,
+        id: &'a str,
+    },
+    Call {
+        conversation: &'a str,
+        epoch: u32,
+        id: &'a str,
+        sender: &'a str,
+        device: &'a str,
+        recipient: &'a str,
+    },
 }
 
 #[derive(Debug)]
 pub struct InvalidPacket;
 
-pub struct Channel{
- cipher:XChaCha20Poly1305,
- aad:Vec<u8>,
+pub struct Channel {
+    cipher: XChaCha20Poly1305,
+    aad: Vec<u8>,
 }
 
-impl Channel{
- pub fn new(key:&[u8;32],context:Context<'_>)->Self{
-  let (purpose,aad)=match context{
-   Context::Message{conversation,epoch,sender,id}=>("pg-social/v1/message",json!(["pg-social/v1/message",conversation,epoch,sender,id])),
-   Context::Call{conversation,epoch,id,sender,device,recipient}=>("pg-social/v1/call",json!(["pg-social/v1/call",conversation,epoch,id,sender,device,recipient])),
-  };
-  let mut subkey=chacha20poly1305::Key::default();
-  Hkdf::<Sha256>::new(None,key).expand(purpose.as_bytes(),&mut subkey).expect("fixed key length");
-  Self{cipher:XChaCha20Poly1305::new(&subkey),aad:aad.to_string().into_bytes()}
- }
+impl Channel {
+    pub fn new(key: &[u8; 32], context: Context<'_>) -> Self {
+        let (purpose, aad) = match context {
+            Context::Message {
+                conversation,
+                epoch,
+                sender,
+                id,
+            } => (
+                "pg-social/v1/message",
+                json!(["pg-social/v1/message", conversation, epoch, sender, id]),
+            ),
+            Context::Call {
+                conversation,
+                epoch,
+                id,
+                sender,
+                device,
+                recipient,
+            } => (
+                "pg-social/v1/call",
+                json!([
+                    "pg-social/v1/call",
+                    conversation,
+                    epoch,
+                    id,
+                    sender,
+                    device,
+                    recipient
+                ]),
+            ),
+        };
+        let mut subkey = chacha20poly1305::Key::default();
+        Hkdf::<Sha256>::new(None, key)
+            .expand(purpose.as_bytes(), &mut subkey)
+            .expect("fixed key length");
+        Self {
+            cipher: XChaCha20Poly1305::new(&subkey),
+            aad: aad.to_string().into_bytes(),
+        }
+    }
 
- pub fn seal(&self,value:&Value)->Result<String,InvalidPacket>{
-  let bytes=value.to_string().into_bytes();
-  let len=u32::try_from(bytes.len()).map_err(|_|InvalidPacket)?;
-  let mut padded=len.to_be_bytes().to_vec();
-  padded.extend_from_slice(&bytes);
-  padded.resize(padded.len().next_multiple_of(64),0);
-  let nonce=XChaCha20Poly1305::generate_nonce(&mut OsRng);
-  let mut out=vec![1];
-  out.extend_from_slice(&nonce);
-  out.extend(self.cipher.encrypt(&nonce,Payload{aad:&self.aad,msg:&padded}).map_err(|_|InvalidPacket)?);
-  Ok(B64.encode(out))
- }
+    pub fn seal(&self, value: &Value) -> Result<String, InvalidPacket> {
+        let bytes = value.to_string().into_bytes();
+        let len = u32::try_from(bytes.len()).map_err(|_| InvalidPacket)?;
+        let mut padded = len.to_be_bytes().to_vec();
+        padded.extend_from_slice(&bytes);
+        padded.resize(padded.len().next_multiple_of(64), 0);
+        let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let mut out = vec![1];
+        out.extend_from_slice(&nonce);
+        out.extend(
+            self.cipher
+                .encrypt(
+                    &nonce,
+                    Payload {
+                        aad: &self.aad,
+                        msg: &padded,
+                    },
+                )
+                .map_err(|_| InvalidPacket)?,
+        );
+        Ok(B64.encode(out))
+    }
 
- pub fn open(&self,packet:&str)->Result<Value,InvalidPacket>{
-  let raw=B64.decode(packet).map_err(|_|InvalidPacket)?;
-  if raw.len()<41||raw[0]!=1{return Err(InvalidPacket)}
-  let clear=self.cipher.decrypt(XNonce::from_slice(&raw[1..25]),Payload{aad:&self.aad,msg:&raw[25..]}).map_err(|_|InvalidPacket)?;
-  let (size,body)=clear.split_at_checked(4).ok_or(InvalidPacket)?;
-  let size=u32::from_be_bytes(size.try_into().map_err(|_|InvalidPacket)?) as usize;
-  serde_json::from_slice(body.get(..size).ok_or(InvalidPacket)?).map_err(|_|InvalidPacket)
- }
+    pub fn open(&self, packet: &str) -> Result<Value, InvalidPacket> {
+        let raw = B64.decode(packet).map_err(|_| InvalidPacket)?;
+        if raw.len() < 41 || raw[0] != 1 {
+            return Err(InvalidPacket);
+        }
+        let clear = self
+            .cipher
+            .decrypt(
+                XNonce::from_slice(&raw[1..25]),
+                Payload {
+                    aad: &self.aad,
+                    msg: &raw[25..],
+                },
+            )
+            .map_err(|_| InvalidPacket)?;
+        let (size, body) = clear.split_at_checked(4).ok_or(InvalidPacket)?;
+        let size = u32::from_be_bytes(size.try_into().map_err(|_| InvalidPacket)?) as usize;
+        serde_json::from_slice(body.get(..size).ok_or(InvalidPacket)?).map_err(|_| InvalidPacket)
+    }
 }
 
 #[cfg(test)]
-mod tests{
- use super::*;
- #[test]
- fn shared_vectors(){
-  let input:Value=serde_json::from_slice(&std::fs::read("input.json").unwrap()).unwrap();
-  let key:[u8;32]=B64.decode(input["key"].as_str().unwrap()).unwrap().try_into().ok().unwrap();
-  let mut output=Vec::new();
-  for (i,ctx) in [
-    Context::Message{conversation:"room",epoch:3,sender:"a",id:"msg"},
-    Context::Call{conversation:"room",epoch:3,id:"ring",sender:"a",device:"one",recipient:"b"}
-  ].into_iter().enumerate(){
-    let channel=Channel::new(&key,ctx);
-    let packet=input["packets"][i].as_str().unwrap();
-    let clear=channel.open(packet).unwrap();
-    assert!(clear==input["values"][i]);
-    assert!(channel.open(input["packets"][1-i].as_str().unwrap()).is_err());
-    let mut altered=B64.decode(packet).unwrap();
-    altered[25]^=1;
-    assert!(channel.open(&B64.encode(altered)).is_err());
-    output.push(channel.seal(&clear).unwrap());
-  }
-  std::fs::write("output.json",serde_json::to_vec(&output).unwrap()).unwrap();
- }
+mod tests {
+    use super::*;
+    #[test]
+    fn shared_vectors() {
+        let input: Value = serde_json::from_slice(&std::fs::read("input.json").unwrap()).unwrap();
+        let key: [u8; 32] = B64
+            .decode(input["key"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .ok()
+            .unwrap();
+        let mut output = Vec::new();
+        for (i, ctx) in [
+            Context::Message {
+                conversation: "room",
+                epoch: 3,
+                sender: "a",
+                id: "msg",
+            },
+            Context::Call {
+                conversation: "room",
+                epoch: 3,
+                id: "ring",
+                sender: "a",
+                device: "one",
+                recipient: "b",
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let channel = Channel::new(&key, ctx);
+            let packet = input["packets"][i].as_str().unwrap();
+            let clear = channel.open(packet).unwrap();
+            assert!(clear == input["values"][i]);
+            assert!(
+                channel
+                    .open(input["packets"][1 - i].as_str().unwrap())
+                    .is_err()
+            );
+            let mut altered = B64.decode(packet).unwrap();
+            altered[25] ^= 1;
+            assert!(channel.open(&B64.encode(altered)).is_err());
+            output.push(channel.seal(&clear).unwrap());
+        }
+        std::fs::write("output.json", serde_json::to_vec(&output).unwrap()).unwrap();
+    }
 }

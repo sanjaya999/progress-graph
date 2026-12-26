@@ -2,8 +2,7 @@ use futures_util::StreamExt;
 use libwebrtc::{
     audio_source::native::NativeAudioSource, audio_stream::native::NativeAudioStream,
     peer_connection_factory::native::PeerConnectionFactoryExt, prelude::*,
-    video_source::native::NativeVideoSource,
-    video_stream::native::NativeVideoStream,
+    video_source::native::NativeVideoSource, video_stream::native::NativeVideoStream,
 };
 use tokio::{
     sync::mpsc,
@@ -11,13 +10,17 @@ use tokio::{
 };
 
 async fn pair() {
-    let factory = PeerConnectionFactory::default();
-    let a = factory.create_peer_connection(Default::default()).unwrap();
-    let b = factory.create_peer_connection(Default::default()).unwrap();
+    let factories = [PeerConnectionFactory::default(), PeerConnectionFactory::default()];
+    let a = factories[0].create_peer_connection(Default::default()).unwrap();
+    let b = factories[1].create_peer_connection(Default::default()).unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut sources = Vec::new();
     let mut ice = Vec::new();
     for (index, pc) in [&a, &b].into_iter().enumerate() {
+        let factory = &factories[index];
+        pc.on_connection_state_change(Some(Box::new(move |state| {
+            eprintln!("Peer {index} connection {state:?}");
+        })));
         let (send, candidates) = mpsc::unbounded_channel();
         ice.push(candidates);
         pc.on_ice_candidate(Some(Box::new(move |candidate| {
@@ -27,7 +30,7 @@ async fn pair() {
         pc.on_track(Some(Box::new(move |e| {
             let _ = received.send((index, e.track));
         })));
-        let audio = NativeAudioSource::new(Default::default(), 48000, 1, 100);
+        let audio = NativeAudioSource::new(Default::default(), 48000, 1, 0);
         let video = NativeVideoSource::new(
             VideoResolution {
                 width: 320,
@@ -36,13 +39,13 @@ async fn pair() {
             false,
         );
         pc.add_track(
-            MediaStreamTrack::Audio(factory.create_audio_track("mic", audio.clone())),
-            &["media"],
+            MediaStreamTrack::Audio(factory.create_audio_track(&format!("mic-{index}"), audio.clone())),
+            &[format!("media-{index}")],
         )
         .unwrap();
         pc.add_track(
-            MediaStreamTrack::Video(factory.create_video_track("camera", video.clone())),
-            &["media"],
+            MediaStreamTrack::Video(factory.create_video_track(&format!("camera-{index}"), video.clone())),
+            &[format!("media-{index}")],
         )
         .unwrap();
         sources.push((audio, video));
@@ -56,7 +59,7 @@ async fn pair() {
     for (mut candidates, peer) in ice.into_iter().zip([b.clone(), a.clone()]) {
         tokio::spawn(async move {
             while let Some(candidate) = candidates.recv().await {
-                let _ = peer.add_ice_candidate(candidate).await;
+                peer.add_ice_candidate(candidate).await.expect("local ICE candidate");
             }
         });
     }
@@ -66,6 +69,7 @@ async fn pair() {
         readers.push(tokio::spawn(async move {
             match track {
                 MediaStreamTrack::Audio(t) => {
+                    eprintln!("Peer {index} received audio track");
                     let mut stream = NativeAudioStream::new(t, 48000, 1);
                     let mut audible = 0;
                     while audible < 10 {
@@ -74,17 +78,19 @@ async fn pair() {
                             audible += 1
                         }
                     }
+                    eprintln!("Peer {index} decoded audio");
                     (index, "audio")
                 }
                 MediaStreamTrack::Video(t) => {
+                    eprintln!("Peer {index} received video track");
                     let mut stream = NativeVideoStream::new(t);
                     let mut range = (255, 0);
                     while range.1 - range.0 < 80 {
                         let frame = stream.next().await.unwrap();
-                        let y =
-                            frame.buffer.to_i420().data().0[0] as i32;
+                        let y = frame.buffer.to_i420().data().0[0] as i32;
                         range = (range.0.min(y), range.1.max(y));
                     }
+                    eprintln!("Peer {index} decoded video");
                     (index, "video")
                 }
             }
