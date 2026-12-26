@@ -60,6 +60,7 @@ impl Client<'_> {
             .into();
         let auth = format!("Bearer {}", self.token);
         let response = match method {
+            "GET" if self.token.is_empty() => agent.get(url).call(),
             "GET" => agent.get(url).header("Authorization", &auth).call(),
             "DELETE" if body.is_none() => agent.delete(url).header("Authorization", &auth).call(),
             _ => {

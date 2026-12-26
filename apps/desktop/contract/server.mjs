@@ -98,6 +98,11 @@ const server=createServer(async(req,res)=>{
     for await(const part of req)chunks.push(part)
     const bytes=Buffer.concat(chunks)
     const url=new URL(req.url,origin)
+    if(url.pathname==='/social/ice'){
+      assert(!req.headers.authorization && url.searchParams.get('ticket')==='fixture')
+      assert([...calls.values()].some(c=>c.status==='active'))
+      return send({iceServers:[]})
+    }
     if(url.pathname==='/test.gif'){
       assert(!req.headers.authorization && !req.headers.referer)
       return res.end(sample)

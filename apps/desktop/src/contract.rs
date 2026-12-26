@@ -179,6 +179,9 @@ fn exchange() {
                 assert!(receive(socket)["call"]["status"] == "ringing");
             }
             crate::calls::endpoint(&b.api, "join", &call, &b.device).unwrap();
+            let ice = second.ice.lock().unwrap().clone();
+            assert!(crate::calls::relay_servers(&b.api, &ice).is_some());
+            assert!(crate::calls::relay_servers(&b.api, "https://example.invalid/social/ice?ticket=x").is_none());
             for socket in [&live, &second] {
                 assert!(receive(socket)["call"]["status"] == "active");
             }

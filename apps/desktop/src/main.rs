@@ -314,7 +314,7 @@ impl Desktop {
                             this.social(Op::Refresh, cx)
                         }
                         if this.data.is_none() {
-                            this.reset();
+                            this.reset(cx);
                         }
 
                         this.register = false;
@@ -412,9 +412,13 @@ fn main() {
                     Action::Open(room) => {
                         let shown = cx.update(|cx| {
                             cx.activate(true);
-                            if let Some(tag)=room.as_deref()
-                                && let Some(handle)=view.read(cx).call.as_ref().and_then(|c|c.target(tag))
-                                && handle.update(cx,|_,w,_|w.activate_window()).is_ok(){return true;}
+                            if let Some(tag) = room.as_deref()
+                                && let Some(handle) =
+                                    view.read(cx).call.as_ref().and_then(|c| c.target(tag))
+                                && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+                            {
+                                return true;
+                            }
                             if room.is_some() {
                                 view.update(cx, |s, cx| {
                                     s.requested = room;
@@ -456,7 +460,10 @@ fn open_main(
 ) -> Task<gpui::Result<(AnyWindowHandle, Entity<Desktop>)>> {
     #[cfg(debug_assertions)]
     if let Ok(screen) = std::env::var("PG_SCREENSHOT")
-        && (screen.starts_with("ringing-") || screen.starts_with("voice-") || screen.starts_with("video-") || screen.starts_with("devices-call-"))
+        && (screen.starts_with("ringing-")
+            || screen.starts_with("voice-")
+            || screen.starts_with("video-")
+            || screen.starts_with("devices-call-"))
     {
         return calls::capture(cx, view, screen);
     }
@@ -532,8 +539,10 @@ impl Desktop {
         self.ui().field.update(cx, |f, cx| f.set_value("", w, cx));
         result
     }
-    fn reset(&mut self) {
-        self.call = None;
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        if self.call.is_some() {
+            self.finish_call(cx);
+        }
         self.declined.clear();
         self.page = Page::Overview;
         self.range = "30d";
@@ -597,7 +606,7 @@ impl Desktop {
         if self.expired {
             return;
         }
-        self.reset();
+        self.reset(cx);
         self.data = None;
         self.expired = true;
         self.error = Some("Session expired. Sign in again.");
