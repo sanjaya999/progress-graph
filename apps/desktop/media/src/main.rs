@@ -85,7 +85,12 @@ impl Peer {
         if let Ok(mut found) = self.found.lock() {
             found.clear();
         }
-        self.pc.set_local_description(sdp).await.map_err(|_| ())?;
+        // On a Mac the library may refuse a further offer, and stays halfway in it.
+        self.pc.set_local_description(sdp).await.map_err(|e| {
+            if cfg!(debug_assertions) {
+                emit(json!({"debug":e.message}));
+            }
+        })?;
         self.offer = (kind == "offer").then(|| (Instant::now(), data.clone()));
         emit(
             json!({"peer":id,"signal":{"type":"description","description":{"type":kind,"sdp":data}}}),
@@ -196,6 +201,21 @@ struct Line {
     fixture: bool,
 }
 impl Line {
+    /// Begins again with one person. Their app sees a new connection and does the same.
+    async fn reopen(&self, peers: &mut HashMap<String, Peer>, id: &str, asks: bool) {
+        let Some(polite) = peers.remove(id).map(|old| old.polite) else {
+            return;
+        };
+        let Ok(mut p) = self.connect(id, polite) else {
+            emit(json!({"error":"peer"}));
+            return;
+        };
+        p.reopened = Some(Instant::now());
+        if asks && p.negotiate(id, false).await.is_err() {
+            emit(json!({"error":"offer"}));
+        }
+        peers.insert(id.into(), p);
+    }
     fn connect(&self, id: &str, polite: bool) -> Result<Peer, &'static str> {
 let fixture = self.fixture;
                 let Ok(pc) = self.factory.create_peer_connection(self.config.clone()) else {
@@ -396,6 +416,7 @@ async fn main() {
         let v = tokio::select! {
             v = rx.recv() => match v { Some(v) => v, None => break },
             _ = upkeep.tick() => {
+                let mut stuck = Vec::new();
                 for (id, p) in &mut peers {
                     p.resend(id);
                     if p.lacks_picture
@@ -403,8 +424,13 @@ async fn main() {
                         && p.pc.signaling_state() == SignalingState::Stable
                     {
                         p.lacks_picture = false;
-                        let _ = p.negotiate(id, false).await;
+                        if p.negotiate(id, false).await.is_err() {
+                            stuck.push(id.clone());
+                        }
                     }
+                }
+                for id in stuck {
+                    line.reopen(&mut peers, &id, true).await;
                 }
                 continue;
             }
@@ -509,19 +535,9 @@ async fn main() {
                     if old.reopened.is_some_and(|at| at.elapsed() < REOPEN_GAP) {
                         continue;
                     }
-                    let polite = old.polite;
-                    peers.remove(id);
-                    let Ok(mut p) = line.connect(id, polite) else {
-                        emit(json!({"error":"peer"}));
-                        continue;
-                    };
-                    p.reopened = Some(Instant::now());
                     // Their answer was meant for the connection that is gone, so ask again.
                     let asks = d["type"] == "answer";
-                    if asks && p.negotiate(id, false).await.is_err() {
-                        emit(json!({"error":"offer"}));
-                    }
-                    peers.insert(id.into(), p);
+                    line.reopen(&mut peers, id, asks).await;
                     if asks {
                         continue;
                     }
@@ -538,10 +554,16 @@ async fn main() {
                 }
             }
             "restart" => {
+                let mut stuck = Vec::new();
                 for (id, p) in &mut peers {
-                    if p.pc.signaling_state() == SignalingState::Stable {
-                        let _ = p.negotiate(id, true).await;
+                    if p.pc.signaling_state() == SignalingState::Stable
+                        && p.negotiate(id, true).await.is_err()
+                    {
+                        stuck.push(id.clone());
                     }
+                }
+                for id in stuck {
+                    line.reopen(&mut peers, &id, true).await;
                 }
             }
             _ => {}
