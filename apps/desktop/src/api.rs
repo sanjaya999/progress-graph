@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const SERVER: &str = "https://progress-graph.vercel.app/api";
-const STORE: &str = "Unlock your system keychain and try again.";
-type Result<T> = std::result::Result<T, &'static str>;
+pub const STORE: &str = "Unlock your system keychain and try again.";
+pub type Result<T> = std::result::Result<T, &'static str>;
 
 pub enum Command {
     Restore,
@@ -14,6 +14,8 @@ pub enum Command {
         register: bool,
     },
     Refresh,
+    Range(&'static str),
+    Goal(String),
     Check(String, String, &'static str),
     Logout,
 }
@@ -25,13 +27,22 @@ pub struct Snapshot {
     pub day: chrono::NaiveDate,
 }
 
-struct Client<'a> {
-    base: &'a str,
-    token: String,
+#[derive(Clone)]
+pub struct Client<'a> {
+    pub base: &'a str,
+    pub token: String,
 }
 
 impl Client<'_> {
     fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
+        let method=if body.is_some(){"POST"}else{"GET"};
+        self.send(method,path,body)
+    }
+    pub fn session()->Result<Self>{
+        let token=keyring::Entry::new("app.progress-graph.desktop","session").map_err(|_|STORE)?.get_password().map_err(|_|STORE)?;
+        Ok(Self{base:SERVER,token})
+    }
+    pub fn send(&self,method:&str,path:&str,body:Option<Value>)->Result<Value>{
         let url = format!("{}/{path}", self.base);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
@@ -40,21 +51,28 @@ impl Client<'_> {
             .build()
             .into();
         let auth = format!("Bearer {}", self.token);
-        let response = match body {
-            Some(data) => {
-                let mut req = agent.post(url);
-                if !self.token.is_empty() {
-                    req = req.header("Authorization", &auth)
-                }
-                req.send_json(data)
+        let response=match method{
+            "GET"=>agent.get(url).header("Authorization",&auth).call(),
+            "DELETE" if body.is_none()=>agent.delete(url).header("Authorization",&auth).call(),
+            _=>{
+                let mut req=match method{
+                    "POST"=>agent.post(url),
+                    "PUT"=>agent.put(url),
+                    "PATCH"=>agent.patch(url),
+                    "DELETE"=>agent.delete(url).force_send_body(),
+                    _=>return Err("Unsupported request."),
+                };
+                if !self.token.is_empty(){req=req.header("Authorization",&auth)}
+                req.send_json(body.unwrap_or_else(||json!({})))
             }
-            None => agent.get(url).header("Authorization", &auth).call(),
         };
         let mut response = response.map_err(|err| match err {
             ureq::Error::StatusCode(401) if self.token.is_empty() => {
                 "Check your email and password."
             }
             ureq::Error::StatusCode(401) => "Session expired. Sign out and sign in again.",
+            ureq::Error::StatusCode(404)=>"No match found.",
+            ureq::Error::StatusCode(409) if path.starts_with("social/")=>"The conversation changed. Refresh and retry.",
             ureq::Error::StatusCode(409) => "Account already exists. Try signing in.",
             ureq::Error::StatusCode(400) => "Check your details and try again.",
             ureq::Error::StatusCode(_) => "Server unavailable. Try again later.",
@@ -65,12 +83,12 @@ impl Client<'_> {
             .read_json()
             .map_err(|_| "Unexpected server response.")
     }
-    fn snapshot(&self) -> Result<Snapshot> {
+    fn snapshot(&self,range:&str) -> Result<Snapshot> {
         let day = Local::now().date_naive();
         let profile = self.request("auth/me", None)?;
         let plans = self.request(&format!("goals?dateKey={day}"), None)?;
         let analytics = self.request(
-            &format!("analytics?dateKey={day}&range=30d&cadence=all"),
+            &format!("analytics?dateKey={day}&range={range}&cadence=all"),
             None,
         )?;
         if !profile["user"]["email"].is_string()
@@ -94,6 +112,7 @@ pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
         base: SERVER,
         token: String::new(),
     };
+    let mut range="30d";
     if let Command::Login {
         email,
         password,
@@ -119,6 +138,8 @@ pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
             Err(_) => return Err(STORE),
         };
         match cmd {
+            Command::Range(value)=>range=value,
+            Command::Goal(title)=>{client.request("goals",Some(json!({"title":title,"category":"Personal","weight":5,"cadence":"daily"})))?;}
             Command::Logout => {
                 entry.delete_credential().map_err(|_| STORE)?;
                 let _ = client.request("auth/logout", Some(json!({})));
@@ -133,7 +154,7 @@ pub fn execute(cmd: Command) -> Result<Option<Snapshot>> {
             _ => {}
         }
     }
-    client.snapshot().map(Some)
+    client.snapshot(range).map(Some)
 }
 
 #[cfg(test)]

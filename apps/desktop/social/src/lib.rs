@@ -207,3 +207,38 @@ mod tests {
         std::fs::write("output.json", serde_json::to_vec(&output).unwrap()).unwrap();
     }
 }
+
+pub fn random_key()->[u8;32]{
+    use chacha20poly1305::aead::rand_core::RngCore;
+    let mut key=[0;32];
+    OsRng.fill_bytes(&mut key);
+    key
+}
+
+pub fn reaction_id(key:&[u8;32],message:&str,user:&str,emoji:&str)->String{
+    let salt=json!(["pg-social/v1/reaction-id",message,user,emoji]).to_string();
+    let mut id=[0;18];
+    Hkdf::<Sha256>::new(Some(salt.as_bytes()),key).expand(b"pg-social/v1/reaction-id",&mut id).expect("fixed size");
+    B64.encode(id)
+}
+
+impl Channel{
+    pub fn reaction(key:&[u8;32],message:&str,user:&str)->Self{
+        Self::derive(key,"pg-social/v1/reaction",json!(["pg-social/v1/reaction",message,user]))
+    }
+    pub fn title(key:&[u8;32],conversation:&str,epoch:u32)->Self{
+        Self::derive(key,"pg-social/v1/title",json!(["pg-social/v1/title",conversation,epoch]))
+    }
+    fn media(key:&[u8;32])->Self{
+        Self{cipher:XChaCha20Poly1305::new(key.into()),aad:json!(["pg-social/v1/media"]).to_string().into_bytes()}
+    }
+}
+pub fn encrypt_media(bytes:&[u8])->Result<(String,Vec<u8>),InvalidPacket>{
+    let key=random_key();
+    let packet=Channel::media(&key).seal_bytes(bytes)?;
+    Ok((B64.encode(key),B64.decode(packet).map_err(|_|InvalidPacket)?))
+}
+pub fn decrypt_media(key:&str,bytes:&[u8])->Result<Vec<u8>,InvalidPacket>{
+    let key=B64.decode(key).map_err(|_|InvalidPacket)?.try_into().map_err(|_|InvalidPacket)?;
+    Channel::media(&key).open_bytes(&B64.encode(bytes))
+}

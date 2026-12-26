@@ -68,7 +68,7 @@ fn login_dashboard_checkin_and_logout() {
         )
         .unwrap();
     client.token = session["token"].as_str().unwrap().into();
-    let data = client.snapshot().unwrap();
+    let data = client.snapshot("30d").unwrap();
     assert_eq!(data.plans["goals"][0]["title"], "Walk");
     client
         .request(

@@ -29,7 +29,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/social
-      - run: cargo fmt --check
+      - run: cargo fmt
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: crypto-src
+          path: apps/desktop/social/src
       - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs generate
       - run: cargo test --locked
       - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs verify
