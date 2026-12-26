@@ -1527,6 +1527,326 @@ try {
     }
   });
 
+  await part(13, 'Long walks and bad luck', async () => {
+    const geoFix = async (lng, lat, alt = 25) => {
+      await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
+    };
+    const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.2) => {
+      const lng = -73.9665;
+      for (let i = 0; i < steps; i++) {
+        const curveLng = lng + Math.sin(i / 10) * 0.00008;
+        await geoFix(curveLng, startLat + i * stepLat, baseAlt + i * altStep);
+        await sleep(1_100);
+      }
+      return { lat: startLat + steps * stepLat, alt: baseAlt + steps * altStep };
+    };
+    const scrollProfileTo = async (query) => {
+      await phone.key('KEYCODE_ESCAPE').catch(() => {});
+      await sleep(300);
+      for (let look = 0; look < 10 && !(await has(query)); look++) {
+        await swipe(360, 950, 360, 350);
+        await sleep(350);
+      }
+    };
+    const pendingWalkQueueCount = async () => {
+      const raw = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key like 'pg.walkQueue:%' limit 1"`)).trim();
+      if (!raw) return 0;
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed.entries) ? parsed.entries.length : 0;
+      } catch {
+        return -1;
+      }
+    };
+    const origTz = (await shell('getprop persist.sys.timezone')).trim() || 'UTC';
+
+    try {
+      await step('13a. enable Walk Tracker and grant permissions', async () => {
+        await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`);
+        await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`);
+        await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`);
+        await go('profile');
+        await find('Profile', { timeout: 15_000 });
+        await scrollProfileTo(button('Walk Tracker'));
+        const walkSwitch = await find(button('Walk Tracker'), { timeout: 10_000 });
+        if (!walkSwitch.checked) {
+          await phone.tapAt(walkSwitch.x, walkSwitch.y);
+          await sleep(600);
+        }
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+      });
+
+      await step('13b. 3-hour walk (11,000 points): file sizes, open/save/detail timings, memory and /api/walks backup', async () => {
+        // Start a brief recording to discover the exact accountId file name in no_backup/.
+        await geoFix(-73.9665, 40.7812, 25);
+        await tap('Start walk');
+        await allow(5_000);
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await sleep(1_500);
+        await phone.kill();
+        await sleep(800);
+
+        const metaPath = (await phone.root(`ls /data/data/${APP}/no_backup/walk_meta_*.json 2>/dev/null | head -n 1`)).trim();
+        if (!metaPath) throw new Error('No walk_meta_*.json found in no_backup/');
+        const existingMeta = JSON.parse((await phone.root(`cat ${metaPath}`)).trim());
+        const pointsPath = metaPath.replace('walk_meta_', 'walk_points_').replace('.json', '.jsonl');
+
+        // Generate 11,000 points (3h 3m 20s @ 1 Hz, ~15.4 km) directly in WalkStorage's own format.
+        const count = 11_000;
+        const startedAt = Date.now() - count * 1000 - 30_000;
+        const lines = [];
+        for (let i = 0; i < count; i++) {
+          const lat = +(40.7812 + (i * 1.4) / 111_111).toFixed(6);
+          const lng = +(-73.9665 + Math.sin(i / 60) * 0.0002).toFixed(6);
+          const alt = +(25 + (i / count) * 80).toFixed(1);
+          lines.push(`{"lat":${lat},"lng":${lng},"timeMs":${startedAt + i * 1000},"altitudeM":${alt},"accuracyM":6.0,"speedMps":1.4}`);
+        }
+        const localPoints = '/tmp/walk_3h_points.jsonl';
+        const localMeta = '/tmp/walk_3h_meta.json';
+        const fs = await import('node:fs');
+        fs.writeFileSync(localPoints, `${lines.join('\n')}\n`);
+        const metaObj = {
+          ...existingMeta,
+          id: '33333333-3333-4333-8333-333333333333',
+          startedAt,
+          status: 'paused',
+          steps: 19200,
+          distanceM: 15400,
+          movingMs: count * 1000,
+          lastTickMs: startedAt + (count - 1) * 1000,
+          lastAccuracyM: 6.0,
+        };
+        fs.writeFileSync(localMeta, JSON.stringify(metaObj));
+        await phone.adb('push', localPoints, '/data/local/tmp/walk_3h_points.jsonl');
+        await phone.adb('push', localMeta, '/data/local/tmp/walk_3h_meta.json');
+        const uid = (await phone.root(`stat -c %u:%g /data/data/${APP}/no_backup`)).trim();
+        await phone.root(`cp /data/local/tmp/walk_3h_points.jsonl ${pointsPath} && cp /data/local/tmp/walk_3h_meta.json ${metaPath} && chown ${uid} ${pointsPath} ${metaPath} && rm -f /data/local/tmp/walk_3h_points.jsonl /data/local/tmp/walk_3h_meta.json`);
+
+        const jsonlBytes = Number((await phone.root(`stat -c %s ${pointsPath}`)).trim());
+        const metaBytes = Number((await phone.root(`stat -c %s ${metaPath}`)).trim());
+
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk');
+        await find('Unfinished walk recovered', { timeout: 20_000 });
+
+        // Measure opening the recording screen with 11,000 points.
+        const tOpenRec0 = Date.now();
+        await tap('Resume');
+        await find(/Hold to finish/, { timeout: 30_000 });
+        const openRecordMs = Date.now() - tOpenRec0;
+
+        // Measure app total PSS memory on the recording screen.
+        const memLine = (await shell(`dumpsys meminfo ${APP} | grep -m1 "TOTAL PSS:" || dumpsys meminfo ${APP} | grep -m1 "TOTAL "`));
+        const memKbMatch = memLine.match(/(\d+)/);
+        const memMb = memKbMatch ? (Number(memKbMatch[1]) / 1024).toFixed(1) : 'unknown';
+
+        // Hold to finish (1.5 s press) and measure finish + save time.
+        const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
+        const tFinish0 = Date.now();
+        await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
+        await find('Moving time', { timeout: 30_000 });
+        const finishSaveMs = Date.now() - tFinish0;
+
+        const routeBytes = Number((await phone.root(`stat -c %s /data/data/${APP}/files/walks/*/33333333-3333-4333-8333-333333333333.route 2>/dev/null || echo 0`)).trim());
+        if (!(routeBytes > 0)) throw new Error('3-hour walk route file was not written');
+
+        // Go back to Walk tab and measure opening the 3-hour walk detail page.
+        await phone.back();
+        await find('Start walk', { timeout: 15_000 });
+        const cardQuery = /Morning walk|Afternoon walk|Evening walk|Night walk/;
+        for (let look = 0; look < 6 && !(await has(cardQuery)); look++) {
+          await swipe(360, 1200, 360, 450);
+          await sleep(400);
+        }
+        const card = await find(cardQuery, { timeout: 10_000 });
+        const tOpenDetail0 = Date.now();
+        await phone.tapAt(card.x, card.y);
+        await find('Moving time', { timeout: 20_000 });
+        const openDetailMs = Date.now() - tOpenDetail0;
+        await phone.back();
+        await sleep(500);
+
+        // Wait for /api/walks backup to accept and drain the 3-hour walk.
+        await until(async () => (await pendingWalkQueueCount()) === 0, '3-hour walk backed up to /api/walks', 45_000);
+        note(`3h (11k pts): jsonl=${(jsonlBytes / 1024).toFixed(0)}KB, meta=${metaBytes}B, route=${(routeBytes / 1024).toFixed(1)}KB, openRecord=${openRecordMs}ms, finishSave=${finishSaveMs}ms, openDetail=${openDetailMs}ms, mem=${memMb}MB, /api/walks=accepted`);
+      });
+
+      await step('13c. location switched off during a walk, then on again', async () => {
+        await go('walk');
+        for (let look = 0; look < 5 && !(await has('Start walk', 400)); look++) {
+          await swipe(360, 400, 360, 1200);
+          await sleep(350);
+        }
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7812;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
+
+        // Turn location OFF and verify banner appears.
+        await shell('settings put secure location_mode 0');
+        await find(/Location is off/, { timeout: 15_000 });
+
+        // Turn location back ON and feed more points.
+        await shell('settings put secure location_mode 3');
+        await sleep(1_500);
+        await feedTrack(after1.lat, 8, 0.000065, after1.alt, 0.1);
+        const distNode = await find(/^\d+\.\d{2} km$/, { timeout: 10_000 });
+        const distKm = parseFloat(distNode.text);
+        note(`distance after location off->on: ${distKm} km`);
+        if (distKm < 0.05 || distKm > 0.30) {
+          throw new Error(`Unexpected distance after location off->on: ${distKm} km`);
+        }
+        await tap('Discard walk');
+        await find('Discard this walk?', { timeout: 10_000 });
+        await tap(/^discard$/i, { last: true });
+        await find('Start walk', { timeout: 15_000 });
+      });
+
+      await step('13d. location permission revoked mid-walk (pm revoke) -> recover and save', async () => {
+        const startLat = 40.7830;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await feedTrack(startLat + 0.000065, 10, 0.000065, 25, 0.1);
+
+        // Revoking a runtime permission kills the app process; the walk must survive and save without permission.
+        await shell(`pm revoke ${APP} android.permission.ACCESS_FINE_LOCATION`);
+        await shell(`pm revoke ${APP} android.permission.ACCESS_COARSE_LOCATION`);
+        await sleep(1_500);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk');
+        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await tap('Finish');
+        const saveAnyway = await has(/^save anyway$/i, 6_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+        await find('Moving time', { timeout: 20_000 });
+        note('recovered and saved after pm revoke');
+        await phone.back();
+
+        // Re-grant location permissions for subsequent steps.
+        await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`);
+        await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`);
+        await sleep(500);
+      });
+
+      await step('13e. no internet from start to finish (app closed in between) -> syncs when online', async () => {
+        await shell('svc wifi disable');
+        await shell('svc data disable');
+        await sleep(1_500);
+
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7850;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await feedTrack(startLat + 0.000065, 10, 0.000065, 25, 0.1);
+
+        const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
+        await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
+        const saveAnyway = await has(/^save anyway$/i, 8_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+        await find('Moving time', { timeout: 20_000 });
+
+        const queuedOffline = await pendingWalkQueueCount();
+        if (queuedOffline < 1) throw new Error(`Expected >= 1 queued walk while offline, got ${queuedOffline}`);
+
+        // Close app, restore internet, relaunch -> queue must drain to /api/walks.
+        await phone.kill();
+        await shell('svc wifi enable');
+        await shell('svc data enable');
+        await sleep(4_000);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await until(async () => (await pendingWalkQueueCount()) === 0, 'offline walk backed up after reconnect', 45_000);
+        note(`queued offline=${queuedOffline}, synced after restart+reconnect=0`);
+      });
+
+      await step('13f. bad GPS (2 km spike) and battery saver on during a walk', async () => {
+        await shell('settings put global low_power 1');
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        const startLat = 40.7870;
+        await geoFix(-73.9665, startLat, 25);
+        await tap('Start walk');
+        await find(/Hold to finish/, { timeout: 20_000 });
+        await find(/Battery saver is on/, { timeout: 15_000 });
+
+        const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
+        // Inject a 2 km teleport spike -> must add 0 distance.
+        await geoFix(-73.9665, after1.lat + 2000 / 111_111, 25);
+        await sleep(2_000);
+        await feedTrack(after1.lat, 4, 0.000065, after1.alt, 0.1);
+
+        const distNode = await find(/^\d+\.\d{2} km$/, { timeout: 10_000 });
+        const distKm = parseFloat(distNode.text);
+        note(`battery saver banner shown; distance after 2 km spike: ${distKm} km`);
+        if (distKm >= 0.30) {
+          throw new Error(`2 km GPS spike polluted distance: ${distKm} km`);
+        }
+        await shell('settings put global low_power 0');
+      });
+
+      await step('13g. phone restarts mid-walk (adb reboot) -> recover and end when walking ended', async () => {
+        const pointsPath = (await phone.root(`ls /data/data/${APP}/no_backup/walk_points_*.jsonl 2>/dev/null | head -n 1`)).trim();
+        const lastLine = (await phone.root(`tail -n 1 ${pointsPath}`)).trim();
+        const lastPointMs = lastLine ? JSON.parse(lastLine).timeMs : Date.now();
+
+        await phone.adb('reboot');
+        await sleep(5_000);
+        await phone.adb('wait-for-device');
+        for (let i = 0; i < 60; i++) {
+          const booted = (await shell('getprop sys.boot_completed')).trim();
+          if (booted === '1') break;
+          await sleep(2_000);
+        }
+        await sleep(10_000);
+        await phone.adb('forward', 'tcp:6790', 'tcp:6790');
+        await shell('wm dismiss-keyguard').catch(() => {});
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 60_000 });
+        await go('walk');
+        await find('Unfinished walk recovered', { timeout: 25_000 });
+        await tap('Finish');
+        const saveAnyway = await has(/^save anyway$/i, 8_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+        await find('Moving time', { timeout: 25_000 });
+
+        const rawData = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
+        const parsed = JSON.parse(rawData);
+        const latestWalk = parsed.walks[0];
+        const endDiffSec = Math.round((latestWalk.endedAt - lastPointMs) / 1000);
+        note(`recovered after reboot: endedAt - lastPointMs = ${endDiffSec}s (elapsed ${Math.round(latestWalk.elapsedMs / 1000)}s)`);
+        if (latestWalk.endedAt > lastPointMs + 15_000) {
+          throw new Error(`Reboot-recovered walk ended at finish time instead of walking end: diff=${endDiffSec}s`);
+        }
+        await phone.back();
+      });
+
+      await step('13h. timezone change keeps Walk tab healthy on the right day', async () => {
+        await phone.root('service call alarm 3 s16 Pacific/Auckland');
+        await sleep(1_000);
+        await go('walk');
+        await find('Start walk', { timeout: 15_000 });
+        await find(/Target 8,000/, { timeout: 10_000 });
+        note('Walk tab rendered cleanly after timezone change to Pacific/Auckland');
+      });
+    } finally {
+      await shell('settings put secure location_mode 3').catch(() => {});
+      await shell('settings put global low_power 0').catch(() => {});
+      await shell('svc wifi enable').catch(() => {});
+      await shell('svc data enable').catch(() => {});
+      await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`).catch(() => {});
+      await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`).catch(() => {});
+      await phone.root(`service call alarm 3 s16 ${origTz}`).catch(() => {});
+    }
+  });
+
   await part(9, 'Sign out', async () => {
     const left = async () => ({
       database: Number(await root(`find /data/data/${APP}/files -name 'social-*' | wc -l`)),

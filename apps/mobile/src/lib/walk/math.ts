@@ -47,6 +47,7 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
   const clean: CleanPoint[] = [];
   let segment = 0;
   let needNewSegment = false;
+  let prevAccuracyM = 0;
 
   for (const pt of raw) {
     if (pt.paused) {
@@ -58,9 +59,11 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
     if (pt.accuracyM != null && Number.isFinite(pt.accuracyM) && pt.accuracyM > MAX_ACCURACY_M) continue;
 
     const altitudeM = pt.altitudeM != null && Number.isFinite(pt.altitudeM) ? pt.altitudeM : null;
+    const accM = pt.accuracyM != null && Number.isFinite(pt.accuracyM) ? Math.max(0, pt.accuracyM) : 0;
 
     if (clean.length === 0) {
       clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      prevAccuracyM = accM;
       continue;
     }
 
@@ -71,6 +74,7 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
       segment++;
       needNewSegment = false;
       clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      prevAccuracyM = accM;
       continue;
     }
 
@@ -84,6 +88,7 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
     if (dtSec > MAX_SEGMENT_GAP_SEC) {
       segment++;
       clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      prevAccuracyM = accM;
       continue;
     }
 
@@ -91,14 +96,23 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
     // Reject impossible teleportation spikes.
     if (impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
 
-    // Reject stationary GPS drift.
-    const jitterM = Math.max(MIN_MOVE_METRES, (pt.accuracyM ?? 0) * 0.45);
-    const providerSpeed = pt.speedMps != null && Number.isFinite(pt.speedMps) ? pt.speedMps : impliedSpeed;
-    if (distM < jitterM && impliedSpeed < DRIFT_SPEED_MPS && providerSpeed < DRIFT_SPEED_MPS) {
-      continue;
+    // Reject stationary GPS noise: when the provider does not report confident
+    // walking speed, displacement inside the accuracy circle is noise regardless
+    // of the implied speed between closely spaced fixes.
+    const hasProviderSpeed = pt.speedMps != null && Number.isFinite(pt.speedMps);
+    const confidentMoving = hasProviderSpeed && (pt.speedMps as number) >= 0.8 && accM <= 20;
+    const maxAcc = Math.max(accM, prevAccuracyM);
+    const jitterM = confidentMoving
+      ? Math.max(MIN_MOVE_METRES, accM * 0.45)
+      : Math.max(4, maxAcc * 1.25);
+
+    if (distM < jitterM) {
+      if (!confidentMoving) continue;
+      if (impliedSpeed < DRIFT_SPEED_MPS && (pt.speedMps as number) < DRIFT_SPEED_MPS) continue;
     }
 
     clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+    prevAccuracyM = accM;
   }
 
   return clean;

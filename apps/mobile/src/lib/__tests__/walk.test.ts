@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { formatDateKey } from '../../../../../packages/core/src/periods.ts';
 import { dayResult } from '../autoGoals.ts';
 import { estimateStepCalories, estimateWalkCalories } from '../walk/calories.ts';
 import { decodeRoute, deserializeWalk, encodeRoute, serializeWalk } from '../walk/codec.ts';
@@ -907,4 +908,86 @@ test('a walk found the next morning ends when the walking did', () => {
   // Without GPS the moving time is all there is.
   assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, morning), startedAt + 900_000);
   assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, startedAt + 60_000), startedAt + 60_000);
+});
+
+test('long walk (3 hours, 11,000 points) stays well within /api/walks 400k route limit and 60-point preview', () => {
+  const pts = makeStraightTrack(11_000, { pauseAt: 5_500, pauseLen: 180, climbM: 120 });
+  const encoded = encodeRoute(pts);
+  const preview = buildPreviewRoute(pts, MAX_PREVIEW_POINTS);
+  assert.ok(encoded.length < 400_000, `3h route too large for /api/walks: ${encoded.length} chars`);
+  assert.ok(encoded.length < 100_000, `3h route unexpectedly large: ${encoded.length} chars`);
+  assert.ok(preview !== null && decodeRoute(preview).length <= MAX_PREVIEW_POINTS);
+  const summary = summarizeTrack(decodeRoute(encoded), { steps: 19_000, weightKg: 70 });
+  assert.ok(summary.distanceM > 15_000 && summary.distanceM < 16_000);
+  assert.equal(summary.splits.length, 16);
+});
+
+test('bad GPS: 10 minutes standing still with 10-30 m noise adds almost no distance, and a 2 km spike adds none', () => {
+  // Deterministic 10-minute (300 samples @ 2 s) stationary noise cloud of 10-24 m around BASE_LAT/BASE_LNG.
+  const noisyStill: RawTrackPoint[] = [];
+  for (let i = 0; i < 300; i++) {
+    const angle = (i * 2.39996) % (Math.PI * 2); // golden-angle scatter
+    const radiusM = 10 + (i % 15); // 10..24 m noise
+    const dLat = (Math.cos(angle) * radiusM) / 111_111;
+    const dLng = (Math.sin(angle) * radiusM) / (111_111 * Math.cos((BASE_LAT * Math.PI) / 180));
+    noisyStill.push({
+      lat: BASE_LAT + dLat,
+      lng: BASE_LNG + dLng,
+      timeMs: START_MS + i * 2000,
+      accuracyM: 20 + (i % 11), // 20..30 m accuracy
+      speedMps: i % 3 === 0 ? 0 : null,
+    });
+  }
+  const stillClean = cleanTrack(noisyStill);
+  const stillSummary = summarizeTrack(stillClean, { steps: 0, weightKg: 70 });
+  assert.ok(stillSummary.distanceM < 30, `stationary 10-30 m GPS noise added ${stillSummary.distanceM} m`);
+
+  // Normal walk with a single 2 km teleport spike in the middle -> spike must add 0 m.
+  const walkWithSpike: RawTrackPoint[] = [
+    { lat: BASE_LAT, lng: BASE_LNG, timeMs: START_MS, accuracyM: 6, speedMps: 1.4 },
+    { lat: BASE_LAT + 14 / 111_111, lng: BASE_LNG, timeMs: START_MS + 10_000, accuracyM: 6, speedMps: 1.4 },
+    // 2 km spike 1 second later
+    { lat: BASE_LAT + 2014 / 111_111, lng: BASE_LNG, timeMs: START_MS + 11_000, accuracyM: 12, speedMps: 1.4 },
+    { lat: BASE_LAT + 28 / 111_111, lng: BASE_LNG, timeMs: START_MS + 20_000, accuracyM: 6, speedMps: 1.4 },
+  ];
+  const spikeSummary = summarizeTrack(cleanTrack(walkWithSpike), { steps: 40, weightKg: 70 });
+  assert.ok(Math.abs(spikeSummary.distanceM - 28) < 2, `2 km spike affected distance: ${spikeSummary.distanceM} m`);
+});
+
+test('midnight crossing attributes walk to start day and splits overnight steps across both days', () => {
+  const startLate = new Date(2026, 5, 15, 23, 50, 0).getTime();
+  const endEarly = new Date(2026, 5, 16, 0, 15, 0).getTime();
+  const dateKey = formatDateKey(new Date(startLate));
+  assert.equal(dateKey, '2026-06-15');
+
+  // Step counter delta from 22:00 Day 1 (1 waking hr left) to 08:00 Day 2 (1 waking hr elapsed) -> 50/50 split.
+  const split = splitStepsByWakingHours({
+    deltaSteps: 2000,
+    prevTimeMs: new Date(2026, 5, 15, 22, 0, 0).getTime(),
+    nowTimeMs: new Date(2026, 5, 16, 8, 0, 0).getTime(),
+  });
+  assert.deepEqual(split, { '2026-06-15': 1000, '2026-06-16': 1000 });
+
+  // Goal facts keep Day 1's walk on Day 1 and evaluate Day 2 independently.
+  const midnightWalk = makeWalkRecord('w-mid', null, {
+    startedAt: startLate,
+    endedAt: endEarly,
+    dateKey,
+    distanceM: 2000,
+    movingMs: 1_500_000,
+    steps: 2600,
+  });
+  const facts = computeWalkGoalFacts({
+    dateKeys: ['2026-06-15', '2026-06-16'],
+    walks: [midnightWalk],
+    dailyStepTarget: 8000,
+    healthConnectReadGranted: false,
+    activityRecognition: true,
+    hcDays: [],
+    sensorMap: split,
+  });
+  assert.equal(facts['2026-06-15'].steps, 2600);
+  assert.equal(facts['2026-06-15'].walkKm, 2);
+  assert.equal(facts['2026-06-16'].steps, 1000);
+  assert.equal(facts['2026-06-16'].walkKm, null);
 });

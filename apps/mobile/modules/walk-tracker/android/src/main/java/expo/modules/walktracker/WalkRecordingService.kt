@@ -70,6 +70,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var meta: ActiveWalkMeta? = null
   private val points = ArrayList<RawPoint>()
   private var lastAcceptedLoc: Location? = null
+  private var lastAcceptedAccuracyM: Float = 0f
   private var lastMovingAtMs: Long = 0L
   /** Moving time at `lastMovingAtMs`. What was counted since then goes when the walk auto-pauses. */
   private var movingMsAtLastMove: Long = 0L
@@ -226,6 +227,7 @@ class WalkRecordingService : Service(), SensorEventListener {
         else existing.movingMs
 
       lastAcceptedLoc = points.lastOrNull { !it.paused }?.let { pt ->
+        lastAcceptedAccuracyM = pt.accuracyM ?: 0f
         Location("recovered").apply {
           latitude = pt.lat
           longitude = pt.lng
@@ -273,6 +275,7 @@ class WalkRecordingService : Service(), SensorEventListener {
       )
       stepsAtStartOfWalk = 0
       lastAcceptedLoc = null
+      lastAcceptedAccuracyM = 0f
     }
     markMoving(now)
     pauseAnchorLoc = null
@@ -460,7 +463,10 @@ class WalkRecordingService : Service(), SensorEventListener {
         override fun onLocationChanged(location: Location) = onLocation(location)
         @Deprecated("Deprecated in API 29")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) = emitDelta()
+        override fun onProviderEnabled(provider: String) {
+          startLocationUpdates()
+          emitDelta()
+        }
         override fun onProviderDisabled(provider: String) = emitDelta()
       }
       if (mgr.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
@@ -515,7 +521,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (current.status == "auto_paused") {
       val anchor = pauseAnchorLoc ?: lastAcceptedLoc
       val distFromAnchor = if (anchor != null) haversineM(anchor.latitude, anchor.longitude, loc.latitude, loc.longitude) else 0.0
-      val resumeDistThreshold = maxOf(8.0, (acc ?: 0f).toDouble())
+      val resumeDistThreshold = maxOf(8.0, (acc ?: 0f) * 1.25)
       val hasRealSpeed = speed != null && speed >= 0.6f && (acc == null || acc <= 20f)
       if (distFromAnchor > resumeDistThreshold || hasRealSpeed) {
         setResumed(extraSteps = stepsWhileAutoPaused)
@@ -550,11 +556,16 @@ class WalkRecordingService : Service(), SensorEventListener {
             emitDelta()
             return
           }
-          // Reject stationary GPS drift.
-          val jitterM = maxOf(3.0, (acc ?: 0f) * 0.45)
-          if (distM < jitterM && impliedSpeed < 0.35 && (speed == null || speed < 0.35f)) {
-            emitDelta()
-            return
+          // Reject stationary GPS noise inside the accuracy circle when not confidently moving.
+          val accVal = (acc ?: 0f).coerceAtLeast(0f)
+          val confidentMoving = speed != null && speed >= 0.8f && accVal <= 20f
+          val maxAcc = maxOf(accVal, lastAcceptedAccuracyM)
+          val jitterM = if (confidentMoving) maxOf(3.0, accVal * 0.45) else maxOf(4.0, maxAcc * 1.25)
+          if (distM < jitterM) {
+            if (!confidentMoving || (impliedSpeed < 0.35 && (speed == null || speed < 0.35f))) {
+              emitDelta()
+              return
+            }
           }
           addedDist = distM
         }
@@ -573,6 +584,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     points.add(pt)
     WalkStorage.appendPoint(this, current.accountId, pt)
     lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
+    lastAcceptedAccuracyM = (acc ?: 0f).coerceAtLeast(0f)
     markMoving(nowWall)
 
     val latest = meta ?: current
