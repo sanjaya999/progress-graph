@@ -3,7 +3,7 @@
  * is drawn as that GIF, loaded by the reader's device from the service itself. Only these services
  * count. Any other address could be somebody's own server, noting who opened the chat.
  */
-const FILE = /^https:\/\/(?:(?:i|media\d?)\.giphy\.com|(?:c|media\d?)\.tenor\.com)\/[\w%./=~-]+\.(?:gif|webp)(?:\?[\w%.&=~-]*)?$/;
+const FILE = /^https:\/\/(?:(?:i|media\d?)\.giphy\.com|(?:c|media\d?)\.tenor\.com|static\d?\.klipy\.com)\/[\w%./=~-]+\.(?:gif|webp)(?:\?[\w%.&=~-]*)?$/;
 const GIPHY_PAGE = /^https:\/\/(?:www\.)?giphy\.com\/(?:gifs|stickers)\/(?:[\w%-]*-)?([A-Za-z0-9]{6,64})\/?(?:\?[\w%.&=~-]*)?$/;
 const MAX_LENGTH = 1_000;
 

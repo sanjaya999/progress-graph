@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Fixed
+- **GIFs from Klipy show in the chat**: links to Klipy's GIF files are drawn like those of GIPHY and Tenor. The app needs no new APK.
 
 ## [1.7.8] - 2026-12-26
 ### Changed

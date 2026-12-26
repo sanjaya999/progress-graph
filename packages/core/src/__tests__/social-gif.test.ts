@@ -10,6 +10,8 @@ describe('a link to a GIF', () => {
       'https://media.tenor.com/VV3AonXYy7wAAAAC/hello-wave.gif',
       'https://media1.tenor.com/m/VV3AonXYy7wAAAAC/hello%20wave.gif',
       'https://c.tenor.com/VV3AonXYy7wAAAAC/tenor.gif',
+      'https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/c4/95/8nqWzVvAM6d0SzIlv.gif',
+      'https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/c4/95/91EVwuvo86RQ.webp',
     ]) expect(gifLink(` ${link}\n`)).toBe(link);
   });
 
@@ -25,7 +27,8 @@ describe('a link to a GIF', () => {
       'http://i.giphy.com/JIX9t2j0ZTN9S.gif', 'https://example.com/a.gif', 'https://giphy.com.example.com/media/a.gif',
       'https://i.giphy.com@example.com/a.gif', 'https://example.com/?https://i.giphy.com/a.gif', 'https://i.giphy.com:8443/a.gif',
       'https://xgiphy.com/a.gif', 'https://media.giphy.com\\@example.com/a.gif', 'https://media.giphy.com/media/a/giphy.mp4',
-      'https://tenor.com/view/hello-gif-123', `https://i.giphy.com/${'a'.repeat(1_000)}.gif`,
+      'https://tenor.com/view/hello-gif-123', 'https://klipy.com/gifs/hello-1', 'https://static.klipy.com.example.com/a.gif',
+      'https://static2.klipy.com/ii/a/b/c.mp4', 'https://xstatic.klipy.com/a.gif', `https://i.giphy.com/${'a'.repeat(1_000)}.gif`,
     ]) expect(gifLink(text), text).toBeNull();
   });
 
