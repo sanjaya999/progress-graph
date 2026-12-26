@@ -993,6 +993,8 @@ try {
       await shell(`pm grant ${APP} android.permission.ACCESS_FINE_LOCATION`);
       await shell(`pm grant ${APP} android.permission.ACCESS_COARSE_LOCATION`);
       await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`);
+      // Return to Overview then re-open Walk so permissions reload cleanly.
+      await overview();
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
       // Dismiss Health Connect setup row if shown so weight setup row appears, then add 70 kg.
@@ -1003,7 +1005,7 @@ try {
           await sleep(400);
         }
       }
-      if (await has('Add weight', 2_000)) {
+      if (await has('Add weight', 3_000)) {
         await tap('Add weight');
         await find('Save weight', { timeout: 10_000 });
         const weightField = await until(input(0), 'weight field');
@@ -1141,7 +1143,7 @@ try {
       await shot('walk_recording_dark', 1_000);
       await tap('Discard walk');
       await find('Discard this walk?', { timeout: 10_000 });
-      await tap('Discard');
+      await tap(/^discard$/i, { last: true });
       await find('Start walk', { timeout: 15_000 });
 
       // Dark mode goal picker screenshot.
