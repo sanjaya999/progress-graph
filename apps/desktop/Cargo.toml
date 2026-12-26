@@ -1,0 +1,16 @@
+[package]
+name = "progress-graph"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+gpui-kit = "=1.1.0"
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+ureq = { version = "3", features = ["json"] }
+serde_json = "1"
+chrono = "0.4"
+
+[profile.dev]
+debug = 0
+incremental = false

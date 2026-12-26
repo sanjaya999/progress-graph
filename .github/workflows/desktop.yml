@@ -1,0 +1,24 @@
+name: Desktop
+on:
+  push:
+    branches: [feat/desktop, staging, main]
+    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+    tags: ['desktop-v*']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: apps/desktop
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p src && touch src/main.rs && cargo generate-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock
+          path: apps/desktop/Cargo.lock
