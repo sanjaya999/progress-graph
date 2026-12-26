@@ -146,13 +146,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
       - uses: actions/download-artifact@v4
         with:
           name: e2e-apk
           path: out
       - name: Install the drivers
         run: |
-          mkdir -p "$RUNNER_TEMP/e2e" && cp scripts/android-e2e/*.mjs "$RUNNER_TEMP/e2e/"
+          mkdir -p "$RUNNER_TEMP/e2e" && cp -r scripts/android-e2e/. "$RUNNER_TEMP/e2e/"
           cd "$RUNNER_TEMP/e2e"
           npm init -y > /dev/null
           npm install playwright@1.49.1 appium-uiautomator2-server@11.10.0 @grpc/grpc-js@1 @grpc/proto-loader@0.7 > /dev/null

@@ -1,7 +1,7 @@
 // Drives the app on the emulator: adb for input and state, and Appium's UiAutomator2 server (plain
 // HTTP) for reading the screen, because `uiautomator dump` waits for animations to stop.
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -199,6 +199,29 @@ export async function launch() {
 export const openLink = (url) => shell(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${quoted(url)} -p ${APP}`);
 export const kill = () => shell(`am force-stop ${APP}`);
 export const pid = async () => (await shell(`pidof ${APP} || true`)).trim();
+
+/** Builds and turns on the keyboard of `keyboard/`, which puts a picture in the field when told to. Returns the way back. */
+export async function useTestKeyboard() {
+  const home = process.env.ANDROID_HOME;
+  const newest = (folder) => join(home, folder, readdirSync(join(home, folder)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1));
+  const tools = newest('build-tools');
+  const jar = join(home, 'platforms', readdirSync(join(home, 'platforms')).filter((name) => /^android-\d+$/.test(name) && existsSync(join(home, 'platforms', name, 'android.jar'))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1), 'android.jar');
+  const run = (line) => execFileSync('bash', ['-ec', line], { stdio: 'inherit', cwd: join(import.meta.dirname, 'keyboard'), env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, JAR: jar } });
+  run(`rm -rf out && mkdir -p out/classes
+aapt2 compile --dir res -o out/res.zip
+aapt2 link -o out/raw.apk -I "$JAR" --manifest AndroidManifest.xml -A assets --min-sdk-version 33 --target-sdk-version 34 out/res.zip
+javac -nowarn --release 11 -cp "$JAR" -d out/classes Keyboard.java
+d8 --min-api 33 --lib "$JAR" --output out $(find out/classes -name '*.class')
+(cd out && zip -q raw.apk classes.dex)
+zipalign -f 4 out/raw.apk out/keyboard.apk
+keytool -genkeypair -keystore out/key -storepass android -keypass android -alias key -dname CN=Test -keyalg RSA -validity 9999
+apksigner sign --ks out/key --ks-pass pass:android out/keyboard.apk
+adb install -r out/keyboard.apk`);
+  const before = (await shell('settings get secure default_input_method')).trim();
+  await shell('ime enable e2e.keyboard/.Keyboard && ime set e2e.keyboard/.Keyboard');
+  return () => shell(`ime set ${before}; ime disable e2e.keyboard/.Keyboard`);
+}
+export const putPicture = (name, mime) => shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es name ${name} --es mime ${mime}`);
 
 export function installApp(path) {
   execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });

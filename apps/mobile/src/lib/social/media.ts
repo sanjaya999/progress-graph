@@ -26,8 +26,8 @@ const BLUR_MAX_CHARS = 2_000;
 const DOWNLOADS_AT_ONCE = 3;
 /** How long closing waits for a file being written. */
 const CLOSE_MS = 2_000;
-/** Where the picker, the manipulator and the recorder leave readable copies. */
-const PICKED_DIRS = ['ImagePicker', 'ImageManipulator', 'Audio', 'AV'];
+/** Where the picker, the keyboard, the manipulator and the recorder leave readable copies. */
+const PICKED_DIRS = ['ImagePicker', 'Keyboard', 'ImageManipulator', 'Audio', 'AV'];
 
 /** Unsent files, sealed soon after they are picked. Not in the cache, which the system may clear before they are sent. */
 const outgoingDir = (userId: string) => `${FileSystem.documentDirectory}social/${safeName(userId)}/`;

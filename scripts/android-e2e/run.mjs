@@ -12,7 +12,8 @@ import { arjun, article, BASE, call, clean, closeBrowser, field, GOALS, hide, ma
 const { APP, OUT, find, fill, gone, has, hold, root, shell, shot, sleep, swipe, tap } = phone;
 const SCHEME = 'progressgraph-staging';
 const go = (path) => phone.openLink(`${SCHEME}:///${path}`);
-const only = (process.env.ONLY ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+// Or a branch named e2e/only-4-8.
+const only = (process.env.ONLY || /^e2e\/only-([\d-]+)$/.exec(process.env.GITHUB_REF_NAME ?? '')?.[1].replaceAll('-', ',') || '').split(',').map((part) => part.trim()).filter(Boolean);
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const heard = (who, text) => new RegExp(`^${who}, ${literal(text)}`);
 const button = (name) => (node) => node.type.endsWith('Switch') && node.desc === name;
@@ -487,6 +488,34 @@ try {
       await arjun.page.getByRole('button', { name: /^GIF/ }).last().waitFor();
       await shot('chat_gif_sent_light', 1_500);
     });
+    await step('4f. a GIF and a sticker from the keyboard', async () => {
+      const restore = await phone.useTestKeyboard();
+      try {
+        await openedChat();
+        await tap((node) => node.type.endsWith('EditText') && node.desc === 'Message');
+        await sleep(2_000);
+        const gif = await fileOf(arjun, async () => {
+          await phone.putPicture('wave.gif', 'image/gif');
+          await arjun.page.getByRole('button', { name: /^GIF/ }).last().waitFor({ timeout: 40_000 });
+        });
+        const held = await stored(arjun, gif);
+        note(`the GIF is ${held.size} bytes stored, entropy ${held.entropy} bits`);
+        if (!held.sealed) throw new Error('The GIF looks readable');
+        await shot('chat_keyboard_gif_light', 1_500);
+        await phone.putPicture('sticker.webp', 'image/webp');
+        await find(/^Remove photo 1/, { timeout: 15_000 });
+        await shot('chat_keyboard_sticker_ready_light');
+        await fileOf(arjun, async () => {
+          await tap('Send');
+          await arjun.page.getByRole('button', { name: /^Photo/ }).last().locator('img').first().waitFor({ timeout: 40_000 });
+        });
+        await shot('chat_keyboard_sticker_light', 1_500);
+        await shotWeb(arjun, 'keyboard-pictures');
+        note((await shell('logcat -d -s E2eKeyboard')).split('\n').filter((line) => /accepts/.test(line)).map((line) => line.slice(line.indexOf('field'))).join('; '));
+      } finally {
+        await restore();
+      }
+    });
   });
 
   await part(5, 'A group', async () => {
@@ -733,7 +762,7 @@ try {
       await shot('call_banner_light');
       await tap(/^Return to call/);
       await tap('End call');
-      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByLabel(/^Call with/).first().waitFor({ state: 'detached', timeout: 15_000 });
       await gone('End call');
       await released();
       await shot('chat_after_call_light');
@@ -777,7 +806,7 @@ try {
       await flowing(true);
       await shown('End call');
       await tap('End call');
-      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByLabel(/^Call with/).first().waitFor({ state: 'detached', timeout: 15_000 });
       await released();
     });
     await step('8d. voice, website to app', async () => {
@@ -804,7 +833,7 @@ try {
       await find('Decline', { timeout: 25_000 });
       await tap('Decline');
       await gone('Decline');
-      await web.getByRole('dialog').first().waitFor({ state: 'detached', timeout: 15_000 });
+      await web.getByLabel(/^Call with/).first().waitFor({ state: 'detached', timeout: 15_000 });
       await released();
       await shot('chat_after_decline_light');
     });
