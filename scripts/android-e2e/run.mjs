@@ -1092,6 +1092,7 @@ try {
     });
 
     await step('11d2. 130-second gap adds no distance and Finish from notification works with app closed', async () => {
+      await overview();
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
       const gapStartLat = 40.7900;
