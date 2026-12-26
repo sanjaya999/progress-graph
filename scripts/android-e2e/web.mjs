@@ -29,11 +29,10 @@ export const clean = (text) => secrets.reduce((all, value) => all.replaceAll(val
   .replace(/[\w.+-]+@[\w.-]+/g, '<address>')
   .replace(/[A-Za-z0-9_-]{32,}(\.[A-Za-z0-9_-]+)*/g, '<…>');
 
-let browser;
-export async function openBrowser() {
-  browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
-}
-export const closeBrowser = () => browser?.close();
+/** One each: a window behind another one counts as hidden, and a hidden page marks nothing seen. */
+const browsers = new Map();
+const newBrowser = () => chromium.launch({ channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+export const closeBrowser = () => Promise.all([...browsers.values()].map((browser) => browser.close()));
 
 export async function call({ context }, method, path, data) {
   const response = await context.request.fetch(`${BASE}${path}`, { method, data, failOnStatusCode: false });
@@ -45,7 +44,8 @@ const dateKey = (offset) => new Date(Date.now() - offset * 86_400_000).toISOStri
 /** Makes the account, with two goals and a few days of them, and opens a page for it. */
 export async function register(who) {
   hide(who.password);
-  who.context = await browser.newContext({ viewport: { width: 412, height: 915 }, permissions: ['microphone', 'camera'] });
+  browsers.set(who.letter, await newBrowser());
+  who.context = await browsers.get(who.letter).newContext({ viewport: { width: 412, height: 915 }, permissions: ['microphone', 'camera'] });
   const made = await call(who, 'POST', '/api/auth/register', { email: who.email, password: who.password, name: who.name });
   if (made.status !== 201) throw new Error(`register ${who.letter}: ${made.status}`);
   who.id = made.body.user.id;

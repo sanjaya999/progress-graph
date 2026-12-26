@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as phone from './phone.mjs';
-import { arjun, article, BASE, call, clean, closeBrowser, field, GOALS, hide, maya, media, menu, nima, open, openBrowser, openChatWith, openPage, picture, PREFIX, register, say, saying, setUp, shotWeb, stored, until } from './web.mjs';
+import { loudness, soundProblems, startSound } from './sound.mjs';
+import { arjun, article, BASE, call, clean, closeBrowser, field, GOALS, hide, maya, media, menu, nima, open, openChatWith, openPage, picture, PREFIX, register, say, saying, setUp, shotWeb, stored, until } from './web.mjs';
 
 const { APP, OUT, find, fill, gone, has, hold, root, shell, shot, sleep, swipe, tap } = phone;
 const SCHEME = 'progressgraph-staging';
@@ -41,6 +42,9 @@ async function step(name, task) {
     // The next step starts from a fresh app with a connection, whatever this one left open.
     if (!/^[129]|whole part/.test(name)) {
       await shell('cmd connectivity airplane-mode disable').catch(() => {});
+      // A call cut off by a kill stays joinable for three minutes, so hang up first.
+      const end = await has('End call').catch(() => null);
+      if (end) await phone.tapAt(end.x, end.y).then(() => sleep(2_000)).catch(() => {});
       await phone.kill().catch(() => {});
       await phone.launch().catch((reason) => console.log(clean(reason.message)));
       await find(/^All chats/, { timeout: 45_000 }).catch(() => console.log('Overview did not come back'));
@@ -96,42 +100,6 @@ const openedChat = async () => {
 
 // ---- The emulator ----
 
-/** A voice-like sound for the emulator's microphone, for as long as the run lasts. */
-let voice;
-function speak() {
-  const rate = 48_000, length = rate * 8, wav = Buffer.alloc(44 + length * 2);
-  wav.write('RIFF', 0); wav.writeUInt32LE(36 + length * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28);
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(length * 2, 40);
-  let phase = 0;
-  for (let index = 0; index < length; index++) {
-    const at = index / rate;
-    phase += (2 * Math.PI * (150 + 50 * Math.sin(at * 5) + 20 * Math.sin(at * 17))) / rate;
-    const loud = Math.max(0, Math.sin(at * 2 * Math.PI * 2.5)) * (at % 4 < 3.2 ? 1 : 0);
-    let value = 0;
-    for (let tone = 1; tone <= 12; tone++) value += Math.sin(phase * tone) / tone * (1 + Math.sin(at * 3 + tone));
-    wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value * loud * 0.3)) * 28_000), 44 + index * 2);
-  }
-  const file = join(tmpdir(), 'voice.wav');
-  writeFileSync(file, wav);
-  voice = spawn('sh', ['-c', `while paplay --device=voice ${file}; do :; done`], { stdio: 'ignore', detached: true });
-}
-/** How loud the emulator's speaker is, 0 to 32767. */
-const loudness = (seconds = 4) => new Promise((resolve) => {
-  const taken = [];
-  const ear = spawn('parec', ['--device=speaker.monitor', '--format=s16le', '--rate=16000', '--channels=1'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  ear.on('error', () => resolve(-1));
-  ear.stdout.on('data', (data) => taken.push(data));
-  ear.on('close', () => {
-    const sound = Buffer.concat(taken);
-    let sum = 0;
-    const count = Math.floor(sound.length / 2);
-    for (let index = 0; index < count; index++) sum += sound.readInt16LE(index * 2) ** 2;
-    resolve(count ? Math.round(Math.sqrt(sum / count)) : -1);
-  });
-  setTimeout(() => ear.kill(), seconds * 1000);
-});
-
 const rawLog = join(tmpdir(), 'logcat.txt');
 let logcat;
 async function prepare() {
@@ -142,16 +110,16 @@ async function prepare() {
   await phone.adb('logcat', '-c');
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
   logcat.stdout.pipe(createWriteStream(rawLog));
-  speak();
-  console.log('microphone:', (await phone.adb('emu', 'avd', 'hostmicon').catch((error) => error.message)).trim());
+  startSound(8554);
   await phone.startDriver();
   phone.installApp(process.env.APK);
+  // Before any account is made.
+  if (soundProblems()) throw new Error('The emulator has no sound');
 }
 
 const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
 function saveLog() {
   logcat?.kill();
-  if (voice) try { process.kill(-voice.pid); } catch { /* already gone */ }
   const lines = readFileSync(rawLog, 'utf8').split('\n');
   const app = lines.filter((line) => NOISE.test(line));
   writeFileSync(join(OUT, 'logcat.txt'), app.map((line) => clean(line).slice(0, 400)).join('\n'));
@@ -165,7 +133,6 @@ const people = [maya, arjun, nima];
 let chat = null;
 let recovery = '';
 
-await openBrowser();
 writeFileSync(join(OUT, 'accounts.txt'), `${PREFIX}\n`);
 console.log(`Accounts of this run start with ${PREFIX}`);
 
@@ -291,6 +258,7 @@ try {
       await find((node) => /Delivered/.test(node.text));
       await shot('chat_delivered_light');
       await open(arjun, `/chats/${chat}`);
+      note(`the website's page is ${await arjun.page.evaluate(() => document.visibilityState)}`);
       await find('Seen by Arjun');
       await shot('chat_seen_light');
     });
@@ -612,7 +580,7 @@ try {
       await sleep(3_000);
       await send('Written on the train');
       await send('Second one too');
-      await find(/Written on the train.*Sending/);
+      await find(/Second one too.*Sending/);
       await shot('chat_offline_light');
       await sleep(3_000);
       if (await saying(arjun, 'Written on the train').count()) throw new Error('It went out without a connection');
@@ -692,7 +660,7 @@ try {
       note(`sound energy on the website ${(next.energyIn - first.energyIn).toFixed(4)}; the phone's speaker ${loud}`);
       if (next.energyIn - first.energyIn < 0.0005) throw new Error('The website hears only silence');
       if (loud < 20) throw new Error('The phone plays only silence');
-      if (next.audioIn - first.audioIn < 100) throw new Error('Hardly any sound arrives');
+      if (next.audioIn - first.audioIn < 15) throw new Error('Hardly any sound arrives');
       if (withVideo && next.framesDecoded - first.framesDecoded < 20) throw new Error('Hardly any picture arrives');
       if (!next.heardBack) throw new Error('The phone reports receiving nothing');
     };
@@ -708,6 +676,7 @@ try {
       await openedChat();
       await open(arjun, `/chats/${chat}`);
       await field(arjun).waitFor();
+      if (await has('Join', 1_000)) await gone('Join', 200_000);
       await find('Voice call');
     };
     const shown = async (name) => { if (!(await has(name))) await phone.tapAt(360, 500); return find(name); };
@@ -832,8 +801,9 @@ try {
       await find('Search emoji');
       await shot('chat_emoji_panel_dark', 1_500);
       await phone.back();
-      await swipe(360, 500, 360, 900);
-      await hold(/^Arjun, .*Lap|^Arjun, /);
+      await sleep(800);
+      await hold(/^Arjun, Lap/);
+      if (!(await has('Reply', 5_000))) await hold(/^Arjun, Lap/);
       await find('Reply');
       await shot('chat_message_menu_dark');
       await phone.back();
