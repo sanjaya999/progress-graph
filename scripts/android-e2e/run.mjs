@@ -2054,7 +2054,9 @@ try {
           };
 
           // 1) Empty Walk tab: light 1.0, light 1.3, dark 1.3
+          // Reset in-app theme preference to light first so light screenshots are true light mode.
           await phone.kill();
+          await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "UPDATE catalystLocalStorage SET value='light' WHERE key LIKE '%theme%' OR key LIKE '%appearance%';" 2>/dev/null || true`);
           await writeWalkData({ ...origData, walks: [] });
           await phone.launch();
           await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
@@ -2063,15 +2065,12 @@ try {
           await shot('polish_walk_empty_light_10', 600);
 
           await shell('settings put system font_scale 1.3');
-          await sleep(800);
+          await sleep(1_200);
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
           await shot('polish_walk_empty_light_13', 600);
 
-          await shell('cmd uimode night yes');
-          await sleep(800);
-          await shot('polish_walk_empty_dark_13', 600);
-
           // 2) Walk tab with 1 walk: light 1.0
-          await shell('cmd uimode night no');
           await shell('settings put system font_scale 1.0');
           await phone.kill();
           await writeWalkData({ ...origData, walks: sampleWalk ? [sampleWalk] : [] });
@@ -2130,46 +2129,36 @@ try {
             .map((l) => l.trim())
             .filter((l) => /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/.test(l));
 
-          // Scroll to Settings / Health Connect at bottom of Walk tab at light 1.3
+          // Scroll to Settings / Health Connect at bottom of Walk tab at font_scale 1.3
           await shell('settings put system font_scale 1.3');
-          await sleep(600);
+          await sleep(1_200);
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
+          await shot('polish_walk_60_13', 400);
+
           for (let s = 0; s < 16 && !(await has('Health Connect', 200)); s++) {
             await swipe(360, 1080, 360, 220);
             await sleep(200);
           }
-          await shot('polish_settings_light_13', 400);
+          await shot('polish_settings_13', 400);
 
-          // Dark 1.3 top of 60-walk tab
-          await shell('cmd uimode night yes');
-          await sleep(600);
-          for (let s = 0; s < 16 && !(await has('Start walk', 200)); s++) {
-            await swipe(360, 260, 360, 1100);
-            await sleep(200);
-          }
-          await shot('polish_walk_60_dark_13', 400);
-
-          // 4) Record screen: waiting/running light 1.3, paused dark 1.3
-          await shell('cmd uimode night no');
-          await sleep(500);
+          // 4) Record screen: waiting, running, paused at 360dp font_scale 1.3
+          await go('walk');
+          await find('Start walk', { timeout: 20_000 });
           await tap('Start walk');
           await find(/Hold to finish/, { timeout: 20_000 });
-          await shot('polish_record_wait_light_13', 500);
+          await shot('polish_record_wait_13', 500);
           await feedTrack(40.7970, 5, 0.000065, 25, 0.2);
-          await shot('polish_record_run_light_13', 400);
-
-          await shell('cmd uimode night yes');
-          await sleep(500);
+          await shot('polish_record_run_13', 400);
           await tap(/^Pause$/);
           await sleep(500);
-          await shot('polish_record_paused_dark_13', 400);
+          await shot('polish_record_paused_13', 400);
           await tap('Discard walk');
           await find('Discard this walk?', { timeout: 10_000 });
           await tap(/^discard$/i, { last: true });
           await find('Start walk', { timeout: 15_000 });
 
-          // 5) Detail & Share screens: light 1.3 and dark 1.3
-          await shell('cmd uimode night no');
-          await sleep(500);
+          // 5) Detail & Share screens at 360dp font_scale 1.3
           const cardQuery = /Morning walk|Lunch walk|Evening walk|Park loop|River walk/;
           for (let look = 0; look < 6 && !(await has(cardQuery, 300)); look++) {
             await swipe(360, 1050, 360, 300);
@@ -2178,23 +2167,17 @@ try {
           const card = await find(cardQuery, { timeout: 10_000 });
           await phone.tapAt(card.x, card.y);
           await find('Moving time', { timeout: 20_000 });
-          await shot('polish_detail_light_13', 500);
+          await shot('polish_detail_13', 500);
 
           await tap('Share walk');
           await find('Share image', { timeout: 15_000 });
           await sleep(1_000);
-          await shot('polish_share_light_13', 400);
-          await shell('cmd uimode night yes');
-          await sleep(600);
-          await shot('polish_share_dark_13', 400);
+          await shot('polish_share_13', 400);
           await tap('Close');
           await sleep(400);
-          await shot('polish_detail_dark_13', 400);
           await phone.back();
 
-          // 6) Goal picker (Walk auto-goal sources) light 1.3
-          await shell('cmd uimode night no');
-          await sleep(400);
+          // 6) Goal picker (Walk auto-goal sources) at 360dp font_scale 1.3
           await go('plans');
           await find('Plans', { timeout: 15_000 });
           const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
@@ -2211,7 +2194,7 @@ try {
             await sleep(300);
           }
           await find('Walk distance', { timeout: 10_000 });
-          await shot('polish_goal_picker_light_13', 400);
+          await shot('polish_goal_picker_13', 400);
           await phone.back();
 
           note(`60 walks: openTab=${open60Ms}ms, gfx=[${gfxLines.join(' | ')}]`);

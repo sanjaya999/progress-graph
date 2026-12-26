@@ -184,6 +184,102 @@ export function computeElevation(points: readonly CleanPoint[]): { gainM: number
 }
 
 /**
+ * Incremental, O(1)-per-fix elevation gain tracker for the live recording screen.
+ * Mirrors `computeElevation` (`smoothElevation` halfWindow = 2 + hysteresis) while
+ * only scanning the active tail (`<= 310` points) once `createLiveTrack` settles
+ * earlier points, so live calories agree with saved calories even on hilly 10h walks.
+ */
+export function createLiveElevationGain(): (points: readonly CleanPoint[]) => number {
+  const HALF_WINDOW = 2;
+  const OPEN_TAIL = 310;
+  let firstTimeMs: number | null = null;
+  let settledLen = 0;
+  let settledGainM = 0;
+  let settledAnchor: number | null = null;
+  let settledAnchorSeg = -1;
+
+  const smoothedAt = (points: readonly CleanPoint[], i: number): number | null => {
+    const seg = points[i].segment;
+    const start = Math.max(0, i - HALF_WINDOW);
+    const end = Math.min(points.length - 1, i + HALF_WINDOW);
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j <= end; j++) {
+      if (points[j].segment !== seg) continue;
+      const alt = points[j].altitudeM;
+      if (alt !== null) {
+        sum += alt;
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : null;
+  };
+
+  return (points: readonly CleanPoint[]): number => {
+    const n = points.length;
+    if (n === 0) {
+      firstTimeMs = null;
+      settledLen = 0;
+      settledGainM = 0;
+      settledAnchor = null;
+      settledAnchorSeg = -1;
+      return 0;
+    }
+    if (points[0].timeMs !== firstTimeMs || n < settledLen) {
+      firstTimeMs = points[0].timeMs;
+      settledLen = 0;
+      settledGainM = 0;
+      settledAnchor = null;
+      settledAnchorSeg = -1;
+    }
+
+    const nextSettledLen = Math.max(settledLen, n - OPEN_TAIL);
+    if (nextSettledLen > settledLen) {
+      for (let i = settledLen; i < nextSettledLen; i++) {
+        const alt = smoothedAt(points, i);
+        if (alt === null) continue;
+        const seg = points[i].segment;
+        if (settledAnchor === null || seg !== settledAnchorSeg) {
+          settledAnchor = alt;
+          settledAnchorSeg = seg;
+          continue;
+        }
+        const diff = alt - settledAnchor;
+        if (diff >= ELEVATION_HYSTERESIS_M) {
+          settledGainM += diff;
+          settledAnchor = alt;
+        } else if (diff <= -ELEVATION_HYSTERESIS_M) {
+          settledAnchor = alt;
+        }
+      }
+      settledLen = nextSettledLen;
+    }
+
+    let gainM = settledGainM;
+    let anchor = settledAnchor;
+    let anchorSeg = settledAnchorSeg;
+    for (let i = settledLen; i < n; i++) {
+      const alt = smoothedAt(points, i);
+      if (alt === null) continue;
+      const seg = points[i].segment;
+      if (anchor === null || seg !== anchorSeg) {
+        anchor = alt;
+        anchorSeg = seg;
+        continue;
+      }
+      const diff = alt - anchor;
+      if (diff >= ELEVATION_HYSTERESIS_M) {
+        gainM += diff;
+        anchor = alt;
+      } else if (diff <= -ELEVATION_HYSTERESIS_M) {
+        anchor = alt;
+      }
+    }
+    return Math.round(gainM * 10) / 10;
+  };
+}
+
+/**
  * Summarises a cleaned track: distance, moving/elapsed time, average pace,
  * smoothed elevation gain/loss, 1 km splits, and estimated net calories.
  */
@@ -323,6 +419,7 @@ export function computeWalkMetrics(params: {
   startedAt: number;
   endedAt: number;
   trackSummary?: WalkSummary;
+  elevationGainM?: number;
 }): WalkSummary {
   const { cleanedPoints, serviceDistanceM, serviceMovingMs, steps, weightKg, startedAt, endedAt } = params;
   const hasRoute = cleanedPoints.length >= 2;
@@ -341,7 +438,7 @@ export function computeWalkMetrics(params: {
   const elapsedMs = Math.max(movingMs, Math.max(0, Math.round(endedAt - startedAt)));
   const avgPaceSecPerKm =
     distanceM >= 20 && movingMs > 0 ? Math.round(((movingMs / 1000) / (distanceM / 1000)) * 10) / 10 : null;
-  const elevationGainM = summary?.elevationGainM ?? 0;
+  const elevationGainM = summary?.elevationGainM ?? params.elevationGainM ?? 0;
   const elevationLossM = summary?.elevationLossM ?? 0;
   const caloriesKcal = estimateWalkCalories({
     distanceM,

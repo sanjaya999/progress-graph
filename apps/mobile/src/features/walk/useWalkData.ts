@@ -46,15 +46,19 @@ export function useWalkData() {
   const today = todayKey();
   const accountId = account?.id ?? null;
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [permissions, setPermissions] = useState<WalkPermissionsStatus>(EMPTY_PERMS);
   const [hcDays, setHcDays] = useState<NativeHealthConnectDay[]>([]);
   const [hcWalks, setHcWalks] = useState<NativeHealthConnectWalk[]>([]);
-  const [sensorSteps, setSensorSteps] = useState<Record<string, number>>({});
+  const [sensorSteps, setSensorSteps] = useState<Record<string, number>>(() =>
+    WalkTracker.available && accountId ? WalkTracker.getSensorDailySteps(accountId) : {},
+  );
   const [weightKg, setWeightKg] = useState<number | null>(settings.lastKnownWeightKg);
   const [weightLoaded, setWeightLoaded] = useState(false);
-  const [activeWalk, setActiveWalk] = useState<ActiveWalkSnapshot | null>(null);
+  const [activeWalk, setActiveWalk] = useState<ActiveWalkSnapshot | null>(() =>
+    WalkTracker.available && accountId ? WalkTracker.getActiveWalk(accountId) : null,
+  );
 
   const load = useCallback(async (isRefresh = false) => {
     if (!WalkTracker.available || !accountId) {
@@ -63,26 +67,33 @@ export function useWalkData() {
     }
     if (isRefresh) setRefreshing(true);
     try {
-      const [status, weightRes] = await Promise.all([
-        WalkTracker.getPermissionsStatus(),
-        api.weight.history('90d').catch(() => null),
-      ]);
+      // Seed synchronous local state immediately so opening the tab never blocks on network or sensor timeout.
+      setActiveWalk(WalkTracker.getActiveWalk(accountId));
+      setSensorSteps(WalkTracker.getSensorDailySteps(accountId));
+
+      const status = await WalkTracker.getPermissionsStatus();
       setPermissions(status);
+      setLoading(false);
 
-      const apiWeight = weightRes && weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
-      const effectiveWeight = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
-      setWeightKg(effectiveWeight);
-      setWeightLoaded(true);
-      if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
-        void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
-      }
+      const bgTasks: Promise<void>[] = [
+        api.weight
+          .history('90d')
+          .then((weightRes) => {
+            const apiWeight = weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
+            const effectiveWeight = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
+            setWeightKg(effectiveWeight);
+            setWeightLoaded(true);
+            if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
+              void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
+            }
+          })
+          .catch(() => {
+            setWeightLoaded(true);
+          }),
+      ];
 
-      const active = WalkTracker.getActiveWalk(accountId);
-      setActiveWalk(active);
-
-      const reads: Promise<void>[] = [];
       if (status.healthConnectReadGranted) {
-        reads.push(
+        bgTasks.push(
           WalkTracker.readHealthConnectDays(30).then(setHcDays).catch(() => setHcDays([])),
           WalkTracker.readHealthConnectWalks(30).then(setHcWalks).catch(() => setHcWalks([])),
         );
@@ -91,13 +102,11 @@ export function useWalkData() {
         setHcWalks([]);
       }
       if (status.activityRecognition) {
-        reads.push(
+        bgTasks.push(
           WalkTracker.syncSensorSteps(accountId).then(setSensorSteps).catch(() => {}),
         );
-      } else {
-        setSensorSteps(WalkTracker.getSensorDailySteps(accountId));
       }
-      await Promise.all(reads);
+      await Promise.all(bgTasks);
     } finally {
       setLoading(false);
       setRefreshing(false);
