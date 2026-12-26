@@ -48,7 +48,7 @@ def pack(version, broken=False):
     shutil.copy(here.parent / "updater/target/release/examples" / name, folder / name)
     subprocess.run([sys.executable, here / "pack.py", "--id", "ProgressProbe", "--title", "Progress Probe", "--version", version,
                     "--exe", "probe", "--dir", folder, "--channel", channel, "--out", out, "--bundle", "app.progress-graph.probe",
-                    "--icon", here.parents[1] / "mobile/assets/icon.png"], check=True)
+                    "--icon", here.parent / "assets" / ("icon.ico" if windows else "icon.png")], check=True)
     (site / version).mkdir()
     for file in out.glob("*-full.nupkg"):
         shutil.copy(file, site / version)

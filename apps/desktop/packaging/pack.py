@@ -71,12 +71,7 @@ if sys.platform == "darwin":
     if a.keychain:
         extra += ["--keychain", a.keychain]
 elif sys.platform == "win32":
-    from PIL import Image
-
-    icon = out / "icon.ico"
-    Image.open(a.icon).save(icon, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-    a.icon = icon
-    extra = ["--icon", icon, "--aumid", "ProgressGraph.Desktop", "--noPortable", "--skipVeloAppCheck"]
+    extra = ["--icon", a.icon, "--aumid", "ProgressGraph.Desktop", "--noPortable", "--skipVeloAppCheck"]
 else:
     extra = ["--icon", a.icon, "--categories", "Network;InstantMessaging"]
 

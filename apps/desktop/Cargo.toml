@@ -44,3 +44,6 @@ ksni = { version = "=0.4.0", features = ["blocking"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 tray-icon = {version = "=0.21.3", default-features = false}
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

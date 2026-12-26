@@ -5,7 +5,7 @@ set -euo pipefail
 root=$(mktemp -d)
 chmod 755 "$root"
 install -Dm755 "$1" "$root/opt/progress-graph/progress-graph.AppImage"
-install -Dm644 "$(dirname "$0")/../../mobile/assets/notification-large-icon.png" "$root/usr/share/icons/hicolor/256x256/apps/progress-graph.png"
+install -Dm644 "$(dirname "$0")/../assets/icon.png" "$root/usr/share/icons/hicolor/256x256/apps/progress-graph.png"
 mkdir -p "$root/usr/share/applications" "$root/DEBIAN"
 cat > "$root/usr/share/applications/progress-graph.desktop" <<'ENTRY'
 [Desktop Entry]

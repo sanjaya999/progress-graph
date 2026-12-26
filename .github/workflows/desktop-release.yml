@@ -107,7 +107,7 @@ jobs:
       - run: |
           python packaging/pack.py --id ProgressGraph --title "Progress Graph" --version ${{ steps.version.outputs.version }} \
             --exe progress-graph --dir app --channel ${{ matrix.channel }} --out packed --bundle app.progress-graph.desktop \
-            --scheme progressgraph --icon ../mobile/assets/icon.png ${SIGNING:+"$SIGNING"} ${KEYCHAIN:+"$KEYCHAIN"}
+            --scheme progressgraph --icon $([[ $RUNNER_OS == Windows ]] && echo assets/icon.ico || { [[ $RUNNER_OS == macOS ]] && echo assets/icon-mac.png || echo assets/icon.png; }) ${SIGNING:+"$SIGNING"} ${KEYCHAIN:+"$KEYCHAIN"}
           ls -lh packed
           mkdir downloads updates
           cp packed/*-full.nupkg packed/releases.${{ matrix.channel }}.json updates/
@@ -126,25 +126,42 @@ jobs:
           path: |
             apps/desktop/downloads
             apps/desktop/updates
-      - if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x1000x24" python packaging/accept.py downloads shot.png
       - if: runner.os != 'Linux'
         run: python packaging/accept.py downloads shot.png
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && runner.os != 'Linux'
         with:
           name: opened-${{ matrix.channel }}
           path: apps/desktop/shot.png
           if-no-files-found: ignore
 
+  linux:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-linux-x64
+          path: apps/desktop
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 desktop-file-utils > /dev/null
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1366x768x24" python3 packaging/accept.py downloads shot.png
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: opened-linux-x64
+          path: apps/desktop/shot.png
+
   systems:
     needs: build
-    if: always()
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { image: 'debian:12', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
+          - { image: 'debian:13', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
           - { image: 'ubuntu:26.04', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
           - { image: 'fedora:latest', setup: 'dnf install -yq alsa-lib fontconfig freetype vulkan-loader libwayland-client libX11 libX11-xcb libxcb dbus-libs' }
           - { image: 'archlinux:latest', setup: 'pacman -Sy --noconfirm alsa-lib fontconfig freetype2 vulkan-icd-loader wayland libx11 libxcb dbus >/dev/null' }
@@ -166,7 +183,7 @@ jobs:
             ./pg-voice -version | head -1'
 
   publish:
-    needs: [build, systems]
+    needs: [build, linux, systems]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:

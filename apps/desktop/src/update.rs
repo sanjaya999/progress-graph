@@ -18,7 +18,7 @@ pub fn begin() {
             id: "progress-graph",
             name: "Progress Graph",
             scheme: "progressgraph",
-            icon: include_bytes!("../../mobile/assets/notification-large-icon.png"),
+            icon: include_bytes!("../assets/icon.png"),
         };
         if args.iter().any(|a| a == "--remove") {
             let _ = linux::remove(app.id);

@@ -1,10 +1,10 @@
 | System | Download |
 | --- | --- |
-| Ubuntu, Debian, Mint | `Progress-Graph-Linux.deb` |
+| Ubuntu 24.04, Debian 13, Mint 22 or newer | `Progress-Graph-Linux.deb` |
 | Other Linux | `Progress-Graph-Linux.AppImage` |
 | Windows 10 and 11 | `Progress-Graph-Windows.exe` |
-| Mac with Apple chip | `Progress-Graph-Mac-Apple-Silicon.dmg` |
-| Mac with Intel chip | `Progress-Graph-Mac-Intel.dmg` |
+| Mac with Apple chip, macOS 13 or newer | `Progress-Graph-Mac-Apple-Silicon.dmg` |
+| Mac with Intel chip, macOS 13 or newer | `Progress-Graph-Mac-Intel.dmg` |
 
 **First start**
 

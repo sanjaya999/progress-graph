@@ -364,10 +364,12 @@ fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHand
             && std::env::var("PG_SCREENSHOT")
                 .unwrap_or_default()
                 .contains("narrow");
+        // Room for the title bar on a small screen.
+        let height = cx.primary_display().map_or(px(920.), |d| (d.visible_bounds().size.height - px(48.)).min(px(920.)));
         WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
-                size(px(if narrow { 590. } else { 1280. }), px(920.)),
+                size(px(if narrow { 590. } else { 1280. }), height),
                 cx,
             )),
             window_min_size: Some(size(px(470.), px(480.))),

@@ -5,9 +5,12 @@ base="$PWD"
 mkdir -p codec
 prefix="$base/build-opus"
 suffix=""
+static=""
 if [[ "${MSYSTEM:-}" == UCRT64 ]]; then
   prefix=$(cygpath -m "$prefix")
   suffix=".exe"
+  # Otherwise it needs DLLs that only a developer's Windows has.
+  static="-static"
 fi
 jobs=4
 for spec in FFmpeg/FFmpeg:b591b1fc0f69af869a2462963b96ef8aeeb456b6 xiph/opus:22244de5a79bd1d6d623c32e72bf1954b56235be; do
@@ -29,7 +32,7 @@ cd FFmpeg
   --enable-protocol=pipe --enable-demuxer=pcm_s16le,matroska,mov,aac,ogg \
   --enable-decoder=pcm_s16le,opus,aac,vorbis --enable-parser=opus,aac,vorbis \
   --enable-muxer=webm,pcm_s16le --enable-encoder=libopus,pcm_s16le \
-  --enable-filter=aresample,anull,aformat,atrim --extra-ldflags="-L$prefix/lib" \
+  --enable-filter=aresample,anull,aformat,atrim --extra-ldflags="-L$prefix/lib $static" \
   --extra-cflags="-I$prefix/include"
 make -j"$jobs" "ffmpeg$suffix"
 cp "ffmpeg$suffix" "$base/codec/pg-voice$suffix"

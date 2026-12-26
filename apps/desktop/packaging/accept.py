@@ -44,6 +44,8 @@ if sys.platform == "linux":
     window = until("window opens", lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Progress Graph$"], capture_output=True, text=True).stdout.split())
     time.sleep(8)
     run("import", "-window", window[0], shot)
+    colours = int(subprocess.check_output(["identify", "-format", "%k", str(shot)], text=True))
+    assert colours > 50, "The window is blank"
     run("desktop-file-validate", home / "data/applications/progress-graph.desktop")
     environ = pathlib.Path(f"/proc/{subprocess.check_output(['pgrep', '-nx', 'progress-graph'], text=True).strip()}/environ").read_text()
     assert f"APPIMAGE={installed}" in environ, "Runs from the installed copy"
