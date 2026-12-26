@@ -1,7 +1,6 @@
 // The emulator's microphone and speaker, over its own gRPC interface: a runner has no sound card.
-import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import grpc from '@grpc/grpc-js';
@@ -26,15 +25,6 @@ function voice() {
   }
   return wave;
 }
-
-/** The same voice for the runner's sound server, whose default source the emulator records. */
-let player;
-export function speak() {
-  const file = join(tmpdir(), 'voice.raw');
-  writeFileSync(file, voice());
-  player = spawn('sh', ['-c', `while paplay --raw --device=voice --rate=${RATE} --channels=1 --format=s16le ${file}; do :; done`], { stdio: 'ignore', detached: true });
-}
-export const hush = () => { if (player) try { process.kill(-player.pid); } catch { /* already gone */ } };
 
 /** Some emulators want the token they wrote beside their running device. */
 function pass() {
@@ -67,33 +57,35 @@ export function startSound(port) {
   listen();
 
   const wave = voice();
-  let stream;
-  let again = true;
-  const talk = (format = FORMAT) => {
-    stream = emulator.injectAudio(pass(), (error) => {
+  let current = null;
+  const talk = () => {
+    const stream = emulator.injectAudio(pass(), (error) => {
       clearInterval(timer);
       if (error) problem('microphone')(error);
-      if (again) setTimeout(talk, 1_000);
+      if (current === stream) setTimeout(() => current === stream && talk(), 1_000);
     });
+    current = stream;
     stream.on('error', () => {});
     const started = Date.now();
     let sent = 0;
     const timer = setInterval(() => {
+      if (current !== stream) return clearInterval(timer);
       while (sent * STEP_MS <= Date.now() - started) {
         const size = (RATE * STEP_MS * 2) / 1000;
         const from = (sent * size) % (wave.length - (wave.length % size));
-        stream.write({ format, timestamp: Date.now() * 1000, audio: wave.subarray(from, from + size) });
+        stream.write({ format: FORMAT, timestamp: Date.now() * 1000, audio: wave.subarray(from, from + size) });
         sent++;
       }
     }, STEP_MS);
   };
-  talk();
-  /** Ends the stream and starts another one, for trying ways. */
-  return async (format) => {
-    again = false;
-    stream.end();
+  // The emulator takes the voice only from a stream that starts while something records, and then
+  // for every recording after it.
+  return async () => {
+    const old = current;
+    current = null;
+    old?.end();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    talk({ ...FORMAT, ...format });
+    talk();
   };
 }
 

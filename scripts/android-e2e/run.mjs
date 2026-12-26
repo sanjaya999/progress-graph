@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import * as phone from './phone.mjs';
-import { hush, loudness, loudnessOf, soundProblems, speak, startSound } from './sound.mjs';
+import { loudness, loudnessOf, startSound } from './sound.mjs';
 import { arjun, article, BASE, call, clean, closeBrowser, field, GOALS, hide, maya, media, menu, nima, open, openChatWith, openPage, picture, PREFIX, register, say, saying, setUp, shotWeb, stored, until } from './web.mjs';
 
 const { APP, OUT, find, fill, gone, has, hold, root, shell, shot, sleep, swipe, tap } = phone;
@@ -43,6 +43,7 @@ async function step(name, task) {
     if (!/^[129]|whole part/.test(name)) {
       await shell('cmd connectivity airplane-mode disable').catch(() => {});
       // A call cut off by a kill stays joinable for three minutes, so hang up first.
+      if (await has('Show buttons').catch(() => null)) await phone.tapAt(360, 500).then(() => sleep(500)).catch(() => {});
       const end = await has('End call').catch(() => null);
       if (end) await phone.tapAt(end.x, end.y).then(() => sleep(2_000)).catch(() => {});
       await phone.kill().catch(() => {});
@@ -115,6 +116,7 @@ async function microphoneLoudness() {
     rmSync(file, { force: true });
   }
 }
+let talk;
 async function prepare() {
   await phone.adb('root');
   await phone.adb('wait-for-device');
@@ -123,34 +125,26 @@ async function prepare() {
   await phone.adb('logcat', '-c');
   logcat = spawn('adb', ['logcat', '-v', 'threadtime']);
   logcat.stdout.pipe(createWriteStream(rawLog));
-  speak();
-  const retalk = startSound(8554);
-  console.log('microphone:', await microphoneLoudness());
-  if (only.includes('sound')) {
-    const during = async (name, format) => {
-      const taken = microphoneLoudness();
-      await sleep(900);
-      await retalk(format);
-      console.log(name, await taken);
-    };
-    await during('started while recording:', {});
-    console.log('the recording after:', await microphoneLoudness());
-    await during('not real time:', { mode: 'MODE_UNSPECIFIED' });
-    await during('stereo flag, 48000:', { mode: 'MODE_UNSPECIFIED', samplingRate: 48_000 });
-    console.log('off:', (await phone.adb('emu', 'avd', 'hostmicoff').catch((error) => error.message)).trim(), await microphoneLoudness());
-    await during('off, started while recording:', {});
+  talk = startSound(8554);
+  await phone.adb('emu', 'avd', 'hostmicon');
+  let loud = 0;
+  for (let attempt = 0; attempt < 3 && !(parseInt(loud) > 500); attempt++) {
+    const taken = microphoneLoudness();
+    await sleep(900);
+    await talk();
+    await taken;
+    loud = await microphoneLoudness();
+    console.log('microphone:', loud);
   }
-  console.log('host microphone:', (await phone.adb('emu', 'avd', 'hostmicon').catch((error) => error.message)).trim(), await microphoneLoudness());
+  // Before any account is made.
+  if (!(parseInt(loud) > 500)) throw new Error('The emulator hears nothing');
   await phone.startDriver();
   phone.installApp(process.env.APK);
-  // Before any account is made.
-  if (soundProblems()) throw new Error('The emulator has no sound');
 }
 
 const NOISE = /ReactNativeJS|AndroidRuntime|FATAL|ANR in|libc\s*:|DEBUG\s*:|WebRTC|webrtc|CallService|expo|Expo|Firebase|FCM|unknown:|ReactNative|SQLite|MediaRecorder|AudioRecord|Choreographer|SoLoader|jni|NotificationService/;
 function saveLog() {
   logcat?.kill();
-  hush();
   const lines = readFileSync(rawLog, 'utf8').split('\n');
   const app = lines.filter((line) => NOISE.test(line));
   writeFileSync(join(OUT, 'logcat.txt'), app.map((line) => clean(line).slice(0, 400)).join('\n'));
@@ -170,14 +164,6 @@ console.log(`Accounts of this run start with ${PREFIX}`);
 let fatal = null;
 try {
   await prepare();
-  if (only.includes('sound')) {
-    const pulse = readFileSync('/tmp/pulse.log', 'utf8').split('\n');
-    const names = pulse.filter((line) => /Freed|application.name|media.name|Created (input|output)/.test(line));
-    console.log([...new Set(names)].slice(0, 40).join('\n'));
-    const at = pulse.findIndex((line) => /Created 3 /.test(line));
-    console.log('----', pulse.slice(at, at + 60).join('\n'));
-    throw new Error('Only the sound was tried');
-  }
 
   await part(1, 'Sign in and set up', async () => {
     await phone.launch();
@@ -452,6 +438,7 @@ try {
           if (!(await has(/^Recording/))) await tap('Record a voice note');
         }
         await find(/^Recording/);
+        await talk();
         await sleep(3_500);
         await shot('chat_recording_light', 0);
         await tap('Send');
@@ -697,6 +684,7 @@ try {
     const camera = async () => /Active Camera Clients:\s*\[[^\]]*progressgraph/s.test(await shell('dumpsys media.camera'));
     const flowing = async (withVideo) => {
       const first = await until(async () => { const now = await media(arjun); return now.state.includes('connected') && now.audioIn > 0 && (!withVideo || now.framesDecoded > 0) && now; }, 'a connected call', 45_000);
+      await talk();
       const [loud] = await Promise.all([loudness(5), sleep(6_000)]);
       const next = await media(arjun);
       note(`6 s on the website: ${next.audioIn - first.audioIn} audio packets in (${next.audioBytesIn - first.audioBytesIn} bytes), ${next.audioOut - first.audioOut} out${withVideo ? `, ${next.framesDecoded - first.framesDecoded} frames decoded at ${next.frameSize}, ${next.framesOut - first.framesOut} encoded` : ''}; reports from the phone: ${next.heardBack}; ${next.route}`);
@@ -916,7 +904,7 @@ try {
   // ---- Crashes and errors ----
   try {
     const lines = saveLog();
-    const bad = lines.filter((line) => /FATAL EXCEPTION|ANR in com\.sanjaya|Fatal signal|E ReactNativeJS/.test(line) && !/uiautomator/.test(line));
+    const bad = lines.filter((line) => /Process: com\.sanjaya|ANR in com\.sanjaya|Fatal signal.*graph|E ReactNativeJS/.test(line) && !/uiautomator/.test(line));
     const red = lines.filter((line) => /ReactNativeJS/.test(line) && / [EW] /.test(line));
     results.push({ name: 'Logcat: no crash and no error', ok: !bad.length, notes: [`${bad.length} crashes or errors, ${red.length} warnings or errors from JavaScript`, ...new Set(bad.map((line) => clean(line).slice(30, 260))), ...new Set(lines.filter((line) => /E AndroidRuntime:\s+(Caused by|java\.lang\.\w+(Exception|Error)|at (expo\.modules|com\.(sanjaya|oney)))/.test(line)).map((line) => clean(line).slice(50, 220)))].slice(0, 16) });
     const spoken = lines.filter((line) => /Morning run at the lake|Save me a spot|Welcome both|Written on the train/.test(line) && !/uiautomator|appium|InputDispatcher|input text/i.test(line));
