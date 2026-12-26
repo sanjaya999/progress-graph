@@ -217,97 +217,100 @@ impl Line {
         peers.insert(id.into(), p);
     }
     fn connect(&self, id: &str, polite: bool) -> Result<Peer, &'static str> {
-let fixture = self.fixture;
-                let Ok(pc) = self.factory.create_peer_connection(self.config.clone()) else {
-                    return Err("peer");
-                };
-                let key = id.to_owned();
-                let found: Found = Found::default();
-                let list = found.clone();
-                pc.on_ice_candidate(Some(Box::new(move |c| {
+        let fixture = self.fixture;
+        let Ok(pc) = self.factory.create_peer_connection(self.config.clone()) else {
+            return Err("peer");
+        };
+        let key = id.to_owned();
+        let found: Found = Found::default();
+        let list = found.clone();
+        pc.on_ice_candidate(Some(Box::new(move |c| {
                     if let Ok(mut list) = list.lock() {
                         list.push((c.sdp_mline_index().max(0) as usize, c.to_string()));
                     }
                     emit(json!({"peer":key,"signal":{"type":"candidate","candidate":{"candidate":c.to_string(),"sdpMid":c.sdp_mid(),"sdpMLineIndex":c.sdp_mline_index()}}}));
                 })));
-                let key = id.to_owned();
-                pc.on_connection_state_change(Some(Box::new(move |state| {
-                    emit(json!({"peer":key,"state":format!("{state:?}")}))
-                })));
-                let key = id.to_owned();
-                let runtime = tokio::runtime::Handle::current();
-                pc.on_track(Some(Box::new(move |e| {
-                    if let MediaStreamTrack::Video(t) = e.track {
-                        let key = key.clone();
-                        runtime.spawn(async move {
-                            let mut stream = NativeVideoStream::new(t);
-                            let mut last = std::time::Instant::now();
-                            let mut range = (255u8, 0u8);
-                            while let Some(frame) = stream.next().await {
-                                if last.elapsed() < Duration::from_millis(42) {
-                                    continue;
-                                }
-                                last = std::time::Instant::now();
-                                let mut buffer = frame.buffer.to_i420();
-                                if fixture {
-                                    let y = buffer.data().0[0];
-                                    range = (range.0.min(y), range.1.max(y));
-                                    if range.1 - range.0 > 80 {
-                                        emit(json!({"moving":key}));
-                                        break;
-                                    }
-                                } else {
-                                    camera::output(&key, &mut buffer);
-                                }
+        let key = id.to_owned();
+        pc.on_connection_state_change(Some(Box::new(move |state| {
+            emit(json!({"peer":key,"state":format!("{state:?}")}))
+        })));
+        let key = id.to_owned();
+        let runtime = tokio::runtime::Handle::current();
+        pc.on_track(Some(Box::new(move |e| {
+            if let MediaStreamTrack::Video(t) = e.track {
+                let key = key.clone();
+                runtime.spawn(async move {
+                    let mut stream = NativeVideoStream::new(t);
+                    let mut last = std::time::Instant::now();
+                    let mut range = (255u8, 0u8);
+                    while let Some(frame) = stream.next().await {
+                        if last.elapsed() < Duration::from_millis(42) {
+                            continue;
+                        }
+                        last = std::time::Instant::now();
+                        let mut buffer = frame.buffer.to_i420();
+                        if fixture {
+                            let y = buffer.data().0[0];
+                            range = (range.0.min(y), range.1.max(y));
+                            if range.1 - range.0 > 80 {
+                                emit(json!({"moving":key}));
+                                break;
                             }
-                        });
-                    } else if fixture && let MediaStreamTrack::Audio(t) = e.track {
-                        let key = key.clone();
-                        runtime.spawn(async move {
-                            let mut stream = NativeAudioStream::new(t, 48000, 1);
-                            let mut count = 0;
-                            while let Some(frame) = stream.next().await {
-                                if frame.data.iter().any(|s| s.unsigned_abs() > 500) {
-                                    count += 1;
-                                }
-                                if count >= 10 {
-                                    emit(json!({"audible":key}));
-                                    break;
-                                }
-                            }
-                        });
+                        } else {
+                            camera::output(&key, &mut buffer);
+                        }
                     }
-                })));
-                if pc
-                    .add_track(
-                        MediaStreamTrack::Audio(self.track.clone()),
-                        &["stream".to_owned()],
-                    )
-                    .is_err()
-                { return Err("device"); }
-                let _ = pc.set_bitrate(BitrateSettings {
-                    max_bitrate_bps: Some(2500000),
-                    ..Default::default()
                 });
-                if pc
-                    .add_track(
-                        MediaStreamTrack::Video(self.video.clone()),
-                        &["stream".to_owned()],
-                    )
-                    .is_err()
-                { return Err("camera"); }
-                Ok(Peer {
-                    pc,
-                    remote: false,
-                    polite,
-                    queue: Vec::new(),
- offer: None,
- found,
- origin: None,
- lacks_picture: false,
- reopened: None,
-                })
-
+            } else if fixture && let MediaStreamTrack::Audio(t) = e.track {
+                let key = key.clone();
+                runtime.spawn(async move {
+                    let mut stream = NativeAudioStream::new(t, 48000, 1);
+                    let mut count = 0;
+                    while let Some(frame) = stream.next().await {
+                        if frame.data.iter().any(|s| s.unsigned_abs() > 500) {
+                            count += 1;
+                        }
+                        if count >= 10 {
+                            emit(json!({"audible":key}));
+                            break;
+                        }
+                    }
+                });
+            }
+        })));
+        if pc
+            .add_track(
+                MediaStreamTrack::Audio(self.track.clone()),
+                &["stream".to_owned()],
+            )
+            .is_err()
+        {
+            return Err("device");
+        }
+        let _ = pc.set_bitrate(BitrateSettings {
+            max_bitrate_bps: Some(2500000),
+            ..Default::default()
+        });
+        if pc
+            .add_track(
+                MediaStreamTrack::Video(self.video.clone()),
+                &["stream".to_owned()],
+            )
+            .is_err()
+        {
+            return Err("camera");
+        }
+        Ok(Peer {
+            pc,
+            remote: false,
+            polite,
+            queue: Vec::new(),
+            offer: None,
+            found,
+            origin: None,
+            lacks_picture: false,
+            reopened: None,
+        })
     }
 }
 fn audio(f: &PeerConnectionFactory, fixture: bool) -> RtcAudioTrack {
@@ -550,7 +553,9 @@ async fn main() {
             }
             "debug" if fixture => {
                 for p in peers.values() {
-                    emit(json!({"debug":[format!("{:?}", p.pc.signaling_state()), p.offer.is_some(), p.polite, p.queue.len()]}));
+                    emit(
+                        json!({"debug":[format!("{:?}", p.pc.signaling_state()), p.offer.is_some(), p.polite, p.queue.len()]}),
+                    );
                 }
             }
             "restart" => {
@@ -585,7 +590,14 @@ mod tests {
     fn repeats_the_offer_with_its_addresses() {
         let sdp = "v=0\r\no=- 77 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 X 111\r\na=mid:0\r\nm=video 9 X 96\r\na=mid:1\r\n";
         assert_eq!(origin(sdp).as_deref(), Some("77"));
-        let whole = complete(sdp, &[(0, "candidate:1".into()), (1, "candidate:2".into()), (9, "x".into())]);
+        let whole = complete(
+            sdp,
+            &[
+                (0, "candidate:1".into()),
+                (1, "candidate:2".into()),
+                (9, "x".into()),
+            ],
+        );
         assert_eq!(
             whole,
             "v=0\r\no=- 77 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 X 111\r\na=mid:0\r\na=candidate:1\r\nm=video 9 X 96\r\na=mid:1\r\na=candidate:2\r\n"
