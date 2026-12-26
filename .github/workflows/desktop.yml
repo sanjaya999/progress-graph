@@ -2,7 +2,7 @@ name: Desktop
 on:
   push:
     branches: [feat/desktop, staging, main]
-    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/src/**', 'apps/desktop/Cargo.*', 'apps/desktop/smoke.sh', '.github/workflows/desktop.yml']
     tags: ['desktop-v*']
 permissions:
   contents: read
