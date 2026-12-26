@@ -97,14 +97,13 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
     if (impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
 
     // Reject stationary GPS noise: when the provider does not report confident
-    // walking speed, displacement inside the accuracy circle is noise regardless
-    // of the implied speed between closely spaced fixes.
+    // walking speed, two fixes whose accuracy circles still overlap (dist < acc + prevAcc)
+    // are consistent with standing still and must not ping-pong fake distance.
     const hasProviderSpeed = pt.speedMps != null && Number.isFinite(pt.speedMps);
     const confidentMoving = hasProviderSpeed && (pt.speedMps as number) >= 0.8 && accM <= 20;
-    const maxAcc = Math.max(accM, prevAccuracyM);
     const jitterM = confidentMoving
       ? Math.max(MIN_MOVE_METRES, accM * 0.45)
-      : Math.max(4, maxAcc * 1.25);
+      : Math.max(4, accM + prevAccuracyM);
 
     if (distM < jitterM) {
       if (!confidentMoving) continue;

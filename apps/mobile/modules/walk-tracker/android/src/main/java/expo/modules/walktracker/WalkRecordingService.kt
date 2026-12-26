@@ -556,11 +556,10 @@ class WalkRecordingService : Service(), SensorEventListener {
             emitDelta()
             return
           }
-          // Reject stationary GPS noise inside the accuracy circle when not confidently moving.
+          // Reject stationary GPS noise when accuracy circles still overlap and not confidently moving.
           val accVal = (acc ?: 0f).coerceAtLeast(0f)
           val confidentMoving = speed != null && speed >= 0.8f && accVal <= 20f
-          val maxAcc = maxOf(accVal, lastAcceptedAccuracyM)
-          val jitterM = if (confidentMoving) maxOf(3.0, accVal * 0.45) else maxOf(4.0, maxAcc * 1.25)
+          val jitterM = if (confidentMoving) maxOf(3.0, accVal * 0.45) else maxOf(4.0, (accVal + lastAcceptedAccuracyM).toDouble())
           if (distM < jitterM) {
             if (!confidentMoving || (impliedSpeed < 0.35 && (speed == null || speed < 0.35f))) {
               emitDelta()
