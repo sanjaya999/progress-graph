@@ -161,8 +161,9 @@ object WalkStorage {
   @Synchronized
   fun appendPoints(context: Context, accountId: String, batch: List<RawPoint>): Boolean {
     if (batch.isEmpty()) return true
+    val file = pointsFile(context, accountId)
+    val before = file.length()
     return try {
-      val file = pointsFile(context, accountId)
       file.parentFile?.mkdirs()
       val sb = StringBuilder(batch.size * 120)
       for (pt in batch) {
@@ -174,6 +175,12 @@ object WalkStorage {
       }
       true
     } catch (_: Exception) {
+      // A full disk can leave half a batch behind; the whole batch is written again later.
+      try {
+        if (file.length() > before) FileOutputStream(file, true).use { it.channel.truncate(before) }
+      } catch (_: Exception) {
+        // Nothing more to do; reading skips a broken line.
+      }
       false
     }
   }

@@ -100,11 +100,12 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var lastMetaSaveMs: Long = 0L
   private var lastPointFlushMs: Long = 0L
   private var lastEmittedPointCount: Int = 0
+  private var tickDueElapsedMs: Long = 0L
+  private var stepFetchLock: PowerManager.WakeLock? = null
 
   private val ticker = object : Runnable {
     override fun run() {
-      onTick()
-      scheduleTicker()
+      if (onTick()) scheduleTicker() else postTick(STEP_FETCH_MS)
     }
   }
 
@@ -124,10 +125,9 @@ class WalkRecordingService : Service(), SensorEventListener {
           val current = meta ?: return
           if (current.status == "recording") {
             configureLocationUpdates(LocationMode.LIVE)
-            onTick()
           }
           updateNotification(force = true)
-          scheduleTicker()
+          ticker.run()
         }
       }
     }
@@ -174,8 +174,33 @@ class WalkRecordingService : Service(), SensorEventListener {
     val current = meta ?: return
     if (current.status == "paused" || current.status == "permission_lost") return
     if (current.status == "auto_paused" && !isScreenInteractive) return
-    val delayMs = if (isScreenInteractive) SCREEN_ON_TICK_MS else SCREEN_OFF_TICK_MS
+    postTick(if (isScreenInteractive) SCREEN_ON_TICK_MS else SCREEN_OFF_TICK_MS)
+  }
+
+  private fun postTick(delayMs: Long) {
+    handler.removeCallbacks(ticker)
+    tickDueElapsedMs = SystemClock.elapsedRealtime() + delayMs
     handler.postDelayed(ticker, delayMs)
+  }
+
+  /**
+   * A tick far past its time means the CPU slept, for example without a GPS signal.
+   * Steps taken meanwhile still wait in the sensor, so they are fetched before anyone
+   * is called idle. Keeps the CPU awake for that one second only.
+   */
+  private fun fetchStepsAfterSleep(): Boolean {
+    val slept = SystemClock.elapsedRealtime() - tickDueElapsedMs > LATE_TICK_MS
+    if (!slept || stepSensor == null || sensorManager?.flush(this) != true) return false
+    try {
+      val lock = stepFetchLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ProgressGraph:WalkSteps")
+        .apply { setReferenceCounted(false) }
+        .also { stepFetchLock = it }
+      lock.acquire(STEP_FETCH_MS + 1_000L)
+    } catch (_: Exception) {
+      // The check still runs, at the latest when the phone wakes again.
+    }
+    return true
   }
 
   private fun desiredRecordingLocationMode(): LocationMode =
@@ -519,8 +544,9 @@ class WalkRecordingService : Service(), SensorEventListener {
     stopSelf()
   }
 
-  private fun onTick() {
-    val current = meta ?: return
+  /** False when it must run again shortly, once waiting steps have arrived. */
+  private fun onTick(): Boolean {
+    val current = meta ?: return true
     val now = System.currentTimeMillis()
 
     if (!hasLocationPermission(this)) {
@@ -532,18 +558,19 @@ class WalkRecordingService : Service(), SensorEventListener {
         updateNotification(force = true)
         emitDelta()
       }
-      return
+      return true
     }
 
     if (current.status == "recording") {
-      val next = advanceMovingClock(now) ?: return
+      val next = advanceMovingClock(now) ?: return true
 
       // Auto-pause if standing still for >= 20 seconds after walk has started moving.
       // Subtract the idle period so standing still does not remain in moving time.
       val idleMs = now - lastMovingAtMs
       if (next.autoPauseEnabled && points.size >= 2 && idleMs >= AUTO_PAUSE_IDLE_MS) {
+        if (fetchStepsAfterSleep()) return false
         setPaused(manual = false, idleDeductionMs = next.movingMs - movingMsAtLastMove)
-        return
+        return true
       }
       flushPendingPoints(force = false)
       saveMetaThrottled(next, force = false)
@@ -553,6 +580,7 @@ class WalkRecordingService : Service(), SensorEventListener {
 
     updateNotification()
     emitDelta()
+    return true
   }
 
   @SuppressLint("MissingPermission")
@@ -945,6 +973,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     private const val SCREEN_ON_TICK_MS = 1_000L
     private const val SCREEN_OFF_TICK_MS = 10_000L
     private const val STEP_BATCH_LATENCY_US = 5_000_000
+    private const val LATE_TICK_MS = 5_000L
+    private const val STEP_FETCH_MS = 1_000L
     private const val MAX_LAST_LOCATION_AGE_NANOS = 10_000_000_000L
 
     private const val ACTION_START = "expo.modules.walktracker.START"
