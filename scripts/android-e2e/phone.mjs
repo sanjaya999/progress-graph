@@ -229,6 +229,9 @@ adb install -r out/keyboard.apk`);
 export const putPicture = (name, mime, link) =>
   shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es name ${name} --es mime ${mime}${link ? ` --es link ${link}` : ''}`);
 
+/** All at once, as from the clipboard. `type` loses keys of a long text. */
+export const putText = (text) => shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es text ${quoted(text)}`);
+
 export function installApp(path) {
   execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });
 }

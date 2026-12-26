@@ -21,10 +21,15 @@ import java.io.InputStream;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 
-/** Puts a picture in the focused field when told to, the way Gboard and others do. */
+/** Puts a picture or a text in the focused field when told to, the way Gboard and others do. */
 public class Keyboard extends InputMethodService {
   private final BroadcastReceiver receiver = new BroadcastReceiver() {
     @Override public void onReceive(Context context, Intent intent) {
+      String text = intent.getStringExtra("text");
+      if (text != null) {
+        getCurrentInputConnection().commitText(text, 1);
+        return;
+      }
       String name = intent.getStringExtra("name");
       ClipDescription description = new ClipDescription(name, new String[] {intent.getStringExtra("mime")});
       String link = intent.getStringExtra("link");

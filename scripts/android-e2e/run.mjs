@@ -573,20 +573,30 @@ try {
         await restore();
       }
     });
-    await step('4g. links to GIFs written in the app', async () => {
-      await openedChat();
-      for (const link of [
-        'https://tenor.com/view/hello-you-there-hi-hey-hey-you-gif-2071601017406156725',
-        'https://tenor.com/cDb7lM5k2q9.gif',
-        'https://gph.is/1LjlEFE',
-        'https://i.imgur.com/5gc7E.gif',
-        'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif',
-      ]) {
-        note(link);
-        await linkedGif(() => send(link));
+    await step('4g. links to GIFs pasted in the app', async () => {
+      const restore = await phone.useTestKeyboard();
+      try {
+        await openedChat();
+        await tap((node) => node.type.endsWith('EditText') && node.desc === 'Message');
+        await sleep(2_000);
+        for (const link of [
+          'https://tenor.com/view/hello-you-there-hi-hey-hey-you-gif-2071601017406156725',
+          'https://tenor.com/cDb7lM5k2q9.gif',
+          'https://gph.is/1LjlEFE',
+          'https://i.imgur.com/5gc7E.gif',
+          'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif',
+        ]) {
+          note(link);
+          await linkedGif(async () => {
+            await phone.putText(link);
+            await tap('Send');
+          });
+        }
+        await shot('chat_gif_links_light', 6_000);
+        await shotWeb(arjun, 'gif-links');
+      } finally {
+        await restore();
       }
-      await shot('chat_gif_links_light', 6_000);
-      await shotWeb(arjun, 'gif-links');
     });
   });
 
