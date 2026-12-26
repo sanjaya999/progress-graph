@@ -997,14 +997,6 @@ try {
       await overview();
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      // Dismiss Health Connect setup row if shown so weight setup row appears, then add 70 kg.
-      if (await has(/Connect Health Connect/, 2_000)) {
-        const dismiss = await has('Dismiss', 1_000);
-        if (dismiss) {
-          await phone.tapAt(dismiss.x, dismiss.y);
-          await sleep(400);
-        }
-      }
       if (await has('Add weight', 3_000)) {
         await tap('Add weight');
         await find('Save weight', { timeout: 10_000 });
@@ -1060,7 +1052,7 @@ try {
       }
     });
 
-    await step('11d. kill process mid-walk, recover it, finish and inspect detail + share', async () => {
+    await step('11d. kill process mid-walk, recover it, survive a failed save, then finish and inspect detail + share', async () => {
       await phone.kill();
       await sleep(1_500);
       await phone.launch();
@@ -1068,6 +1060,17 @@ try {
       await go('walk');
       await find('Unfinished walk recovered', { timeout: 20_000 });
       note('process death recovery banner shown');
+
+      // Block route-file writes so saveFinishedWalk fails: the recovered walk must survive for retry.
+      const walksDir = `/data/user/0/${APP}/files/walks`;
+      await phone.root(`rm -rf ${walksDir} && touch ${walksDir} && chmod 000 ${walksDir}`);
+      await tap('Finish');
+      await sleep(1_500);
+      await find('Unfinished walk recovered', { timeout: 10_000 });
+      note('walk survived failed save and remained recoverable');
+
+      // Restore writable directory and retry Finish: must succeed cleanly.
+      await phone.root(`rm -f ${walksDir}`);
       await tap('Finish');
       await find('Moving time', { timeout: 20_000 });
       await shot('walk_detail_light', 1_500);
@@ -1086,6 +1089,66 @@ try {
       await swipe(360, 1200, 360, 400);
       await sleep(600);
       await shot('walk_feed_light', 800);
+    });
+
+    await step('11d2. 130-second gap adds no distance and Finish from notification works with app closed', async () => {
+      await go('walk');
+      await find('Start walk', { timeout: 15_000 });
+      const gapStartLat = 40.7900;
+      await geoFix(-73.9665, gapStartLat, 30);
+      await tap('Start walk');
+      await find(/Hold to finish/, { timeout: 20_000 });
+
+      // Walk ~72 m (10 points).
+      const afterLeg1 = await feedTrack(gapStartLat + 0.000065, 10, 0.000065, 30, 0.1);
+      // Capture light notification screenshot while recording.
+      await phone.key('KEYCODE_HOME');
+      await sleep(600);
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      await shot('walk_notification_light', 800);
+      await shell('cmd statusbar collapse');
+      await sleep(500);
+
+      // Wait 131 seconds (> 2 minute gap), then jump 500 m north and walk another ~72 m.
+      await sleep(131_000);
+      const jumpedLat = afterLeg1.lat + 500 / 111_111;
+      await geoFix(-73.9665, jumpedLat, 30);
+      await sleep(1_100);
+      await feedTrack(jumpedLat + 0.000065, 10, 0.000065, 30, 0.1);
+
+      // Close the app UI (recents swipe) while the foreground service stays alive, then tap Finish in notification.
+      await phone.key('KEYCODE_APP_SWITCH');
+      await sleep(800);
+      await swipe(540, 1200, 540, 200);
+      await sleep(800);
+      await phone.key('KEYCODE_HOME');
+      await sleep(600);
+
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      const finishBtn = await has(/^Finish$/i, 8_000);
+      if (!finishBtn) {
+        // Expand the notification row if action buttons are collapsed.
+        const notifRow = await has(/Walking|Auto-paused|Paused/, 5_000);
+        if (notifRow) {
+          await swipe(notifRow.x, notifRow.y, notifRow.x, notifRow.y + 220);
+          await sleep(600);
+        }
+      }
+      await tap(/^Finish$/i, { timeout: 10_000 });
+      // Short-walk guard may appear if moving time < 60 s; tap Save anyway if shown.
+      const saveAnyway = await has('Save anyway', 8_000);
+      if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
+      await find('Moving time', { timeout: 25_000 });
+
+      const gapDistNode = await has(/^\d+\.\d{2} km$/, 8_000);
+      note(`saved distance across 130s + 500m gap: ${gapDistNode?.text ?? 'not found'}`);
+      if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40) {
+        throw new Error(`Expected < 0.40 km (no distance across 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
+      }
+      await phone.back();
+      await find('Start walk', { timeout: 15_000 });
     });
 
     await step('11e. inspect Walk auto-goal sources in Goal picker', async () => {
@@ -1138,13 +1201,18 @@ try {
         await phone.back();
       }
 
-      // Dark mode live recording screenshot (then discard).
+      // Dark mode live recording + notification screenshot (then discard).
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
       await tap('Start walk');
       await find(/Hold to finish/, { timeout: 20_000 });
       await feedTrack(40.7850, 8, 0.000065, 28, 0.2);
       await shot('walk_recording_dark', 1_000);
+      await shell('cmd statusbar expand-notifications');
+      await sleep(800);
+      await shot('walk_notification_dark', 800);
+      await shell('cmd statusbar collapse');
+      await sleep(500);
       await tap('Discard walk');
       await find('Discard this walk?', { timeout: 10_000 });
       await tap(/^discard$/i, { last: true });

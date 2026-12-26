@@ -26,7 +26,7 @@ export interface WalkPermissionsStatus {
   healthConnectWriteGranted: boolean;
 }
 
-export interface ActiveWalkSnapshot {
+export interface ActiveWalkMetaSnapshot {
   id: string;
   accountId: string;
   startedAt: number;
@@ -41,7 +41,16 @@ export interface ActiveWalkSnapshot {
   locationEnabled: boolean;
   batterySaver: boolean;
   approximateOnly: boolean;
+}
+
+export interface ActiveWalkSnapshot extends ActiveWalkMetaSnapshot {
   points: RawTrackPoint[];
+}
+
+export interface ActiveWalkDelta extends ActiveWalkMetaSnapshot {
+  pointsFromIndex: number;
+  newPoints: RawTrackPoint[];
+  totalPoints: number;
 }
 
 export interface NativeHealthConnectDay {
@@ -79,7 +88,7 @@ export interface ShareCardOptions {
 }
 
 declare class WalkTrackerNative extends NativeModule<{
-  onWalkUpdate: (event: { snapshot: ActiveWalkSnapshot | null }) => void;
+  onWalkUpdate: (event: { delta: ActiveWalkDelta | null }) => void;
   onWalkAction: (event: { action: 'finish' | 'pause' | 'resume' }) => void;
 }> {
   getPermissionsStatus(): Promise<WalkPermissionsStatus>;
@@ -92,6 +101,7 @@ declare class WalkTrackerNative extends NativeModule<{
   pauseRecording(): void;
   resumeRecording(): void;
   setAutoPause(enabled: boolean): void;
+  setForeground(active: boolean): void;
   stopRecording(clearPersisted: boolean): ActiveWalkSnapshot | null;
   getActiveWalk(accountId: string): ActiveWalkSnapshot | null;
   discardActiveWalk(accountId: string): void;
@@ -144,6 +154,7 @@ export const WalkTracker = {
   pauseRecording: (): void => { native?.pauseRecording(); },
   resumeRecording: (): void => { native?.resumeRecording(); },
   setAutoPause: (enabled: boolean): void => { native?.setAutoPause(enabled); },
+  setForeground: (active: boolean): void => { native?.setForeground(active); },
   stopRecording: (clearPersisted: boolean): ActiveWalkSnapshot | null =>
     native ? native.stopRecording(clearPersisted) : null,
   getActiveWalk: (accountId: string): ActiveWalkSnapshot | null =>
@@ -168,8 +179,8 @@ export const WalkTracker = {
   }): Promise<boolean> => (native ? native.writeWalkToHealthConnect(walk) : Promise.resolve(false)),
   renderShareCard: (options: ShareCardOptions): Promise<string> =>
     native ? native.renderShareCard(options) : Promise.reject(new Error('WalkTracker unavailable')),
-  addUpdateListener(listener: (snapshot: ActiveWalkSnapshot | null) => void): { remove: () => void } {
-    const sub = native?.addListener('onWalkUpdate', (event) => listener(event.snapshot));
+  addUpdateListener(listener: (delta: ActiveWalkDelta | null) => void): { remove: () => void } {
+    const sub = native?.addListener('onWalkUpdate', (event) => listener(event.delta));
     return { remove: () => sub?.remove() };
   },
   addActionListener(listener: (action: 'finish' | 'pause' | 'resume') => void): { remove: () => void } {

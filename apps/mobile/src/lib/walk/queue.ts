@@ -6,17 +6,18 @@
  *
  * Rules:
  * - Only finished walks with `source === 'app'` are ever queued.
+ * - The queue stores walk IDs only (never full route copies) and loads the
+ *   walk with its route on demand when draining.
  * - Walks being recorded, Health Connect walks, and daily steps are never queued.
- * - Renaming an unsent walk folds into its queued upsert with the latest `updatedAt`.
+ * - Renaming an unsent walk folds into its queued upsert.
  * - Deleting a walk keeps a tombstone (`walk.delete`) until the server confirms it,
  *   unless the walk was created locally and never synced yet (in which case the
  *   unsent upsert is dropped cleanly).
  */
-import { serializeWalk } from './codec.ts';
 import type { SerializedWalkV1, WalkRecord } from './types.ts';
 
 export type WalkQueueOp =
-  | { kind: 'walk.upsert'; id: string; walk: SerializedWalkV1 }
+  | { kind: 'walk.upsert'; id: string }
   | { kind: 'walk.delete'; id: string; deletedAt: number };
 
 export interface WalkQueueEntry {
@@ -30,6 +31,8 @@ export interface WalkQueueEntry {
 export interface WalkQueueStorage {
   read: () => Promise<string | null>;
   write: (value: string) => Promise<void>;
+  /** Loads the full serialized walk (including route from disk) when sending an upsert. */
+  loadWalk?: (id: string) => Promise<SerializedWalkV1 | null>;
 }
 
 /** Network adapter to be implemented once the server API lands. */
@@ -46,12 +49,30 @@ interface PersistedWalkQueue {
 
 export interface WalkQueue {
   attach(scope: string | null): Promise<void>;
-  enqueueUpsert(walk: WalkRecord, syncedBefore?: boolean): Promise<void>;
+  enqueueUpsert(walk: Pick<WalkRecord, 'id' | 'source'>, syncedBefore?: boolean): Promise<void>;
   enqueueDelete(id: string, deletedAt: number, syncedBefore?: boolean): Promise<void>;
   entries(): readonly WalkQueueEntry[];
   pendingCount(): number;
   /** Drains queued ops in order through `transport`. No-op if transport is null. */
   drain(transport: WalkSyncTransport | null): Promise<{ sent: number; remaining: number }>;
+}
+
+function normalizeEntry(raw: unknown): WalkQueueEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const e = raw as Record<string, unknown>;
+  const op = e.op as Record<string, unknown> | undefined;
+  if (!op || typeof op.id !== 'string' || !op.id) return null;
+  const seq = typeof e.seq === 'number' && e.seq > 0 ? e.seq : 1;
+  const queuedAt = typeof e.queuedAt === 'number' ? e.queuedAt : Date.now();
+  const syncedBefore = Boolean(e.syncedBefore);
+  if (op.kind === 'walk.upsert') {
+    // Strip any legacy embedded `walk` payload so the queue stays ID-only.
+    return { seq, op: { kind: 'walk.upsert', id: op.id }, queuedAt, syncedBefore };
+  }
+  if (op.kind === 'walk.delete' && typeof op.deletedAt === 'number') {
+    return { seq, op: { kind: 'walk.delete', id: op.id, deletedAt: op.deletedAt }, queuedAt, syncedBefore };
+  }
+  return null;
 }
 
 export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
@@ -60,9 +81,9 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
   let list: WalkQueueEntry[] = [];
   let draining: Promise<{ sent: number; remaining: number }> | null = null;
 
-  async function persist(): Promise<void> {
-    if (!scope) return;
-    const payload: PersistedWalkQueue = { scope, nextSeq, entries: list };
+  async function persist(entries: WalkQueueEntry[], seq: number): Promise<void> {
+    if (!scope) throw new Error('No active account scope for walk queue');
+    const payload: PersistedWalkQueue = { scope, nextSeq: seq, entries };
     await storage.write(JSON.stringify(payload));
   }
 
@@ -77,73 +98,91 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
         if (!raw) return;
         const parsed = JSON.parse(raw) as PersistedWalkQueue;
         if (parsed.scope === nextScope && Array.isArray(parsed.entries)) {
-          list = parsed.entries;
+          let hadLegacyPayload = false;
+          const normalized: WalkQueueEntry[] = [];
+          for (const item of parsed.entries) {
+            if (item && typeof item === 'object' && 'op' in item && item.op && 'walk' in (item.op as object)) {
+              hadLegacyPayload = true;
+            }
+            const norm = normalizeEntry(item);
+            if (norm) normalized.push(norm);
+          }
+          list = normalized;
           nextSeq = typeof parsed.nextSeq === 'number' && parsed.nextSeq > 0 ? parsed.nextSeq : list.length + 1;
+          if (hadLegacyPayload) {
+            await persist(list, nextSeq).catch(() => {});
+          }
         }
       } catch {
         // Corrupt queue storage starts fresh rather than crashing startup.
       }
     },
 
-    async enqueueUpsert(walk: WalkRecord, syncedBefore = false): Promise<void> {
+    async enqueueUpsert(walk: Pick<WalkRecord, 'id' | 'source'>, syncedBefore = false): Promise<void> {
       if (walk.source !== 'app') return;
-      if (!scope) return;
-      const serialized = serializeWalk(walk);
+      if (!scope) throw new Error('No active account scope for walk queue');
       const existingIndex = list.findIndex((e) => e.op.id === walk.id);
+      let nextList: WalkQueueEntry[];
+      let nextSeqVal = nextSeq;
       if (existingIndex >= 0) {
         const prev = list[existingIndex];
-        list = list.map((e, i) =>
+        nextList = list.map((e, i) =>
           i === existingIndex
             ? {
                 ...e,
-                op: { kind: 'walk.upsert', id: walk.id, walk: serialized },
+                op: { kind: 'walk.upsert', id: walk.id },
                 queuedAt: Date.now(),
                 syncedBefore: prev.syncedBefore || syncedBefore,
               }
             : e,
         );
       } else {
-        list = [
+        nextList = [
           ...list,
           {
-            seq: nextSeq++,
-            op: { kind: 'walk.upsert', id: walk.id, walk: serialized },
+            seq: nextSeqVal++,
+            op: { kind: 'walk.upsert', id: walk.id },
             queuedAt: Date.now(),
             syncedBefore,
           },
         ];
       }
-      await persist();
+      await persist(nextList, nextSeqVal);
+      list = nextList;
+      nextSeq = nextSeqVal;
     },
 
     async enqueueDelete(id: string, deletedAt: number, syncedBefore = false): Promise<void> {
-      if (!scope) return;
+      if (!scope) throw new Error('No active account scope for walk queue');
       const existingIndex = list.findIndex((e) => e.op.id === id);
+      let nextList: WalkQueueEntry[];
+      let nextSeqVal = nextSeq;
       if (existingIndex >= 0) {
         const prev = list[existingIndex];
         if (prev.op.kind === 'walk.upsert' && !prev.syncedBefore && !syncedBefore) {
           // Never reached the server: drop the unsent create/rename cleanly.
-          list = list.filter((_, i) => i !== existingIndex);
-          await persist();
-          return;
+          nextList = list.filter((_, i) => i !== existingIndex);
+        } else {
+          nextList = list.map((e, i) =>
+            i === existingIndex
+              ? { ...e, op: { kind: 'walk.delete', id, deletedAt }, queuedAt: Date.now(), syncedBefore: true }
+              : e,
+          );
         }
-        list = list.map((e, i) =>
-          i === existingIndex
-            ? { ...e, op: { kind: 'walk.delete', id, deletedAt }, queuedAt: Date.now(), syncedBefore: true }
-            : e,
-        );
       } else {
-        list = [
+        nextList = [
           ...list,
           {
-            seq: nextSeq++,
+            seq: nextSeqVal++,
             op: { kind: 'walk.delete', id, deletedAt },
             queuedAt: Date.now(),
             syncedBefore: true,
           },
         ];
       }
-      await persist();
+      await persist(nextList, nextSeqVal);
+      list = nextList;
+      nextSeq = nextSeqVal;
     },
 
     entries(): readonly WalkQueueEntry[] {
@@ -166,14 +205,23 @@ export function createWalkQueue(storage: WalkQueueStorage): WalkQueue {
           const head = list[0];
           try {
             if (head.op.kind === 'walk.upsert') {
-              await transport.upsertWalk(head.op.walk);
+              const serialized = storage.loadWalk ? await storage.loadWalk(head.op.id) : null;
+              if (!serialized) {
+                // Walk was removed locally before drain; drop stale upsert.
+                const nextList = list.slice(1);
+                await persist(nextList, nextSeq);
+                list = nextList;
+                continue;
+              }
+              await transport.upsertWalk(serialized);
             } else {
               await transport.deleteWalk(head.op.id, head.op.deletedAt);
             }
             if (scope !== activeScope) break;
-            list = list.slice(1);
+            const nextList = list.slice(1);
+            await persist(nextList, nextSeq);
+            list = nextList;
             sent++;
-            await persist();
           } catch {
             // Stop on network/server failure; retry on next drain.
             break;

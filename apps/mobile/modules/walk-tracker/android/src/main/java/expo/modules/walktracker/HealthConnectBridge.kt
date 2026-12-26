@@ -253,18 +253,26 @@ object HealthConnectBridge {
     val rawRoute = (walk["route"] as? List<Map<String, Any?>>).orEmpty()
     val canWriteRoute = granted.contains(HealthPermission.PERMISSION_WRITE_EXERCISE_ROUTE)
     val exerciseRoute = if (canWriteRoute && rawRoute.size >= 2) {
-      val locs = rawRoute.mapNotNull { pt ->
-        val lat = (pt["lat"] as? Number)?.toDouble() ?: return@mapNotNull null
-        val lng = (pt["lng"] as? Number)?.toDouble() ?: return@mapNotNull null
-        val tMs = (pt["timeMs"] as? Number)?.toLong() ?: return@mapNotNull null
-        // Health Connect requires every route timestamp within [startTime, endTime].
-        val clamped = tMs.coerceIn(startedAtMs, endedAtMs)
+      // Health Connect requires route timestamps to be strictly increasing and strictly before endTime.
+      val maxRouteMs = endedAtMs - 1L
+      var prevMs = startedAtMs - 1L
+      val locs = ArrayList<ExerciseRoute.Location>()
+      for (pt in rawRoute) {
+        val lat = (pt["lat"] as? Number)?.toDouble() ?: continue
+        val lng = (pt["lng"] as? Number)?.toDouble() ?: continue
+        val rawMs = (pt["timeMs"] as? Number)?.toLong() ?: continue
+        val candidate = rawMs.coerceAtLeast(startedAtMs)
+        val tMs = if (candidate <= prevMs) prevMs + 1L else candidate
+        if (tMs > maxRouteMs) break
+        prevMs = tMs
         val alt = (pt["altitudeM"] as? Number)?.toDouble()
-        ExerciseRoute.Location(
-          time = Instant.ofEpochMilli(clamped),
-          latitude = lat,
-          longitude = lng,
-          altitude = alt?.let { Length.meters(it) },
+        locs.add(
+          ExerciseRoute.Location(
+            time = Instant.ofEpochMilli(tMs),
+            latitude = lat,
+            longitude = lng,
+            altitude = alt?.let { Length.meters(it) },
+          ),
         )
       }
       if (locs.size >= 2) ExerciseRoute(locs) else null

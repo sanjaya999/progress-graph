@@ -6,10 +6,13 @@
  *   and Discard with confirmation.
  * - Handles weak GPS, location off, approximate-only permission, mid-walk
  *   permission loss, and battery saver.
+ * - Receives incremental point deltas while foregrounded (nothing in background),
+ *   recalculates the track only when points are added, and saves before clearing
+ *   native in-progress files so a failed save never loses a walk.
  */
 import { formatDateKey } from '@progress-graph/core';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,11 +25,11 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Animated, AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WalkTracker } from '../../modules/walk-tracker';
-import type { ActiveWalkSnapshot } from '../../modules/walk-tracker';
+import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
 import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
@@ -37,8 +40,11 @@ import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import { encodeRoute } from '../../src/lib/walk/codec';
 import {
+  buildPreviewRoute,
   cleanTrack,
+  computeWalkMetrics,
   defaultWalkTitle,
+  fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
@@ -48,25 +54,37 @@ import {
 } from '../../src/lib/walk/math';
 import {
   markWalkSavedToHealthConnect,
+  resolveWalkWeight,
   saveFinishedWalk,
   updateWalkSettings,
   useWalkStore,
 } from '../../src/lib/walk/store';
 import { WALK_FORMAT_VERSION } from '../../src/lib/walk/types';
-import type { WalkRecord } from '../../src/lib/walk/types';
+import type { RawTrackPoint, WalkRecord } from '../../src/lib/walk/types';
 
 const HOLD_FINISH_MS = 1200;
 const SPRING_CONFIG = { stiffness: 260, damping: 2 * Math.sqrt(260), mass: 1, useNativeDriver: true };
+/** Tracks notification finish tokens already handled so each deep link triggers at most once. */
+const handledFinishTokens = new Set<string>();
+
+function exitRecordScreen(): void {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/walk');
+}
 
 export default function WalkRecordScreen() {
+  const { finish: finishParam } = useLocalSearchParams<{ finish?: string }>();
   const { account } = useAuth();
   const { colors, surfaces } = useTheme();
   const { settings } = useWalkStore();
   const insets = useSafeAreaInsets();
   const accountId = account?.id ?? null;
 
-  const [snapshot, setSnapshot] = useState<ActiveWalkSnapshot | null>(null);
-  const [weightKg, setWeightKg] = useState<number | null>(null);
+  const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
+  const [points, setPoints] = useState<RawTrackPoint[]>([]);
+  const pointsRef = useRef<RawTrackPoint[]>([]);
+  const metaRef = useRef<ActiveWalkMetaSnapshot | null>(null);
+  const [weightKg, setWeightKg] = useState<number | null>(settings.lastKnownWeightKg);
   const [finishing, setFinishing] = useState(false);
   const [holding, setHolding] = useState(false);
   const holdAnim = useRef(new Animated.Value(0)).current;
@@ -74,36 +92,60 @@ export default function WalkRecordScreen() {
   const finishingRef = useRef(false);
   const autoPauseInitialRef = useRef(settings.autoPauseEnabled);
   const finishActionRef = useRef<() => void>(() => {});
+  const initialFinishRef = useRef<string | undefined>(typeof finishParam === 'string' ? finishParam : undefined);
 
-  // Load latest body weight for live calorie estimate.
+  const applyFullSnapshot = useCallback((snap: ActiveWalkSnapshot | null) => {
+    if (!snap) return;
+    const { points: pts, ...rest } = snap;
+    metaRef.current = rest;
+    pointsRef.current = pts;
+    setMeta(rest);
+    setPoints(pts);
+  }, []);
+
+  // Load latest body weight for live calorie estimate, falling back to last known per-account weight offline.
   useEffect(() => {
     api.weight
       .history('90d')
       .then(({ weightLogs }) => {
-        if (weightLogs.length > 0) setWeightKg(weightLogs[0].weightKg);
+        const apiWeight = weightLogs.length > 0 ? weightLogs[0].weightKg : null;
+        const effective = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
+        setWeightKg(effective);
+        if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
+          void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
+        }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        setWeightKg((prev) => resolveWalkWeight(prev, settings.lastKnownWeightKg));
+      });
+  }, [settings.lastKnownWeightKg]);
 
   const commitFinish = useCallback(async () => {
     if (!accountId || finishingRef.current) return;
     finishingRef.current = true;
     setFinishing(true);
     try {
-      const stopped = WalkTracker.stopRecording(true) ?? WalkTracker.getActiveWalk(accountId) ?? snapshot;
-      WalkTracker.discardActiveWalk(accountId);
+      // Stop recording WITHOUT clearing persisted files first: only clear after save succeeds.
+      const stopped =
+        WalkTracker.stopRecording(false) ??
+        WalkTracker.getActiveWalk(accountId) ??
+        (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
       if (!stopped) {
-        router.back();
+        exitRecordScreen();
         return;
       }
       const cleaned = cleanTrack(stopped.points);
       const endedAt = Date.now();
-      const summary = summarizeTrack(cleaned, {
+      const metrics = computeWalkMetrics({
+        cleanedPoints: cleaned,
+        serviceDistanceM: stopped.distanceM,
+        serviceMovingMs: stopped.movingMs,
         steps: stopped.steps,
         weightKg,
         startedAt: stopped.startedAt,
         endedAt,
       });
+      const encoded = cleaned.length >= 2 ? encodeRoute(cleaned) : null;
       const walk: WalkRecord = {
         version: WALK_FORMAT_VERSION,
         id: stopped.id,
@@ -114,20 +156,26 @@ export default function WalkRecordScreen() {
         source: 'app',
         sourceApp: null,
         externalId: null,
-        distanceM: Math.max(summary.distanceM, stopped.distanceM),
-        movingMs: Math.max(summary.movingMs, stopped.movingMs),
-        elapsedMs: Math.max(summary.elapsedMs, stopped.elapsedMs),
-        avgPaceSecPerKm: summary.avgPaceSecPerKm,
-        elevationGainM: summary.elevationGainM,
-        elevationLossM: summary.elevationLossM,
-        steps: stopped.steps,
-        caloriesKcal: summary.caloriesKcal,
+        distanceM: metrics.distanceM,
+        movingMs: metrics.movingMs,
+        elapsedMs: metrics.elapsedMs,
+        avgPaceSecPerKm: metrics.avgPaceSecPerKm,
+        elevationGainM: metrics.elevationGainM,
+        elevationLossM: metrics.elevationLossM,
+        steps: metrics.steps,
+        caloriesKcal: metrics.caloriesKcal,
         weightKg,
-        routeEncoded: cleaned.length >= 2 ? encodeRoute(cleaned) : null,
+        routeEncoded: encoded,
+        hasRoute: encoded !== null,
+        previewRoute: cleaned.length >= 2 ? buildPreviewRoute(cleaned) : null,
+        fastestKmSec: fastestKmPace(metrics.splits, metrics.distanceM, metrics.avgPaceSecPerKm),
         updatedAt: endedAt,
         deletedAt: null,
       };
+      // Save and confirm persistence BEFORE clearing native in-progress files.
       await saveFinishedWalk(walk);
+      WalkTracker.discardActiveWalk(accountId);
+
       if (settings.saveToHealthConnect) {
         const perms = await WalkTracker.getPermissionsStatus();
         if (perms.healthConnectWriteGranted) {
@@ -140,21 +188,23 @@ export default function WalkRecordScreen() {
             steps: walk.steps,
             route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
           });
-          if (exported) await markWalkSavedToHealthConnect(walk.id);
+          if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
         }
       }
       haptics.success();
       router.replace(`/walk/${walk.id}`);
     } catch {
-      toast('Could not save walk', { alert: true });
+      toast('Could not save walk. Your recording is still kept — try Finish again.', { alert: true });
       finishingRef.current = false;
       setFinishing(false);
     }
-  }, [accountId, snapshot, weightKg, settings.saveToHealthConnect]);
+  }, [accountId, weightKg, settings.saveToHealthConnect]);
 
   const finishAndSave = useCallback(() => {
     if (!accountId || finishingRef.current) return;
-    const current = WalkTracker.getActiveWalk(accountId) ?? snapshot;
+    const current =
+      WalkTracker.getActiveWalk(accountId) ??
+      (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
     if (current && (current.distanceM < 30 || current.movingMs < 60_000)) {
       WalkTracker.pauseRecording();
       Alert.alert(
@@ -168,7 +218,7 @@ export default function WalkRecordScreen() {
             style: 'destructive',
             onPress: () => {
               WalkTracker.discardActiveWalk(accountId);
-              router.back();
+              exitRecordScreen();
             },
           },
         ],
@@ -176,7 +226,7 @@ export default function WalkRecordScreen() {
       return;
     }
     void commitFinish();
-  }, [accountId, snapshot, commitFinish]);
+  }, [accountId, commitFinish]);
 
   finishActionRef.current = finishAndSave;
 
@@ -184,8 +234,25 @@ export default function WalkRecordScreen() {
   useEffect(() => {
     if (!accountId || !WalkTracker.available) return;
     let active = true;
+    WalkTracker.setForeground(true);
+
     (async () => {
       const existing = WalkTracker.getActiveWalk(accountId);
+      const finishToken = initialFinishRef.current;
+
+      // Opened via notification Finish deep link: never start a new recording if none exists.
+      if (finishToken) {
+        if (!existing || handledFinishTokens.has(finishToken)) {
+          exitRecordScreen();
+          return;
+        }
+        handledFinishTokens.add(finishToken);
+        WalkTracker.pauseRecording();
+        applyFullSnapshot(existing);
+        finishActionRef.current();
+        return;
+      }
+
       const id = existing?.id ?? generateUuid();
       const started = await WalkTracker.startRecording({
         id,
@@ -196,56 +263,116 @@ export default function WalkRecordScreen() {
       if (!active) return;
       if (!started) {
         toast('Location permission is needed to record a walk', { alert: true });
-        router.back();
+        exitRecordScreen();
         return;
       }
-      setSnapshot(WalkTracker.getActiveWalk(accountId));
+      applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
     })();
 
-    const subUpdate = WalkTracker.addUpdateListener((next) => {
-      if (next && next.accountId === accountId) setSnapshot(next);
+    const subUpdate = WalkTracker.addUpdateListener((delta) => {
+      if (!delta || delta.accountId !== accountId) return;
+      const { pointsFromIndex, newPoints, totalPoints, ...rest } = delta;
+      const prevMeta = metaRef.current;
+      if (prevMeta && prevMeta.id !== rest.id) {
+        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+        return;
+      }
+      metaRef.current = rest;
+      setMeta(rest);
+
+      if (newPoints.length > 0) {
+        if (pointsFromIndex === pointsRef.current.length) {
+          const nextPts = [...pointsRef.current, ...newPoints];
+          pointsRef.current = nextPts;
+          setPoints(nextPts);
+        } else if (totalPoints !== pointsRef.current.length) {
+          applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+        }
+      } else if (totalPoints !== pointsRef.current.length) {
+        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+      }
     });
+
     const subAction = WalkTracker.addActionListener((action) => {
       if (action === 'finish') finishActionRef.current();
     });
+
+    const subAppState = AppState.addEventListener('change', (state) => {
+      const isFg = state === 'active';
+      WalkTracker.setForeground(isFg);
+      if (isFg) {
+        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
+      }
+    });
+
     return () => {
       active = false;
+      WalkTracker.setForeground(false);
       subUpdate.remove();
       subAction.remove();
+      subAppState.remove();
     };
-  }, [accountId]);
+  }, [accountId, applyFullSnapshot]);
 
-  const cleanedPoints = useMemo(() => cleanTrack(snapshot?.points ?? []), [snapshot?.points]);
+  // Handle a notification Finish deep link arriving while the record screen is already open.
+  useEffect(() => {
+    if (!accountId || typeof finishParam !== 'string' || !finishParam) return;
+    if (handledFinishTokens.has(finishParam)) return;
+    const existing = WalkTracker.getActiveWalk(accountId);
+    handledFinishTokens.add(finishParam);
+    if (!existing) {
+      exitRecordScreen();
+      return;
+    }
+    WalkTracker.pauseRecording();
+    applyFullSnapshot(existing);
+    finishActionRef.current();
+  }, [finishParam, accountId, applyFullSnapshot]);
+
+  // Recalculate cleaned track and track summary ONLY when points are added, never on timer ticks.
+  const cleanedPoints = useMemo(() => cleanTrack(points), [points]);
+  const trackSummary = useMemo(
+    () =>
+      cleanedPoints.length >= 2
+        ? summarizeTrack(cleanedPoints, {
+            steps: 0,
+            weightKg: null,
+            startedAt: cleanedPoints[0].timeMs,
+            endedAt: cleanedPoints[cleanedPoints.length - 1].timeMs,
+          })
+        : undefined,
+    [cleanedPoints],
+  );
+  const currentPace = useMemo(() => rollingPaceSecPerKm(cleanedPoints, 20), [cleanedPoints]);
 
   const liveStats = useMemo(() => {
-    const summary = summarizeTrack(cleanedPoints, {
-      steps: snapshot?.steps ?? 0,
+    const metrics = computeWalkMetrics({
+      cleanedPoints,
+      serviceDistanceM: meta?.distanceM ?? 0,
+      serviceMovingMs: meta?.movingMs ?? 0,
+      steps: meta?.steps ?? 0,
       weightKg,
-      startedAt: snapshot?.startedAt,
+      startedAt: meta?.startedAt ?? Date.now(),
       endedAt: Date.now(),
+      trackSummary,
     });
-    const distanceM = Math.max(summary.distanceM, snapshot?.distanceM ?? 0);
-    const movingMs = Math.max(summary.movingMs, snapshot?.movingMs ?? 0);
-    const avgPace = distanceM >= 20 && movingMs > 0 ? (movingMs / 1000) / (distanceM / 1000) : null;
-    const currentPace = rollingPaceSecPerKm(cleanedPoints, 20);
     return {
-      distanceM,
-      movingMs,
-      avgPace,
+      distanceM: metrics.distanceM,
+      movingMs: metrics.movingMs,
+      avgPace: metrics.avgPaceSecPerKm,
       currentPace,
-      steps: snapshot?.steps ?? 0,
-      caloriesKcal: summary.caloriesKcal,
+      steps: metrics.steps,
+      caloriesKcal: metrics.caloriesKcal,
     };
-  }, [cleanedPoints, snapshot, weightKg]);
+  }, [cleanedPoints, trackSummary, currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
 
   const currentCoord = useMemo(() => {
-    const pts = snapshot?.points;
-    if (!pts || pts.length === 0) return null;
-    const last = pts[pts.length - 1];
+    if (points.length === 0) return null;
+    const last = points[points.length - 1];
     return { lat: last.lat, lng: last.lng };
-  }, [snapshot?.points]);
+  }, [points]);
 
-  const isPaused = snapshot?.status === 'paused' || snapshot?.status === 'auto_paused';
+  const isPaused = meta?.status === 'paused' || meta?.status === 'auto_paused';
 
   const handleTogglePause = () => {
     haptics.tap();
@@ -254,7 +381,7 @@ export default function WalkRecordScreen() {
   };
 
   const handleToggleAutoPause = (on: boolean) => {
-    void updateWalkSettings({ autoPauseEnabled: on });
+    void updateWalkSettings({ autoPauseEnabled: on }).catch(() => {});
     WalkTracker.setAutoPause(on);
   };
 
@@ -267,7 +394,7 @@ export default function WalkRecordScreen() {
         style: 'destructive',
         onPress: () => {
           WalkTracker.discardActiveWalk(accountId);
-          router.back();
+          exitRecordScreen();
         },
       },
     ]);
@@ -327,8 +454,8 @@ export default function WalkRecordScreen() {
             gap: SPACE.xs,
           }}
         >
-          <Row style={{ justifyContent: 'space-between' }}>
-            <IconButton icon={ArrowLeft} label="Back to Walk" onPress={() => router.back()} />
+          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+            <IconButton icon={ArrowLeft} label="Back to Walk" onPress={exitRecordScreen} />
             <View
               style={{
                 paddingHorizontal: SPACE.md,
@@ -337,18 +464,20 @@ export default function WalkRecordScreen() {
                 backgroundColor: surfaces.raised,
                 borderWidth: HAIRLINE,
                 borderColor: colors.hairline,
+                flexShrink: 1,
               }}
             >
               <T
                 variant="caption"
                 color={isPaused ? colors.semi : colors.done}
+                numberOfLines={1}
                 style={{ fontWeight: '700' }}
               >
-                {snapshot?.status === 'auto_paused'
+                {meta?.status === 'auto_paused'
                   ? 'Auto-paused'
-                  : snapshot?.status === 'paused'
+                  : meta?.status === 'paused'
                     ? 'Paused'
-                    : snapshot?.status === 'permission_lost'
+                    : meta?.status === 'permission_lost'
                       ? 'Permission needed'
                       : 'Recording'}
               </T>
@@ -357,7 +486,7 @@ export default function WalkRecordScreen() {
           </Row>
 
           {/* Status banners for weak GPS, location off, approximate-only, permission lost, battery saver */}
-          {snapshot && !snapshot.locationEnabled ? (
+          {meta && !meta.locationEnabled ? (
             <Pressable
               accessibilityRole="button"
               onPress={WalkTracker.openLocationSettings}
@@ -370,7 +499,7 @@ export default function WalkRecordScreen() {
             </Pressable>
           ) : null}
 
-          {snapshot?.status === 'permission_lost' ? (
+          {meta?.status === 'permission_lost' ? (
             <Pressable
               accessibilityRole="button"
               onPress={handleRegrantLocation}
@@ -383,7 +512,7 @@ export default function WalkRecordScreen() {
             </Pressable>
           ) : null}
 
-          {snapshot?.approximateOnly ? (
+          {meta?.approximateOnly ? (
             <Pressable
               accessibilityRole="button"
               onPress={WalkTracker.openAppSettings}
@@ -396,16 +525,16 @@ export default function WalkRecordScreen() {
             </Pressable>
           ) : null}
 
-          {snapshot && snapshot.locationEnabled && snapshot.gpsQuality !== 'good' ? (
+          {meta && meta.locationEnabled && meta.gpsQuality !== 'good' ? (
             <View style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}>
               <SignalLow size={15} color={colors.semi} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                {snapshot.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
+                {meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
               </T>
             </View>
           ) : null}
 
-          {snapshot?.batterySaver ? (
+          {meta?.batterySaver ? (
             <View style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}>
               <BatteryLow size={15} color={colors.ink2} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
@@ -417,7 +546,7 @@ export default function WalkRecordScreen() {
           {!settings.mapNoticeSeen ? (
             <Pressable
               accessibilityRole="button"
-              onPress={() => updateWalkSettings({ mapNoticeSeen: true })}
+              onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
             >
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
@@ -435,54 +564,83 @@ export default function WalkRecordScreen() {
           borderTopWidth: HAIRLINE,
           borderTopColor: colors.hairline,
           paddingHorizontal: GUTTER,
-          paddingTop: SPACE.lg,
+          paddingTop: SPACE.md,
           paddingBottom: Math.max(SPACE.lg, insets.bottom + SPACE.md),
           gap: SPACE.md,
         }}
       >
         {/* Hero time & distance */}
-        <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <View>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
+          <View style={{ flexShrink: 1 }}>
             <T variant="caption">Time</T>
-            <T variant="hero">{formatWalkClock(liveStats.movingMs)}</T>
+            <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+              {formatWalkClock(liveStats.movingMs)}
+            </T>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
+          <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
             <T variant="caption">Distance</T>
-            <T variant="title">{formatDistanceKm(liveStats.distanceM)}</T>
+            <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
+              {formatDistanceKm(liveStats.distanceM)}
+            </T>
           </View>
         </Row>
 
         <Divider />
 
-        {/* Secondary 4-column figures */}
-        <Row>
-          {[
-            { label: 'Pace', value: formatPace(liveStats.currentPace) },
-            { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-            { label: 'Steps', value: liveStats.steps.toLocaleString() },
-            { label: 'Est. cal', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
-          ].map((stat, idx) => (
-            <View
-              key={stat.label}
-              style={[
-                { flex: 1, gap: 2 },
-                idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.sm },
-              ]}
-            >
-              <T variant="caption">{stat.label}</T>
-              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                {stat.value}
-              </T>
-            </View>
-          ))}
-        </Row>
+        {/* Secondary 2x2 figures — stays legible at fontScale 1.3 on small screens */}
+        <View style={{ gap: SPACE.sm }}>
+          <Row>
+            {[
+              { label: 'Pace', value: formatPace(liveStats.currentPace) },
+              { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
+            ].map((stat, idx) => (
+              <View
+                key={stat.label}
+                style={[
+                  { flex: 1, gap: 2 },
+                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                ]}
+              >
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
+                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.value}
+                </T>
+              </View>
+            ))}
+          </Row>
+          <Row>
+            {[
+              { label: 'Steps', value: liveStats.steps.toLocaleString() },
+              { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
+            ].map((stat, idx) => (
+              <View
+                key={stat.label}
+                style={[
+                  { flex: 1, gap: 2 },
+                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                ]}
+              >
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
+                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.value}
+                </T>
+              </View>
+            ))}
+          </Row>
+        </View>
 
         {/* Auto-pause row */}
-        <Row style={{ justifyContent: 'space-between' }}>
-          <T variant="label">Auto-pause when still</T>
+        <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+          <T variant="label" style={{ flex: 1 }} numberOfLines={1} adjustsFontSizeToFit>
+            Auto-pause when still
+          </T>
           <Toggle
             label="Auto-pause when still"
-            value={snapshot?.autoPauseEnabled ?? settings.autoPauseEnabled}
+            value={meta?.autoPauseEnabled ?? settings.autoPauseEnabled}
             onChange={handleToggleAutoPause}
           />
         </Row>
@@ -504,8 +662,9 @@ export default function WalkRecordScreen() {
             onPressIn={handleHoldStart}
             onPressOut={handleHoldCancel}
             style={{
-              flex: 1.2,
-              height: CONTROL.button,
+              flex: 1.25,
+              minHeight: CONTROL.button,
+              paddingHorizontal: SPACE.sm,
               borderRadius: RADIUS.md,
               backgroundColor: surfaces.primary,
               overflow: 'hidden',
@@ -524,7 +683,7 @@ export default function WalkRecordScreen() {
             />
             <Row style={{ gap: SPACE.xs }}>
               <Check size={17} color={colors.onPrimary} strokeWidth={2.4} />
-              <T variant="strong" color={colors.onPrimary}>
+              <T variant="strong" color={colors.onPrimary} numberOfLines={1} adjustsFontSizeToFit>
                 {finishing ? 'Saving…' : holding ? 'Keep holding…' : 'Hold to finish'}
               </T>
             </Row>

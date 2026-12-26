@@ -1,14 +1,17 @@
 package expo.modules.walktracker
 
 import android.content.Context
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FileReader
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.floor
 
 data class RawPoint(
   val lat: Double,
@@ -98,22 +101,32 @@ data class ActiveWalkMeta(
 
 /**
  * Crash-safe native persistence for an in-progress walk and hardware step counter.
- * Every file and preference key is scoped by `accountId` so switching accounts
- * never leaks one person's walk or steps to another.
+ * In-progress walk files live in `noBackupFilesDir` so Android Auto Backup never
+ * uploads transient GPS logs. Every file and preference key is scoped by `accountId`.
  */
 object WalkStorage {
+  private const val WAKING_START_HOUR = 7
+  private const val WAKING_END_HOUR = 23
+
   private fun safeId(accountId: String): String =
     accountId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64).ifEmpty { "default" }
 
   private fun metaFile(context: Context, accountId: String): File =
-    File(context.filesDir, "walk_meta_${safeId(accountId)}.json")
+    File(context.noBackupFilesDir, "walk_meta_${safeId(accountId)}.json")
 
   private fun pointsFile(context: Context, accountId: String): File =
+    File(context.noBackupFilesDir, "walk_points_${safeId(accountId)}.jsonl")
+
+  private fun legacyMetaFile(context: Context, accountId: String): File =
+    File(context.filesDir, "walk_meta_${safeId(accountId)}.json")
+
+  private fun legacyPointsFile(context: Context, accountId: String): File =
     File(context.filesDir, "walk_points_${safeId(accountId)}.jsonl")
 
   @Synchronized
   fun saveMeta(context: Context, meta: ActiveWalkMeta) {
     val target = metaFile(context, meta.accountId)
+    target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, "${target.name}.tmp")
     tmp.writeText(meta.toJson().toString())
     if (!tmp.renameTo(target)) {
@@ -124,7 +137,8 @@ object WalkStorage {
 
   @Synchronized
   fun readMeta(context: Context, accountId: String): ActiveWalkMeta? {
-    val file = metaFile(context, accountId)
+    val primary = metaFile(context, accountId)
+    val file = if (primary.exists()) primary else legacyMetaFile(context, accountId)
     if (!file.exists()) return null
     return try {
       ActiveWalkMeta.fromJson(JSONObject(file.readText()))
@@ -136,6 +150,7 @@ object WalkStorage {
   @Synchronized
   fun appendPoint(context: Context, accountId: String, point: RawPoint) {
     val file = pointsFile(context, accountId)
+    file.parentFile?.mkdirs()
     FileOutputStream(file, true).use { out ->
       out.write((point.toJson().toString() + "\n").toByteArray(Charsets.UTF_8))
       out.flush()
@@ -144,7 +159,8 @@ object WalkStorage {
 
   @Synchronized
   fun readPoints(context: Context, accountId: String): List<RawPoint> {
-    val file = pointsFile(context, accountId)
+    val primary = pointsFile(context, accountId)
+    val file = if (primary.exists()) primary else legacyPointsFile(context, accountId)
     if (!file.exists()) return emptyList()
     val list = ArrayList<RawPoint>()
     try {
@@ -169,6 +185,8 @@ object WalkStorage {
   fun clearActive(context: Context, accountId: String) {
     metaFile(context, accountId).delete()
     pointsFile(context, accountId).delete()
+    legacyMetaFile(context, accountId).delete()
+    legacyPointsFile(context, accountId).delete()
   }
 
   // ---- Daily hardware step counter (fallback when Health Connect is off) ----
@@ -176,34 +194,112 @@ object WalkStorage {
   private fun stepPrefs(context: Context, accountId: String) =
     context.getSharedPreferences("walk_sensor_${safeId(accountId)}", Context.MODE_PRIVATE)
 
-  fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+  private fun dateKeyOf(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+
+  /**
+   * Splits `deltaSteps` over local calendar days in [startMs, endMs] weighted
+   * by waking hours (7 AM to 11 PM), with largest-remainder rounding so shares
+   * sum to `deltaSteps`.
+   */
+  private fun splitStepsByWakingHours(deltaSteps: Long, startMs: Long, endMs: Long): Map<String, Int> {
+    if (deltaSteps <= 0L) return emptyMap()
+    if (endMs <= startMs) return mapOf(dateKeyOf(endMs) to deltaSteps.toInt())
+
+    data class Bucket(val dateKey: String, val wakingMs: Long, val rawMs: Long)
+    val buckets = ArrayList<Bucket>()
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = startMs
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    val endCal = Calendar.getInstance().apply {
+      timeInMillis = endMs
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    val endDayStart = endCal.timeInMillis
+
+    while (cal.timeInMillis <= endDayStart && buckets.size < 60) {
+      val dayStart = cal.timeInMillis
+      val key = dateKeyOf(dayStart)
+      val wakeStart = (cal.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, WAKING_START_HOUR) }.timeInMillis
+      val wakeEnd = (cal.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, WAKING_END_HOUR) }.timeInMillis
+      cal.add(Calendar.DAY_OF_YEAR, 1)
+      val dayEnd = cal.timeInMillis
+
+      val rawMs = (minOf(endMs, dayEnd) - maxOf(startMs, dayStart)).coerceAtLeast(0L)
+      val wakingMs = (minOf(endMs, wakeEnd) - maxOf(startMs, wakeStart)).coerceAtLeast(0L)
+      if (rawMs > 0L) {
+        buckets.add(Bucket(key, wakingMs, rawMs))
+      }
+    }
+
+    if (buckets.isEmpty()) return mapOf(dateKeyOf(endMs) to deltaSteps.toInt())
+
+    val totalWaking = buckets.sumOf { it.wakingMs }
+    val useWaking = totalWaking > 0L
+    val totalWeight = if (useWaking) totalWaking else buckets.sumOf { it.rawMs }
+    if (totalWeight <= 0L) return mapOf(dateKeyOf(endMs) to deltaSteps.toInt())
+
+    data class Share(val dateKey: String, var count: Int, val rem: Double)
+    val shares = buckets.map { b ->
+      val w = if (useWaking) b.wakingMs else b.rawMs
+      val exact = deltaSteps.toDouble() * w.toDouble() / totalWeight.toDouble()
+      val base = floor(exact).toInt()
+      Share(b.dateKey, base, exact - base)
+    }
+    val remainder = (deltaSteps.toInt() - shares.sumOf { it.count }).coerceAtLeast(0)
+    shares.sortedByDescending { it.rem }.take(remainder).forEach { it.count += 1 }
+
+    val out = HashMap<String, Int>()
+    for (s in shares) {
+      if (s.count > 0) out[s.dateKey] = s.count
+    }
+    return out
+  }
 
   /**
    * Records a raw `Sensor.TYPE_STEP_COUNTER` reading (steps since boot) and
-   * returns the updated map of YYYY-MM-DD -> steps (last 35 days).
+   * returns the updated map of YYYY-MM-DD -> steps (last 40 days).
+   * - First reading establishes the baseline only (no first-day guess).
+   * - Multi-day deltas are split across days by waking hours (7 AM to 11 PM).
    */
   @Synchronized
   fun recordHardwareStepTotal(context: Context, accountId: String, cumulativeSinceBoot: Float): Map<String, Int> {
     val prefs = stepPrefs(context, accountId)
-    val today = todayKey()
+    val nowMs = System.currentTimeMillis()
+    val today = dateKeyOf(nowMs)
     val current = cumulativeSinceBoot.toLong().coerceAtLeast(0L)
     val hasPrev = prefs.contains("last_counter")
     val prev = prefs.getLong("last_counter", current)
-    val delta = if (!hasPrev) {
-      0L
-    } else if (current >= prev) {
-      current - prev
-    } else {
-      // Device rebooted: counter reset to 0.
-      current
-    }
+    val prevMs = prefs.getLong("last_reading_ms", 0L)
 
-    val existingToday = prefs.getInt("day_$today", 0)
-    val updatedToday = (existingToday + delta.toInt()).coerceAtLeast(0)
     val editor = prefs.edit()
       .putLong("last_counter", current)
+      .putLong("last_reading_ms", nowMs)
       .putString("last_date", today)
-      .putInt("day_$today", updatedToday)
+
+    if (hasPrev) {
+      val (delta, intervalStartMs) = if (current >= prev) {
+        (current - prev) to (if (prevMs > 0L) prevMs else nowMs)
+      } else {
+        // Device rebooted: counter reset to 0 at boot.
+        val bootMs = (nowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        current to bootMs
+      }
+
+      if (delta > 0L) {
+        val splits = splitStepsByWakingHours(delta, intervalStartMs, nowMs)
+        for ((dateKey, added) in splits) {
+          val existing = prefs.getInt("day_$dateKey", 0)
+          editor.putInt("day_$dateKey", (existing + added).coerceAtLeast(0))
+        }
+      }
+    }
 
     // Prune entries older than 40 days.
     val dayKeys = prefs.all.keys.filter { it.startsWith("day_") }.sorted()

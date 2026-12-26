@@ -3,52 +3,76 @@
  * counter, our own recorded walks, and walks recorded by other apps.
  *
  * Rules:
- * 1. Never count the same steps twice.
- *    - When Health Connect has data for a day, its aggregated total is the base
- *      (Health Connect already deduplicates across apps and sensors). If our
- *      app recorded walks that day which were NOT written to Health Connect, we
- *      take `max(hcSteps, appWalkSteps)` rather than adding them, because the
- *      phone sensor / Health Connect usually already counted the same steps.
- *    - When Health Connect is unavailable or not connected, we use the phone's
- *      hardware step sensor total for the day, floored by our own recorded walk
- *      steps (`max(sensorSteps, appWalkSteps)`).
- * 2. Never list the same walk twice.
+ * 1. Never count the same steps twice, and never treat missing data as 0.
+ *    - No row for a day means unknown (`null`).
+ *    - When both Health Connect and the phone's hardware step sensor have data
+ *      for a day, take the larger (floored by our own recorded walk steps).
+ *    - When only one source has data, use it (floored by our own recorded walk
+ *      steps). When none have data and no walks were recorded, return `null`.
+ * 2. Multi-day step sensor deltas are split across days by waking hours
+ *    (7:00 AM to 11:00 PM local time), never dumped onto today.
+ * 3. Never list the same walk twice.
  *    - Drop external walks from our own package name.
  *    - Drop external walks matching an existing app walk's `externalId` or
  *      overlapping >= 50% of the shorter walk's duration.
  */
+import { formatDateKey } from '../../../../../packages/core/src/periods.ts';
+import { estimateStepCalories, estimateWalkCalories } from './calories.ts';
 import { encodeRoute } from './codec.ts';
-import { summarizeTrack } from './math.ts';
+import { buildPreviewRoute, fastestKmPace, summarizeTrack } from './math.ts';
 import { WALK_FORMAT_VERSION } from './types.ts';
 import type { DailyStepRecord, ExternalWalk, WalkRecord } from './types.ts';
 
 export interface MergeDayStepsInput {
   dateKey: string;
-  /** Aggregated daily steps from Health Connect, or null if unavailable/denied. */
+  /** Aggregated daily steps from Health Connect, or null if unavailable/denied/no row for this day. */
   healthConnectSteps: number | null;
   healthConnectDistanceM: number | null;
-  /** Daily steps from the phone's hardware step counter, or null if unavailable/denied. */
+  /** Daily steps from the phone's hardware step counter, or null if unavailable/denied/no reading. */
   sensorSteps: number | null;
   /** Our own active (non-deleted) recorded walks on this dateKey. */
   appWalks: readonly WalkRecord[];
 }
 
 const STRIDE_M = 0.74;
+const WAKING_START_HOUR = 7;
+const WAKING_END_HOUR = 23;
 
-/** Merges step sources for one day without double-counting. */
+/** Merges step sources for one day without double-counting; returns null when data is unknown. */
 export function mergeDaySteps(input: MergeDayStepsInput): DailyStepRecord | null {
   const { dateKey, healthConnectSteps, healthConnectDistanceM, sensorSteps, appWalks } = input;
   const activeWalks = appWalks.filter((w) => w.deletedAt === null && w.source === 'app');
   const walkSteps = activeWalks.reduce((sum, w) => sum + Math.max(0, w.steps), 0);
   const walkDistM = activeWalks.reduce((sum, w) => sum + Math.max(0, w.distanceM), 0);
 
-  if (healthConnectSteps !== null) {
-    const steps = Math.max(healthConnectSteps, walkSteps);
-    const distanceM = Math.max(healthConnectDistanceM ?? 0, walkDistM, steps * STRIDE_M * 0.9);
+  if (healthConnectSteps !== null && sensorSteps !== null) {
+    const steps = Math.max(healthConnectSteps, sensorSteps, walkSteps);
+    const sensorWins = sensorSteps > healthConnectSteps;
+    const extraSteps = Math.max(0, steps - walkSteps);
+    const estimatedSensorDist = walkDistM + extraSteps * STRIDE_M;
+    const distanceM = sensorWins
+      ? Math.max(healthConnectDistanceM ?? 0, estimatedSensorDist)
+      : healthConnectDistanceM !== null
+        ? Math.max(healthConnectDistanceM, walkDistM)
+        : Math.max(walkDistM, steps * STRIDE_M * 0.9);
     return {
       dateKey,
       steps: Math.round(steps),
-      distanceM: Math.round(healthConnectDistanceM !== null ? Math.max(healthConnectDistanceM, walkDistM) : distanceM),
+      distanceM: Math.round(distanceM),
+      source: sensorWins ? 'sensor' : 'health_connect',
+    };
+  }
+
+  if (healthConnectSteps !== null) {
+    const steps = Math.max(healthConnectSteps, walkSteps);
+    const distanceM =
+      healthConnectDistanceM !== null
+        ? Math.max(healthConnectDistanceM, walkDistM)
+        : Math.max(walkDistM, steps * STRIDE_M * 0.9);
+    return {
+      dateKey,
+      steps: Math.round(steps),
+      distanceM: Math.round(distanceM),
       source: 'health_connect',
     };
   }
@@ -74,6 +98,81 @@ export function mergeDaySteps(input: MergeDayStepsInput): DailyStepRecord | null
   }
 
   return null;
+}
+
+/**
+ * Splits a hardware step counter delta over the local calendar days between
+ * `prevTimeMs` and `nowTimeMs`, weighted by waking hours (7:00 AM to 11:00 PM).
+ * If the entire interval falls inside sleeping hours (11:00 PM to 7:00 AM),
+ * falls back to raw overlap with each calendar day.
+ * Returns an empty record when `deltaSteps <= 0` or `prevTimeMs` is null
+ * (first-ever reading: no first-day guess).
+ */
+export function splitStepsByWakingHours(params: {
+  deltaSteps: number;
+  prevTimeMs: number | null;
+  nowTimeMs: number;
+}): Record<string, number> {
+  const delta = Math.round(params.deltaSteps);
+  if (delta <= 0 || params.prevTimeMs === null) return {};
+
+  const { prevTimeMs, nowTimeMs } = params;
+  if (nowTimeMs <= prevTimeMs) {
+    return { [formatDateKey(new Date(nowTimeMs))]: delta };
+  }
+
+  const startDate = new Date(prevTimeMs);
+  const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+  const endDate = new Date(nowTimeMs);
+  const endDayStart = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()).getTime();
+
+  const buckets: Array<{ dateKey: string; wakingMs: number; rawMs: number }> = [];
+  while (cursor.getTime() <= endDayStart) {
+    const dayStart = cursor.getTime();
+    const nextDay = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+    const dayEnd = nextDay.getTime();
+    const wakeStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), WAKING_START_HOUR, 0, 0, 0).getTime();
+    const wakeEnd = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), WAKING_END_HOUR, 0, 0, 0).getTime();
+
+    const rawMs = Math.max(0, Math.min(nowTimeMs, dayEnd) - Math.max(prevTimeMs, dayStart));
+    const wakingMs = Math.max(0, Math.min(nowTimeMs, wakeEnd) - Math.max(prevTimeMs, wakeStart));
+    if (rawMs > 0) {
+      buckets.push({ dateKey: formatDateKey(cursor), wakingMs, rawMs });
+    }
+    cursor.setFullYear(nextDay.getFullYear(), nextDay.getMonth(), nextDay.getDate());
+    if (buckets.length > 60) break;
+  }
+
+  if (buckets.length === 0) {
+    return { [formatDateKey(new Date(nowTimeMs))]: delta };
+  }
+
+  const totalWaking = buckets.reduce((sum, b) => sum + b.wakingMs, 0);
+  const useWaking = totalWaking > 0;
+  const totalWeight = useWaking ? totalWaking : buckets.reduce((sum, b) => sum + b.rawMs, 0);
+
+  if (totalWeight <= 0) {
+    return { [formatDateKey(new Date(nowTimeMs))]: delta };
+  }
+
+  // Largest-remainder distribution so integer shares sum to exactly `delta`.
+  const shares = buckets.map((b) => {
+    const exact = (delta * (useWaking ? b.wakingMs : b.rawMs)) / totalWeight;
+    const floor = Math.floor(exact);
+    return { dateKey: b.dateKey, floor, rem: exact - floor };
+  });
+
+  let remainder = delta - shares.reduce((sum, s) => sum + s.floor, 0);
+  const byRemainder = [...shares].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < remainder && i < byRemainder.length; i++) {
+    byRemainder[i].floor += 1;
+  }
+
+  const out: Record<string, number> = {};
+  for (const s of shares) {
+    if (s.floor > 0) out[s.dateKey] = s.floor;
+  }
+  return out;
 }
 
 /** Fraction of the shorter interval covered by the overlap of [aStart, aEnd] and [bStart, bEnd]. */
@@ -125,6 +224,24 @@ export function mergeWalkFeed(params: {
     const movingMs = summary && summary.movingMs > 0 ? summary.movingMs : elapsedMs;
     const avgPaceSecPerKm = distanceM >= 20 && movingMs > 0 ? (movingMs / 1000) / (distanceM / 1000) : null;
 
+    // External walks without a GPS route still get a calorie estimate from their distance
+    // (or steps if distance is missing) so their steps aren't subtracted without calories.
+    const caloriesKcal =
+      summary !== null
+        ? summary.caloriesKcal
+        : distanceM > 0
+          ? estimateWalkCalories({
+              distanceM,
+              movingMs: movingMs > 0 ? movingMs : Math.round((distanceM / 1.35) * 1000),
+              elevationGainM: 0,
+              weightKg,
+            })
+          : ext.steps > 0
+            ? estimateStepCalories(ext.steps, weightKg)
+            : weightKg !== null && weightKg > 0
+              ? 0
+              : null;
+
     merged.push({
       version: WALK_FORMAT_VERSION,
       id: `hc:${ext.externalId}`,
@@ -142,9 +259,12 @@ export function mergeWalkFeed(params: {
       elevationGainM: summary?.elevationGainM ?? 0,
       elevationLossM: summary?.elevationLossM ?? 0,
       steps: Math.max(0, Math.round(ext.steps)),
-      caloriesKcal: summary?.caloriesKcal ?? null,
+      caloriesKcal,
       weightKg,
       routeEncoded: hasRoute ? encodeRoute(ext.route) : null,
+      hasRoute,
+      previewRoute: hasRoute ? buildPreviewRoute(ext.route) : null,
+      fastestKmSec: fastestKmPace(summary?.splits ?? [], distanceM, avgPaceSecPerKm),
       updatedAt: ext.endedAt,
       deletedAt: null,
     });

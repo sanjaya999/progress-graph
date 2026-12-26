@@ -36,7 +36,12 @@ class WalkTrackerModule : Module() {
 
     OnCreate { current = WeakReference(this@WalkTrackerModule) }
 
+    OnActivityEntersForeground { isForeground = true }
+
+    OnActivityEntersBackground { isForeground = false }
+
     OnDestroy {
+      isForeground = false
       if (current?.get() === this@WalkTrackerModule) current = null
       scope.cancel()
     }
@@ -152,6 +157,10 @@ class WalkTrackerModule : Module() {
 
     Function("setAutoPause") { enabled: Boolean ->
       WalkRecordingService.setAutoPause(context, enabled)
+    }
+
+    Function("setForeground") { active: Boolean ->
+      isForeground = active
     }
 
     Function("stopRecording") { clearPersisted: Boolean ->
@@ -273,8 +282,12 @@ class WalkTrackerModule : Module() {
     private const val REQUEST_HEALTH_CONNECT = 42071
     private var current: WeakReference<WalkTrackerModule>? = null
 
-    fun emitUpdate(snapshot: Map<String, Any?>?) {
-      current?.get()?.sendEvent("onWalkUpdate", mapOf("snapshot" to snapshot))
+    @Volatile
+    var isForeground: Boolean = false
+
+    fun emitUpdate(delta: Map<String, Any?>?) {
+      if (!isForeground) return
+      current?.get()?.sendEvent("onWalkUpdate", mapOf("delta" to delta))
     }
 
     fun emitAction(action: String) {

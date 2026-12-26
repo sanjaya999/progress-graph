@@ -96,8 +96,14 @@ export interface WalkRecord {
   caloriesKcal: number | null;
   /** Body weight in kg used for the calorie estimate, or null if unknown. */
   weightKg: number | null;
-  /** Compact delta-encoded route string (see codec.ts), or null if no GPS route. */
+  /** Compact delta-encoded full route string (see codec.ts), or null when stored in a route file or absent. */
   routeEncoded: string | null;
+  /** True when a full route exists (either inline in `routeEncoded` or in the per-walk route file). */
+  hasRoute?: boolean;
+  /** Compact encoded preview route (at most 60 points) kept in the index for fast list rendering. */
+  previewRoute?: string | null;
+  /** Fastest full-km split pace in seconds/km, stored in the index so best efforts never decode full routes. */
+  fastestKmSec?: number | null;
   /** Epoch ms of creation, rename, or deletion. */
   updatedAt: number;
   /** Tombstone epoch ms; survives locally until synced to the server. */

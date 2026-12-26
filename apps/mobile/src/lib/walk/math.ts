@@ -5,7 +5,7 @@
  */
 import { addDays } from '../../../../../packages/core/src/periods.ts';
 import { estimateWalkCalories } from './calories.ts';
-import { decodeRoute } from './codec.ts';
+import { encodeRoute } from './codec.ts';
 import type { CleanPoint, KmSplit, RawTrackPoint, WalkRecord, WalkSummary } from './types.ts';
 
 const EARTH_RADIUS_M = 6_371_000;
@@ -20,6 +20,10 @@ export const DRIFT_SPEED_MPS = 0.35;
 export const MIN_MOVE_METRES = 3;
 /** Minimum smoothed vertical delta (m) before accumulating climb or descent. */
 export const ELEVATION_HYSTERESIS_M = 3;
+/** Any time gap over 2 minutes starts a new segment (no straight line or distance across it). */
+export const MAX_SEGMENT_GAP_SEC = 120;
+/** Maximum number of points kept in the index preview route for the walk list. */
+export const MAX_PREVIEW_POINTS = 60;
 
 /** Great-circle distance in metres between two WGS84 coordinates. */
 export function haversineM(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -75,9 +79,17 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
 
     if (dtSec <= 0) continue;
 
+    // A gap over 2 minutes (killed app, tunnel, bus) starts a new segment so no
+    // straight line or distance is ever bridged across it.
+    if (dtSec > MAX_SEGMENT_GAP_SEC) {
+      segment++;
+      clean.push({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM, segment });
+      continue;
+    }
+
     const impliedSpeed = distM / dtSec;
-    // Reject impossible teleportation spikes (allow after very long gaps > 120 s).
-    if (dtSec <= 120 && impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
+    // Reject impossible teleportation spikes.
+    if (impliedSpeed > MAX_PLAUSIBLE_SPEED_MPS) continue;
 
     // Reject stationary GPS drift.
     const jitterM = Math.max(MIN_MOVE_METRES, (pt.accuracyM ?? 0) * 0.45);
@@ -275,6 +287,104 @@ export function summarizeTrack(
 }
 
 /**
+ * Single source of truth for live and saved walk figures:
+ * - With a route (>= 2 cleaned points): distance from the cleaned track, moving
+ *   time from the service (falling back to track moving time if unavailable),
+ *   and average pace + calories derived consistently from those two.
+ * - Without a route: distance and moving time from the service, pace and
+ *   calories derived from those two.
+ */
+export function computeWalkMetrics(params: {
+  cleanedPoints: readonly CleanPoint[];
+  serviceDistanceM: number;
+  serviceMovingMs: number;
+  steps: number;
+  weightKg: number | null;
+  startedAt: number;
+  endedAt: number;
+  trackSummary?: WalkSummary;
+}): WalkSummary {
+  const { cleanedPoints, serviceDistanceM, serviceMovingMs, steps, weightKg, startedAt, endedAt } = params;
+  const hasRoute = cleanedPoints.length >= 2;
+  const summary =
+    params.trackSummary ??
+    (hasRoute ? summarizeTrack(cleanedPoints, { steps, weightKg, startedAt, endedAt }) : null);
+
+  const distanceM = hasRoute && summary
+    ? summary.distanceM
+    : Math.round(Math.max(0, serviceDistanceM) * 10) / 10;
+  const movingMs = serviceMovingMs > 0
+    ? Math.round(serviceMovingMs)
+    : summary
+      ? summary.movingMs
+      : 0;
+  const elapsedMs = Math.max(movingMs, Math.max(0, Math.round(endedAt - startedAt)));
+  const avgPaceSecPerKm =
+    distanceM >= 20 && movingMs > 0 ? Math.round(((movingMs / 1000) / (distanceM / 1000)) * 10) / 10 : null;
+  const elevationGainM = summary?.elevationGainM ?? 0;
+  const elevationLossM = summary?.elevationLossM ?? 0;
+  const caloriesKcal = estimateWalkCalories({
+    distanceM,
+    movingMs,
+    elevationGainM,
+    weightKg,
+  });
+
+  return {
+    distanceM,
+    movingMs,
+    elapsedMs,
+    avgPaceSecPerKm,
+    elevationGainM,
+    elevationLossM,
+    steps: Math.max(0, Math.round(steps)),
+    caloriesKcal,
+    splits: summary?.splits ?? [],
+  };
+}
+
+/** Extracts the fastest full-kilometre split pace (sec/km) for the walk index. */
+export function fastestKmPace(
+  splits: readonly KmSplit[],
+  distanceM: number,
+  avgPaceSecPerKm: number | null,
+): number | null {
+  let best: number | null = null;
+  for (const split of splits) {
+    if (split.distanceM >= 990 && split.paceSecPerKm > 0) {
+      if (best === null || split.paceSecPerKm < best) {
+        best = Math.round(split.paceSecPerKm * 10) / 10;
+      }
+    }
+  }
+  if (best !== null) return best;
+  if (distanceM >= 1000 && avgPaceSecPerKm !== null && avgPaceSecPerKm > 0) {
+    return Math.round(avgPaceSecPerKm * 10) / 10;
+  }
+  return null;
+}
+
+/**
+ * Builds a compact encoded preview route with at most `maxPoints` (default 60)
+ * points so the walk list never decodes full route files.
+ */
+export function buildPreviewRoute(points: readonly CleanPoint[], maxPoints = MAX_PREVIEW_POINTS): string | null {
+  if (points.length < 2) return null;
+  let preview = simplifyForDrawing(points, 0.00005, maxPoints);
+  if (preview.length > maxPoints) {
+    // Hard cap via uniform sampling preserving endpoints.
+    const capped: CleanPoint[] = [];
+    const lastIdx = preview.length - 1;
+    for (let i = 0; i < maxPoints; i++) {
+      const idx = i === maxPoints - 1 ? lastIdx : Math.round((i * lastIdx) / (maxPoints - 1));
+      capped.push(preview[idx]);
+    }
+    preview = capped;
+  }
+  return preview.length >= 2 ? encodeRoute(preview) : null;
+}
+
+/**
  * Current rolling pace (seconds/km) over the last `windowSec` seconds of the
  * active segment, or null if not enough recent movement.
  */
@@ -404,7 +514,7 @@ export interface BestEfforts {
   mostStepsDay: number | null;
 }
 
-/** Computes all-time best efforts from active walks and daily step history. */
+/** Computes all-time best efforts from the walk index and daily step history (never decodes full routes). */
 export function bestEfforts(
   walks: readonly WalkRecord[],
   dailySteps: Readonly<Record<string, number>>,
@@ -418,24 +528,14 @@ export function bestEfforts(
       longestWalkM = walk.distanceM;
     }
     if (walk.distanceM >= 1000) {
-      if (walk.routeEncoded) {
-        try {
-          const pts = decodeRoute(walk.routeEncoded);
-          const summary = summarizeTrack(pts, { steps: walk.steps, weightKg: walk.weightKg });
-          for (const split of summary.splits) {
-            if (split.distanceM >= 990 && split.paceSecPerKm > 0) {
-              if (fastestKmSec === null || split.paceSecPerKm < fastestKmSec) {
-                fastestKmSec = split.paceSecPerKm;
-              }
-            }
-          }
-        } catch {
-          // Fall back to avgPace below.
-        }
-      } else if (walk.avgPaceSecPerKm !== null && walk.avgPaceSecPerKm > 0) {
-        if (fastestKmSec === null || walk.avgPaceSecPerKm < fastestKmSec) {
-          fastestKmSec = walk.avgPaceSecPerKm;
-        }
+      const candidate =
+        walk.fastestKmSec != null && walk.fastestKmSec > 0
+          ? walk.fastestKmSec
+          : walk.avgPaceSecPerKm !== null && walk.avgPaceSecPerKm > 0
+            ? walk.avgPaceSecPerKm
+            : null;
+      if (candidate !== null && (fastestKmSec === null || candidate < fastestKmSec)) {
+        fastestKmSec = candidate;
       }
     }
   }

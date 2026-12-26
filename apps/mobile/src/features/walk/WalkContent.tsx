@@ -45,14 +45,16 @@ import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
 import { encodeRoute } from '../../lib/walk/codec';
 import {
+  buildPreviewRoute,
   cleanTrack,
+  computeWalkMetrics,
   defaultWalkTitle,
+  fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
   formatTime12h,
   formatWalkDurationShort,
-  summarizeTrack,
 } from '../../lib/walk/math';
 import { markWalkSavedToHealthConnect, saveFinishedWalk, updateWalkSettings } from '../../lib/walk/store';
 import { WALK_FORMAT_VERSION } from '../../lib/walk/types';
@@ -135,7 +137,7 @@ function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) 
       })}
     >
       <Row style={{ gap: SPACE.md, alignItems: 'center' }}>
-        <RoutePreview routeEncoded={walk.routeEncoded} />
+        <RoutePreview routeEncoded={walk.previewRoute ?? walk.routeEncoded} />
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
             <T variant="strong" numberOfLines={1} style={{ flex: 1 }}>
@@ -147,18 +149,30 @@ function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) 
             {dateText}
             {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
           </T>
-          <Row style={{ gap: SPACE.lg, paddingTop: 2 }}>
-            <View>
-              <T variant="strong">{formatDistanceKm(walk.distanceM)}</T>
-              <T variant="caption">Distance</T>
+          <Row style={{ gap: SPACE.sm, paddingTop: 2 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                {formatDistanceKm(walk.distanceM)}
+              </T>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                Distance
+              </T>
             </View>
-            <View>
-              <T variant="strong">{formatWalkDurationShort(walk.movingMs)}</T>
-              <T variant="caption">Time</T>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                {formatWalkDurationShort(walk.movingMs)}
+              </T>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                Time
+              </T>
             </View>
-            <View>
-              <T variant="strong">{formatPace(walk.avgPaceSecPerKm)}</T>
-              <T variant="caption">Pace</T>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                {formatPace(walk.avgPaceSecPerKm)}
+              </T>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                Pace
+              </T>
             </View>
           </Row>
         </View>
@@ -175,7 +189,6 @@ export function WalkContent({ data }: { data: WalkData }) {
   const [weightSheet, setWeightSheet] = useState(false);
   const [weightInput, setWeightInput] = useState('');
   const [savingRecovered, setSavingRecovered] = useState(false);
-  const [hcPromptDismissed, setHcPromptDismissed] = useState(false);
 
   if (!data.available) {
     return <EmptyState text="Android only for now" />;
@@ -207,16 +220,20 @@ export function WalkContent({ data }: { data: WalkData }) {
     if (!activeWalk || !account) return;
     setSavingRecovered(true);
     try {
-      const stopped = WalkTracker.stopRecording(true) ?? activeWalk;
-      WalkTracker.discardActiveWalk(account.id);
+      // Stop without clearing persisted files first; clear only after save succeeds.
+      const stopped = WalkTracker.stopRecording(false) ?? activeWalk;
       const cleaned = cleanTrack(stopped.points);
       const endedAt = Date.now();
-      const summary = summarizeTrack(cleaned, {
+      const metrics = computeWalkMetrics({
+        cleanedPoints: cleaned,
+        serviceDistanceM: stopped.distanceM,
+        serviceMovingMs: stopped.movingMs,
         steps: stopped.steps,
         weightKg: data.weightKg,
         startedAt: stopped.startedAt,
         endedAt,
       });
+      const encoded = cleaned.length >= 2 ? encodeRoute(cleaned) : null;
       const walk: WalkRecord = {
         version: WALK_FORMAT_VERSION,
         id: stopped.id,
@@ -227,20 +244,24 @@ export function WalkContent({ data }: { data: WalkData }) {
         source: 'app',
         sourceApp: null,
         externalId: null,
-        distanceM: Math.max(summary.distanceM, stopped.distanceM),
-        movingMs: Math.max(summary.movingMs, stopped.movingMs),
-        elapsedMs: Math.max(summary.elapsedMs, stopped.elapsedMs),
-        avgPaceSecPerKm: summary.avgPaceSecPerKm,
-        elevationGainM: summary.elevationGainM,
-        elevationLossM: summary.elevationLossM,
-        steps: stopped.steps,
-        caloriesKcal: summary.caloriesKcal,
+        distanceM: metrics.distanceM,
+        movingMs: metrics.movingMs,
+        elapsedMs: metrics.elapsedMs,
+        avgPaceSecPerKm: metrics.avgPaceSecPerKm,
+        elevationGainM: metrics.elevationGainM,
+        elevationLossM: metrics.elevationLossM,
+        steps: metrics.steps,
+        caloriesKcal: metrics.caloriesKcal,
         weightKg: data.weightKg,
-        routeEncoded: cleaned.length >= 2 ? encodeRoute(cleaned) : null,
+        routeEncoded: encoded,
+        hasRoute: encoded !== null,
+        previewRoute: cleaned.length >= 2 ? buildPreviewRoute(cleaned) : null,
+        fastestKmSec: fastestKmPace(metrics.splits, metrics.distanceM, metrics.avgPaceSecPerKm),
         updatedAt: endedAt,
         deletedAt: null,
       };
       await saveFinishedWalk(walk);
+      WalkTracker.discardActiveWalk(account.id);
       if (settings.saveToHealthConnect && permissions.healthConnectWriteGranted) {
         const exported = await WalkTracker.writeWalkToHealthConnect({
           id: walk.id,
@@ -251,11 +272,13 @@ export function WalkContent({ data }: { data: WalkData }) {
           steps: walk.steps,
           route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
         });
-        if (exported) await markWalkSavedToHealthConnect(walk.id);
+        if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
       }
       data.setActiveWalk(null);
       await data.reload();
       router.push(`/walk/${walk.id}`);
+    } catch {
+      toast('Could not save walk. Your recording is still kept — try Finish again.', { alert: true });
     } finally {
       setSavingRecovered(false);
     }
@@ -318,6 +341,7 @@ export function WalkContent({ data }: { data: WalkData }) {
       return;
     }
     await outbox.enqueue({ kind: 'weight.save', dateKey: todayKey(), weightKg: val });
+    await updateWalkSettings({ lastKnownWeightKg: val }).catch(() => {});
     data.setWeightKg(val);
     haptics.success();
     setWeightSheet(false);
@@ -362,7 +386,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               {activeWalk.points.length} points saved
             </T>
           </View>
-          <Row style={{ gap: SPACE.sm }}>
+          <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
             <Button small label="Resume" onPress={() => router.push('/walk/record')} style={{ flex: 1 }} />
             <Button
               small
@@ -378,9 +402,9 @@ export function WalkContent({ data }: { data: WalkData }) {
       ) : null}
 
       {/* Today's hero summary */}
-      <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.lg }}>
+      <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, paddingBottom: SPACE.lg, gap: SPACE.lg }}>
         <View style={{ gap: SPACE.xs }}>
-          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: SPACE.xs }}>
             <T variant="label">Today&apos;s steps</T>
             <Pressable
               accessibilityRole="button"
@@ -399,7 +423,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               </Row>
             </Pressable>
           </Row>
-          <Row style={{ alignItems: 'baseline', gap: SPACE.sm }}>
+          <Row style={{ alignItems: 'baseline', gap: SPACE.sm, flexWrap: 'wrap' }}>
             <T variant="hero">{todaySummary.steps.toLocaleString()}</T>
             {targetMet ? (
               <T variant="label" color={colors.done} style={{ fontWeight: '600' }}>
@@ -427,7 +451,9 @@ export function WalkContent({ data }: { data: WalkData }) {
                 idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
               ]}
             >
-              <T variant="caption">{stat.label}</T>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                {stat.label}
+              </T>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
                 {stat.value}
               </T>
@@ -438,7 +464,7 @@ export function WalkContent({ data }: { data: WalkData }) {
         {/* Clear Start button above any quiet setup row */}
         <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} />
 
-        {/* Single quiet setup row for the next pending item; disappears once configured */}
+        {/* Single quiet setup row for the next pending item (Health Connect is offered once in its own section below) */}
         {(() => {
           const setup =
             permissions.location === 'none'
@@ -457,23 +483,15 @@ export function WalkContent({ data }: { data: WalkData }) {
                     onPress: () => void data.requestActivityPermission(),
                     onDismiss: null,
                   }
-                : permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted && !hcPromptDismissed
+                : needsWeight
                   ? {
-                      icon: HeartPulse,
-                      text: 'Connect Health Connect for 30-day steps and walks',
-                      action: 'Connect',
-                      onPress: () => void data.requestHealthConnect(false),
-                      onDismiss: () => setHcPromptDismissed(true),
+                      icon: Scale,
+                      text: 'Add your weight once to estimate calories burned',
+                      action: 'Add weight',
+                      onPress: () => setWeightSheet(true),
+                      onDismiss: () => void updateWalkSettings({ weightPromptDismissed: true }).catch(() => {}),
                     }
-                  : needsWeight
-                    ? {
-                        icon: Scale,
-                        text: 'Add your weight once to estimate calories burned',
-                        action: 'Add weight',
-                        onPress: () => setWeightSheet(true),
-                        onDismiss: () => void updateWalkSettings({ weightPromptDismissed: true }),
-                      }
-                    : null;
+                  : null;
           if (!setup) return null;
           const SetupIcon = setup.icon;
           return (
@@ -489,7 +507,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               }}
             >
               <SetupIcon size={16} color={colors.ink2} />
-              <T variant="caption" muted={false} style={{ flex: 1 }}>
+              <T variant="caption" muted={false} style={{ flex: 1, minWidth: 0 }}>
                 {setup.text}
               </T>
               <Button small variant="secondary" label={setup.action} onPress={setup.onPress} />
@@ -539,7 +557,9 @@ export function WalkContent({ data }: { data: WalkData }) {
                 idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
               ]}
             >
-              <T variant="caption">{item.label}</T>
+              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                {item.label}
+              </T>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
                 {item.value}
               </T>

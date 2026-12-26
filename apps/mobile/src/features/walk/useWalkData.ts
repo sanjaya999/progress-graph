@@ -16,7 +16,7 @@ import { todayKey } from '../../lib/format';
 import { estimateStepCalories } from '../../lib/walk/calories';
 import { bestEfforts, walkStreak } from '../../lib/walk/math';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
-import { useWalkStore } from '../../lib/walk/store';
+import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
 
 export interface WeekBar {
@@ -51,7 +51,7 @@ export function useWalkData() {
   const [hcDays, setHcDays] = useState<NativeHealthConnectDay[]>([]);
   const [hcWalks, setHcWalks] = useState<NativeHealthConnectWalk[]>([]);
   const [sensorSteps, setSensorSteps] = useState<Record<string, number>>({});
-  const [weightKg, setWeightKg] = useState<number | null>(null);
+  const [weightKg, setWeightKg] = useState<number | null>(settings.lastKnownWeightKg);
   const [weightLoaded, setWeightLoaded] = useState(false);
   const [activeWalk, setActiveWalk] = useState<ActiveWalkSnapshot | null>(null);
 
@@ -64,13 +64,17 @@ export function useWalkData() {
     try {
       const [status, weightRes] = await Promise.all([
         WalkTracker.getPermissionsStatus(),
-        api.weight.history('90d').catch(() => ({ weightLogs: [] })),
+        api.weight.history('90d').catch(() => null),
       ]);
       setPermissions(status);
 
-      const latestWeight = weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
-      setWeightKg(latestWeight);
+      const apiWeight = weightRes && weightRes.weightLogs.length > 0 ? weightRes.weightLogs[0].weightKg : null;
+      const effectiveWeight = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
+      setWeightKg(effectiveWeight);
       setWeightLoaded(true);
+      if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
+        void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
+      }
 
       const active = WalkTracker.getActiveWalk(accountId);
       setActiveWalk(active);
@@ -97,7 +101,7 @@ export function useWalkData() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [accountId]);
+  }, [accountId, settings.lastKnownWeightKg]);
 
   useEffect(() => {
     void load(false);
@@ -184,8 +188,8 @@ export function useWalkData() {
       const dayOwnWalks = ownWalks.filter((w) => w.deletedAt === null && w.dateKey === key);
       const merged = mergeDaySteps({
         dateKey: key,
-        healthConnectSteps: permissions.healthConnectReadGranted ? (hc?.steps ?? 0) : null,
-        healthConnectDistanceM: permissions.healthConnectReadGranted ? (hc?.distanceM ?? 0) : null,
+        healthConnectSteps: permissions.healthConnectReadGranted && hc !== undefined ? hc.steps : null,
+        healthConnectDistanceM: permissions.healthConnectReadGranted && hc !== undefined ? hc.distanceM : null,
         sensorSteps: permissions.activityRecognition && sensorSteps[key] !== undefined ? sensorSteps[key] : null,
         appWalks: dayOwnWalks,
       });

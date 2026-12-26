@@ -49,7 +49,7 @@ import {
   summarizeTrack,
   trimRoutePrivacy,
 } from '../../src/lib/walk/math';
-import { deleteWalk, renameWalk } from '../../src/lib/walk/store';
+import { deleteWalk, readWalkRoute, renameWalk } from '../../src/lib/walk/store';
 import type { CleanPoint } from '../../src/lib/walk/types';
 
 function MiniLineChart({
@@ -133,15 +133,37 @@ export default function WalkDetailScreen() {
   const [hideEnds, setHideEnds] = useState(true);
   const [shareUri, setShareUri] = useState<string | null>(null);
   const [renderingShare, setRenderingShare] = useState(false);
+  const [loadedRoute, setLoadedRoute] = useState<string | null>(null);
+
+  // Load full route from per-walk file on demand when opening an app walk.
+  useEffect(() => {
+    if (!walk || walk.routeEncoded || !walk.hasRoute) {
+      setLoadedRoute(null);
+      return;
+    }
+    let active = true;
+    void readWalkRoute(walk.id)
+      .then((encoded) => {
+        if (active) setLoadedRoute(encoded);
+      })
+      .catch(() => {
+        if (active) setLoadedRoute(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [walk?.id, walk?.routeEncoded, walk?.hasRoute]);
+
+  const effectiveRouteEncoded = walk?.routeEncoded ?? loadedRoute;
 
   const routePoints = useMemo<CleanPoint[]>(() => {
-    if (!walk?.routeEncoded) return [];
+    if (!effectiveRouteEncoded) return [];
     try {
-      return decodeRoute(walk.routeEncoded);
+      return decodeRoute(effectiveRouteEncoded);
     } catch {
       return [];
     }
-  }, [walk?.routeEncoded]);
+  }, [effectiveRouteEncoded]);
 
   const summary = useMemo(() => {
     if (!walk) return null;
@@ -246,9 +268,13 @@ export default function WalkDetailScreen() {
   const handleRename = async () => {
     const trimmed = titleInput.trim();
     if (!trimmed) return;
-    await renameWalk(walk.id, trimmed);
-    haptics.success();
-    setRenameOpen(false);
+    try {
+      await renameWalk(walk.id, trimmed);
+      haptics.success();
+      setRenameOpen(false);
+    } catch {
+      toast('Could not rename walk', { alert: true });
+    }
   };
 
   const handleDelete = () => {
@@ -258,9 +284,13 @@ export default function WalkDetailScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteWalk(walk.id);
-          haptics.tap();
-          router.back();
+          try {
+            await deleteWalk(walk.id);
+            haptics.tap();
+            router.back();
+          } catch {
+            toast('Could not delete walk', { alert: true });
+          }
         },
       },
     ]);
@@ -327,10 +357,12 @@ export default function WalkDetailScreen() {
         ) : null}
 
         {/* Hero distance + primary metrics */}
-        <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, gap: SPACE.md }}>
+        <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, paddingBottom: SPACE.lg, gap: SPACE.md }}>
           <View>
             <T variant="caption">Distance</T>
-            <T variant="hero">{formatDistanceKm(walk.distanceM)}</T>
+            <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+              {formatDistanceKm(walk.distanceM)}
+            </T>
           </View>
 
           <Row>
@@ -346,7 +378,9 @@ export default function WalkDetailScreen() {
                   idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
                 ]}
               >
-                <T variant="caption">{stat.label}</T>
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
                 <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
                   {stat.value}
                 </T>
@@ -369,7 +403,9 @@ export default function WalkDetailScreen() {
                   idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
                 ]}
               >
-                <T variant="caption">{stat.label}</T>
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
                 <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
                   {stat.value}
                 </T>
@@ -393,8 +429,8 @@ export default function WalkDetailScreen() {
                       : 0.35 + 0.65 * (1 - (split.paceSecPerKm - fastestSplit) / span);
                   const isFastest = summary.splits.length > 1 && split.paceSecPerKm === fastestSplit;
                   return (
-                    <Row key={split.index} style={{ gap: SPACE.md, alignItems: 'center' }}>
-                      <T variant="label" style={{ width: 42 }}>
+                    <Row key={split.index} style={{ gap: SPACE.sm, alignItems: 'center' }}>
+                      <T variant="label" numberOfLines={1} style={{ minWidth: 48 }}>
                         {split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)}`}
                       </T>
                       <View
@@ -415,10 +451,10 @@ export default function WalkDetailScreen() {
                           }}
                         />
                       </View>
-                      <T variant="strong" style={{ width: 68, textAlign: 'right' }}>
+                      <T variant="strong" numberOfLines={1} style={{ minWidth: 56, textAlign: 'right' }}>
                         {formatPace(split.paceSecPerKm).replace(' /km', '')}
                       </T>
-                      <T variant="caption" style={{ width: 42, textAlign: 'right' }}>
+                      <T variant="caption" numberOfLines={1} style={{ minWidth: 44, textAlign: 'right' }}>
                         {split.elevationDeltaM >= 0
                           ? `+${Math.round(split.elevationDeltaM)}m`
                           : `${Math.round(split.elevationDeltaM)}m`}

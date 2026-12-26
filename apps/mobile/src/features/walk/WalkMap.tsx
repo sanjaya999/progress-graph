@@ -7,19 +7,38 @@
 import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
 import type { MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 import { RADIUS, SPACE } from '../../lib/tokens';
+import { enhanceDarkMapStyle } from '../../lib/walk/mapStyle';
 import { simplifyForDrawing } from '../../lib/walk/math';
 import type { CleanPoint } from '../../lib/walk/types';
 
 export const OPENFREEMAP_LIGHT = 'https://tiles.openfreemap.org/styles/positron';
 export const OPENFREEMAP_DARK = 'https://tiles.openfreemap.org/styles/dark';
 export const MAP_ATTRIBUTION = 'OpenFreeMap · OpenStreetMap';
+
+let cachedDarkStyleJson: string | null = null;
+let darkStylePromise: Promise<string | null> | null = null;
+
+function loadHighContrastDarkStyle(): Promise<string | null> {
+  if (cachedDarkStyleJson) return Promise.resolve(cachedDarkStyleJson);
+  if (!darkStylePromise) {
+    darkStylePromise = fetch(OPENFREEMAP_DARK)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!json || typeof json !== 'object') return null;
+        cachedDarkStyleJson = JSON.stringify(enhanceDarkMapStyle(json as Record<string, unknown>));
+        return cachedDarkStyleJson;
+      })
+      .catch(() => null);
+  }
+  return darkStylePromise;
+}
 
 export interface WalkMapHandle {
   takeSnapshot: () => Promise<string | null>;
@@ -95,6 +114,18 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 ) {
   const { mode, colors } = useTheme();
   const mapRef = useRef<MapViewRef>(null);
+  const [darkStyleJson, setDarkStyleJson] = useState<string | null>(cachedDarkStyleJson);
+
+  useEffect(() => {
+    if (mode !== 'dark' || darkStyleJson) return;
+    let active = true;
+    void loadHighContrastDarkStyle().then((json) => {
+      if (active && json) setDarkStyleJson(json);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mode, darkStyleJson]);
 
   useImperativeHandle(ref, () => ({
     async takeSnapshot(): Promise<string | null> {
@@ -136,7 +167,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     };
   }, [current]);
 
-  const mapStyle = mode === 'dark' ? OPENFREEMAP_DARK : OPENFREEMAP_LIGHT;
+  const mapStyle = mode === 'dark' ? (darkStyleJson ?? OPENFREEMAP_DARK) : OPENFREEMAP_LIGHT;
   const lineColor = colors.primary;
 
   // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.

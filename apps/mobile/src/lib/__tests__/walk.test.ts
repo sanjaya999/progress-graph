@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { dayResult } from '../autoGoals.ts';
 import { estimateStepCalories, estimateWalkCalories } from '../walk/calories.ts';
 import { decodeRoute, deserializeWalk, encodeRoute, serializeWalk } from '../walk/codec.ts';
+import { enhanceDarkMapStyle } from '../walk/mapStyle.ts';
 import {
+  MAX_PREVIEW_POINTS,
   bestEfforts,
+  buildPreviewRoute,
   cleanTrack,
   computeElevation,
+  computeWalkMetrics,
   defaultWalkTitle,
+  fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
@@ -21,7 +27,9 @@ import {
   walkStreak,
 } from '../walk/math.ts';
 import { createWalkQueue } from '../walk/queue.ts';
-import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../walk/steps.ts';
+import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
+import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
+import type { WalkStoreBackend } from '../walk/storeCore.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { CleanPoint, RawTrackPoint, WalkRecord } from '../walk/types.ts';
 
@@ -349,12 +357,6 @@ test('bestEfforts and walkStreak compute correctly', () => {
 
 test('walk sync queue folds renames, drops unsent deletes, keeps tombstones, and ignores external walks', async () => {
   let stored: string | null = null;
-  const queue = createWalkQueue({
-    read: async () => stored,
-    write: async (v) => { stored = v; },
-  });
-  await queue.attach('user-1');
-
   const appWalk: WalkRecord = {
     version: WALK_FORMAT_VERSION,
     id: 'w-1',
@@ -378,6 +380,17 @@ test('walk sync queue folds renames, drops unsent deletes, keeps tombstones, and
     updatedAt: START_MS + 600_000,
     deletedAt: null,
   };
+  const walkById = new Map<string, WalkRecord>([['w-1', appWalk]]);
+  const queue = createWalkQueue({
+    read: async () => stored,
+    write: async (v) => { stored = v; },
+    loadWalk: async (id) => {
+      const w = walkById.get(id);
+      return w ? serializeWalk(w) : null;
+    },
+  });
+  await queue.attach('user-1');
+
   const hcWalk: WalkRecord = { ...appWalk, id: 'hc:ext', source: 'health_connect', sourceApp: 'com.strava' };
 
   await queue.enqueueUpsert(hcWalk);
@@ -387,6 +400,8 @@ test('walk sync queue folds renames, drops unsent deletes, keeps tombstones, and
   await queue.enqueueUpsert({ ...appWalk, title: 'Park loop', updatedAt: START_MS + 700_000 });
   assert.equal(queue.pendingCount(), 1);
   assert.equal(queue.entries()[0].op.kind, 'walk.upsert');
+  // Queue entries store IDs only, never a second copy of the walk/route.
+  assert.equal('walk' in queue.entries()[0].op, false);
 
   // Deleting an unsent walk drops it without leaving a tombstone.
   await queue.enqueueDelete('w-1', START_MS + 800_000, false);
@@ -416,4 +431,344 @@ test('formatting helpers use km, 12-hour AM/PM and plain estimate text', () => {
   assert.match(formatTime12h(new Date(2026, 5, 15, 14, 5).getTime()), /^2:05 PM$/);
   assert.match(formatTime12h(new Date(2026, 5, 15, 0, 9).getTime()), /^12:09 AM$/);
   assert.equal(defaultWalkTitle(new Date(2026, 5, 15, 8, 0).getTime()), 'Morning walk');
+});
+
+// ---- Regression tests for A2-A4, B5, C1-C5, D3 ----
+
+function makeMemoryBackend(overrides?: Partial<WalkStoreBackend>) {
+  const indexes = new Map<string, string>();
+  const queues = new Map<string, string>();
+  const routes = new Map<string, string>();
+  const backend: WalkStoreBackend = {
+    readIndex: async (scope) => indexes.get(scope) ?? null,
+    writeIndex: async (scope, value) => { indexes.set(scope, value); },
+    readQueue: async (scope) => queues.get(scope) ?? null,
+    writeQueue: async (scope, value) => { queues.set(scope, value); },
+    writeRoute: async (scope, id, encoded) => { routes.set(`${scope}:${id}`, encoded); },
+    readRoute: async (scope, id) => routes.get(`${scope}:${id}`) ?? null,
+    deleteRoute: async (scope, id) => { routes.delete(`${scope}:${id}`); },
+    ...overrides,
+  };
+  return { backend, indexes, queues, routes };
+}
+
+function makeWalkRecord(id: string, routeEncoded: string | null, overrides?: Partial<WalkRecord>): WalkRecord {
+  return {
+    version: WALK_FORMAT_VERSION,
+    id,
+    title: 'Morning walk',
+    startedAt: START_MS,
+    endedAt: START_MS + 3_600_000,
+    dateKey: '2026-06-15',
+    source: 'app',
+    sourceApp: null,
+    externalId: null,
+    distanceM: 5000,
+    movingMs: 3_600_000,
+    elapsedMs: 3_600_000,
+    avgPaceSecPerKm: 720,
+    elevationGainM: 20,
+    elevationLossM: 18,
+    steps: 6400,
+    caloriesKcal: 210,
+    weightKg: 70,
+    routeEncoded,
+    updatedAt: START_MS + 3_600_000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+test('A2: saveFinishedWalk throws without scope and propagates storage write errors', async () => {
+  const { backend } = makeMemoryBackend();
+  const store = createWalkStore(backend);
+
+  // Without scope -> must throw, never return silently.
+  await assert.rejects(
+    () => store.saveFinishedWalk(makeWalkRecord('w-no-scope', null)),
+    /No active account scope/,
+  );
+
+  // Storage write failure -> must throw and not leave walk in memory.
+  const failing = makeMemoryBackend({
+    writeIndex: async () => { throw new Error('disk full'); },
+  });
+  const failStore = createWalkStore(failing.backend);
+  await failStore.attach('user-a');
+  await assert.rejects(
+    () => failStore.saveFinishedWalk(makeWalkRecord('w-fail', null)),
+    /disk full/,
+  );
+  assert.equal(failStore.getSnapshot().walks.length, 0);
+});
+
+test('A3: writes wait for attach load and corrupt stored data is never overwritten with empty', async () => {
+  const existing = makeWalkRecord('w-existing', null);
+  let releaseRead!: () => void;
+  const readGate = new Promise<void>((resolve) => { releaseRead = resolve; });
+
+  const mem = makeMemoryBackend();
+  mem.indexes.set('user-1', JSON.stringify({ walks: [existing], settings: { dailyStepTarget: 9000 } }));
+
+  const delayedStore = createWalkStore({
+    ...mem.backend,
+    readIndex: async (scope) => {
+      await readGate;
+      return mem.indexes.get(scope) ?? null;
+    },
+  });
+
+  // Kick off attach, then immediately save a new walk and update settings before read finishes.
+  const pAttach = delayedStore.attach('user-1');
+  const pSave = delayedStore.saveFinishedWalk(makeWalkRecord('w-new', null));
+  const pSettings = delayedStore.updateSettings({ autoPauseEnabled: false });
+  releaseRead();
+  await Promise.all([pAttach, pSave, pSettings]);
+
+  const snap = delayedStore.getSnapshot();
+  assert.equal(snap.walks.length, 2);
+  assert.ok(snap.walks.some((w) => w.id === 'w-existing'));
+  assert.ok(snap.walks.some((w) => w.id === 'w-new'));
+  assert.equal(snap.settings.dailyStepTarget, 9000);
+  assert.equal(snap.settings.autoPauseEnabled, false);
+
+  // Corrupt stored value must NEVER be overwritten with empty.
+  const corruptMem = makeMemoryBackend();
+  corruptMem.indexes.set('user-corrupt', '{not valid json!!!');
+  const corruptStore = createWalkStore(corruptMem.backend);
+  await corruptStore.attach('user-corrupt');
+  assert.equal(corruptStore.getSnapshot().storageCorrupt, true);
+  await assert.rejects(
+    () => corruptStore.updateSettings({ dailyStepTarget: 10_000 }),
+    /unreadable/,
+  );
+  await assert.rejects(
+    () => corruptStore.saveFinishedWalk(makeWalkRecord('w-c', null)),
+    /unreadable/,
+  );
+  assert.equal(corruptMem.indexes.get('user-corrupt'), '{not valid json!!!');
+});
+
+test('A4: per-walk route files, ID-only queue, tombstone route deletion, and 300 one-hour walks stay small', async () => {
+  const mem = makeMemoryBackend();
+  const store = createWalkStore(mem.backend);
+  await store.attach('user-300');
+
+  const oneHourPts = makeStraightTrack(3600, { climbM: 35 });
+  const encoded1h = encodeRoute(oneHourPts);
+  const summary1h = summarizeTrack(oneHourPts, { steps: 6500, weightKg: 70 });
+  const preview1h = buildPreviewRoute(oneHourPts, MAX_PREVIEW_POINTS);
+  const fastKm = fastestKmPace(summary1h.splits, summary1h.distanceM, summary1h.avgPaceSecPerKm);
+
+  assert.ok(preview1h !== null);
+  assert.ok(decodeRoute(preview1h!).length <= MAX_PREVIEW_POINTS);
+
+  for (let i = 0; i < 300; i++) {
+    const id = `walk-1h-${i}`;
+    await store.saveFinishedWalk(
+      makeWalkRecord(id, encoded1h, {
+        startedAt: START_MS + i * 86_400_000,
+        endedAt: START_MS + i * 86_400_000 + 3_600_000,
+        distanceM: summary1h.distanceM + i,
+        movingMs: summary1h.movingMs,
+        avgPaceSecPerKm: summary1h.avgPaceSecPerKm,
+        previewRoute: preview1h,
+        fastestKmSec: fastKm,
+      }),
+    );
+  }
+
+  assert.equal(mem.routes.size, 300);
+  const indexJson = mem.indexes.get('user-300') ?? '';
+  const queueJson = mem.queues.get('user-300') ?? '';
+  // Index for 300 1-hour walks must stay well under Android's 2 MB CursorWindow limit.
+  assert.ok(indexJson.length < 500_000, `index too large: ${indexJson.length} bytes`);
+  assert.ok(queueJson.length < 100_000, `queue too large: ${queueJson.length} bytes`);
+
+  // Index entries must not embed full routes.
+  const snap = store.getSnapshot();
+  assert.equal(snap.walks.length, 300);
+  assert.equal(snap.walks[0].routeEncoded, null);
+  assert.equal(snap.walks[0].hasRoute, true);
+  assert.ok(snap.walks[0].previewRoute !== null);
+
+  // Best efforts come from the index without decoding full routes.
+  const efforts = bestEfforts(snap.walks, {});
+  assert.equal(efforts.longestWalkM, summary1h.distanceM + 299);
+  assert.equal(efforts.fastestKmSec, fastKm);
+
+  // Draining queue loads full route from disk on demand.
+  const sentRoutes: Array<string | null> = [];
+  await store.getQueue().drain({
+    upsertWalk: async (w) => { sentRoutes.push(w.route); },
+    deleteWalk: async () => {},
+  });
+  assert.equal(sentRoutes.length, 300);
+  assert.equal(sentRoutes[0], encoded1h);
+
+  // Deleting a walk deletes its route file at once and leaves no route on the tombstone.
+  await store.deleteWalk('walk-1h-0');
+  assert.equal(mem.routes.has('user-300:walk-1h-0'), false);
+  const deleted = store.getSnapshot().walks.find((w) => w.id === 'walk-1h-0');
+  assert.ok(deleted && deleted.deletedAt !== null);
+  assert.equal(deleted.routeEncoded, null);
+  assert.equal(deleted.previewRoute, null);
+  assert.equal(deleted.hasRoute, false);
+});
+
+test('B5: cleanTrack starts a new segment after a > 2 minute gap and adds no distance across it', () => {
+  const raw: RawTrackPoint[] = [
+    { lat: BASE_LAT, lng: BASE_LNG, timeMs: START_MS, accuracyM: 6 },
+    { lat: BASE_LAT + 20 / 111_111, lng: BASE_LNG, timeMs: START_MS + 15_000, accuracyM: 6 },
+    // 130-second gap + 500 m jump (bus/killed app/tunnel) -> must start a new segment!
+    { lat: BASE_LAT + 520 / 111_111, lng: BASE_LNG, timeMs: START_MS + 145_000, accuracyM: 6 },
+    { lat: BASE_LAT + 540 / 111_111, lng: BASE_LNG, timeMs: START_MS + 160_000, accuracyM: 6 },
+  ];
+  const cleaned = cleanTrack(raw);
+  assert.equal(cleaned.length, 4);
+  assert.equal(cleaned[0].segment, 0);
+  assert.equal(cleaned[1].segment, 0);
+  assert.equal(cleaned[2].segment, 1);
+  assert.equal(cleaned[3].segment, 1);
+
+  const summary = summarizeTrack(cleaned, { steps: 60, weightKg: 70 });
+  // Only the two 20 m walking legs count (~40 m), NEVER the 500 m gap.
+  assert.ok(Math.abs(summary.distanceM - 40) < 3, `expected ~40 m, got ${summary.distanceM}`);
+  assert.equal(summary.movingMs, 30_000);
+});
+
+test('C1: computeWalkMetrics uses cleaned track distance, service moving time, and consistent pace/calories', () => {
+  const track = makeStraightTrack(715); // ~1000 m
+  const metrics = computeWalkMetrics({
+    cleanedPoints: track,
+    serviceDistanceM: 1800, // inflated native distance must NOT win over cleaned track
+    serviceMovingMs: 700_000, // 700 s from service
+    steps: 1300,
+    weightKg: 70,
+    startedAt: START_MS,
+    endedAt: START_MS + 750_000,
+  });
+  assert.ok(Math.abs(metrics.distanceM - 1000) < 5, `expected ~1000 m, got ${metrics.distanceM}`);
+  assert.equal(metrics.movingMs, 700_000);
+  // Pace must match movingMs / distanceM = 700 s/km, not JS-only moving time.
+  assert.ok(metrics.avgPaceSecPerKm !== null && Math.abs(metrics.avgPaceSecPerKm - 700) < 5);
+  const expectedKcal = estimateWalkCalories({
+    distanceM: metrics.distanceM,
+    movingMs: metrics.movingMs,
+    elevationGainM: metrics.elevationGainM,
+    weightKg: 70,
+  });
+  assert.equal(metrics.caloriesKcal, expectedKcal);
+});
+
+test('C2: missing Health Connect day is unknown, sensor is not hidden, and unknown goals stay unanswered', () => {
+  // HC connected but no row for today (null) + sensor has 5,200 steps -> sensor wins!
+  const withSensor = mergeDaySteps({
+    dateKey: '2026-06-15',
+    healthConnectSteps: null,
+    healthConnectDistanceM: null,
+    sensorSteps: 5200,
+    appWalks: [],
+  });
+  assert.equal(withSensor?.steps, 5200);
+  assert.equal(withSensor?.source, 'sensor');
+
+  // Both HC and sensor exist -> take the larger!
+  const both = mergeDaySteps({
+    dateKey: '2026-06-15',
+    healthConnectSteps: 4000,
+    healthConnectDistanceM: 2900,
+    sensorSteps: 6300,
+    appWalks: [],
+  });
+  assert.equal(both?.steps, 6300);
+
+  // Neither has a row for the day -> unknown (null), so closed auto-goal stays unanswered (null, NOT not_done).
+  const facts = computeWalkGoalFacts({
+    dateKeys: ['2026-06-15'],
+    walks: [],
+    dailyStepTarget: 8000,
+    healthConnectReadGranted: true,
+    activityRecognition: true,
+    hcDays: [],
+    sensorMap: {},
+  });
+  assert.equal(facts['2026-06-15'].steps, null);
+  assert.equal(facts['2026-06-15'].walkKm, null);
+  assert.equal(dayResult({ kind: 'steps' }, { walk: facts['2026-06-15'] }, true), null);
+});
+
+test('C3: splitStepsByWakingHours splits multi-day deltas by 7 AM - 11 PM and makes no first-day guess', () => {
+  // First reading -> no guess.
+  assert.deepEqual(
+    splitStepsByWakingHours({ deltaSteps: 5000, prevTimeMs: null, nowTimeMs: new Date(2026, 5, 15, 15, 0).getTime() }),
+    {},
+  );
+
+  // From June 13 15:00 (8 waking hrs left: 15-23) to June 15 15:00 (8 waking hrs on June 15: 7-15),
+  // with full 16 waking hrs on June 14 -> ratios 8 : 16 : 8 = 1 : 2 : 1!
+  const split = splitStepsByWakingHours({
+    deltaSteps: 12_000,
+    prevTimeMs: new Date(2026, 5, 13, 15, 0).getTime(),
+    nowTimeMs: new Date(2026, 5, 15, 15, 0).getTime(),
+  });
+  assert.deepEqual(split, {
+    '2026-06-13': 3000,
+    '2026-06-14': 6000,
+    '2026-06-15': 3000,
+  });
+});
+
+test('C4: external walks without a route estimate calories from distance', () => {
+  const feed = mergeWalkFeed({
+    ownWalks: [],
+    weightKg: 70,
+    externalWalks: [
+      {
+        externalId: 'hc-no-route',
+        title: 'Lunch walk',
+        sourceApp: 'com.strava',
+        startedAt: START_MS,
+        endedAt: START_MS + 1_800_000,
+        dateKey: '2026-06-15',
+        distanceM: 2500,
+        steps: 3200,
+        route: [],
+      },
+    ],
+  });
+  assert.equal(feed.length, 1);
+  // 2.5 km flat at 70 kg = 88 kcal (ACSM net walking equation).
+  assert.equal(feed[0].caloriesKcal, 88);
+});
+
+test('C5: resolveWalkWeight falls back to per-account cached weight when offline', async () => {
+  const mem = makeMemoryBackend();
+  const store = createWalkStore(mem.backend);
+  await store.attach('user-offline');
+  await store.updateSettings({ lastKnownWeightKg: 74.5 });
+
+  // Re-attach (simulating fresh offline launch) and verify cached weight is retained.
+  const reloaded = createWalkStore(mem.backend);
+  await reloaded.attach('user-offline');
+  assert.equal(reloaded.getSnapshot().settings.lastKnownWeightKg, 74.5);
+  assert.equal(resolveWalkWeight(null, reloaded.getSnapshot().settings.lastKnownWeightKg), 74.5);
+  assert.equal(resolveWalkWeight(73.2, reloaded.getSnapshot().settings.lastKnownWeightKg), 73.2);
+});
+
+test('D3: enhanceDarkMapStyle boosts contrast of roads, water, parks and labels', () => {
+  const patched = enhanceDarkMapStyle({
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#000000' } },
+      { id: 'water', type: 'fill', 'source-layer': 'water', paint: { 'fill-color': '#050505' } },
+      { id: 'park', type: 'fill', 'source-layer': 'park', paint: { 'fill-color': '#080808' } },
+      { id: 'road_primary', type: 'line', 'source-layer': 'transportation', paint: { 'line-color': '#111111' } },
+      { id: 'place_city', type: 'symbol', paint: { 'text-color': '#444444' } },
+    ],
+  });
+  assert.equal(patched.layers[0].paint?.['background-color'], '#14171c');
+  assert.equal(patched.layers[1].paint?.['fill-color'], '#1d3958');
+  assert.equal(patched.layers[2].paint?.['fill-color'], '#1b3628');
+  assert.equal(patched.layers[3].paint?.['line-color'], '#738299');
+  assert.equal(patched.layers[4].paint?.['text-color'], '#f1f5f9');
 });
