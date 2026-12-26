@@ -34,13 +34,29 @@ async function exercise(browser, count) {
       const pc=new RTCPeerConnection({iceServers:[]})
       window.peers.push(pc)
       for(const track of media.getTracks())pc.addTrack(track,media)
-      const sample={audio:0,min:255,max:0}
+      const sample={audio:0,min:255,max:0,energy:0,seconds:0,packets:0}
+      setInterval(async()=>{
+        for(const stat of (await pc.getStats()).values()){
+          if(stat.type==='inbound-rtp' && stat.kind==='audio'){
+            sample.energy=stat.totalAudioEnergy
+            sample.seconds=stat.totalSamplesDuration
+            sample.packets=stat.packetsReceived
+          }
+        }
+      },200)
       window.measurements.push(sample)
       pc.ontrack=({track})=>{
         const remote=new MediaStream([track])
         if(track.kind==='audio'){
           const analyser=audio.createAnalyser()
-          audio.createMediaStreamSource(remote).connect(analyser)
+          const source=audio.createMediaStreamSource(remote)
+          const sink=audio.createGain()
+          sink.gain.value=0
+          source.connect(analyser).connect(sink).connect(audio.destination)
+          const player=document.createElement('audio')
+          player.srcObject=remote
+          player.autoplay=true
+          document.body.append(player)
           const data=new Float32Array(analyser.fftSize)
           setInterval(()=>{
             analyser.getFloatTimeDomainData(data)
@@ -69,7 +85,7 @@ async function exercise(browser, count) {
   },count)
   for(const [i,sdp] of offers.entries())await fs.writeFile('offer'+i,sdp)
   console.log('Offers ready')
-  const child=spawn('cargo',['test','--locked','--test','mesh','chromium','--','--ignored'],{
+  const child=spawn('cargo',['test','--locked','--test','mesh','chromium','--','--ignored','--nocapture'],{
     env:{...process.env,BROWSER_PEERS:String(count)},stdio:'inherit'
   })
   const done=new Promise(resolve=>child.once('exit',resolve))
@@ -90,6 +106,9 @@ async function exercise(browser, count) {
     console.error(await page.evaluate(()=>window.measurements.map((m,i)=>({
       state:window.peers[i].connectionState,
       audioSamples:m.audio,
+      energy:m.energy,
+      decodedSeconds:m.seconds,
+      packets:m.packets,
       videoRange:m.max-m.min,
     }))))
     throw error
@@ -101,7 +120,7 @@ async function exercise(browser, count) {
 }
 
 ;(async()=>{
-  const browser=await chromium.launch({channel:'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
+  const browser=await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
   try{
     for(const count of [1,2])await exercise(browser,count)
   }finally{await browser.close()}
