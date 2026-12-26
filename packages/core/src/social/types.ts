@@ -340,6 +340,8 @@ export type LiveClientEvent =
   | { t: 'typing'; pass: string; on: boolean }
   /** Ask for these conversations' members' presence, and to hear when it changes. */
   | { t: 'watch'; passes: string[] }
+  /** False while nobody is at this device: it still hears everything, but no longer shows the person as online. */
+  | { t: 'activity'; active: boolean }
   | { t: 'signal'; pass: string; callId: string; epoch: number; toUserId: string; toDeviceId: string; data: string };
 
 /** Machine-readable `code` on a refused request. */
