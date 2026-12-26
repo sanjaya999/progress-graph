@@ -34,3 +34,46 @@ for n in [2,3]:
         for p in peers:
             p.kill()
             p.wait()
+
+# A phone that answers from its lock screen misses the first signals, and an app may start over mid-call.
+peers, events = [], queue.Queue()
+def start(i, generation):
+    p = subprocess.Popen([binary, "--tone"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    def pump():
+        for line in p.stdout:
+            events.put((i, generation, json.loads(line)))
+    threading.Thread(target=pump, daemon=True).start()
+    return p
+def send(i, **data):
+    peers[i].stdin.write(json.dumps(data) + "\n")
+    peers[i].stdin.flush()
+def heard(generation, deaf=0.0):
+    """Waits until both hear and see each other. Signals to the second one get lost at first."""
+    begin, wanted = time.monotonic(), {(i, k) for i in range(2) for k in ("audible", "moving")}
+    while wanted:
+        i, age, event = events.get(timeout=max(0, begin + 40 - time.monotonic()))
+        if age != generation[i]:
+            continue
+        wanted -= {(i, k) for k in ("audible", "moving") if k in event}
+        if "signal" in event and not (i == 0 and time.monotonic() < begin + deaf):
+            send(1 - i, op="receive", peer=str(i), signal=event["signal"])
+try:
+    peers += [start(0, 0), start(1, 0)]
+    send(0, op="add", peer="1", polite=False)
+    send(1, op="add", peer="0", polite=True)
+    heard([0, 0], deaf=4)
+    print("a call connects although the first offer was lost")
+    for who in (1, 0):
+        peers[who].kill()
+        peers[who].wait()
+        generation = [int(who == 0), 1]
+        peers[who] = start(who, 1)
+        send(who, op="add", peer=str(1 - who), polite=who == 1)
+        if who == 1:
+            send(0, op="restart")
+        heard(generation)
+        print("a call goes on after", ("the first", "the second")[who], "app started over")
+finally:
+    for p in peers:
+        p.kill()
+        p.wait()

@@ -10,7 +10,8 @@ use serde_json::{Value as V, json};
 use std::{
     collections::HashMap,
     io::{self, BufRead, Write},
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 fn emit(v: V) {
     let mut out = io::stdout().lock();
@@ -20,16 +21,48 @@ fn emit(v: V) {
 fn string(v: &V) -> &str {
     v.as_str().unwrap_or_default()
 }
+/// An offer without an answer may have been lost on the way: a phone that answers from its lock
+/// screen is not connected yet when the offer comes. The app and the website repeat it too.
+const RESEND: Duration = Duration::from_secs(5);
+/// A signal from before the other side started over may still arrive after it did.
+const REOPEN_GAP: Duration = Duration::from_secs(2);
+type Found = Arc<Mutex<Vec<(usize, String)>>>;
 struct Peer {
     pc: PeerConnection,
     polite: bool,
     remote: bool,
     queue: Vec<IceCandidate>,
+    /// The offer that has no answer yet, and when it was last sent.
+    offer: Option<(Instant, String)>,
+    /// This side's addresses, to repeat them with the offer.
+    found: Found,
+    /// Names their connection. Another one means that their app started over.
+    origin: Option<String>,
+    reopened: Option<Instant>,
 }
 impl Drop for Peer {
     fn drop(&mut self) {
+        self.pc.on_ice_candidate(None);
+        self.pc.on_connection_state_change(None);
         self.pc.close();
     }
+}
+fn origin(sdp: &str) -> Option<String> {
+    sdp.lines()
+        .find_map(|line| line.strip_prefix("o="))
+        .and_then(|line| line.split(' ').nth(1))
+        .map(str::to_owned)
+}
+/// Puts the addresses into their part of the description, as a browser does.
+fn complete(sdp: &str, found: &[(usize, String)]) -> String {
+    let mut parts: Vec<String> = sdp.trim_end().split("\r\nm=").map(str::to_owned).collect();
+    for (line, candidate) in found {
+        if let Some(part) = parts.get_mut(line + 1) {
+            part.push_str("\r\na=");
+            part.push_str(candidate);
+        }
+    }
+    parts.join("\r\nm=") + "\r\n"
 }
 impl Peer {
     async fn negotiate(&mut self, id: &str, restart: bool) -> Result<(), ()> {
@@ -44,13 +77,43 @@ impl Peer {
             .map_err(|_| ())?;
         self.local(id, offer, "offer").await
     }
-    async fn local(&self, id: &str, sdp: SessionDescription, kind: &str) -> Result<(), ()> {
+    async fn local(&mut self, id: &str, sdp: SessionDescription, kind: &str) -> Result<(), ()> {
         let data = sdp.to_string();
+        if let Ok(mut found) = self.found.lock() {
+            found.clear();
+        }
         self.pc.set_local_description(sdp).await.map_err(|_| ())?;
+        self.offer = (kind == "offer").then(|| (Instant::now(), data.clone()));
         emit(
             json!({"peer":id,"signal":{"type":"description","description":{"type":kind,"sdp":data}}}),
         );
         Ok(())
+    }
+    fn resend(&mut self, id: &str) {
+        let Some((sent, sdp)) = &mut self.offer else {
+            return;
+        };
+        if sent.elapsed() < RESEND {
+            return;
+        }
+        *sent = Instant::now();
+        let data = self
+            .found
+            .lock()
+            .map_or_else(|_| sdp.clone(), |found| complete(sdp, &found));
+        emit(
+            json!({"peer":id,"signal":{"type":"description","description":{"type":"offer","sdp":data}}}),
+        );
+    }
+    /// Whether this description comes from a new connection of theirs, so this one has to go as well.
+    fn is_stale(&self, d: &V) -> bool {
+        let offering = self.pc.signaling_state() == SignalingState::HaveLocalOffer;
+        let heeded = match string(&d["type"]) {
+            "offer" => self.polite || !offering,
+            "answer" => offering,
+            _ => false,
+        };
+        heeded && self.origin.is_some() && origin(string(&d["sdp"])) != self.origin
     }
     async fn receive(&mut self, id: &str, msg: &V) -> Result<(), ()> {
         match string(&msg["type"]) {
@@ -85,6 +148,7 @@ impl Peer {
                         .set_local_description(rollback)
                         .await
                         .map_err(|_| ())?;
+                    self.offer = None;
                 }
                 if !offer && self.pc.signaling_state() != SignalingState::HaveLocalOffer {
                     return Ok(());
@@ -100,6 +164,8 @@ impl Peer {
                 .map_err(|_| ())?;
                 self.pc.set_remote_description(sdp).await.map_err(|_| ())?;
                 self.remote = true;
+                self.offer = None;
+                self.origin = origin(string(&d["sdp"]));
                 for c in self.queue.drain(..) {
                     let _ = self.pc.add_ice_candidate(c).await;
                 }
@@ -115,6 +181,108 @@ impl Peer {
             _ => {}
         }
         Ok(())
+    }
+}
+/// What every connection of this call shares.
+struct Line {
+    factory: PeerConnectionFactory,
+    config: RtcConfiguration,
+    track: RtcAudioTrack,
+    video: RtcVideoTrack,
+    fixture: bool,
+}
+impl Line {
+    fn connect(&self, id: &str, polite: bool) -> Result<Peer, &'static str> {
+let fixture = self.fixture;
+                let Ok(pc) = self.factory.create_peer_connection(self.config.clone()) else {
+                    return Err("peer");
+                };
+                let key = id.to_owned();
+                let found: Found = Found::default();
+                let list = found.clone();
+                pc.on_ice_candidate(Some(Box::new(move |c| {
+                    if let Ok(mut list) = list.lock() {
+                        list.push((c.sdp_mline_index().max(0) as usize, c.to_string()));
+                    }
+                    emit(json!({"peer":key,"signal":{"type":"candidate","candidate":{"candidate":c.to_string(),"sdpMid":c.sdp_mid(),"sdpMLineIndex":c.sdp_mline_index()}}}));
+                })));
+                let key = id.to_owned();
+                pc.on_connection_state_change(Some(Box::new(move |state| {
+                    emit(json!({"peer":key,"state":format!("{state:?}")}))
+                })));
+                let key = id.to_owned();
+                let runtime = tokio::runtime::Handle::current();
+                pc.on_track(Some(Box::new(move |e| {
+                    if let MediaStreamTrack::Video(t) = e.track {
+                        let key = key.clone();
+                        runtime.spawn(async move {
+                            let mut stream = NativeVideoStream::new(t);
+                            let mut last = std::time::Instant::now();
+                            let mut range = (255u8, 0u8);
+                            while let Some(frame) = stream.next().await {
+                                if last.elapsed() < Duration::from_millis(42) {
+                                    continue;
+                                }
+                                last = std::time::Instant::now();
+                                let mut buffer = frame.buffer.to_i420();
+                                if fixture {
+                                    let y = buffer.data().0[0];
+                                    range = (range.0.min(y), range.1.max(y));
+                                    if range.1 - range.0 > 80 {
+                                        emit(json!({"moving":key}));
+                                        break;
+                                    }
+                                } else {
+                                    camera::output(&key, &mut buffer);
+                                }
+                            }
+                        });
+                    } else if fixture && let MediaStreamTrack::Audio(t) = e.track {
+                        let key = key.clone();
+                        runtime.spawn(async move {
+                            let mut stream = NativeAudioStream::new(t, 48000, 1);
+                            let mut count = 0;
+                            while let Some(frame) = stream.next().await {
+                                if frame.data.iter().any(|s| s.unsigned_abs() > 500) {
+                                    count += 1;
+                                }
+                                if count >= 10 {
+                                    emit(json!({"audible":key}));
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                })));
+                if pc
+                    .add_track(
+                        MediaStreamTrack::Audio(self.track.clone()),
+                        &["stream".to_owned()],
+                    )
+                    .is_err()
+                { return Err("device"); }
+                let _ = pc.set_bitrate(BitrateSettings {
+                    max_bitrate_bps: Some(2500000),
+                    ..Default::default()
+                });
+                if pc
+                    .add_track(
+                        MediaStreamTrack::Video(self.video.clone()),
+                        &["stream".to_owned()],
+                    )
+                    .is_err()
+                { return Err("camera"); }
+                Ok(Peer {
+                    pc,
+                    remote: false,
+                    polite,
+                    queue: Vec::new(),
+ offer: None,
+ found,
+ origin: None,
+ reopened: None,
+                })
+
     }
 }
 fn audio(f: &PeerConnectionFactory, fixture: bool) -> RtcAudioTrack {
@@ -200,7 +368,13 @@ async fn main() {
         });
     }
     let mut peers = HashMap::<String, Peer>::new();
-    let mut config = RtcConfiguration::default();
+    let mut line = Line {
+        factory: factory.clone(),
+        config: RtcConfiguration::default(),
+        track: track.clone(),
+        video: video_track.clone(),
+        fixture,
+    };
     let (tx, mut rx) = tokio::sync::mpsc::channel(128);
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -215,7 +389,13 @@ async fn main() {
     loop {
         let v = tokio::select! {
             v = rx.recv() => match v { Some(v) => v, None => break },
-            _ = timer.tick(), if !fixture => {
+            _ = timer.tick() => {
+                for (id, p) in &mut peers {
+                    p.resend(id);
+                }
+                if fixture {
+                    continue;
+                }
                 if capture.as_mut().is_some_and(camera::Camera::ended) {
                     capture = None;
                     video_track.set_enabled(false);
@@ -256,7 +436,7 @@ async fn main() {
                 emit(json!({"camera":capture.is_some()}));
             }
             "init" => {
-                config.ice_servers = v["ice"]
+                line.config.ice_servers = v["ice"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -296,89 +476,12 @@ async fn main() {
                 peers.remove(id);
             }
             "add" if !peers.contains_key(id) && peers.len() < 5 => {
-                let Ok(pc) = factory.create_peer_connection(config.clone()) else {
-                    emit(json!({"error":"peer"}));
-                    continue;
-                };
-                let key = id.to_owned();
-                pc.on_ice_candidate(Some(Box::new(move |c|emit(json!({"peer":key,"signal":{"type":"candidate","candidate":{"candidate":c.to_string(),"sdpMid":c.sdp_mid(),"sdpMLineIndex":c.sdp_mline_index()}}})))));
-                let key = id.to_owned();
-                pc.on_connection_state_change(Some(Box::new(move |state| {
-                    emit(json!({"peer":key,"state":format!("{state:?}")}))
-                })));
-                let key = id.to_owned();
-                let runtime = tokio::runtime::Handle::current();
-                pc.on_track(Some(Box::new(move |e| {
-                    if let MediaStreamTrack::Video(t) = e.track {
-                        let key = key.clone();
-                        runtime.spawn(async move {
-                            let mut stream = NativeVideoStream::new(t);
-                            let mut last = std::time::Instant::now();
-                            let mut range = (255u8, 0u8);
-                            while let Some(frame) = stream.next().await {
-                                if last.elapsed() < Duration::from_millis(42) {
-                                    continue;
-                                }
-                                last = std::time::Instant::now();
-                                let mut buffer = frame.buffer.to_i420();
-                                if fixture {
-                                    let y = buffer.data().0[0];
-                                    range = (range.0.min(y), range.1.max(y));
-                                    if range.1 - range.0 > 80 {
-                                        emit(json!({"moving":key}));
-                                        break;
-                                    }
-                                } else {
-                                    camera::output(&key, &mut buffer);
-                                }
-                            }
-                        });
-                    } else if fixture && let MediaStreamTrack::Audio(t) = e.track {
-                        let key = key.clone();
-                        runtime.spawn(async move {
-                            let mut stream = NativeAudioStream::new(t, 48000, 1);
-                            let mut count = 0;
-                            while let Some(frame) = stream.next().await {
-                                if frame.data.iter().any(|s| s.unsigned_abs() > 500) {
-                                    count += 1;
-                                }
-                                if count >= 10 {
-                                    emit(json!({"audible":key}));
-                                    break;
-                                }
-                            }
-                        });
+                let mut p = match line.connect(id, v["polite"] == true) {
+                    Ok(p) => p,
+                    Err(what) => {
+                        emit(json!({"error":what}));
+                        continue;
                     }
-                })));
-                if pc
-                    .add_track(
-                        MediaStreamTrack::Audio(track.clone()),
-                        &["stream".to_owned()],
-                    )
-                    .is_err()
-                {
-                    emit(json!({"error":"device"}));
-                    continue;
-                }
-                let _ = pc.set_bitrate(BitrateSettings {
-                    max_bitrate_bps: Some(2500000),
-                    ..Default::default()
-                });
-                if pc
-                    .add_track(
-                        MediaStreamTrack::Video(video_track.clone()),
-                        &["stream".to_owned()],
-                    )
-                    .is_err()
-                {
-                    emit(json!({"error":"camera"}));
-                    continue;
-                }
-                let mut p = Peer {
-                    pc,
-                    remote: false,
-                    polite: v["polite"] == true,
-                    queue: Vec::new(),
                 };
                 if !p.polite && p.negotiate(id, false).await.is_err() {
                     emit(json!({"error":"offer"}));
@@ -386,6 +489,30 @@ async fn main() {
                 peers.insert(id.into(), p);
             }
             "receive" => {
+                let d = &v["signal"]["description"];
+                if let Some(old) = peers.get(id)
+                    && old.is_stale(d)
+                {
+                    if old.reopened.is_some_and(|at| at.elapsed() < REOPEN_GAP) {
+                        continue;
+                    }
+                    let polite = old.polite;
+                    peers.remove(id);
+                    let Ok(mut p) = line.connect(id, polite) else {
+                        emit(json!({"error":"peer"}));
+                        continue;
+                    };
+                    p.reopened = Some(Instant::now());
+                    // Their answer was meant for the connection that is gone, so ask again.
+                    let asks = d["type"] == "answer";
+                    if asks && p.negotiate(id, false).await.is_err() {
+                        emit(json!({"error":"offer"}));
+                    }
+                    peers.insert(id.into(), p);
+                    if asks {
+                        continue;
+                    }
+                }
                 if let Some(p) = peers.get_mut(id)
                     && p.receive(id, &v["signal"]).await.is_err()
                 {
@@ -404,8 +531,25 @@ async fn main() {
     }
     drop(capture);
     drop(peers);
+    drop(line);
     drop(track);
     if !fixture {
         factory.release_platform_adm();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{complete, origin};
+    #[test]
+    fn repeats_the_offer_with_its_addresses() {
+        let sdp = "v=0\r\no=- 77 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 X 111\r\na=mid:0\r\nm=video 9 X 96\r\na=mid:1\r\n";
+        assert_eq!(origin(sdp).as_deref(), Some("77"));
+        let whole = complete(sdp, &[(0, "candidate:1".into()), (1, "candidate:2".into()), (9, "x".into())]);
+        assert_eq!(
+            whole,
+            "v=0\r\no=- 77 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 X 111\r\na=mid:0\r\na=candidate:1\r\nm=video 9 X 96\r\na=mid:1\r\na=candidate:2\r\n"
+        );
+        assert_eq!(complete(sdp, &[]), sdp);
     }
 }
