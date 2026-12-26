@@ -67,3 +67,28 @@ with tempfile.TemporaryDirectory() as home:
         server.wait()
         owner.kill()
         owner.wait()
+
+# Losing the pipe without Quit reproduces an unexpected process exit.
+with tempfile.TemporaryDirectory() as home:
+    base = Path(home)
+    env = {**os.environ, "PG_RESIDENT_FIXTURE": home}
+    def monitor(data):
+        subprocess.run([binary, "--monitor"], input=data, env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10)
+
+    monitor(b"HQ")
+    assert not (base / "restarted").exists()
+    monitor(b"H")
+    deadline = time.monotonic() + 45
+    while not (base / "hidden").is_file() or not (base / "hidden").read_text():
+        if time.monotonic() > deadline:
+            sys.exit("Crash recovery did not start")
+        time.sleep(.1)
+    restarted = psutil.Process(int((base / "hidden").read_text()))
+    try:
+        monitor(b"H")
+        assert "restart suppressed" in (base / "events.log").read_text()
+        assert restarted.is_running() and not (base / "visible").exists()
+    finally:
+        restarted.kill()
+        restarted.wait(timeout=10)

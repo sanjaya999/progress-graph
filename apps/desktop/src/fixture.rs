@@ -44,6 +44,10 @@ pub fn configure(s: &mut Desktop, screen: &str) {
     s.online.insert("Fern".into());
     s.page = match route {
         "overview" => Page::Overview,
+        "settings" => {
+            s.menu = true;
+            Page::Overview
+        }
         "period" => {
             s.score = true;
             Page::Overview
