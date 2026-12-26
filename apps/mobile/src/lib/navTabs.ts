@@ -4,11 +4,12 @@
  * tabs. A module that does not fit keeps its shortcut in the tab header.
  */
 
-export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'phone' | 'vault' | 'files' | 'chat' | 'analytics';
+export type TabName = 'index' | 'plans' | 'gym' | 'nutrition' | 'walk' | 'phone' | 'vault' | 'files' | 'chat' | 'analytics';
 
 export interface Modules {
   gym: boolean;
   nutrition: boolean;
+  walk?: boolean;
   screenTime: boolean;
   vault: boolean;
   documents: boolean;
@@ -21,6 +22,7 @@ export const MAX_TABS = 5;
 const OPTIONAL: ReadonlyArray<[keyof Modules, TabName]> = [
   ['gym', 'gym'],
   ['nutrition', 'nutrition'],
+  ['walk', 'walk'],
   ['screenTime', 'phone'],
   ['vault', 'vault'],
   ['documents', 'files'],
@@ -28,6 +30,6 @@ const OPTIONAL: ReadonlyArray<[keyof Modules, TabName]> = [
 ];
 
 export function barTabs(modules: Modules): TabName[] {
-  const chosen = OPTIONAL.filter(([module]) => modules[module]).map(([, tab]) => tab);
+  const chosen = OPTIONAL.filter(([module]) => Boolean(modules[module])).map(([, tab]) => tab);
   return ['index', 'plans', ...chosen.slice(0, MAX_TABS - 3), 'analytics'];
 }

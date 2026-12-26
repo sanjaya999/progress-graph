@@ -1,0 +1,554 @@
+/**
+ * Walk detail screen:
+ * - OpenFreeMap route with start & end markers and visible attribution.
+ * - Distance, moving time, elapsed time, average pace, elevation gain, steps,
+ *   and estimated calories.
+ * - 1 km splits with horizontal bars.
+ * - Pace & elevation SVG charts (sampled for smooth rendering on 2h+ walks).
+ * - Rename, Delete with confirmation, and Share as image (hides first & last
+ *   200 m by default for privacy).
+ */
+import * as Sharing from 'expo-sharing';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ArrowLeft, Pencil, Share2, Trash2 } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Image, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Text as SvgText } from 'react-native-svg';
+
+import { WalkTracker } from '../../modules/walk-tracker';
+import {
+  Button,
+  Divider,
+  EmptyState,
+  Field,
+  IconButton,
+  Row,
+  Section,
+  Sheet,
+  T,
+  Toggle,
+} from '../../src/components/ui';
+import { MAP_ATTRIBUTION, WalkMap } from '../../src/features/walk/WalkMap';
+import type { WalkMapHandle } from '../../src/features/walk/WalkMap';
+import { useWalkData } from '../../src/features/walk/useWalkData';
+import { longDate } from '../../src/lib/format';
+import { haptics, toast } from '../../src/lib/haptics';
+import { useTheme } from '../../src/lib/theme';
+import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
+import { decodeRoute } from '../../src/lib/walk/codec';
+import {
+  formatCaloriesEstimate,
+  formatDistanceKm,
+  formatPace,
+  formatTime12h,
+  formatWalkClock,
+  haversineM,
+  simplifyForDrawing,
+  smoothElevation,
+  summarizeTrack,
+  trimRoutePrivacy,
+} from '../../src/lib/walk/math';
+import { deleteWalk, readWalkRoute, renameWalk } from '../../src/lib/walk/store';
+import type { CleanPoint } from '../../src/lib/walk/types';
+
+function MiniLineChart({
+  values,
+  unit,
+  invertY = false,
+  formatValue,
+}: {
+  values: readonly number[];
+  unit: string;
+  invertY?: boolean;
+  formatValue: (v: number) => string;
+}) {
+  const { colors } = useTheme();
+  const [width, setWidth] = useState(0);
+  const height = 112;
+  const padTop = 10;
+  const padBottom = 22;
+  const plotH = height - padTop - padBottom;
+
+  const { d, min, max } = useMemo(() => {
+    if (values.length < 2 || width <= 0) return { d: '', min: 0, max: 0 };
+    // Downsample to at most 80 points for crisp, jank-free SVG drawing.
+    const step = Math.max(1, Math.floor(values.length / 80));
+    const sampled: number[] = [];
+    for (let i = 0; i < values.length; i += step) sampled.push(values[i]);
+    if (sampled[sampled.length - 1] !== values[values.length - 1]) {
+      sampled.push(values[values.length - 1]);
+    }
+    let lo = sampled[0];
+    let hi = sampled[0];
+    for (const v of sampled) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    const span = Math.max(0.01, hi - lo);
+    const plotW = width - GUTTER * 2;
+    const toX = (i: number) => (i / Math.max(1, sampled.length - 1)) * plotW;
+    const toY = (v: number) => {
+      const norm = (v - lo) / span;
+      return padTop + (invertY ? norm : 1 - norm) * plotH;
+    };
+    let path = '';
+    for (let i = 0; i < sampled.length; i++) {
+      path += `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)} ${toY(sampled[i]).toFixed(1)}`;
+    }
+    return { d: path, min: lo, max: hi };
+  }, [values, width, invertY, plotH]);
+
+  if (values.length < 2) return null;
+
+  return (
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ paddingHorizontal: GUTTER, height }}>
+      {width > 0 ? (
+        <Svg width={width - GUTTER * 2} height={height}>
+          <Path d={d} fill="none" stroke={colors.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+          <SvgText x={0} y={height - 4} fontSize={11} fill={colors.ink2}>
+            {`${invertY ? 'Fastest' : 'Low'} ${formatValue(min)} ${unit}`.trim()}
+          </SvgText>
+          <SvgText x={width - GUTTER * 2} y={height - 4} fontSize={11} fill={colors.ink2} textAnchor="end">
+            {`${invertY ? 'Slowest' : 'High'} ${formatValue(max)} ${unit}`.trim()}
+          </SvgText>
+        </Svg>
+      ) : null}
+    </View>
+  );
+}
+
+export default function WalkDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { colors, surfaces, mode } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const data = useWalkData();
+  const mapRef = useRef<WalkMapHandle>(null);
+
+  const walk = useMemo(() => data.feed.find((w) => w.id === id) ?? null, [data.feed, id]);
+
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [hideEnds, setHideEnds] = useState(true);
+  const [shareUri, setShareUri] = useState<string | null>(null);
+  const [renderingShare, setRenderingShare] = useState(false);
+  const [loadedRoute, setLoadedRoute] = useState<string | null>(null);
+
+  const walkId = walk?.id ?? null;
+  const walkRouteEncoded = walk?.routeEncoded ?? null;
+  const walkHasRoute = Boolean(walk?.hasRoute);
+
+  // Load full route from per-walk file on demand when opening an app walk.
+  useEffect(() => {
+    if (!walkId || walkRouteEncoded || !walkHasRoute) {
+      setLoadedRoute(null);
+      return;
+    }
+    let active = true;
+    void readWalkRoute(walkId)
+      .then((encoded) => {
+        if (active) setLoadedRoute(encoded);
+      })
+      .catch(() => {
+        if (active) setLoadedRoute(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [walkId, walkRouteEncoded, walkHasRoute]);
+
+  const effectiveRouteEncoded = walk?.routeEncoded ?? loadedRoute;
+
+  const routePoints = useMemo<CleanPoint[]>(() => {
+    if (!effectiveRouteEncoded) return [];
+    try {
+      return decodeRoute(effectiveRouteEncoded);
+    } catch {
+      return [];
+    }
+  }, [effectiveRouteEncoded]);
+
+  const summary = useMemo(() => {
+    if (!walk) return null;
+    if (routePoints.length < 2) {
+      return {
+        distanceM: walk.distanceM,
+        movingMs: walk.movingMs,
+        elapsedMs: walk.elapsedMs,
+        avgPaceSecPerKm: walk.avgPaceSecPerKm,
+        elevationGainM: walk.elevationGainM,
+        elevationLossM: walk.elevationLossM,
+        steps: walk.steps,
+        caloriesKcal: walk.caloriesKcal,
+        splits: [],
+      };
+    }
+    return summarizeTrack(routePoints, {
+      steps: walk.steps,
+      weightKg: walk.weightKg,
+      startedAt: walk.startedAt,
+      endedAt: walk.endedAt,
+    });
+  }, [walk, routePoints]);
+
+  const { paceSeries, elevationSeries } = useMemo(() => {
+    if (routePoints.length < 4) return { paceSeries: [] as number[], elevationSeries: [] as number[] };
+    const elev = smoothElevation(routePoints).filter((v): v is number => v !== null);
+    // Compute windowed pace samples (every ~30 m) for the pace chart.
+    const paces: number[] = [];
+    let accDist = 0;
+    let accMs = 0;
+    for (let i = 1; i < routePoints.length; i++) {
+      const prev = routePoints[i - 1];
+      const curr = routePoints[i];
+      if (curr.segment !== prev.segment) {
+        accDist = 0;
+        accMs = 0;
+        continue;
+      }
+      accDist += haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
+      accMs += Math.max(0, curr.timeMs - prev.timeMs);
+      if (accDist >= 30 && accMs > 0) {
+        const pace = (accMs / 1000) / (accDist / 1000);
+        if (pace >= 180 && pace <= 1800) paces.push(pace);
+        accDist = 0;
+        accMs = 0;
+      }
+    }
+    return { paceSeries: paces, elevationSeries: elev };
+  }, [routePoints]);
+
+  // Render preview image whenever the share modal opens or privacy toggle flips.
+  useEffect(() => {
+    if (!shareOpen || !walk || !WalkTracker.available) return;
+    let active = true;
+    setRenderingShare(true);
+    (async () => {
+      try {
+        const pts = hideEnds ? trimRoutePrivacy(routePoints, 200) : routePoints;
+        const drawn = simplifyForDrawing(pts, 0.00004, 300);
+        // Only attach a live map snapshot when user opted to include full route (so 200m trim is never bypassed by map tiles).
+        const snap = !hideEnds ? await mapRef.current?.takeSnapshot() : null;
+        const uri = await WalkTracker.renderShareCard({
+          title: walk.title,
+          dateLabel: `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`,
+          distanceLabel: formatDistanceKm(walk.distanceM),
+          timeLabel: formatWalkClock(walk.movingMs),
+          paceLabel: formatPace(walk.avgPaceSecPerKm),
+          stepsLabel: walk.steps.toLocaleString(),
+          caloriesLabel: formatCaloriesEstimate(walk.caloriesKcal),
+          dark: mode === 'dark',
+          accentColor: colors.primary,
+          points: drawn.map((pt) => ({ lat: pt.lat, lng: pt.lng, segment: pt.segment })),
+          mapSnapshotPath: snap,
+          attribution: snap ? MAP_ATTRIBUTION : '',
+        });
+        if (active) setShareUri(uri);
+      } catch {
+        if (active) setShareUri(null);
+      } finally {
+        if (active) setRenderingShare(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [shareOpen, hideEnds, walk, routePoints, mode, colors.primary]);
+
+  if (!walk || !summary) {
+    return (
+      <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
+        <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
+          <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
+        </Row>
+        <EmptyState text="Walk not found" />
+      </View>
+    );
+  }
+
+  const isOwn = walk.source === 'app';
+
+  const handleRename = async () => {
+    const trimmed = titleInput.trim();
+    if (!trimmed) return;
+    try {
+      await renameWalk(walk.id, trimmed);
+      haptics.success();
+      setRenameOpen(false);
+    } catch {
+      toast('Could not rename walk', { alert: true });
+    }
+  };
+
+  const handleDelete = () => {
+    Alert.alert('Delete this walk?', 'This walk will be removed from your history.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteWalk(walk.id);
+            haptics.tap();
+            router.back();
+          } catch {
+            toast('Could not delete walk', { alert: true });
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleShareNow = async () => {
+    if (!shareUri) return;
+    try {
+      await Sharing.shareAsync(shareUri, { mimeType: 'image/png', dialogTitle: walk.title });
+    } catch {
+      toast('Could not share image', { alert: true });
+    }
+  };
+
+  const fastestSplit = summary.splits.reduce(
+    (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
+    Infinity,
+  );
+  const slowestSplit = summary.splits.reduce(
+    (worst, s) => (s.paceSecPerKm > worst ? s.paceSecPerKm : worst),
+    0,
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
+      {/* Header */}
+      <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
+        <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T variant="heading" numberOfLines={1}>
+            {walk.title}
+          </T>
+          <T variant="caption" numberOfLines={2}>
+            {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
+            {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
+          </T>
+        </View>
+        {isOwn ? (
+          <IconButton
+            icon={Pencil}
+            label="Rename walk"
+            size={36}
+            onPress={() => {
+              setTitleInput(walk.title);
+              setRenameOpen(true);
+            }}
+          />
+        ) : null}
+        <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
+        {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
+      </Row>
+
+      <ScrollView contentContainerStyle={{ paddingBottom: Math.max(SPACE.xxl, insets.bottom + SPACE.xl) }}>
+        {/* Route map */}
+        {routePoints.length >= 2 ? (
+          <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm }}>
+            <WalkMap
+              ref={mapRef}
+              points={routePoints}
+              showEndpoints
+              style={{ height: 260, borderRadius: RADIUS.lg, borderWidth: HAIRLINE, borderColor: colors.hairline }}
+            />
+          </View>
+        ) : null}
+
+        {/* Hero distance + primary metrics */}
+        <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, paddingBottom: SPACE.lg, gap: SPACE.md }}>
+          <View>
+            <T variant="caption">Distance</T>
+            <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
+              {formatDistanceKm(walk.distanceM)}
+            </T>
+          </View>
+
+          <Row>
+            {[
+              { label: 'Moving time', value: formatWalkClock(walk.movingMs) },
+              { label: 'Elapsed time', value: formatWalkClock(walk.elapsedMs) },
+              { label: 'Avg pace', value: formatPace(walk.avgPaceSecPerKm) },
+            ].map((stat, idx) => (
+              <View
+                key={stat.label}
+                style={[
+                  { flex: 1, gap: 2 },
+                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                ]}
+              >
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
+                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.value}
+                </T>
+              </View>
+            ))}
+          </Row>
+
+          <Divider />
+
+          <Row>
+            {[
+              { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
+              { label: 'Steps', value: walk.steps.toLocaleString() },
+              { label: 'Est. calories', value: formatCaloriesEstimate(walk.caloriesKcal) },
+            ].map((stat, idx) => (
+              <View
+                key={stat.label}
+                style={[
+                  { flex: 1, gap: 2 },
+                  idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
+                ]}
+              >
+                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.label}
+                </T>
+                <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
+                  {stat.value}
+                </T>
+              </View>
+            ))}
+          </Row>
+        </View>
+
+        {/* Splits per km */}
+        {summary.splits.length > 0 ? (
+          <>
+            <Divider />
+            <Section title="Splits">
+              <View style={{ paddingHorizontal: GUTTER, gap: SPACE.sm, paddingBottom: SPACE.md }}>
+                {summary.splits.map((split) => {
+                  const span = Math.max(1, slowestSplit - fastestSplit);
+                  // Faster splits get a longer bar.
+                  const ratio =
+                    summary.splits.length === 1
+                      ? 0.85
+                      : 0.35 + 0.65 * (1 - (split.paceSecPerKm - fastestSplit) / span);
+                  const isFastest = summary.splits.length > 1 && split.paceSecPerKm === fastestSplit;
+                  return (
+                    <Row key={split.index} style={{ gap: SPACE.sm, alignItems: 'center' }}>
+                      <T variant="label" numberOfLines={1} style={{ minWidth: 48 }}>
+                        {split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)}`}
+                      </T>
+                      <View
+                        style={{
+                          flex: 1,
+                          height: 10,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: surfaces.sunken,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: `${Math.round(ratio * 100)}%`,
+                            height: '100%',
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: isFastest ? colors.done : colors.primary,
+                          }}
+                        />
+                      </View>
+                      <T variant="strong" numberOfLines={1} style={{ minWidth: 56, textAlign: 'right' }}>
+                        {formatPace(split.paceSecPerKm).replace(' /km', '')}
+                      </T>
+                      <T variant="caption" numberOfLines={1} style={{ minWidth: 44, textAlign: 'right' }}>
+                        {split.elevationDeltaM >= 0
+                          ? `+${Math.round(split.elevationDeltaM)}m`
+                          : `${Math.round(split.elevationDeltaM)}m`}
+                      </T>
+                    </Row>
+                  );
+                })}
+              </View>
+            </Section>
+          </>
+        ) : null}
+
+        {/* Pace chart */}
+        {paceSeries.length >= 2 ? (
+          <>
+            <Divider />
+            <Section title="Pace">
+              <MiniLineChart
+                values={paceSeries}
+                unit=""
+                invertY
+                formatValue={(v) => formatPace(v)}
+              />
+            </Section>
+          </>
+        ) : null}
+
+        {/* Elevation chart */}
+        {elevationSeries.length >= 2 ? (
+          <>
+            <Divider />
+            <Section title="Elevation">
+              <MiniLineChart
+                values={elevationSeries}
+                unit="m"
+                formatValue={(v) => String(Math.round(v))}
+              />
+            </Section>
+          </>
+        ) : null}
+      </ScrollView>
+
+      {/* Rename sheet */}
+      <Sheet visible={renameOpen} onClose={() => setRenameOpen(false)} title="Rename walk">
+        <View style={{ gap: SPACE.lg }}>
+          <Field label="Title" value={titleInput} onChangeText={setTitleInput} placeholder="Morning walk" />
+          <Button label="Save title" onPress={handleRename} />
+        </View>
+      </Sheet>
+
+      {/* Share as image sheet */}
+      <Sheet visible={shareOpen} onClose={() => setShareOpen(false)} title="Share walk">
+        <View style={{ gap: SPACE.lg }}>
+          <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
+            <View style={{ flex: 1 }}>
+              <T variant="strong">Hide start &amp; end 200 m</T>
+              <T variant="caption">Keeps your home address out of the shared image</T>
+            </View>
+            <Toggle label="Hide start and end 200 metres" value={hideEnds} onChange={setHideEnds} />
+          </Row>
+
+          <View
+            style={{
+              height: Math.min(280, Math.max(180, Math.round(screenHeight * 0.36))),
+              borderRadius: RADIUS.lg,
+              backgroundColor: surfaces.sunken,
+              borderWidth: HAIRLINE,
+              borderColor: colors.hairline,
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {shareUri ? (
+              <Image source={{ uri: shareUri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+            ) : (
+              <T variant="caption">{renderingShare ? 'Preparing image…' : 'Preview unavailable'}</T>
+            )}
+          </View>
+
+          <Button
+            icon={Share2}
+            label="Share image"
+            loading={renderingShare}
+            disabled={!shareUri}
+            onPress={handleShareNow}
+          />
+        </View>
+      </Sheet>
+    </View>
+  );
+}

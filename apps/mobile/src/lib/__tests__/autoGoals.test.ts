@@ -31,8 +31,27 @@ test('workouts and weigh-ins finish immediately, absence waits and missing APIs 
   const weightLog = { id: '1', weightKg: 70, dateKey: '2026-12-12' };
   assert.equal(dayResult(weight, { nutrition: { ...nutrition, weightLog } }, false), 'done');
   const all: GoalSource[] = [workout, weight, { kind: 'protein' }, { kind: 'waterMl' }, { kind: 'screen' },
-    { kind: 'sleep', hours: 8 }, { kind: 'bedtime', time: '22:15' }, { kind: 'calories' }];
+    { kind: 'sleep', hours: 8 }, { kind: 'bedtime', time: '22:15' }, { kind: 'calories' },
+    { kind: 'steps' }, { kind: 'walkKm', target: 3 }, { kind: 'walkMin', target: 30 }];
   for (const source of all) assert.equal(dayResult(source, {}, true), null);
+});
+
+test('walking auto-goals evaluate steps, distance and minutes, and treat missing data as unknown', () => {
+  const walk = { steps: 6000, targetSteps: 8000, walkKm: 3.2, walkMin: 40 };
+  assert.equal(dayResult({ kind: 'steps' }, { walk }, false), null);
+  assert.equal(dayResult({ kind: 'steps' }, { walk }, true), 'semi_done');
+  assert.equal(dayResult({ kind: 'steps', target: 6000 }, { walk }, false), 'done');
+  assert.equal(dayResult({ kind: 'walkKm', target: 3 }, { walk }, false), 'done');
+  assert.equal(dayResult({ kind: 'walkKm', target: 5 }, { walk }, true), 'not_done');
+  assert.equal(dayResult({ kind: 'walkMin', target: 45 }, { walk }, true), 'semi_done');
+  // Missing sensor / permission data stays null even on a closed day.
+  const unknown = { steps: null, targetSteps: 8000, walkKm: null, walkMin: null };
+  assert.equal(dayResult({ kind: 'steps' }, { walk: unknown }, true), null);
+  assert.equal(dayResult({ kind: 'walkKm', target: 3 }, { walk: unknown }, true), null);
+  assert.equal(dayResult({ kind: 'walkMin', target: 30 }, { walk: unknown }, true), null);
+  assert.deepEqual(parseRule({ kind: 'steps', amount: '', time: '23:00', days: '1' }, 'daily'), { days: 1, source: { kind: 'steps' } });
+  assert.deepEqual(parseRule({ kind: 'walkKm', amount: '4.5', time: '23:00', days: '5' }, 'weekly'), { days: 5, source: { kind: 'walkKm', target: 4.5 } });
+  assert.deepEqual(parseRule({ kind: 'walkMin', amount: '30', time: '23:00', days: '4' }, 'weekly'), { days: 4, source: { kind: 'walkMin', target: 30 } });
 });
 
 test('minimums follow nutrition targets or overrides, including exact and partial boundaries', () => {

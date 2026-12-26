@@ -7,12 +7,15 @@ import { todayKey } from '../lib/format';
 import { adoptLimit, goalLinks, hasLegacyLimit, keepResults } from '../lib/goalLinks';
 import { DISTRACTING_CATEGORIES, dateKeyOf, limitUsedMs } from '../lib/screenTime';
 import { outbox } from '../lib/sync';
+import { getWalkStoreSnapshot, readWalkGoalFacts } from '../lib/walk/store';
 import { ScreenTime } from '../../modules/screen-time';
+import { WalkTracker } from '../../modules/walk-tracker';
 import { phoneHistory } from './screenTime/phoneHistory';
 
 type Kind = GoalSource['kind'];
 const nutritionKinds: Kind[] = ['protein', 'calories', 'waterMl', 'weight'];
 const phoneKinds: Kind[] = ['screen', 'sleep', 'bedtime'];
+const walkKinds: Kind[] = ['steps', 'walkKm', 'walkMin'];
 
 let pickupTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,11 +42,22 @@ async function readPhone(facts: Record<string, DayFacts>) {
   }
 }
 
+async function readWalk(facts: Record<string, DayFacts>, dateKeys: string[]) {
+  if (!WalkTracker.available) return;
+  const scope = getWalkStoreSnapshot().scope;
+  if (!scope) return;
+  const walkFacts = await readWalkGoalFacts(dateKeys, scope);
+  for (const [key, value] of Object.entries(walkFacts)) {
+    if (facts[key]) facts[key].walk = value;
+  }
+}
+
 /** One read per needed source and date, shared by every linked goal. A failed read stays unknown. */
 async function readFacts(needed: Map<string, Set<Kind>>) {
   const facts: Record<string, DayFacts> = {};
   const reads: Promise<void>[] = [];
   let phone = false;
+  const walkDates: string[] = [];
   for (const [dateKey, kinds] of needed) {
     const day: DayFacts = {};
     facts[dateKey] = day;
@@ -56,8 +70,10 @@ async function readFacts(needed: Map<string, Set<Kind>>) {
       reads.push(api.nutrition.day(dateKey).then((data) => { day.nutrition = data; }));
     }
     if (phoneKinds.some((kind) => kinds.has(kind))) phone = true;
+    if (walkKinds.some((kind) => kinds.has(kind))) walkDates.push(dateKey);
   }
   if (phone) reads.push(readPhone(facts));
+  if (walkDates.length > 0) reads.push(readWalk(facts, walkDates));
   await Promise.allSettled(reads);
   return facts;
 }
