@@ -5,7 +5,7 @@ import type { Attachment } from '../../../lib/social';
 
 const NO_CAMERA = 'Camera access is off. Allow it in your phone’s settings.';
 
-function toAttachment({ uri, mimeType, width, height }: ImagePicker.ImagePickerAsset): Attachment {
+export function toAttachment({ uri, mimeType, width, height }: Pick<ImagePicker.ImagePickerAsset, 'uri' | 'mimeType' | 'width' | 'height'>): Attachment {
   const isGif = mimeType === 'image/gif' || /\.gif$/i.test(uri);
   return { uri, kind: isGif ? 'gif' : 'photo', mime: mimeType ?? (isGif ? 'image/gif' : 'image/jpeg'), width, height };
 }

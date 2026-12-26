@@ -7,9 +7,11 @@ import type { ReplyRef } from '@progress-graph/core';
 import { Image } from 'expo-image';
 import { Camera, Check, Image as Gallery, Keyboard as KeyboardIcon, Mic, SendHorizontal, Smile, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View, findNodeHandle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardMedia } from '../../../../modules/keyboard-media';
+import type { KeyboardPictureEvent } from '../../../../modules/keyboard-media';
 import { IconButton, Segmented, T } from '../../../components/ui';
 import { LoadingIndicator } from '../../../components/LoadingIndicator';
 import { errorMessage } from '../../../lib/api';
@@ -21,7 +23,7 @@ import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
 import { EmojiPicker, EmojiSuggestions, useSkinTone } from '../emoji';
 import { firstName } from '../Face';
 import { SNAP } from '../kit';
-import { pickFromGallery, takePhoto } from '../people/picture';
+import { pickFromGallery, takePhoto, toAttachment } from '../people/picture';
 import { GifSearch, useGifSearch } from './GifSearch';
 import { mediaWord } from './MessageRow';
 import { RecordingBar } from './RecordingBar';
@@ -187,10 +189,26 @@ export const Composer = memo(function Composer({
       const replyTo = latest.current.context?.type === 'reply' ? replyRefOf(latest.current.context.message) : undefined;
       onContext(null);
       onSent();
-      social.send(chatId, { text: '', attachments: [gif], replyTo }).catch(fail);
+      social.send(chatId, { text: '', attachments: [gif], replyTo }).catch((error: unknown) => {
+        drop([gif]);
+        fail(error);
+      });
     },
     [chatId, onContext, onSent],
   );
+
+  /** From the keyboard or the clipboard: a GIF goes at once, as from the panel; a picture waits for a caption. */
+  const receive = ({ tag, picture }: KeyboardPictureEvent) => {
+    if (tag !== findNodeHandle(input.current)) return;
+    if (!picture) return fail(new Error('This picture can’t be used.'));
+    const file = toAttachment({ ...picture, mimeType: picture.mime });
+    if (editing) return drop([file]);
+    if (file.kind === 'gif') return sendGif(file);
+    attach(() => Promise.resolve([file]))();
+  };
+  const received = useRef(receive);
+  received.current = receive;
+  useEffect(() => KeyboardMedia.subscribe((event) => received.current(event)), []);
 
   const send = () => {
     const body = replaceShortcodes(text.trim(), tone);
@@ -265,6 +283,7 @@ export const Composer = memo(function Composer({
                 setCaret(nativeEvent.selection.end);
                 setPlaced(null);
               }}
+              onFocus={() => KeyboardMedia.accept(findNodeHandle(input.current))}
               multiline
               maxLength={SOCIAL_LIMITS.messageText}
               placeholder={files.length ? 'Add a caption' : 'Message'}

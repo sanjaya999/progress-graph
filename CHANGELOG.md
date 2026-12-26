@@ -5,9 +5,9 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Added
-- **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.
+- **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. GIFs, stickers and pictures also go in straight from the keyboard. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.
 - **Compare**. See your line beside your friends' for this week, last week or 30 days. Both sides turn it on, and only a line and a percentage are shared, never goals or check-ins.
-- **Voice and HD video calls**. Call a friend, or up to six people in a group. The phone rings while locked, and calls go straight between phones where the network allows. Requires the new APK with runtime `1.1.27`.
+- **Voice and HD video calls**. Call a friend, or up to six people in a group. The phone rings while locked, and calls go straight between phones where the network allows. Requires the new APK with runtime `1.1.28`.
 
 ## [1.7.6] - 2026-12-22
 ### Fixed
