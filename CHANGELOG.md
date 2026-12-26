@@ -16,6 +16,9 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Fixed
 - **Voice notes play after Android rebuilds the screen**. Changing the text size, and possibly the wallpaper colors, left every voice note standing at 0:00 until the app was restarted.
 
+- The GPUI desktop preview adds email sign-in, registration, check-ins, daily goals, a momentum chart and period scores in light and dark themes.
+- Desktop users can set up encrypted messages, approve a second device, manage friends and groups, and send pictures, replies, reactions, GIF links and voice notes. The desktop build includes a separate audio helper for voice notes.
+
 ## [1.7.7] - 2026-12-26
 ### Added
 - **Friends and encrypted messages**. Add friends by username from the faces on Overview, then chat one to one or in groups with photos, GIFs, voice messages, replies and reactions. GIFs, stickers and pictures also go in straight from the keyboard. Messages are end-to-end encrypted, and a recovery code opens them on a new phone.

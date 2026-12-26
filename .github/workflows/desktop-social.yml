@@ -1,0 +1,36 @@
+name: Desktop interoperability
+on:
+  push:
+    branches: [feat/desktop, staging, main]
+    paths: ['apps/desktop/social/**', '.github/workflows/desktop-social.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-social-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vectors:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop/social
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v5
+      - run: pnpm --filter @progress-graph/core install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/social
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets
+      - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs generate
+      - run: cargo test --locked
+      - run: pnpm --package=tsx@4.20.6 dlx tsx vectors.mjs verify

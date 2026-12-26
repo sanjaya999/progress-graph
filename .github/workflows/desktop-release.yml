@@ -1,0 +1,217 @@
+# Builds, installs and opens the desktop app on every system. A tag desktop-v* also publishes it.
+name: Desktop release
+on:
+  push:
+    branches: [feat/desktop-release, feat/desktop-notify]
+    paths: ['apps/desktop/**', '.github/workflows/desktop-release.yml']
+    tags: ['desktop-v*']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/desktop
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, channel: linux-x64 }
+          - { os: windows-2025, channel: win-x64 }
+          - { os: macos-15, channel: osx-arm64 }
+          - { os: macos-15-intel, channel: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" == "desktop-v$version" ]]
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          cache-on-failure: true
+          save-if: 'true'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pillow
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet tool install -g vpk --version 1.2.161
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxss-dev libxcb1-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libdbus-1-dev libasound2-dev libxdo-dev libvulkan-dev mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 libclang-dev libssl-dev libxcb-xkb-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev squashfs-tools fuse3 patchelf desktop-file-utils ninja-build
+      - uses: actions/cache/restore@v5
+        id: voice
+        with:
+          key: voice-${{ matrix.os }}-${{ hashFiles('apps/desktop/contract/codec.sh') }}
+          path: apps/desktop/codec
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make diffutils curl tar gzip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash contract/codec.sh
+      - if: steps.voice.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: bash contract/codec.sh
+      - if: steps.voice.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.voice.outputs.cache-primary-key }}
+          path: apps/desktop/codec
+      - if: github.ref_type == 'branch'
+        run: cargo update --workspace
+      - if: github.ref_type == 'branch' && runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: lock
+          path: apps/desktop/Cargo.lock
+      # The C runtime goes into the program, so Windows needs nothing else installed.
+      - run: |
+          [[ "$RUNNER_OS" != Windows ]] || export RUSTFLAGS="-C target-feature=+crt-static"
+          cargo build --release --locked
+      - run: bash packaging/stage.sh app
+      - if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.DESKTOP_MAC_CERT }}
+          CERT_PASSWORD: ${{ secrets.DESKTOP_MAC_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password=$(uuidgen)
+          echo "$CERT" | base64 -d > "$RUNNER_TEMP/mac.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/mac.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security find-certificate -c "Progress Graph Desktop" -p "$keychain" > "$RUNNER_TEMP/mac.crt"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/mac.crt"
+          rm "$RUNNER_TEMP/mac.p12"
+          echo "SIGNING=--sign=Progress Graph Desktop" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=--keychain=$keychain" >> "$GITHUB_ENV"
+      - run: |
+          python packaging/pack.py --id ProgressGraph --title "Progress Graph" --version ${{ steps.version.outputs.version }} \
+            --exe progress-graph --dir app --channel ${{ matrix.channel }} --out packed --bundle app.progress-graph.desktop \
+            --scheme progressgraph --icon $([[ $RUNNER_OS == Windows ]] && echo assets/icon.ico || { [[ $RUNNER_OS == macOS ]] && echo assets/icon-mac.png || echo assets/icon.png; }) ${SIGNING:+"$SIGNING"} ${KEYCHAIN:+"$KEYCHAIN"}
+          ls -lh packed
+          mkdir downloads updates
+          cp packed/*-full.nupkg packed/releases.${{ matrix.channel }}.json updates/
+          case ${{ matrix.channel }} in
+            linux-x64)
+              cp packed/*.AppImage downloads/Progress-Graph-Linux.AppImage
+              bash packaging/deb.sh downloads/Progress-Graph-Linux.AppImage ${{ steps.version.outputs.version }} downloads/Progress-Graph-Linux.deb ;;
+            win-x64) cp packed/*Setup.exe downloads/Progress-Graph-Windows.exe ;;
+            osx-arm64) cp packed/*.dmg downloads/Progress-Graph-Mac-Apple-Silicon.dmg ;;
+            osx-x64) cp packed/*.dmg downloads/Progress-Graph-Mac-Intel.dmg ;;
+          esac
+          ls -lh downloads updates
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.channel }}
+          path: |
+            apps/desktop/downloads
+            apps/desktop/updates
+      - if: runner.os != 'Linux'
+        run: python packaging/accept.py downloads shot.png
+      - uses: actions/upload-artifact@v6
+        if: always() && runner.os != 'Linux'
+        with:
+          name: opened-${{ matrix.channel }}
+          path: apps/desktop/shot.png
+          if-no-files-found: ignore
+
+  linux:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-linux-x64
+          path: apps/desktop
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 desktop-file-utils > /dev/null
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1366x768x24" python3 packaging/accept.py downloads shot.png
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: opened-linux-x64
+          path: apps/desktop/shot.png
+
+  systems:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'debian:13', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
+          - { image: 'ubuntu:26.04', setup: 'apt-get update -qq && apt-get install -yqq /d/downloads/Progress-Graph-Linux.deb >/dev/null' }
+          - { image: 'fedora:latest', setup: 'dnf install -yq alsa-lib fontconfig freetype vulkan-loader libwayland-client libX11 libX11-xcb libxcb dbus-libs' }
+          - { image: 'archlinux:latest', setup: 'pacman -Sy --noconfirm alsa-lib fontconfig freetype2 vulkan-icd-loader wayland libx11 libxcb dbus >/dev/null' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-linux-x64
+          path: apps/desktop
+      - run: |
+          docker run --rm -v "$PWD:/d" ${{ matrix.image }} bash -c '
+            set -e
+            ${{ matrix.setup }}
+            cd /tmp && cp /d/downloads/Progress-Graph-Linux.AppImage a && chmod +x a && ./a --appimage-extract > /dev/null
+            cd $(dirname $(find squashfs-root -name progress-graph -type f | head -1))
+            ldd ./progress-graph | tee /tmp/l
+            ! grep "not found" /tmp/l
+            ./pg-voice -version | head -1'
+
+  publish:
+    needs: [build, linux, systems]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: desktop-*
+          path: apps/desktop/all
+      - run: python3 -m pip install --break-system-packages cryptography
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_UPDATE_KEY: ${{ secrets.DESKTOP_UPDATE_KEY }}
+        run: |
+          grep -qF "\"$(python3 packaging/feed.py --public)\"" src/update.rs
+          gh release view desktop-feed > /dev/null || gh release create desktop-feed --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Desktop update list" --notes "Installed desktop apps read these signed lists. The downloads are in the desktop-v releases."
+          mkdir previous
+          gh release download desktop-feed --pattern '*.feed' --dir previous || true
+          for channel in linux-x64 win-x64 osx-arm64 osx-x64; do
+            python3 packaging/feed.py --channel "$channel" --packed "all/desktop-$channel/updates" --previous "previous/desktop-$channel.feed" --out feeds
+          done
+          # The voice helper is LGPL: its sources go along with it.
+          for spec in $(sed -n 's/^for spec in \(.*\); do$/\1/p' contract/codec.sh | head -1); do
+            curl -fsSL --retry 4 "https://codeload.github.com/${spec%:*}/tar.gz/${spec#*:}" -o "source-$(basename "${spec%:*}").tar.gz"
+          done
+          tar -czf pg-voice-source.tar.gz source-*.tar.gz contract/codec.sh
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "Progress Graph for desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --notes-file packaging/notes.md all/*/downloads/* all/*/updates/*.nupkg pg-voice-source.tar.gz
+          gh release upload desktop-feed feeds/*.feed --clobber

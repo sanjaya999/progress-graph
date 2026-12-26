@@ -1,6 +1,6 @@
 # AGENTS.md — Progress Graph Engineering Guide
 
-This repository is the TypeScript `pnpm` monorepo for the **Progress Graph** Android and iOS app (Expo, with Home Screen Widgets). The website and REST API live in [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web) (Next.js on Vercel + Neon Postgres). Every coding agent (Antigravity, Claude, Codex, Cursor, etc.) working in this repo MUST follow these conventions.
+This repository contains the **Progress Graph** Android and iOS app (Expo, with Home Screen Widgets), its TypeScript core, and the Rust desktop client (GPUI). The website and REST API live in [`sanjaya999/progress-graph-web`](https://github.com/sanjaya999/progress-graph-web) (Next.js on Vercel + Neon Postgres). Every coding agent (Antigravity, Claude, Codex, Cursor, etc.) working in this repo MUST follow these conventions.
 
 ---
 
@@ -26,6 +26,7 @@ progress-graph/
 │           ├── foods.ts         # Curated starter food nutrition catalog
 │           └── __tests__/       # Vitest unit tests (must stay 100% green)
 ├── apps/
+│   ├── desktop/                 # Rust and GPUI for Linux, Windows and macOS
 │   └── mobile/                  # @progress-graph/mobile — Expo React Native Android App
 │       ├── app/                 # Expo Router tabs (Overview, Plans, Nutrition, Analytics) & modals
 │       ├── src/lib/             # API client, SecureStore auth, theme, notifications, in-app APK updater
@@ -78,7 +79,9 @@ A server URL the user saved in **Profile → Server URL** overrides the built-in
 
 ## 3. Mandatory Verification Before Merging Any PR or Deploying
 
-Run and verify ALL of the following before completing any feature or PR:
+For desktop-only changes, use the Desktop and Desktop media workflows. Keep Cargo lockfiles in Git and run desktop builds and tests on GitHub-hosted runners. Use synthetic accounts on a local mock server. Both hosted APIs contain real data.
+
+For mobile or shared TypeScript changes, run and verify ALL of the following before completing any feature or PR:
 
 ```bash
 pnpm install --frozen-lockfile

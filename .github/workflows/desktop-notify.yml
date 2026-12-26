@@ -1,0 +1,43 @@
+# Shows, replaces, clicks and clears notifications without the whole app.
+name: Desktop notifications
+on:
+  push:
+    branches: [feat/desktop-notify, feat/desktop, staging, main]
+    paths: ['apps/desktop/notify/**', '.github/workflows/desktop-notify.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-notify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop/notify
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/notify
+          save-if: 'true'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y dbus-x11
+      - if: runner.os == 'Linux'
+        run: dbus-run-session -- cargo test
+      - if: runner.os != 'Linux'
+        run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: lock
+          path: apps/desktop/notify/Cargo.lock

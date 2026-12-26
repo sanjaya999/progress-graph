@@ -1,0 +1,6 @@
+# Match the runtime used by LiveKit's prebuilt WebRTC archives.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-ObjC"]
