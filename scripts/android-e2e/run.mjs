@@ -1142,7 +1142,7 @@ try {
       }
       await tap(/^Finish$/i, { timeout: 10_000 });
       // Short-walk guard may appear if moving time < 60 s; tap Save anyway if shown.
-      const saveAnyway = await has('Save anyway', 8_000);
+      const saveAnyway = await has(/^save anyway$/i, 10_000);
       if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
       await find('Moving time', { timeout: 25_000 });
 
