@@ -1,6 +1,6 @@
 /** Mounted once, above every screen: the call itself, and the way back to it. */
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -35,12 +35,22 @@ export function CallHost() {
     if (isShown) return hidden;
   }, [isShown]);
 
+  // Android copies the colour of the status bar icons when the window opens, so the window waits a frame for it.
+  const [isLit, setIsLit] = useState(false);
+  useEffect(() => {
+    if (!isShown) return;
+    const frame = requestAnimationFrame(() => setIsLit(true));
+    return () => {
+      cancelAnimationFrame(frame);
+      setIsLit(false);
+    };
+  }, [isShown]);
+
   return (
     <>
-      {/* Beside the window, not in it: Android copies the colour of the icons when the window opens. */}
       {isShown ? <StatusBar style="light" /> : null}
       <Modal
-        visible={isShown}
+        visible={isShown && isLit}
         animationType="fade"
         statusBarTranslucent
         onShow={shown}
