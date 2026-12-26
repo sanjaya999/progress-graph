@@ -159,7 +159,8 @@ jobs:
           google-chrome --version
       - name: A microphone that hears something and a speaker that can be listened to
         run: |
-          sudo apt-get install -y pulseaudio pulseaudio-utils > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils > /dev/null
           export PULSE_SERVER=unix:/tmp/e2e-pulse
           pulseaudio -n --daemonize --exit-idle-time=-1 \
             -L "module-native-protocol-unix socket=/tmp/e2e-pulse auth-anonymous=1" \
