@@ -49,6 +49,7 @@ function join([me,them]) {
     onChange:()=>{}, onEnd:reason=>console.log('ended '+reason),
   })
   // An app that dies says nothing.
+  session.open = open
   session.quit = ()=>{ gone = true; open.forEach(pc=>pc.close()) }
   window.session = session
 }
@@ -69,6 +70,19 @@ async function missing() {
     !peer.speaking && 'sound', !peer.video && 'camera shown as on',
     window.range[1]-window.range[0]<=80 && 'moving picture',
   ].filter(Boolean)
+}
+
+/** For a failure: what each connection carries. */
+async function traffic() {
+  const lines = []
+  for (const pc of window.session.open) {
+    lines.push([pc.connectionState,pc.signalingState,...pc.getTransceivers().map(t=>[t.mid,t.receiver.track.kind,t.direction,t.currentDirection].join(' '))].join(' | '))
+    for (const s of (await pc.getStats()).values()) {
+      if (s.type==='inbound-rtp') lines.push(`in ${s.mid} ${s.kind} ${s.bytesReceived} energy ${s.totalAudioEnergy} frames ${s.framesDecoded}`)
+      if (s.type==='outbound-rtp') lines.push(`out ${s.mid} ${s.kind} ${s.bytesSent}`)
+    }
+  }
+  return lines
 }
 
 async function exercise(browser, app, desktop) {
@@ -104,7 +118,7 @@ async function exercise(browser, app, desktop) {
     const from = Date.now()
     while (!await test()) {
       if (Date.now()-from>45000) {
-        console.error('the app misses',await page.evaluate(missing),'the desktop has',[...felt])
+        console.error('the app misses',await page.evaluate(missing),'the desktop has',[...felt],await page.evaluate(traffic))
         throw Error(`desktop ${polite?'gives way':'goes first'}: ${what}`)
       }
       await delay(200)
@@ -118,8 +132,11 @@ async function exercise(browser, app, desktop) {
     deafUntil = Date.now()+4000
     start()
     await both('a call connects although its first signals were lost')
+    // Both offer at once here: one gives way, and the call must survive it.
+    send({op:'restart'})
     await page.evaluate(()=>window.session.setVideo(true))
     await until('the desktop sees a camera turned on later',()=>felt.has('picture'))
+    await until('the desktop is still heard and seen',async()=>!(await page.evaluate(missing)).length)
     await delay(2500)
     felt = new Set()
     await page.evaluate(join,[app,desktop])

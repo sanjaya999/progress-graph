@@ -36,6 +36,9 @@ struct Peer {
     offer: Option<(Instant, String)>,
     /// This side's addresses, to repeat them with the offer.
     found: Found,
+    /// They offered sound alone, and an answer cannot add the picture. This side offers it once
+    /// the call is up, because an answer that got lost would leave both waiting.
+    lacks_picture: bool,
     /// Names their connection. Another one means that their app started over.
     origin: Option<String>,
     reopened: Option<Instant>,
@@ -176,10 +179,7 @@ impl Peer {
                         .await
                         .map_err(|_| ())?;
                     self.local(id, answer, "answer").await?;
-                    // An answer cannot add the picture to an offer of sound alone.
-                    if !string(&d["sdp"]).contains("\nm=video") {
-                        self.negotiate(id, false).await?;
-                    }
+                    self.lacks_picture = !string(&d["sdp"]).contains("\nm=video");
                 }
             }
             _ => {}
@@ -284,6 +284,7 @@ let fixture = self.fixture;
  offer: None,
  found,
  origin: None,
+ lacks_picture: false,
  reopened: None,
                 })
 
@@ -390,16 +391,24 @@ async fn main() {
         }
     });
     let mut timer = tokio::time::interval(Duration::from_secs(3));
+    let mut upkeep = tokio::time::interval(Duration::from_millis(500));
     loop {
         let v = tokio::select! {
             v = rx.recv() => match v { Some(v) => v, None => break },
-            _ = timer.tick() => {
+            _ = upkeep.tick() => {
                 for (id, p) in &mut peers {
                     p.resend(id);
+                    if p.lacks_picture
+                        && p.pc.connection_state() == PeerConnectionState::Connected
+                        && p.pc.signaling_state() == SignalingState::Stable
+                    {
+                        p.lacks_picture = false;
+                        let _ = p.negotiate(id, false).await;
+                    }
                 }
-                if fixture {
-                    continue;
-                }
+                continue;
+            }
+            _ = timer.tick(), if !fixture => {
                 if capture.as_mut().is_some_and(camera::Camera::ended) {
                     capture = None;
                     video_track.set_enabled(false);
