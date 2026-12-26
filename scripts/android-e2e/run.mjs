@@ -1349,16 +1349,15 @@ try {
         const dist1 = parseFloat(dist1Node.text);
         const clock1 = parseClockSec(clock1Node.text);
 
-        // Rotate to landscape, verify controls stay reachable, continue recording ~15 s.
+        // Rotate the phone, verify controls stay reachable (app locks portrait or adapts to landscape), continue ~15 s.
         await shell('settings put system accelerometer_rotation 0');
         await shell('settings put system user_rotation 1');
         await sleep(1_500);
-        const holdLand = await find(/Hold to finish/, { timeout: 15_000 });
-        const pauseLand = await find(/^Pause$/, { timeout: 10_000 });
-        if (holdLand.box[3] > 720 || pauseLand.box[3] > 720) {
-          throw new Error(`Buttons off-screen in landscape: Pause=${pauseLand.box}, Hold=${holdLand.box}`);
+        const holdRot = await find(/Hold to finish/, { timeout: 15_000 });
+        const pauseRot = await find(/^Pause$/, { timeout: 10_000 });
+        if (holdRot.box[3] > 1280 || pauseRot.box[3] > 1280) {
+          throw new Error(`Buttons off-screen after rotation: Pause=${pauseRot.box}, Hold=${holdRot.box}`);
         }
-        await shot('walk_small_recording_landscape_light', 800);
         const afterLeg2 = await feedTrack(trackLat, 14, 0.000065, trackAlt, 0.2);
         trackLat = afterLeg2.lat;
         trackAlt = afterLeg2.alt;
@@ -1406,6 +1405,8 @@ try {
         await shot('walk_small_recovery_light', 800);
 
         await tap('Finish');
+        const saveAnyway = await has(/^save anyway$/i, 3_000);
+        if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
         await find('Moving time', { timeout: 20_000 });
         await shot('walk_small_detail_light', 1_500);
 

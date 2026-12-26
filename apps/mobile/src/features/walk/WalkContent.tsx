@@ -327,16 +327,16 @@ export function WalkContent({ data }: { data: WalkData }) {
             </T>
           </View>
           <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
-            <Button small label="Resume" onPress={() => router.push('/walk/record')} style={{ flex: 1 }} />
+            <Button small label="Resume" onPress={() => router.push('/walk/record')} style={{ flex: 1, minWidth: 112 }} />
             <Button
               small
               variant="secondary"
               label="Finish"
               loading={savingRecovered}
               onPress={handleFinishRecovered}
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: 112 }}
             />
-            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} />
+            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} style={{ minWidth: 96 }} />
           </Row>
         </View>
       ) : null}
@@ -435,7 +435,7 @@ export function WalkContent({ data }: { data: WalkData }) {
           if (!setup) return null;
           const SetupIcon = setup.icon;
           return (
-            <Row
+            <View
               style={{
                 paddingHorizontal: SPACE.md,
                 paddingVertical: SPACE.sm,
@@ -446,15 +446,19 @@ export function WalkContent({ data }: { data: WalkData }) {
                 gap: SPACE.sm,
               }}
             >
-              <SetupIcon size={16} color={colors.ink2} />
-              <T variant="caption" muted={false} style={{ flex: 1, minWidth: 0 }}>
-                {setup.text}
-              </T>
-              <Button small variant="secondary" label={setup.action} onPress={setup.onPress} />
-              {setup.onDismiss ? (
-                <IconButton icon={X} label="Dismiss" size={28} plain onPress={setup.onDismiss} />
-              ) : null}
-            </Row>
+              <Row style={{ gap: SPACE.sm, alignItems: 'center' }}>
+                <SetupIcon size={16} color={colors.ink2} />
+                <T variant="caption" muted={false} style={{ flex: 1, minWidth: 0 }}>
+                  {setup.text}
+                </T>
+                {setup.onDismiss ? (
+                  <IconButton icon={X} label="Dismiss" size={28} plain onPress={setup.onDismiss} />
+                ) : null}
+              </Row>
+              <Row style={{ justifyContent: 'flex-start' }}>
+                <Button small variant="secondary" label={setup.action} onPress={setup.onPress} />
+              </Row>
+            </View>
           );
         })()}
       </View>
