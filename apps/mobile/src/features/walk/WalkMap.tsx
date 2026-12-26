@@ -6,6 +6,7 @@
  */
 import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
 import type { MapViewRef } from '@maplibre/maplibre-react-native';
+import { MapPin } from 'lucide-react-native';
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -137,6 +138,22 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   const mapStyle = mode === 'dark' ? OPENFREEMAP_DARK : OPENFREEMAP_LIGHT;
   const lineColor = colors.primary;
+
+  // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.
+  if (!current && !bounds) {
+    return (
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: colors.sunken, alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
+          style,
+        ]}
+      >
+        <MapPin size={22} color={colors.ink2} />
+        <T variant="label">Finding your location…</T>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.sunken }, style]}>

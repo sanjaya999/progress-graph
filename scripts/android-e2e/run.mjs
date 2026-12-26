@@ -524,7 +524,7 @@ try {
       await task();
       const from = await until(async () => (await gifs.count()) > before && gifs.last().locator('img').evaluate((img) => img.naturalWidth > 0 && img.src).catch(() => null), 'the GIF on the website');
       note(`drawn from ${new URL(from).host}, files stored: ${arjun.files.size - files}`);
-      if (!/\.(giphy|tenor)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
+      if (!/\.(giphy|tenor|klipy)\.com$/.test(new URL(from).host) || arjun.files.size !== files) throw new Error(`Not a link: ${from}`);
     };
     await step('4e. a GIF', async () => {
       const { status, body } = await call(arjun, 'GET', '/api/social/gifs?q=hello');
@@ -557,6 +557,8 @@ try {
         await shot('chat_keyboard_gif_light', 1_500);
         await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif'));
         await shot('chat_keyboard_gif_link_light', 5_000);
+        await linkedGif(() => phone.putPicture('wave.gif', 'image/gif', 'https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/c4/95/8nqWzVvAM6d0SzIlv.gif'));
+        await shot('chat_keyboard_gif_klipy_light', 5_000);
         await phone.putPicture('sticker.webp', 'image/webp');
         await find(/^Remove photo 1/, { timeout: 15_000 });
         await shot('chat_keyboard_sticker_ready_light');
@@ -983,7 +985,7 @@ try {
       await sleep(600);
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      await find('Location for GPS routes', { timeout: 10_000 });
+      await find(/Allow location to draw GPS routes/, { timeout: 10_000 });
       await shot('walk_permissions_light', 800);
     });
 
@@ -993,8 +995,16 @@ try {
       await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`);
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      if (await has('Add weight', 3_000)) {
-        await tap('Add weight');
+      // Dismiss Health Connect setup row if shown so weight setup row appears, then add 70 kg.
+      if (await has(/Connect Health Connect/, 2_000)) {
+        const dismiss = await has('Dismiss', 1_000);
+        if (dismiss) {
+          await phone.tapAt(dismiss.x, dismiss.y);
+          await sleep(400);
+        }
+      }
+      if (await has('Add', 2_000)) {
+        await tap('Add');
         await find('Save weight', { timeout: 10_000 });
         const weightField = await until(input(0), 'weight field');
         await phone.tapAt(weightField.x, weightField.y);

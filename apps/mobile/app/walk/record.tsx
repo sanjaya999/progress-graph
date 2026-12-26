@@ -32,7 +32,6 @@ import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
 import { haptics, toast } from '../../src/lib/haptics';
-import { requestNotificationPermission } from '../../src/lib/notifications';
 import { useTheme } from '../../src/lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
@@ -84,7 +83,7 @@ export default function WalkRecordScreen() {
       .catch(() => {});
   }, []);
 
-  const finishAndSave = useCallback(async () => {
+  const commitFinish = useCallback(async () => {
     if (!accountId || finishingRef.current) return;
     finishingRef.current = true;
     setFinishing(true);
@@ -151,12 +150,37 @@ export default function WalkRecordScreen() {
     }
   }, [accountId, snapshot, weightKg, settings.saveToHealthConnect]);
 
+  const finishAndSave = useCallback(() => {
+    if (!accountId || finishingRef.current) return;
+    const current = WalkTracker.getActiveWalk(accountId) ?? snapshot;
+    if (current && (current.distanceM < 30 || current.movingMs < 60_000)) {
+      WalkTracker.pauseRecording();
+      Alert.alert(
+        'Walk is very short',
+        'Less than a minute or 30 m was recorded. Discard it instead?',
+        [
+          { text: 'Keep walking', style: 'cancel', onPress: () => WalkTracker.resumeRecording() },
+          { text: 'Save anyway', onPress: () => void commitFinish() },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              WalkTracker.discardActiveWalk(accountId);
+              router.back();
+            },
+          },
+        ],
+      );
+      return;
+    }
+    void commitFinish();
+  }, [accountId, snapshot, commitFinish]);
+
   // Start or attach to the foreground walk recording service on mount.
   useEffect(() => {
     if (!accountId || !WalkTracker.available) return;
     let active = true;
     (async () => {
-      void requestNotificationPermission();
       const existing = WalkTracker.getActiveWalk(accountId);
       const id = existing?.id ?? generateUuid();
       const started = await WalkTracker.startRecording({
@@ -454,7 +478,7 @@ export default function WalkRecordScreen() {
           <T variant="label">Auto-pause when still</T>
           <Toggle
             label="Auto-pause when still"
-            value={settings.autoPauseEnabled}
+            value={snapshot?.autoPauseEnabled ?? settings.autoPauseEnabled}
             onChange={handleToggleAutoPause}
           />
         </Row>

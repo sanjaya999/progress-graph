@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 ### Added
 - **Walk tracking (Android)**. Record GPS walks on OpenFreeMap (light and dark styles) with a foreground location service, live notification, auto-pause, crash recovery, 1 km splits, pace and elevation charts, ACSM net calorie estimates, Health Connect 30-day step and walk sync (with opt-in export), privacy-trimmed share images, and automatic Steps, Walk distance, and Walk minutes goals. Requires the new APK with runtime `1.1.30`.
+### Fixed
+- **More GIF links show in the chat**: files from Klipy, Imgur, Reddit, Pinterest, Tumblr and Wikimedia, Tenor pages, and short links from Tenor and GIPHY. A GIF from any other site, such as Discord, is fetched by the sender and sent as a file, up to 1.5 MB. The app needs no new APK.
 
 ## [1.7.8] - 2026-12-26
 ### Changed

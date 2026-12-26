@@ -14,6 +14,7 @@ import {
   Play,
   Scale,
   Target,
+  X,
 } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
@@ -25,6 +26,7 @@ import {
   Divider,
   EmptyState,
   Field,
+  IconButton,
   ListRow,
   Loading,
   ProgressBar,
@@ -37,6 +39,7 @@ import {
 import { useAuth } from '../../lib/auth';
 import { longDate, todayKey } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
+import { requestNotificationPermission } from '../../lib/notifications';
 import { outbox } from '../../lib/sync';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
@@ -172,6 +175,7 @@ export function WalkContent({ data }: { data: WalkData }) {
   const [weightSheet, setWeightSheet] = useState(false);
   const [weightInput, setWeightInput] = useState('');
   const [savingRecovered, setSavingRecovered] = useState(false);
+  const [hcPromptDismissed, setHcPromptDismissed] = useState(false);
 
   if (!data.available) {
     return <EmptyState text="Android only for now" />;
@@ -194,10 +198,12 @@ export function WalkContent({ data }: { data: WalkData }) {
         return;
       }
     }
+    // Ask notification permission before opening the map; recording still works if refused.
+    await requestNotificationPermission().catch(() => {});
     router.push('/walk/record');
   };
 
-  const handleFinishRecovered = async () => {
+  const commitRecoveredWalk = async () => {
     if (!activeWalk || !account) return;
     setSavingRecovered(true);
     try {
@@ -253,6 +259,30 @@ export function WalkContent({ data }: { data: WalkData }) {
     } finally {
       setSavingRecovered(false);
     }
+  };
+
+  const handleFinishRecovered = () => {
+    if (!activeWalk || !account) return;
+    if (activeWalk.distanceM < 30 || activeWalk.movingMs < 60_000) {
+      Alert.alert(
+        'Walk is very short',
+        'Less than a minute or 30 m was recorded. Discard it instead?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Save anyway', onPress: () => void commitRecoveredWalk() },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              WalkTracker.discardActiveWalk(account.id);
+              data.setActiveWalk(null);
+            },
+          },
+        ],
+      );
+      return;
+    }
+    void commitRecoveredWalk();
   };
 
   const handleDiscardRecovered = () => {
@@ -405,83 +435,71 @@ export function WalkContent({ data }: { data: WalkData }) {
           ))}
         </Row>
 
-        {/* One-time weight prompt when Nutrition has no weight log yet */}
-        {needsWeight ? (
-          <View
-            style={{
-              padding: SPACE.md,
-              borderRadius: RADIUS.md,
-              backgroundColor: surfaces.sunken,
-              gap: SPACE.sm,
-            }}
-          >
-            <Row style={{ gap: SPACE.sm }}>
-              <Scale size={16} color={colors.ink} />
-              <T variant="label" muted={false} style={{ flex: 1 }}>
-                Add your weight once to estimate calories burned.
-              </T>
-            </Row>
-            <Row style={{ gap: SPACE.sm }}>
-              <Button small label="Add weight" onPress={() => setWeightSheet(true)} />
-              <Button
-                small
-                variant="ghost"
-                label="Not now"
-                onPress={() => updateWalkSettings({ weightPromptDismissed: true })}
-              />
-            </Row>
-          </View>
-        ) : null}
-
-        {/* Clear Start button */}
+        {/* Clear Start button above any quiet setup row */}
         <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} />
-      </View>
 
-      {/* Permission cards: shown cleanly without auto-prompting; ask only after tap */}
-      {(permissions.location === 'none' || !permissions.activityRecognition || (permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted)) ? (
-        <>
-          <Divider />
-          <Section title="Permissions">
-            {permissions.location === 'none' ? (
-              <ListRow
-                icon={MapPin}
-                title="Location for GPS routes"
-                detail="Draws your walk on the map while recording"
-                right={<Button small variant="secondary" label="Allow" onPress={data.requestLocationPermission} />}
-              />
-            ) : null}
-            {!permissions.activityRecognition ? (
-              <>
-                {permissions.location === 'none' ? <Divider inset={GUTTER} /> : null}
-                <ListRow
-                  icon={Activity}
-                  title="Step counter"
-                  detail="Counts steps during walks and across the day"
-                  right={<Button small variant="secondary" label="Allow" onPress={data.requestActivityPermission} />}
-                />
-              </>
-            ) : null}
-            {permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted ? (
-              <>
-                {(permissions.location === 'none' || !permissions.activityRecognition) ? <Divider inset={GUTTER} /> : null}
-                <ListRow
-                  icon={HeartPulse}
-                  title="Connect Health Connect"
-                  detail="Reads 30-day steps and walks from other apps"
-                  right={
-                    <Button
-                      small
-                      variant="secondary"
-                      label="Connect"
-                      onPress={() => data.requestHealthConnect(false)}
-                    />
+        {/* Single quiet setup row for the next pending item; disappears once configured */}
+        {(() => {
+          const setup =
+            permissions.location === 'none'
+              ? {
+                  icon: MapPin,
+                  text: 'Allow location to draw GPS routes while walking',
+                  action: 'Allow',
+                  onPress: () => void data.requestLocationPermission(),
+                  onDismiss: null,
+                }
+              : !permissions.activityRecognition
+                ? {
+                    icon: Activity,
+                    text: 'Allow step counter to track steps across the day',
+                    action: 'Allow',
+                    onPress: () => void data.requestActivityPermission(),
+                    onDismiss: null,
                   }
-                />
-              </>
-            ) : null}
-          </Section>
-        </>
-      ) : null}
+                : permissions.healthConnectStatus === 'available' && !permissions.healthConnectReadGranted && !hcPromptDismissed
+                  ? {
+                      icon: HeartPulse,
+                      text: 'Connect Health Connect for 30-day steps and walks',
+                      action: 'Connect',
+                      onPress: () => void data.requestHealthConnect(false),
+                      onDismiss: () => setHcPromptDismissed(true),
+                    }
+                  : needsWeight
+                    ? {
+                        icon: Scale,
+                        text: 'Add your weight once to estimate calories burned',
+                        action: 'Add',
+                        onPress: () => setWeightSheet(true),
+                        onDismiss: () => void updateWalkSettings({ weightPromptDismissed: true }),
+                      }
+                    : null;
+          if (!setup) return null;
+          const SetupIcon = setup.icon;
+          return (
+            <Row
+              style={{
+                paddingHorizontal: SPACE.md,
+                paddingVertical: SPACE.sm,
+                borderRadius: RADIUS.md,
+                borderWidth: HAIRLINE,
+                borderColor: colors.hairline,
+                backgroundColor: surfaces.sunken,
+                gap: SPACE.sm,
+              }}
+            >
+              <SetupIcon size={16} color={colors.ink2} />
+              <T variant="caption" muted={false} style={{ flex: 1 }}>
+                {setup.text}
+              </T>
+              <Button small variant="secondary" label={setup.action} onPress={setup.onPress} />
+              {setup.onDismiss ? (
+                <IconButton icon={X} label="Dismiss" size={28} plain onPress={setup.onDismiss} />
+              ) : null}
+            </Row>
+          );
+        })()}
+      </View>
 
       {/* This week bars + streak */}
       <Divider />
