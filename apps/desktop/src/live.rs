@@ -11,6 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{Message, stream::MaybeTlsStream};
+// UDP connect selects a local route without sending any packets.
+fn route()->Option<std::net::IpAddr>{
+    let socket=std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
 pub enum Event {
     Refresh,
     Presence(String, bool),
@@ -62,7 +68,7 @@ impl Live {
                 let opened = ticket.ok().and_then(|v| {
                     let address = text(&v["url"]);
                     if !address.starts_with("wss://")
-                        && !(cfg!(test) && address.starts_with("ws://127.0.0.1:"))
+                        && !((cfg!(test) || crate::background::probe().is_some()) && api.base.starts_with("http://127.0.0.1:") && address.starts_with("ws://127.0.0.1:"))
                     {
                         return None;
                     }
@@ -92,6 +98,8 @@ impl Live {
                     let start = ping;
                     let mut pong_due = false;
                     let mut last = std::time::SystemTime::now();
+                    let address=route();
+                    let mut checked=Instant::now();
                     'socket: loop {
                         if last.elapsed().unwrap_or_default() > Duration::from_secs(10)
                             || start.elapsed() > Duration::from_secs(3300)
@@ -100,6 +108,10 @@ impl Live {
                             break;
                         }
                         last = std::time::SystemTime::now();
+                        if checked.elapsed()>=Duration::from_secs(3){
+                            if route()!=address {backoff=0;break;}
+                            checked=Instant::now();
+                        }
                         let desired = current.load(Ordering::Acquire);
                         if desired != announced {
                             if ws
@@ -154,6 +166,7 @@ impl Live {
                         }
                         let raw = match ws.read() {
                             Ok(Message::Text(v)) => v,
+                            Ok(Message::Close(Some(frame))) if u16::from(frame.code)==4003=>{backoff=0;break;}
                             Ok(Message::Close(_)) => break,
                             Ok(_) => continue,
                             Err(tungstenite::Error::Io(e))
@@ -201,13 +214,12 @@ impl Live {
                 if emit(Event::Offline).is_err() {
                     return;
                 }
-                if matches!(
-                    rx.recv_timeout(Duration::from_millis(
-                        backoff * (750 + u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 2)
-                    )),
-                    Err(mpsc::RecvTimeoutError::Disconnected)
-                ) {
-                    return;
+                let delay=Duration::from_millis(backoff*(750+u64::from(uuid::Uuid::new_v4().as_bytes()[0])*2));
+                let address=route();
+                let until=Instant::now()+delay;
+                while let Some(remaining)=until.checked_duration_since(Instant::now()){
+                    if matches!(rx.recv_timeout(remaining.min(Duration::from_secs(2))),Err(mpsc::RecvTimeoutError::Disconnected)){return;}
+                    if address!=route(){break;}
                 }
                 backoff = (backoff * 2).min(30);
             }

@@ -328,4 +328,10 @@ fn exchange() {
         .unwrap();
     a.perform(Op::Block("beta".into()), false).unwrap();
     assert!(a.perform(Op::Search("beta".into()), false).is_err());
+    a.write("POST","expire",json!({})).unwrap();
+    loop {
+        if matches!(live.events.recv_timeout(Duration::from_secs(6)).unwrap(),Event::Expired) {break;}
+    }
+    assert!(matches!(live.events.recv_timeout(Duration::from_secs(2)),Err(std::sync::mpsc::RecvTimeoutError::Disconnected)));
+    assert!(a.get("refused").unwrap()["refused"]==1);
 }

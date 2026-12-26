@@ -686,7 +686,8 @@ impl Desktop {
                                 if s.busy {
                                     return;
                                 }
-                                s.ui().compose
+                                s.ui()
+                                    .compose
                                     .update(cx, |f, cx| f.set_value(url.clone(), w, cx));
                                 s.submit(w, cx)
                             })),
@@ -762,7 +763,12 @@ impl Desktop {
                     }))
                     .on_click(cx.listener(|s, _, _, cx| s.record(cx))),
                 )
-                .child(div().flex_1().min_w_0().child(Input::new(&self.ui().compose)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&self.ui().compose)),
+                )
                 .child(
                     p.action("send", "Send", true)
                         .on_click(cx.listener(|s, _, w, cx| s.submit(w, cx))),

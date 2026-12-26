@@ -141,12 +141,20 @@ impl Desktop {
             data: None,
         };
         #[cfg(debug_assertions)]
-        if background::probe().is_some(){fixture::configure(&mut app,"dm");return app;}
+        if background::probe().is_some(){
+            fixture::configure(&mut app,"dm");
+            if let Some(port)=std::env::var("PG_RESIDENT_PORT").ok().and_then(|s|s.parse::<u16>().ok()){
+                let base=Box::leak(format!("http://127.0.0.1:{port}").into_boxed_str());
+                app.live=Some(live::Live::start(Client{base,token:String::new()},new_id(),false));
+            }
+            return app;
+        }
         app.run(Command::Restore,cx);
         app
     }
     fn ui(&self)->&Inputs{self.inputs.as_ref().expect("window controls")}
     fn bind(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        background::recovery::state(b'V');
         self.inputs=Some(Inputs{
             field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
             compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
@@ -260,6 +268,7 @@ impl Desktop {
                 match result {
                     Ok(data) => {
                         let entering = this.data.is_none() && data.is_some();
+                        this.expired=false;
                         this.data = data;
                         this.range = range;
                         if entering && !background::fixture() && this.startup {
@@ -274,6 +283,7 @@ impl Desktop {
 
                         this.register = false;
                     }
+                    Err(api::EXPIRED)=>this.expire(cx),
                     Err(e) => this.error = Some(e),
                 }
                 cx.notify();
@@ -283,7 +293,12 @@ impl Desktop {
     }
 }
 fn main() {
+    if std::env::args_os().nth(1).is_some_and(|a|a=="--monitor"){
+        background::recovery::monitor();
+        return;
+    }
     let Some((owner,tx,rx))=background::begin() else{return};
+    background::recovery::start();
     let app=gpui::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
     app.on_reopen(|_|background::dispatch(background::Action::Open(None)));
     app.on_open_urls(|urls|for url in urls{background::dispatch(background::Action::Open(background::destination(&url)))});
@@ -302,6 +317,10 @@ fn main() {
             ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
+        cx.on_app_quit(|_|{
+            background::recovery::state(b'Q');
+            async {}
+        }).detach();
         let tray=if background::fixture(){None}else{background::tray::create(tx,background::muted())};
         let hidden=background::hidden();
         let view=cx.new(Desktop::new);
@@ -366,6 +385,7 @@ fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHand
 
 impl Desktop {
     fn conceal(&mut self,cx:&mut Context<Self>){
+        background::recovery::state(b'H');
         if let Some(ui)=self.inputs.take(){self.draft=ui.compose.read(cx).value().to_string();}
         self.focused=false;
         self.visible=false;
@@ -399,8 +419,22 @@ impl Desktop {
         self.selected.clear();
         self.offline = false;
         self.expired = false;
+        self.requested=None;
         self.menu = false;
         self.dirty = false;
+    }
+    fn expire(&mut self,cx:&mut Context<Self>){
+        if self.expired{return;}
+        self.reset();
+        self.data=None;
+        self.expired=true;
+        self.error=Some("Session expired. Sign in again.");
+        if !self.visible && !self.muted {
+            std::thread::spawn(||{
+                let _=notify_rust::Notification::new().summary("Progress Graph").body("Session expired. Sign in again.").show();
+            });
+        }
+        cx.notify();
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
         if self.expired || self.data.is_none() {
@@ -439,10 +473,7 @@ impl Desktop {
                         self.typing.clear();
                     }
                     live::Event::Expired => {
-                        self.expired = true;
-                        self.offline = false;
-                        self.error = Some(api::EXPIRED);
-                        cx.notify();
+                        self.expire(cx);
                         return;
                     }
                     live::Event::Online => {
@@ -533,7 +564,7 @@ impl Desktop {
                     let result = previous
                         .as_mut()
                         .ok_or(api::STORE)
-                        .and_then(|e| e.perform(op, seen));
+                        .and_then(|e|std::panic::catch_unwind(std::panic::AssertUnwindSafe(||e.perform(op,seen))).unwrap_or(Err("Could not process this message.")));
                     (previous, result)
                 })
                 .await;
@@ -542,6 +573,7 @@ impl Desktop {
                 if s.data.is_none() {
                     return;
                 }
+                if matches!(result,Err(api::EXPIRED)){s.expire(cx);return;}
                 if let Some(e) = engine {
                     if s.live.is_none() {
                         s.live = Some(live::Live::start(

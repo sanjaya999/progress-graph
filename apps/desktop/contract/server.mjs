@@ -9,7 +9,7 @@ const peer = core.createIdentity(randomBytes)
 const users = new Map([['core',{id:'core', name:'Core', username:'core', publicKey:peer.publicKey}]])
 const rooms = new Map(), files = new Map(), sockets = new Map()
 const links=new Map(), recovery=new Map()
-let origin, friendship, blocked=false
+let origin, friendship, blocked=false, expired=false, refused=0
 function check(type,body) {
   if(!type.safeParse(body).success) throw Error('contract')
 }
@@ -164,7 +164,12 @@ const server=createServer(async(req,res)=>{
       if(friendship)list[friendship==='friends'?'friends':friendship===user?'outgoing':'incoming'].push(users.get(partner))
       return send(list)
     }
-    case 'live':check(schema.liveInputSchema,body);return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
+    case 'expire':expired=true;sockets.get(user)?.close(4003);return send()
+    case 'refused':return send({refused})
+    case 'live':
+      check(schema.liveInputSchema,body)
+      if(expired){refused++; res.writeHead(401);return res.end()}
+      return send({url:origin.replace('http:','ws:')+'/connect?ticket='+user})
     case 'activity':return send({away:sockets.get(user).away,active:sockets.get(user).active})
     case 'drop':sockets.get(user)?.terminate();return send()
     case 'media':{

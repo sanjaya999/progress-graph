@@ -1,3 +1,4 @@
+pub mod recovery;
 pub mod startup;
 pub mod tray;
 pub mod instance;

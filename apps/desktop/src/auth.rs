@@ -19,7 +19,8 @@ impl Desktop {
             cx.notify();
             return;
         }
-        self.ui().password
+        self.ui()
+            .password
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.run(
             Command::Login {
