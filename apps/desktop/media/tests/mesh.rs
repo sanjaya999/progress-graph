@@ -10,9 +10,16 @@ use tokio::{
 };
 
 async fn pair() {
-    let factories = [PeerConnectionFactory::default(), PeerConnectionFactory::default()];
-    let a = factories[0].create_peer_connection(Default::default()).unwrap();
-    let b = factories[1].create_peer_connection(Default::default()).unwrap();
+    let factories = [
+        PeerConnectionFactory::default(),
+        PeerConnectionFactory::default(),
+    ];
+    let a = factories[0]
+        .create_peer_connection(Default::default())
+        .unwrap();
+    let b = factories[1]
+        .create_peer_connection(Default::default())
+        .unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut sources = Vec::new();
     let mut ice = Vec::new();
@@ -39,18 +46,30 @@ async fn pair() {
             false,
         );
         pc.add_track(
-            MediaStreamTrack::Audio(factory.create_audio_track(&format!("mic-{index}"), audio.clone())),
+            MediaStreamTrack::Audio(
+                factory.create_audio_track(&format!("mic-{index}"), audio.clone()),
+            ),
             &[format!("media-{index}")],
         )
         .unwrap();
         pc.add_track(
-            MediaStreamTrack::Video(factory.create_video_track(&format!("camera-{index}"), video.clone())),
+            MediaStreamTrack::Video(
+                factory.create_video_track(&format!("camera-{index}"), video.clone()),
+            ),
             &[format!("media-{index}")],
         )
         .unwrap();
         sources.push((audio, video));
     }
-    let offer = a.create_offer(Default::default()).await.unwrap();
+    // The library defaults would change both local transceivers to send-only.
+    let offer = a
+        .create_offer(OfferOptions {
+            offer_to_receive_audio: None,
+            offer_to_receive_video: None,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     a.set_local_description(offer.clone()).await.unwrap();
     b.set_remote_description(offer).await.unwrap();
     let answer = b.create_answer(Default::default()).await.unwrap();
@@ -59,7 +78,9 @@ async fn pair() {
     for (mut candidates, peer) in ice.into_iter().zip([b.clone(), a.clone()]) {
         tokio::spawn(async move {
             while let Some(candidate) = candidates.recv().await {
-                peer.add_ice_candidate(candidate).await.expect("local ICE candidate");
+                peer.add_ice_candidate(candidate)
+                    .await
+                    .expect("local ICE candidate");
             }
         });
     }
