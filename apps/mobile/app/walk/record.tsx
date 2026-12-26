@@ -50,7 +50,7 @@ import { useTheme } from '../../src/lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import {
-  cleanTrack,
+  createLiveTrack,
   computeWalkMetrics,
   formatCaloriesEstimate,
   formatDistanceKm,
@@ -276,7 +276,8 @@ export default function WalkRecordScreen() {
   }, [finishParam, accountId, applyFullSnapshot]);
 
   // Recalculate cleaned track and track summary ONLY when points are added, never on timer ticks.
-  const cleanedPoints = useMemo(() => cleanTrack(points), [points]);
+  const [liveTrack] = useState(createLiveTrack);
+  const cleanedPoints = useMemo(() => liveTrack(points), [liveTrack, points]);
   const trackSummary = useMemo(
     () =>
       cleanedPoints.length >= 2

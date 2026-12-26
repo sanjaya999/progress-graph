@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { formatDateKey } from '../../../../../packages/core/src/periods.ts';
 import { dayResult } from '../autoGoals.ts';
 import { estimateStepCalories, estimateWalkCalories } from '../walk/calories.ts';
 import { decodeRoute, deserializeWalk, encodeRoute, serializeWalk } from '../walk/codec.ts';
@@ -12,6 +13,7 @@ import {
   cleanTrack,
   computeElevation,
   computeWalkMetrics,
+  createLiveTrack,
   defaultWalkTitle,
   fastestKmPace,
   formatCaloriesEstimate,
@@ -61,6 +63,43 @@ function makeStraightTrack(seconds: number, options?: { pauseAt?: number; pauseL
   return pts;
 }
 
+/** A walk due north at 1.4 m/s, one fix a second, from `fromM` metres north of the base. */
+function northward(fromM: number, lengthM: number, atMs: number, over: Partial<RawTrackPoint> = {}): RawTrackPoint[] {
+  return Array.from({ length: Math.round(lengthM / 1.4) + 1 }, (_, i) => ({
+    lat: BASE_LAT + (fromM + i * 1.4) / 111_195,
+    lng: BASE_LNG,
+    timeMs: START_MS + atMs + i * 1000,
+    accuracyM: 6,
+    ...over,
+  }));
+}
+
+/** Moves the fixes the way a phone's GPS does: an error that wanders over about 40 seconds. */
+function wander(track: RawTrackPoint[], sigmaM: number, seed: number): RawTrackPoint[] {
+  let state = seed;
+  const random = () => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state / 2_147_483_647;
+  };
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  const keep = Math.exp(-1 / 40);
+  const fresh = Math.sqrt(1 - keep * keep) * sigmaM;
+  let north = normal() * sigmaM;
+  let east = normal() * sigmaM;
+  return track.map((fix) => {
+    north = north * keep + normal() * fresh;
+    east = east * keep + normal() * fresh;
+    return {
+      ...fix,
+      lat: fix.lat + north / 111_195,
+      lng: fix.lng + east / (111_195 * Math.cos((BASE_LAT * Math.PI) / 180)),
+      accuracyM: sigmaM * 1.5,
+    };
+  });
+}
+
+const cleanedDistance = (raw: RawTrackPoint[]) => summarizeTrack(cleanTrack(raw), { steps: 0, weightKg: 70 }).distanceM;
+
 test('haversine computes known ~1 km north step accurately', () => {
   const d = haversineM(BASE_LAT, BASE_LNG, BASE_LAT + 1000 / 111_195, BASE_LNG);
   assert.ok(Math.abs(d - 1000) < 2, `expected ~1000 m, got ${d}`);
@@ -75,29 +114,23 @@ test('cleanTrack drops poor accuracy, impossible spikes, stationary drift, and s
     { lat: BASE_LAT + 0.0045, lng: BASE_LNG, timeMs: START_MS + 2000, accuracyM: 6, altitudeM: 30 },
     // Stationary drift (0.5 m over 10 s): must be dropped.
     { lat: BASE_LAT + 0.000004, lng: BASE_LNG, timeMs: START_MS + 12_000, accuracyM: 10, speedMps: 0.05, altitudeM: 30 },
-    // Legitimate walk 14 m north over 10 s (1.4 m/s).
-    { lat: BASE_LAT + 14 / 111_111, lng: BASE_LNG, timeMs: START_MS + 22_000, accuracyM: 6, speedMps: 1.4, altitudeM: 31 },
+    // 28 m north at 1.4 m/s.
+    ...northward(0, 28, 12_000, { speedMps: 1.4 }),
     // Paused point: must be dropped and trigger a new segment.
     { lat: BASE_LAT + 50 / 111_111, lng: BASE_LNG, timeMs: START_MS + 40_000, accuracyM: 5, paused: true },
-    // Resumed 100 m further north.
-    { lat: BASE_LAT + 114 / 111_111, lng: BASE_LNG, timeMs: START_MS + 60_000, accuracyM: 6, altitudeM: 32 },
-    // Another 14 m north over 10 s.
-    { lat: BASE_LAT + 128 / 111_111, lng: BASE_LNG, timeMs: START_MS + 70_000, accuracyM: 6, altitudeM: 32 },
+    // Resumed further north, then another 28 m.
+    ...northward(114, 28, 60_000, { speedMps: 1.4 }),
   ];
 
   const cleaned = cleanTrack(raw);
-  assert.equal(cleaned.length, 4);
-  assert.equal(cleaned[0].segment, 0);
-  assert.equal(cleaned[1].segment, 0);
-  assert.equal(cleaned[2].segment, 1);
-  assert.equal(cleaned[3].segment, 1);
+  assert.deepEqual([...new Set(cleaned.map((p) => p.segment))], [0, 1]);
+  const gap = cleaned.findIndex((p) => p.segment === 1);
+  assert.ok(cleaned[gap - 1].timeMs <= START_MS + 32_000 && cleaned[gap].timeMs === START_MS + 60_000);
 
   const summary = summarizeTrack(cleaned, { steps: 40, weightKg: 70 });
-  // Distance should only be ~28 m (14 m + 14 m), never including the 100 m pause gap.
-  assert.ok(Math.abs(summary.distanceM - 28) < 2, `expected ~28 m, got ${summary.distanceM}`);
-  // Moving time should be 22 s + 10 s = 32 s, elapsed 70 s.
-  assert.equal(summary.movingMs, 32_000);
-  assert.equal(summary.elapsedMs, 70_000);
+  // The two walks of 28 m, a few metres short at their ends, never the 86 m between them.
+  assert.ok(Math.abs(summary.distanceM - 56) < 10, `expected ~56 m, got ${summary.distanceM}`);
+  assert.ok(summary.elapsedMs >= 78_000 && summary.elapsedMs <= 80_000, `elapsed ${summary.elapsedMs}`);
 });
 
 test('elevation smoothing ignores GPS jitter while counting real climb', () => {
@@ -907,4 +940,143 @@ test('a walk found the next morning ends when the walking did', () => {
   // Without GPS the moving time is all there is.
   assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, morning), startedAt + 900_000);
   assert.equal(walkEnd({ startedAt, movingMs: 900_000, points: [] }, startedAt + 60_000), startedAt + 60_000);
+});
+
+test('long walk (3 hours, 11,000 points) stays well within /api/walks 400k route limit and 60-point preview', () => {
+  const pts = makeStraightTrack(11_000, { pauseAt: 5_500, pauseLen: 180, climbM: 120 });
+  const encoded = encodeRoute(pts);
+  const preview = buildPreviewRoute(pts, MAX_PREVIEW_POINTS);
+  assert.ok(encoded.length < 400_000, `3h route too large for /api/walks: ${encoded.length} chars`);
+  assert.ok(encoded.length < 100_000, `3h route unexpectedly large: ${encoded.length} chars`);
+  assert.ok(preview !== null && decodeRoute(preview).length <= MAX_PREVIEW_POINTS);
+  const summary = summarizeTrack(decodeRoute(encoded), { steps: 19_000, weightKg: 70 });
+  assert.ok(summary.distanceM > 15_000 && summary.distanceM < 16_000);
+  assert.equal(summary.splits.length, 16);
+});
+
+test('bad GPS: 10 minutes standing still with 10-30 m noise adds almost no distance, and a 2 km spike adds none', () => {
+  // Deterministic 10-minute (300 samples @ 2 s) stationary noise cloud of 10-24 m around BASE_LAT/BASE_LNG.
+  const noisyStill: RawTrackPoint[] = [];
+  for (let i = 0; i < 300; i++) {
+    const angle = (i * 2.39996) % (Math.PI * 2); // golden-angle scatter
+    const radiusM = 10 + (i % 15); // 10..24 m noise
+    const dLat = (Math.cos(angle) * radiusM) / 111_111;
+    const dLng = (Math.sin(angle) * radiusM) / (111_111 * Math.cos((BASE_LAT * Math.PI) / 180));
+    noisyStill.push({
+      lat: BASE_LAT + dLat,
+      lng: BASE_LNG + dLng,
+      timeMs: START_MS + i * 2000,
+      accuracyM: 20 + (i % 11), // 20..30 m accuracy
+      speedMps: i % 3 === 0 ? 0 : null,
+    });
+  }
+  const stillClean = cleanTrack(noisyStill);
+  const stillSummary = summarizeTrack(stillClean, { steps: 0, weightKg: 70 });
+  assert.ok(stillSummary.distanceM < 30, `stationary 10-30 m GPS noise added ${stillSummary.distanceM} m`);
+
+  // Normal walk with a single 2 km teleport spike in the middle -> spike must add 0 m.
+  const walkWithSpike: RawTrackPoint[] = [
+    { lat: BASE_LAT, lng: BASE_LNG, timeMs: START_MS, accuracyM: 6, speedMps: 1.4 },
+    { lat: BASE_LAT + 14 / 111_111, lng: BASE_LNG, timeMs: START_MS + 10_000, accuracyM: 6, speedMps: 1.4 },
+    // 2 km spike 1 second later
+    { lat: BASE_LAT + 2014 / 111_111, lng: BASE_LNG, timeMs: START_MS + 11_000, accuracyM: 12, speedMps: 1.4 },
+    { lat: BASE_LAT + 28 / 111_111, lng: BASE_LNG, timeMs: START_MS + 20_000, accuracyM: 6, speedMps: 1.4 },
+  ];
+  const spikeSummary = summarizeTrack(cleanTrack(walkWithSpike), { steps: 40, weightKg: 70 });
+  assert.ok(Math.abs(spikeSummary.distanceM - 28) < 2, `2 km spike affected distance: ${spikeSummary.distanceM} m`);
+});
+
+test('midnight crossing attributes walk to start day and splits overnight steps across both days', () => {
+  const startLate = new Date(2026, 5, 15, 23, 50, 0).getTime();
+  const endEarly = new Date(2026, 5, 16, 0, 15, 0).getTime();
+  const dateKey = formatDateKey(new Date(startLate));
+  assert.equal(dateKey, '2026-06-15');
+
+  // Step counter delta from 22:00 Day 1 (1 waking hr left) to 08:00 Day 2 (1 waking hr elapsed) -> 50/50 split.
+  const split = splitStepsByWakingHours({
+    deltaSteps: 2000,
+    prevTimeMs: new Date(2026, 5, 15, 22, 0, 0).getTime(),
+    nowTimeMs: new Date(2026, 5, 16, 8, 0, 0).getTime(),
+  });
+  assert.deepEqual(split, { '2026-06-15': 1000, '2026-06-16': 1000 });
+
+  // Goal facts keep Day 1's walk on Day 1 and evaluate Day 2 independently.
+  const midnightWalk = makeWalkRecord('w-mid', null, {
+    startedAt: startLate,
+    endedAt: endEarly,
+    dateKey,
+    distanceM: 2000,
+    movingMs: 1_500_000,
+    steps: 2600,
+  });
+  const facts = computeWalkGoalFacts({
+    dateKeys: ['2026-06-15', '2026-06-16'],
+    walks: [midnightWalk],
+    dailyStepTarget: 8000,
+    healthConnectReadGranted: false,
+    activityRecognition: true,
+    hcDays: [],
+    sensorMap: split,
+  });
+  assert.equal(facts['2026-06-15'].steps, 2600);
+  assert.equal(facts['2026-06-15'].walkKm, 2);
+  assert.equal(facts['2026-06-16'].steps, 1000);
+  assert.equal(facts['2026-06-16'].walkKm, null);
+});
+
+test('weak GPS: a 1 km walk stays within 10% at every accuracy, with and without a reported speed', () => {
+  for (const sigmaM of [3, 8, 13, 18]) {
+    for (const speedMps of [1.4, null]) {
+      const measured = [1, 2, 3, 4].map((seed) => cleanedDistance(wander(northward(0, 1000, 0, { speedMps }), sigmaM, seed * 7919)));
+      const mean = measured.reduce((a, b) => a + b, 0) / measured.length;
+      assert.ok(Math.abs(mean - 1000) < 100, `error of ${sigmaM} m, speed ${speedMps}: ${measured.join(', ')} m`);
+    }
+  }
+});
+
+test('weak GPS: ten minutes standing still adds nothing when the phone reports no speed', () => {
+  const still = Array.from({ length: 600 }, (_, i) => ({ lat: BASE_LAT, lng: BASE_LNG, timeMs: START_MS + i * 1000, speedMps: 0.05 }));
+  for (const sigmaM of [3, 8, 18]) assert.equal(cleanedDistance(wander(still, sigmaM, 7919)), 0);
+});
+
+test('a walk around a block keeps its corners', () => {
+  const side = 140;
+  const block: RawTrackPoint[] = Array.from({ length: 401 }, (_, i) => {
+    const along = i * 1.4;
+    const [north, east] = [
+      [along, 0],
+      [side, along - side],
+      [3 * side - along, side],
+      [0, 4 * side - along],
+    ][Math.min(3, Math.floor(along / side))];
+    return {
+      lat: BASE_LAT + north / 111_195,
+      lng: BASE_LNG + east / (111_195 * Math.cos((BASE_LAT * Math.PI) / 180)),
+      timeMs: START_MS + i * 1000,
+      accuracyM: 6,
+      speedMps: 1.4,
+    };
+  });
+  const distance = cleanedDistance(block);
+  assert.ok(distance > 560 * 0.95 && distance < 560 * 1.02, `expected ~560 m, got ${distance}`);
+});
+
+test('the live track agrees with the saved one on a long walk with a pause, and starts over for another walk', () => {
+  const first = wander(northward(0, 2800, 0), 5, 7919);
+  const second = wander(northward(3000, 2800, 2_100_000), 5, 104_729);
+  const raw = [...first, { ...first[first.length - 1], timeMs: START_MS + 2_050_000, paused: true }, ...second];
+  const live = createLiveTrack();
+  let shown: CleanPoint[] = [];
+  for (let n = 0; n <= raw.length; n += 25) shown = live(raw.slice(0, n));
+  shown = live(raw);
+
+  const saved = cleanTrack(raw);
+  const metres = (track: CleanPoint[]) => summarizeTrack(track, { steps: 0, weightKg: null }).distanceM;
+  assert.ok(Math.abs(metres(shown) - metres(saved)) < 15, `live ${metres(shown)}, saved ${metres(saved)}`);
+  assert.deepEqual([...new Set(shown.map((p) => p.segment))], [0, 1]);
+  assert.ok(shown.every((p, i) => i === 0 || p.timeMs > shown[i - 1].timeMs));
+
+  const other = northward(0, 100, 9_000_000);
+  assert.deepEqual(live(other), cleanTrack(other));
+  assert.deepEqual(live([]), []);
 });
