@@ -4,6 +4,11 @@ impl Desktop {
         if self.loading {
             return;
         }
+        let name=self.display_name.read(cx).value().trim().to_owned();
+        if self.register && name.encode_utf16().count()>120 {
+            self.error=Some("Use 120 characters or fewer for your name.");
+            cx.notify();return
+        }
         let email = self.email.read(cx).value().trim().to_string();
         let password = self.password.read(cx).value().to_string();
         if email.is_empty() || password.is_empty() || self.register && password.chars().count() < 8
@@ -17,6 +22,7 @@ impl Desktop {
             .update(cx, |s, cx| s.set_value("", window, cx));
         self.run(
             Command::Login {
+                name,
                 email,
                 password,
                 register: self.register,
@@ -26,11 +32,11 @@ impl Desktop {
     }
 
     pub fn form(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Palette::get(cx)
-            .card()
-            .w(px(392.))
+        let p=Palette::get(cx);
+        p.card()
+            .w_full().max_w(px(440.)).rounded(px(28.))
             .p_8()
-            .child(brand(false))
+
             .gap_4()
             .mt_16()
             .child(
@@ -38,11 +44,13 @@ impl Desktop {
                     .text_3xl()
                     .font_weight(FontWeight::BOLD)
                     .child(if self.register {
-                        "Create account"
+                        "Create your account"
                     } else {
-                        "Sign in"
+                        "Welcome back"
                     }),
             )
+            .child(p.caption(if self.register{"Track your goals and share progress with friends."}else{"Sign in to see how your momentum is moving."}))
+            .when(self.register,|panel|panel.child(Input::new(&self.display_name)))
             .child(Input::new(&self.email))
             .child(Input::new(&self.password))
             .child(

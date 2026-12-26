@@ -9,6 +9,7 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 pub enum Command {
     Restore,
     Login {
+        name:String,
         email: String,
         password: String,
         register: bool,
@@ -90,7 +91,8 @@ impl Client<'_> {
         })?;
         response
             .body_mut()
-            .with_config().limit(16_000_000)
+            .with_config()
+            .limit(16_000_000)
             .read_json()
             .map_err(|_| "Unexpected server response.")
     }
@@ -125,6 +127,7 @@ pub fn execute(cmd: Command, mut range: &str) -> Result<Option<Snapshot>> {
     };
 
     if let Command::Login {
+        name,
         email,
         password,
         register,
@@ -135,7 +138,9 @@ pub fn execute(cmd: Command, mut range: &str) -> Result<Option<Snapshot>> {
         } else {
             "auth/login"
         };
-        let data = client.request(path, Some(json!({"email":email,"password":password})))?;
+        let mut body=json!({"email":email,"password":password});
+        if register && !name.is_empty(){body["name"]=json!(name)}
+        let data=client.request(path,Some(body))?;
         client.token = data["token"]
             .as_str()
             .filter(|s| !s.is_empty())

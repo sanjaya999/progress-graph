@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   identityFromSeed, createRecoveryCode, sealSeedForRecovery, sealConversationKey, openConversationKey,
   encryptMessage, decryptMessage, encryptCallSignal, decryptCallSignal,
+  linkCheckCode, sealSeedForLink, openLinkSeed, openRecoverySeed,
 } from '../../../packages/core/src/social/crypto.ts'
 import { messageBodySchema, callSignalSchema } from '../../../packages/core/src/social/schemas.ts'
 
@@ -34,14 +35,20 @@ if (process.argv[2] === 'generate') {
   ]
   writeFileSync('input.json', JSON.stringify({
     a: a.seed.toString('base64url'), b: b.seed.toString('base64url'),
+    digits: linkCheckCode(a.publicKey, b.publicKey, 'b'),
+    box: sealSeedForLink(b.seed, a.publicKey, 'b', randomBytes),
     code, recovery, envelope, key: key.toString('base64url'), values, packets,
   }), { mode: 0o600 })
 } else {
   const input = JSON.parse(readFileSync('input.json'))
   const key = Buffer.from(input.key, 'base64url')
-  const [text, signal, envelope] = JSON.parse(readFileSync('output.json'))
+  const [text, signal, envelope, box, code, recovery] = JSON.parse(readFileSync('output.json'))
   const a = identityFromSeed(Buffer.from(input.a, 'base64url'))
   const b = identityFromSeed(Buffer.from(input.b, 'base64url'))
+  if (!Buffer.from(b.seed).equals(openLinkSeed(box, a, b.publicKey, 'b')) ||
+      !Buffer.from(b.seed).equals(openRecoverySeed(recovery, code, 'b'))) {
+    throw Error('Device verification failed')
+  }
   if (!key.equals(openConversationKey(envelope, b.privateKey, context(a,b)))) {
     throw Error('Envelope mismatch')
   }

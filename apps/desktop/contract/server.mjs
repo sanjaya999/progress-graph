@@ -152,7 +152,15 @@ const server=createServer(async(req,res)=>{
       const file=randomUUID()
       return send({id:file,uploadUrl:origin+'/file/'+file})
     }
-    case 'receipts':check(schema.receiptsInputSchema,body);return send()
+    case 'receipts':{
+      check(schema.receiptsInputSchema,body)
+      for(const {conversationId,deliveredSeq,seenSeq} of body.receipts){
+        const participant=rooms.get(conversationId).members.find(m=>m.person.id===user)
+        participant.deliveredSeq=Math.max(participant.deliveredSeq??0,deliveredSeq??0)
+        participant.seenSeq=Math.max(participant.seenSeq??0,seenSeq??0)
+      }
+      return send()
+    }
     case 'conversations':{
       if(!id){
         if(method==='GET')return send({conversations:[...rooms.values()].filter(c=>member(c,user)).map(visible),hasMore:false})
@@ -212,7 +220,22 @@ ws.on('connection',(socket,req)=>{
   sockets.set(user,socket)
   socket.on('message',data=>{
     if(data.toString()==='ping')return socket.send('pong')
-    check(schema.liveClientEventSchema,JSON.parse(data))
+    const frame=JSON.parse(data)
+    check(schema.liveClientEventSchema,frame)
+    if(frame.t==='typing'){
+      const room=rooms.get(frame.pass)
+      assert(member(room,user))
+      for(const {person} of room.members)if(person.id!==user){
+        sockets.get(person.id)?.send(JSON.stringify({t:'typing',conversationId:room.id,userId:user,on:frame.on}))
+      }
+    }
+    if(frame.t==='watch')for(const pass of frame.passes){
+      const room=rooms.get(pass)
+      assert(member(room,user))
+      for(const {person} of room.members)if(person.id!==user&&sockets.has(person.id)){
+        socket.send(JSON.stringify({t:'presence',userId:person.id,online:true}))
+      }
+    }
   })
 })
 server.listen(0,'127.0.0.1',()=>{origin='http://127.0.0.1:'+server.address().port;console.log(origin)})

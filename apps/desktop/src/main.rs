@@ -61,8 +61,8 @@ struct Desktop {
     last_typing: Option<Instant>,
     draft: String,
     edited_at: Instant,
-    history_scroll:ScrollHandle,
-    history_height:Pixels,
+    history_scroll: ScrollHandle,
+    history_height: Pixels,
     last_sync: Instant,
     selected: Vec<V>,
     reply: Option<V>,
@@ -72,6 +72,7 @@ struct Desktop {
     confirm: Option<Op>,
     recording: Option<media::Recorder>,
     pictures: HashMap<String, Arc<gpui::Image>>,
+    display_name:Entity<InputState>,
     email: Entity<InputState>,
     password: Entity<InputState>,
     register: bool,
@@ -106,10 +107,10 @@ impl Desktop {
             offline: false,
             focused: true,
             last_typing: None,
-            draft:String::new(),
-            edited_at:Instant::now(),
-            history_scroll:ScrollHandle::new(),
-            history_height:px(520.),
+            draft: String::new(),
+            edited_at: Instant::now(),
+            history_scroll: ScrollHandle::new(),
+            history_height: px(520.),
             last_sync: Instant::now(),
             selected: vec![],
             reply: None,
@@ -119,6 +120,7 @@ impl Desktop {
             confirm: None,
             recording: None,
             pictures: HashMap::new(),
+            display_name:cx.new(|cx|InputState::new(window,cx).placeholder("Name (optional)")),
             email: cx.new(|cx| InputState::new(window, cx).placeholder("Email")),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
@@ -181,7 +183,9 @@ impl Desktop {
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { api::execute(cmd,range) }).await;
+            let result = cx
+                .background_spawn(async move { api::execute(cmd, range) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
                 match result {
@@ -210,7 +214,9 @@ fn main() {
     gpui::application().with_assets(Assets).run(|cx| {
         cx.text_system()
             .add_fonts(vec![std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/RobotoFlex.ttf").as_slice(),
+                include_bytes!("../assets/RobotoFlex-400.ttf").as_slice(),
+            ),std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex-600.ttf").as_slice()),
+            std::borrow::Cow::Borrowed(include_bytes!("../assets/RobotoFlex-700.ttf").as_slice(),
             )])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
@@ -243,9 +249,9 @@ impl Desktop {
     }
     fn reset(&mut self) {
         self.page = Page::Overview;
-        self.range="30d";
-        self.gif_search=false;
-        self.last_typing=None;
+        self.range = "30d";
+        self.gif_search = false;
+        self.last_typing = None;
         self.draft.clear();
         self.actions.clear();
         self.engine = None;
@@ -314,12 +320,14 @@ impl Desktop {
                 && let Some(engine) = &self.engine
                 && let Some(pass) = engine.passes.get(&self.inbox.active)
             {
-                let current=self.compose.read(cx).value();
-                if self.draft.as_str()!=current.as_ref(){
-                    self.draft=current.to_string();
-                    self.edited_at=now;
+                let current = self.compose.read(cx).value();
+                if self.draft.as_str() != current.as_ref() {
+                    self.draft = current.to_string();
+                    self.edited_at = now;
                 }
-                let writing = self.focused && !self.draft.is_empty() && self.edited_at.elapsed()<Duration::from_secs(5);
+                let writing = self.focused
+                    && !self.draft.is_empty()
+                    && self.edited_at.elapsed() < Duration::from_secs(5);
                 if writing
                     && self
                         .last_typing
@@ -344,8 +352,8 @@ impl Desktop {
     }
     fn social(&mut self, op: Op, cx: &mut Context<Self>) {
         if self.busy {
-            if !matches!(op,Op::Refresh) {
-                self.error=Some("Still syncing. Try again in a moment.");
+            if !matches!(op, Op::Refresh) {
+                self.error = Some("Still syncing. Try again in a moment.");
                 cx.notify();
             }
             return;
@@ -410,8 +418,11 @@ impl Desktop {
                             }) {
                                 let body = text(&room["preview"]).to_owned();
                                 if body != "Encrypted message" {
-                                    #[cfg(target_os="linux")]
-                                    let body=body.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;");
+                                    #[cfg(target_os = "linux")]
+                                    let body = body
+                                        .replace('&', "&amp;")
+                                        .replace('<', "&lt;")
+                                        .replace('>', "&gt;");
                                     std::thread::spawn(move || {
                                         let _ = notify_rust::Notification::new()
                                             .summary("Progress Graph")
@@ -422,9 +433,11 @@ impl Desktop {
                             }
                         }
                     }
-                    if e.state.active!=s.inbox.active || sending ||
-                        (s.history_scroll.offset().y+s.history_scroll.max_offset().y<px(48.)
-                         && e.state.messages.last().map(id)!=s.inbox.messages.last().map(id)){
+                    if e.state.active != s.inbox.active
+                        || sending
+                        || (s.history_scroll.offset().y + s.history_scroll.max_offset().y < px(48.)
+                            && e.state.messages.last().map(id) != s.inbox.messages.last().map(id))
+                    {
                         s.history_scroll.scroll_to_bottom();
                     }
                     s.inbox = e.state.clone();
@@ -461,7 +474,10 @@ impl Desktop {
                         if matches!(trigger, Op::Leave) {
                             s.page = Page::Chats;
                         }
-                        if !refresh || s.retry.is_none() && s.error==Some("Still syncing. Try again in a moment.") {
+                        if !refresh
+                            || s.retry.is_none()
+                                && s.error == Some("Still syncing. Try again in a moment.")
+                        {
                             s.error = None
                         }
                     }
@@ -480,7 +496,10 @@ impl Desktop {
         .detach();
     }
     fn nav(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
-        if page!=Page::Chats {self.recording=None;self.gif_search=false;}
+        if page != Page::Chats {
+            self.recording = None;
+            self.gif_search = false;
+        }
         self.page = page;
         self.menu = false;
         self.error = None;
@@ -499,7 +518,7 @@ impl Desktop {
             .w_full()
             .justify_between()
             .gap_2()
-            .child(div().flex_1().child(brand(narrow)));
+            .child(div().flex_1().child(brand(narrow && self.data.is_some())));
         if let Some(data) = &self.data {
             let mut rail = p.rail();
             for (label, page) in [
@@ -515,16 +534,18 @@ impl Desktop {
                         .on_click(cx.listener(move |s, _, w, cx| s.nav(page, w, cx))),
                 );
             }
-            bar = bar.child(rail).child(h_flex().flex_1().justify_end().child(
-                div()
-                    .id("profile")
-                    .cursor_pointer()
-                    .child(p.avatar(&name(&data.profile["user"])))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.menu = !s.menu;
-                        cx.notify()
-                    })),
-            ));
+            bar = bar.child(rail).child(
+                h_flex().flex_1().justify_end().child(
+                    div()
+                        .id("profile")
+                        .cursor_pointer()
+                        .child(p.avatar(&name(&data.profile["user"])))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.menu = !s.menu;
+                            cx.notify()
+                        })),
+                ),
+            );
         } else {
             bar = bar.child(Self::theme_button(cx))
         }
@@ -552,7 +573,9 @@ impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = w.viewport_size().width < px(960.);
         self.focused = w.is_window_active();
-        self.history_height=(w.viewport_size().height-px(if self.gif_search {570.}else{288.})).max(px(170.));
+        self.history_height = (w.viewport_size().height
+            - px(if self.gif_search { 570. } else { 288. }))
+        .max(px(170.));
         let p = Palette::get(cx);
         let mut body = v_flex()
             .w_full()
@@ -652,11 +675,15 @@ impl Render for Desktop {
                 if e.keystroke.key == "enter" {
                     if s.data.is_none() {
                         s.login(w, cx)
-                    } else if s.page==Page::Chats && s.gif_search && s.field.read(cx).focus_handle(cx).is_focused(w) {
-                        s.social(Op::Gifs(s.field.read(cx).value().to_string()),cx)
+                    } else if s.page == Page::Chats
+                        && s.gif_search
+                        && s.field.read(cx).focus_handle(cx).is_focused(w)
+                    {
+                        s.social(Op::Gifs(s.field.read(cx).value().to_string()), cx)
                     } else if s.page == Page::Chats
                         && !s.inbox.active.is_empty()
-                        && s.inbox.unlocked && s.compose.read(cx).focus_handle(cx).is_focused(w)
+                        && s.inbox.unlocked
+                        && s.compose.read(cx).focus_handle(cx).is_focused(w)
                     {
                         s.submit(w, cx)
                     }

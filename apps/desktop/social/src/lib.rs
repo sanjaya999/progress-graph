@@ -204,6 +204,15 @@ mod tests {
             output.push(channel.seal(&clear).unwrap());
         }
         output.push(a.wrap(&key, &envelope).unwrap());
+        let digits = identity::link_digits(&a.public_key(), &b.public_key(), "b").unwrap();
+        assert!(input["digits"] == digits);
+        let link = input["box"].as_str().unwrap();
+        assert!(a.linked_seed(link, &b.public_key(), "b").unwrap() == seed);
+        assert!(a.linked_seed(link, &b.public_key(), "a").is_err());
+        output.push(identity::Identity::approve(&seed, &a.public_key(), "b").unwrap());
+        let (code, recovery) = identity::setup("b", &seed).unwrap();
+        output.push(code);
+        output.push(recovery);
         std::fs::write("output.json", serde_json::to_vec(&output).unwrap()).unwrap();
     }
 }

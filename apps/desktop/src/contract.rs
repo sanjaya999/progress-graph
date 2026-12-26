@@ -104,6 +104,8 @@ fn exchange() {
     let core = people.iter().find(|p| id(p) == "core").unwrap().clone();
     let live = Live::start(a.api.clone(), a.device.clone());
     online(&live);
+    let second=Live::start(b.api.clone(),b.device.clone());
+    online(&second);
     let mut png = Cursor::new(vec![]);
     image::DynamicImage::new_rgb8(32, 32)
         .write_to(&mut png, image::ImageFormat::Png)
@@ -129,6 +131,11 @@ fn exchange() {
         .unwrap();
         let room = a.state.active.clone();
         live.watch(&a);
+        if has_beta && !group {
+            assert!(matches!(live.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Presence(uid,true)) if uid=="beta"));
+            live.typing(a.passes[&room].clone(),true);
+            assert!(matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Typing(r,uid,true)) if uid=="alpha"&&r==room));
+        }
         let api = a.api.clone();
         let check = |action: &str| {
             api.send(
@@ -151,7 +158,14 @@ fn exchange() {
         a.perform(Op::React(msg.clone(), "👍".into()), true)
             .unwrap();
         if has_beta {
+            if !group {
+                assert!(matches!(second.events.recv_timeout(Duration::from_secs(5)),Ok(Event::Refresh)));
+            }
             b.perform(Op::Open(room.clone()), true).unwrap();
+            let receipt=a.get(&format!("conversations/{room}/messages")).unwrap();
+            assert!(!receipt["messages"][0]["ciphertext"].is_null());
+            a.perform(Op::Refresh,false).unwrap();
+            assert!(list(&a.room().unwrap()["members"]).iter().any(|m|id(&m["person"])=="beta"&&m["seenSeq"]==1&&m["deliveredSeq"]==1));
             let body = &b.state.messages[0]["body"];
             assert!(body["text"] == "private-fixture-original");
             assert!(media::load(&b.api, &body["media"][0]).unwrap() == bytes);
