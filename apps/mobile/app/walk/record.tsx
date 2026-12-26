@@ -643,15 +643,15 @@ export default function WalkRecordScreen() {
                 { label: 'Steps', value: liveStats.steps.toLocaleString() },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
               ].map((stat) => (
-                <Row
+                <View
                   key={stat.label}
                   accessible
                   accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
                 >
                   <T variant="caption">{stat.label}</T>
                   <T variant="strong">{stat.value}</T>
-                </Row>
+                </View>
               ))}
             </View>
           ) : (

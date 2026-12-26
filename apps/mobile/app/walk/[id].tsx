@@ -435,15 +435,15 @@ export default function WalkDetailScreen() {
           {isLargeText ? (
             <View style={{ gap: SPACE.sm }}>
               {primaryMetrics.map((stat) => (
-                <Row
+                <View
                   key={stat.label}
                   accessible
                   accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
                 >
                   <T variant="caption">{stat.label}</T>
                   <T variant="strong">{stat.value}</T>
-                </Row>
+                </View>
               ))}
             </View>
           ) : (
@@ -474,15 +474,15 @@ export default function WalkDetailScreen() {
           {isLargeText ? (
             <View style={{ gap: SPACE.sm }}>
               {secondaryMetrics.map((stat) => (
-                <Row
+                <View
                   key={stat.label}
                   accessible
                   accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
                 >
                   <T variant="caption">{stat.label}</T>
                   <T variant="strong">{stat.value}</T>
-                </Row>
+                </View>
               ))}
             </View>
           ) : (
@@ -556,7 +556,12 @@ export default function WalkDetailScreen() {
                       </View>
                     </View>
                   ) : (
-                    <Row key={split.index} accessible accessibilityLabel={splitA11y} style={{ gap: SPACE.sm, alignItems: 'center' }}>
+                    <View
+                      key={split.index}
+                      accessible
+                      accessibilityLabel={splitA11y}
+                      style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}
+                    >
                       <T variant="label" numberOfLines={1} style={{ minWidth: 48 }}>
                         {split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)}`}
                       </T>
@@ -584,7 +589,7 @@ export default function WalkDetailScreen() {
                       <T variant="caption" numberOfLines={1} style={{ minWidth: 44, textAlign: 'right' }}>
                         {elevText}
                       </T>
-                    </Row>
+                    </View>
                   );
                 })}
               </View>
