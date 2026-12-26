@@ -1,8 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
 mod activity;
-mod background;
 mod auth;
+mod background;
 mod calls;
 mod chats;
 mod design;
@@ -53,9 +53,9 @@ struct Inputs {
     password: Entity<InputState>,
 }
 struct Desktop {
-    inputs:Option<Inputs>,
+    inputs: Option<Inputs>,
     call: Option<calls::Call>,
-    declined:HashMap<String,Instant>,
+    declined: HashMap<String, Instant>,
     page: Page,
     menu: bool,
     gif_search: bool,
@@ -103,14 +103,15 @@ struct Desktop {
 impl Desktop {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut app = Self {
-            call:None,declined:HashMap::new(),
+            call: None,
+            declined: HashMap::new(),
             page: Page::Overview,
             menu: false,
             gif_search: false,
             score: false,
             range: "30d",
             log: false,
-            inputs:None,
+            inputs: None,
             engine: None,
             inbox: Inbox::default(),
             live: None,
@@ -120,12 +121,12 @@ impl Desktop {
             dirty: false,
             offline: false,
             focused: false,
-            visible:false,
-            muted:background::muted(),
-            board:Default::default(),
-            startup:background::startup::enabled(),
-            requested:None,
-            cadence:None,
+            visible: false,
+            muted: background::muted(),
+            board: Default::default(),
+            startup: background::startup::enabled(),
+            requested: None,
+            cadence: None,
             idle: Duration::MAX,
             sampling: None,
             expired: false,
@@ -149,21 +150,33 @@ impl Desktop {
             data: None,
         };
         #[cfg(debug_assertions)]
-        if background::probe().is_some(){
-            fixture::configure(&mut app,"dm");
-            if let Some(port)=std::env::var("PG_RESIDENT_PORT").ok().and_then(|s|s.parse::<u16>().ok()){
-                let base=Box::leak(format!("http://127.0.0.1:{port}").into_boxed_str());
-                app.live=Some(live::Live::start(Client{base,token:String::new()},new_id(),false));
+        if background::probe().is_some() {
+            fixture::configure(&mut app, "dm");
+            if let Some(port) = std::env::var("PG_RESIDENT_PORT")
+                .ok()
+                .and_then(|s| s.parse::<u16>().ok())
+            {
+                let base = Box::leak(format!("http://127.0.0.1:{port}").into_boxed_str());
+                app.live = Some(live::Live::start(
+                    Client {
+                        base,
+                        token: String::new(),
+                    },
+                    new_id(),
+                    false,
+                ));
             }
             return app;
         }
-        app.run(Command::Restore,cx);
+        app.run(Command::Restore, cx);
         app
     }
-    fn ui(&self)->&Inputs{self.inputs.as_ref().expect("window controls")}
-    fn bind(&mut self,window:&mut Window,cx:&mut Context<Self>){
+    fn ui(&self) -> &Inputs {
+        self.inputs.as_ref().expect("window controls")
+    }
+    fn bind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         background::recovery::state(b'V');
-        self.inputs=Some(Inputs{
+        self.inputs = Some(Inputs {
             field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
             compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
             secret: cx.new(|cx| {
@@ -179,20 +192,29 @@ impl Desktop {
                     .placeholder("Password")
             }),
         });
-        self.visible=true;
-        self.focused=true;
-        self.idle=Duration::ZERO;
-        self.ui().compose.update(cx,|f,cx|f.set_value(self.draft.clone(),window,cx));
+        self.visible = true;
+        self.focused = true;
+        self.idle = Duration::ZERO;
+        self.ui()
+            .compose
+            .update(cx, |f, cx| f.set_value(self.draft.clone(), window, cx));
         #[cfg(debug_assertions)]
-        if let Ok(screen)=std::env::var("PG_SCREENSHOT"){
-            let mode=if screen.ends_with("-dark"){ThemeMode::Dark}else{ThemeMode::Light};
-            Theme::change(mode,Some(window),cx);
-            self.register=screen.starts_with("register");
-            fixture::configure(self,&screen);
+        if let Ok(screen) = std::env::var("PG_SCREENSHOT") {
+            let mode = if screen.ends_with("-dark") {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            };
+            Theme::change(mode, Some(window), cx);
+            self.register = screen.starts_with("register");
+            fixture::configure(self, &screen);
             return;
         }
-        self.observe(window,cx);
-        if self.engine.is_some(){self.dirty=true;self.tick(cx);}
+        self.observe(window, cx);
+        if self.engine.is_some() {
+            self.dirty = true;
+            self.tick(cx);
+        }
     }
     fn observe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |s, w, _| s.focused = w.is_window_active())
@@ -206,13 +228,13 @@ impl Desktop {
     }
     fn sample_activity(&mut self, cx: &mut Context<Self>) {
         self.sampling = None;
-        self.cadence=None;
+        self.cadence = None;
         if !self.visible {
             self.idle = Duration::MAX;
             self.announce();
             return;
         }
-        self.cadence=Some(cx.spawn(async move |this, cx| {
+        self.cadence = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(350))
@@ -221,8 +243,7 @@ impl Desktop {
                     break;
                 }
             }
-        })
-        );
+        }));
         self.sampling = Some(cx.spawn(async move |this, cx| {
             loop {
                 let idle = cx.background_spawn(async { activity::idle() }).await;
@@ -243,7 +264,11 @@ impl Desktop {
     }
     fn announce(&self) {
         if let Some(live) = &self.live {
-            live.activity(activity::active(self.visible, self.call.as_ref().is_some_and(|c|c.joined()), self.idle));
+            live.activity(activity::active(
+                self.visible,
+                self.call.as_ref().is_some_and(|c| c.joined()),
+                self.idle,
+            ));
         }
     }
     fn run(&mut self, cmd: Command, cx: &mut Context<Self>) {
@@ -276,11 +301,13 @@ impl Desktop {
                 match result {
                     Ok(data) => {
                         let entering = this.data.is_none() && data.is_some();
-                        this.expired=false;
+                        this.expired = false;
                         this.data = data;
                         this.range = range;
                         if entering && !background::fixture() && this.startup {
-                            std::thread::spawn(||{let _=background::startup::configure(true);});
+                            std::thread::spawn(|| {
+                                let _ = background::startup::configure(true);
+                            });
                         }
                         if entering {
                             progress_notify::ask();
@@ -292,7 +319,7 @@ impl Desktop {
 
                         this.register = false;
                     }
-                    Err(api::EXPIRED)=>this.expire(cx),
+                    Err(api::EXPIRED) => this.expire(cx),
                     Err(e) => this.error = Some(e),
                 }
                 cx.notify();
@@ -302,18 +329,26 @@ impl Desktop {
     }
 }
 fn main() {
-    if std::env::args_os().nth(1).is_some_and(|a|a=="--monitor"){
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--monitor") {
         background::recovery::monitor();
         return;
     }
     update::begin();
-    let Some((owner,tx,rx))=background::begin() else{return};
+    let Some((owner, tx, rx)) = background::begin() else {
+        return;
+    };
     background::recovery::start();
     notices::begin();
     update::watch();
-    let app=gpui::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
-    app.on_reopen(|_|background::dispatch(background::Action::Open(None)));
-    app.on_open_urls(|urls|for url in urls{background::dispatch(background::Action::Open(background::destination(&url)))});
+    let app = gpui::application()
+        .with_assets(Assets)
+        .with_quit_mode(QuitMode::Explicit);
+    app.on_reopen(|_| background::dispatch(background::Action::Open(None)));
+    app.on_open_urls(|urls| {
+        for url in urls {
+            background::dispatch(background::Action::Open(background::destination(&url)))
+        }
+    });
     app.run(move |cx| {
         cx.text_system()
             .add_fonts(vec![
@@ -329,61 +364,108 @@ fn main() {
             ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
-        cx.on_app_quit(|_|{
+        cx.on_app_quit(|_| {
             background::recovery::state(b'Q');
             update::well();
             async {}
-        }).detach();
-        let tray=if background::fixture(){None}else{background::tray::create(tx,background::muted())};
-        let hidden=background::hidden();
-        let view=cx.new(Desktop::new);
-        cx.spawn(async move |cx|{
-            let _owner=owner;
-            let mut main=None;
-            let mut shown=(0,background::muted());
+        })
+        .detach();
+        let tray = if background::fixture() {
+            None
+        } else {
+            background::tray::create(tx, background::muted())
+        };
+        let hidden = background::hidden();
+        let view = cx.new(Desktop::new);
+        cx.spawn(async move |cx| {
+            let _owner = owner;
+            let mut main = None;
+            let mut shown = (0, background::muted());
             if !hidden {
-                let Ok((handle,_))=cx.update(|cx|open_main(cx,view.clone())).await else{cx.update(|cx|cx.quit());return;};
-                main=Some(handle);
-            }else{
+                let Ok((handle, _)) = cx.update(|cx| open_main(cx, view.clone())).await else {
+                    cx.update(|cx| cx.quit());
+                    return;
+                };
+                main = Some(handle);
+            } else {
                 background::mark("hidden");
             }
-            while let Ok(action)=rx.recv().await {
+            while let Ok(action) = rx.recv().await {
                 use background::Action;
                 match action {
-                    Action::Quit=>{cx.update(|cx|cx.quit());break;}
-                    Action::Mute=>cx.update(|cx|view.update(cx,|s,cx|{s.mute();cx.notify();})),
-                    Action::Wake=>cx.update(|cx|view.update(cx,|s,cx|{s.tick(cx);s.renew(cx);})),
-                    Action::Open(room)=>{
-                        let shown=cx.update(|cx|{
+                    Action::Quit => {
+                        cx.update(|cx| cx.quit());
+                        break;
+                    }
+                    Action::Mute => cx.update(|cx| {
+                        view.update(cx, |s, cx| {
+                            s.mute();
+                            cx.notify();
+                        })
+                    }),
+                    Action::Wake => cx.update(|cx| {
+                        view.update(cx, |s, cx| {
+                            s.tick(cx);
+                            s.renew(cx);
+                        })
+                    }),
+                    Action::Open(room) => {
+                        let shown = cx.update(|cx| {
                             cx.activate(true);
-                            if room.is_some(){view.update(cx,|s,cx|{s.requested=room;s.tick(cx);});}
-                            main.is_some_and(|handle|handle.update(cx,|_,window,_|window.activate_window()).is_ok())
+                            if room.is_some() {
+                                view.update(cx, |s, cx| {
+                                    s.requested = room;
+                                    s.tick(cx);
+                                });
+                            }
+                            main.is_some_and(|handle| {
+                                handle
+                                    .update(cx, |_, window, _| window.activate_window())
+                                    .is_ok()
+                            })
                         });
-                        if shown{background::mark("activated");}else if let Ok((handle,_))=cx.update(|cx|open_main(cx,view.clone())).await{
+                        if shown {
+                            background::mark("activated");
+                        } else if let Ok((handle, _)) =
+                            cx.update(|cx| open_main(cx, view.clone())).await
+                        {
                             background::mark("visible");
-                            main=Some(handle);
+                            main = Some(handle);
                         }
                     }
                 }
-                let status=cx.update(|cx|view.read(cx).status());
-                if status!=shown{
-                    shown=status;
+                let status = cx.update(|cx| view.read(cx).status());
+                if status != shown {
+                    shown = status;
                     progress_notify::count(status.0);
-                    if let Some(tray)=&tray{tray.show(status.0,status.1);}
+                    if let Some(tray) = &tray {
+                        tray.show(status.0, status.1);
+                    }
                 }
             }
-        }).detach();
+        })
+        .detach();
     });
 }
-fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHandle,Entity<Desktop>)>>{
+fn open_main(
+    cx: &mut App,
+    view: Entity<Desktop>,
+) -> Task<gpui::Result<(AnyWindowHandle, Entity<Desktop>)>> {
     #[cfg(debug_assertions)]
-    if let Ok(screen)=std::env::var("PG_SCREENSHOT") && (screen.starts_with("ringing-")||screen.starts_with("voice-")) {return calls::capture(cx,view,screen);}
-    let options={        let narrow = cfg!(debug_assertions)
+    if let Ok(screen) = std::env::var("PG_SCREENSHOT")
+        && (screen.starts_with("ringing-") || screen.starts_with("voice-"))
+    {
+        return calls::capture(cx, view, screen);
+    }
+    let options = {
+        let narrow = cfg!(debug_assertions)
             && std::env::var("PG_SCREENSHOT")
                 .unwrap_or_default()
                 .contains("narrow");
         // Room for the title bar on a small screen.
-        let height = cx.primary_display().map_or(px(920.), |d| (d.visible_bounds().size.height - px(48.)).min(px(920.)));
+        let height = cx.primary_display().map_or(px(920.), |d| {
+            (d.visible_bounds().size.height - px(48.)).min(px(920.))
+        });
         WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
@@ -393,14 +475,20 @@ fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHand
             window_min_size: Some(size(px(470.), px(480.))),
             app_id: Some("progress-graph".into()),
             ..Default::default()
-        }};
-    gpui::open_window(options,cx,move |window,cx|{
+        }
+    };
+    gpui::open_window(options, cx, move |window, cx| {
         window.set_window_title("Progress Graph");
-        view.update(cx,|s,cx|s.bind(window,cx));
-        let weak=view.downgrade();
-        window.on_window_should_close(cx,move |_,cx|{
-            let _=weak.update(cx,|s,cx|{
-                if s.data.is_some(){s.conceal(cx);background::inform();}else{cx.quit();}
+        view.update(cx, |s, cx| s.bind(window, cx));
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = weak.update(cx, |s, cx| {
+                if s.data.is_some() {
+                    s.conceal(cx);
+                    background::inform();
+                } else {
+                    cx.quit();
+                }
             });
             true
         });
@@ -409,21 +497,32 @@ fn open_main(cx:&mut App,view:Entity<Desktop>)->Task<gpui::Result<(AnyWindowHand
 }
 
 impl Desktop {
-    fn conceal(&mut self,cx:&mut Context<Self>){
+    fn conceal(&mut self, cx: &mut Context<Self>) {
         background::recovery::state(b'H');
-        if let Some(ui)=self.inputs.take(){self.draft=ui.compose.read(cx).value().to_string();}
-        self.focused=false;
-        self.visible=false;
-        self.recording=None;
+        if let Some(ui) = self.inputs.take() {
+            self.draft = ui.compose.read(cx).value().to_string();
+        }
+        self.focused = false;
+        self.visible = false;
+        self.recording = None;
         self.pictures.clear();
         self.sample_activity(cx);
         background::dispatch(background::Action::Wake);
     }
     /// Applies a waiting update while nobody is looking.
-    fn renew(&mut self,cx:&mut Context<Self>){
-        if self.call.is_some(){return;}
-        if self.visible {cx.notify();}
-        else if !self.busy && self.draft.is_empty() && self.recording.is_none() && update::apply(true) {cx.quit();}
+    fn renew(&mut self, cx: &mut Context<Self>) {
+        if self.call.is_some() {
+            return;
+        }
+        if self.visible {
+            cx.notify();
+        } else if !self.busy
+            && self.draft.is_empty()
+            && self.recording.is_none()
+            && update::apply(true)
+        {
+            cx.quit();
+        }
     }
     fn take_field(&self, w: &mut Window, cx: &mut Context<Self>) -> String {
         let result = self.ui().field.read(cx).value().trim().to_owned();
@@ -431,7 +530,8 @@ impl Desktop {
         result
     }
     fn reset(&mut self) {
-        self.call=None;self.declined.clear();
+        self.call = None;
+        self.declined.clear();
         self.page = Page::Overview;
         self.range = "30d";
         self.gif_search = false;
@@ -452,40 +552,55 @@ impl Desktop {
         self.selected.clear();
         self.offline = false;
         self.expired = false;
-        self.requested=None;
+        self.requested = None;
         self.menu = false;
         self.dirty = false;
-        self.board=Default::default();
+        self.board = Default::default();
         progress_notify::clear_all();
     }
     /// Shows what is new since the last look and takes away what has been read, here or elsewhere.
-    fn notice(&mut self,user:&str){
-        if self.inbox.me.is_null(){return;}
-        if !self.inbox.unlocked{
-            self.board=Default::default();
+    fn notice(&mut self, user: &str) {
+        if self.inbox.me.is_null() {
+            return;
+        }
+        if !self.inbox.unlocked {
+            self.board = Default::default();
             progress_notify::clear_all();
             return;
         }
-        let looking=(self.focused && self.page==Page::Chats).then_some(self.inbox.active.as_str());
-        let items=notices::waiting(&self.inbox,user,background::choice(notices::PRIVATE));
-        let (new,done)=self.board.update(&items,looking);
-        for tag in done{progress_notify::clear(&tag);}
-        if !self.muted{new.into_iter().take(5).for_each(notices::show);}
+        let looking =
+            (self.focused && self.page == Page::Chats).then_some(self.inbox.active.as_str());
+        let items = notices::waiting(&self.inbox, user, background::choice(notices::PRIVATE));
+        let (new, done) = self.board.update(&items, looking);
+        for tag in done {
+            progress_notify::clear(&tag);
+        }
+        if !self.muted {
+            new.into_iter().take(5).for_each(notices::show);
+        }
     }
     /// For the tray and the app's icon.
-    fn status(&self)->(u64,bool){(notices::count(&self.inbox),self.muted)}
-    fn mute(&mut self){
-        self.muted=!self.muted;
-        background::choose("muted",self.muted);
-        if self.muted{progress_notify::clear_all();}
+    fn status(&self) -> (u64, bool) {
+        (notices::count(&self.inbox), self.muted)
     }
-    fn expire(&mut self,cx:&mut Context<Self>){
-        if self.expired{return;}
+    fn mute(&mut self) {
+        self.muted = !self.muted;
+        background::choose("muted", self.muted);
+        if self.muted {
+            progress_notify::clear_all();
+        }
+    }
+    fn expire(&mut self, cx: &mut Context<Self>) {
+        if self.expired {
+            return;
+        }
         self.reset();
-        self.data=None;
-        self.expired=true;
-        self.error=Some("Session expired. Sign in again.");
-        if !self.visible && !self.muted {notices::tell("Session expired. Sign in again.");}
+        self.data = None;
+        self.expired = true;
+        self.error = Some("Session expired. Sign in again.");
+        if !self.visible && !self.muted {
+            notices::tell("Session expired. Sign in again.");
+        }
         cx.notify();
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -499,7 +614,7 @@ impl Desktop {
         if was != self.typing.len() {
             cx.notify()
         }
-        let mut events=Vec::new();
+        let mut events = Vec::new();
         if let Some(live) = &self.live {
             while let Ok(event) = live.events.try_recv() {
                 match event {
@@ -519,7 +634,7 @@ impl Desktop {
                             }
                         }
                     }
-                    live::Event::Call(event)=>events.push(event),
+                    live::Event::Call(event) => events.push(event),
                     live::Event::Refresh => self.dirty = true,
                     live::Event::Offline => {
                         self.offline = true;
@@ -531,7 +646,9 @@ impl Desktop {
                         return;
                     }
                     live::Event::Online => {
-                        if let Some(c)=&mut self.call{c.reconnect();}
+                        if let Some(c) = &mut self.call {
+                            c.reconnect();
+                        }
                         self.offline = false;
                         self.dirty = true;
                         if let Some(engine) = &mut self.engine {
@@ -541,7 +658,8 @@ impl Desktop {
                 }
                 cx.notify();
             }
-            if self.visible && self.page == Page::Chats
+            if self.visible
+                && self.page == Page::Chats
                 && let Some(engine) = &self.engine
                 && let Some(pass) = engine.passes.get(&self.inbox.active)
             {
@@ -565,19 +683,31 @@ impl Desktop {
                 }
             }
         }
-        for v in events {self.call_event(v,cx);}
-        self.poll_call(cx);
-        if let Some(tag)=&self.requested
-            && let Some(page)=if tag.starts_with(notices::FRIEND){Some(Page::People)}else if tag.starts_with(notices::DEVICE){Some(Page::Devices)}else{None}{
-                self.page=page;
-                self.requested=None;
-                cx.notify();
+        for v in events {
+            self.call_event(v, cx);
         }
-        if !self.busy && !self.loading && self.engine.is_some()
-            && let Some(room)=self.requested.take()
-            && self.inbox.rooms.iter().any(|r|id(r)==room){
-                self.social(Op::Open(room),cx);
-                return;
+        self.poll_call(cx);
+        if let Some(tag) = &self.requested
+            && let Some(page) = if tag.starts_with(notices::FRIEND) {
+                Some(Page::People)
+            } else if tag.starts_with(notices::DEVICE) {
+                Some(Page::Devices)
+            } else {
+                None
+            }
+        {
+            self.page = page;
+            self.requested = None;
+            cx.notify();
+        }
+        if !self.busy
+            && !self.loading
+            && self.engine.is_some()
+            && let Some(room) = self.requested.take()
+            && self.inbox.rooms.iter().any(|r| id(r) == room)
+        {
+            self.social(Op::Open(room), cx);
+            return;
         }
         if !self.busy
             && !self.loading
@@ -624,10 +754,12 @@ impl Desktop {
                     {
                         previous = Some(Engine::new(api, user));
                     }
-                    let result = previous
-                        .as_mut()
-                        .ok_or(api::STORE)
-                        .and_then(|e|std::panic::catch_unwind(std::panic::AssertUnwindSafe(||e.perform(op,seen))).unwrap_or(Err("Could not process this message.")));
+                    let result = previous.as_mut().ok_or(api::STORE).and_then(|e| {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            e.perform(op, seen)
+                        }))
+                        .unwrap_or(Err("Could not process this message."))
+                    });
                     (previous, result)
                 })
                 .await;
@@ -636,7 +768,10 @@ impl Desktop {
                 if s.data.is_none() {
                     return;
                 }
-                if matches!(result,Err(api::EXPIRED)){s.expire(cx);return;}
+                if matches!(result, Err(api::EXPIRED)) {
+                    s.expire(cx);
+                    return;
+                }
                 if let Some(e) = engine {
                     if s.live.is_none() {
                         s.live = Some(live::Live::start(
@@ -667,7 +802,13 @@ impl Desktop {
                             }
                         }
                     }
-                    for msg in s.inbox.messages.iter().rev().take(if s.visible {40}else{0}) {
+                    for msg in s
+                        .inbox
+                        .messages
+                        .iter()
+                        .rev()
+                        .take(if s.visible { 40 } else { 0 })
+                    {
                         if let Some(url) = gif::link(text(&msg["body"]["text"]))
                             && !s.pictures.contains_key(&url)
                         {
@@ -754,31 +895,57 @@ impl Desktop {
                 );
             }
             bar = bar.child(rail).child(
-                h_flex().flex_1().justify_end().gap_2().when(update::ready() && self.call.is_none(),|row|row.child(
-                    p.action("update",if narrow {"Update"} else {"Restart to update"},false)
-                        .on_click(cx.listener(|s,_,_,cx|if s.call.is_none() && update::apply(false){cx.quit()})),
-                )).child(
-                    div()
-                        .id("profile")
-                        .cursor_pointer()
-                        .child(p.avatar(&name(&data.profile["user"])))
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.menu = !s.menu;
-                            cx.notify()
-                        })),
-                ),
+                h_flex()
+                    .flex_1()
+                    .justify_end()
+                    .gap_2()
+                    .when(update::ready() && self.call.is_none(), |row| {
+                        row.child(
+                            p.action(
+                                "update",
+                                if narrow {
+                                    "Update"
+                                } else {
+                                    "Restart to update"
+                                },
+                                false,
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                if s.call.is_none() && update::apply(false) {
+                                    cx.quit()
+                                }
+                            })),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("profile")
+                            .cursor_pointer()
+                            .child(p.avatar(&name(&data.profile["user"])))
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.menu = !s.menu;
+                                cx.notify()
+                            })),
+                    ),
             );
         } else {
             bar = bar.child(Self::theme_button(cx))
         }
         bar
     }
-    fn option(key:&'static str,labels:[&'static str;2],file:&'static str,cx:&mut Context<Self>)->impl IntoElement+use<>{
-        let on=background::choice(file);
-        Palette::get(cx).action(key,labels[on as usize],false).on_click(cx.listener(move |_,_,_,cx|{
-            background::choose(file,!on);
-            cx.notify();
-        }))
+    fn option(
+        key: &'static str,
+        labels: [&'static str; 2],
+        file: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on = background::choice(file);
+        Palette::get(cx)
+            .action(key, labels[on as usize], false)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                background::choose(file, !on);
+                cx.notify();
+            }))
     }
     fn theme_button(cx: &App) -> impl IntoElement {
         let dark = cx.theme().is_dark();
@@ -829,19 +996,59 @@ impl Render for Desktop {
                         p.action("refresh", "Refresh", false)
                             .on_click(cx.listener(|s, _, _, cx| s.run(Command::Refresh, cx))),
                     )
-                    .child(p.action("startup",if self.startup{"Start at login · On"}else{"Start at login · Off"},false).on_click(cx.listener(|s,_,_,cx|{
-                        if background::startup::configure(!s.startup).is_ok(){s.startup=!s.startup;}else{s.error=Some("Could not change startup settings.");}
-                        cx.notify();
-                    })))
-                    .child(p.action("notify",if self.muted{"Notifications · Off"}else{"Notifications · On"},false).on_click(cx.listener(|s,_,_,cx|{
-                        s.mute();
-                        background::dispatch(background::Action::Wake);
-                        cx.notify();
-                    })))
-                    .when(!self.muted,|row|row
-                        .child(Self::option("sound",["Sound · On","Sound · Off"],notices::QUIET,cx))
-                        .child(Self::option("text",["Message text · Shown","Message text · Hidden"],notices::PRIVATE,cx)))
-                    .child(p.action("quit","Quit",false).on_click(|_,_,cx|cx.quit()))
+                    .child(
+                        p.action(
+                            "startup",
+                            if self.startup {
+                                "Start at login · On"
+                            } else {
+                                "Start at login · Off"
+                            },
+                            false,
+                        )
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            if background::startup::configure(!s.startup).is_ok() {
+                                s.startup = !s.startup;
+                            } else {
+                                s.error = Some("Could not change startup settings.");
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        p.action(
+                            "notify",
+                            if self.muted {
+                                "Notifications · Off"
+                            } else {
+                                "Notifications · On"
+                            },
+                            false,
+                        )
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.mute();
+                            background::dispatch(background::Action::Wake);
+                            cx.notify();
+                        })),
+                    )
+                    .when(!self.muted, |row| {
+                        row.child(Self::option(
+                            "sound",
+                            ["Sound · On", "Sound · Off"],
+                            notices::QUIET,
+                            cx,
+                        ))
+                        .child(Self::option(
+                            "text",
+                            ["Message text · Shown", "Message text · Hidden"],
+                            notices::PRIVATE,
+                            cx,
+                        ))
+                    })
+                    .child(
+                        p.action("quit", "Quit", false)
+                            .on_click(|_, _, cx| cx.quit()),
+                    )
                     .child(p.action("signout", "Sign out", true).on_click(cx.listener(
                         |s, _, w, cx| {
                             s.ui().compose.update(cx, |f, cx| f.set_value("", w, cx));
