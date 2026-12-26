@@ -7,6 +7,7 @@ const {setTimeout:delay} = require('node:timers/promises')
 async function exercise(browser, count) {
   const page = await browser.newPage()
   await page.goto('about:blank')
+  console.log('Starting browser media sources', count)
   const offers = await page.evaluate(async count => {
     const audio = new AudioContext()
     const tone = audio.createOscillator()
@@ -67,6 +68,7 @@ async function exercise(browser, count) {
     return window.peers.map(pc=>pc.localDescription.sdp)
   },count)
   for(const [i,sdp] of offers.entries())await fs.writeFile('offer'+i,sdp)
+  console.log('Offers ready')
   const child=spawn('cargo',['test','--locked','--test','mesh','chromium','--','--ignored'],{
     env:{...process.env,BROWSER_PEERS:String(count)},stdio:'inherit'
   })
@@ -80,9 +82,17 @@ async function exercise(browser, count) {
       if(!answer)throw Error('No native answer')
       await page.evaluate(([i,sdp])=>window.peers[i].setRemoteDescription({type:'answer',sdp}),[i,answer])
     }
+    console.log('Answers applied')
     await page.waitForFunction(()=>window.measurements.every(m=>m.audio>=10 && m.max-m.min>80),null,{timeout:20000})
     await fs.writeFile('received','ok')
     if(await done!==0)throw Error('Native receiver failed')
+  }catch(error){
+    console.error(await page.evaluate(()=>window.measurements.map((m,i)=>({
+      state:window.peers[i].connectionState,
+      audioSamples:m.audio,
+      videoRange:m.max-m.min,
+    }))))
+    throw error
   }finally{
     if(child.exitCode===null)child.kill()
     await page.close()
@@ -91,7 +101,7 @@ async function exercise(browser, count) {
 }
 
 ;(async()=>{
-  const browser=await chromium.launch({args:['--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
+  const browser=await chromium.launch({channel:'chrome',args:['--autoplay-policy=no-user-gesture-required','--disable-features=WebRtcHideLocalIpsWithMdns']})
   try{
     for(const count of [1,2])await exercise(browser,count)
   }finally{await browser.close()}

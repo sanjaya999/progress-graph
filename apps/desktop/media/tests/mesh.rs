@@ -9,8 +9,7 @@ use tokio::{
     time::{Duration, sleep, timeout},
 };
 
-async fn pair(factories:[&PeerConnectionFactory;2]) {
-
+async fn pair(factories: [&PeerConnectionFactory; 2]) {
     let a = factories[0]
         .create_peer_connection(Default::default())
         .unwrap();
@@ -62,55 +61,58 @@ async fn pair(factories:[&PeerConnectionFactory;2]) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bidirectional_media() {
-    let a=PeerConnectionFactory::default();
-    let b=PeerConnectionFactory::default();
-    let c=PeerConnectionFactory::default();
-    timeout(Duration::from_secs(30), async{
-        pair([&a,&b]).await;
-        tokio::join!(pair([&a,&b]),pair([&b,&c]),pair([&c,&a]));
+    let a = PeerConnectionFactory::default();
+    let b = PeerConnectionFactory::default();
+    let c = PeerConnectionFactory::default();
+    timeout(Duration::from_secs(30), async {
+        pair([&a, &b]).await;
+        tokio::join!(pair([&a, &b]), pair([&b, &c]), pair([&c, &a]));
     })
-        .await
-        .expect("missing sound or changing video");
+    .await
+    .expect("missing sound or changing video");
 }
 
 type Sources = (NativeAudioSource, NativeVideoSource);
 type Remote = (usize, MediaStreamTrack);
 
-fn attach(factory:&PeerConnectionFactory, pc:&PeerConnection,index:usize,tx:&mpsc::UnboundedSender<Remote>)->Sources{
-        let received = tx.clone();
-        pc.on_track(Some(Box::new(move |e| {
-            let _ = received.send((index, e.track));
-        })));
-        let audio = NativeAudioSource::new(Default::default(), 48000, 1, 0);
-        let video = NativeVideoSource::new(
-            VideoResolution {
-                width: 320,
-                height: 180,
-            },
-            false,
-        );
-        pc.add_track(
-            MediaStreamTrack::Audio(
-                factory.create_audio_track(&format!("mic-{index}"), audio.clone()),
-            ),
-            &[format!("media-{index}")],
-        )
-        .unwrap();
-        pc.add_track(
-            MediaStreamTrack::Video(
-                factory.create_video_track(&format!("camera-{index}"), video.clone()),
-            ),
-            &[format!("media-{index}")],
-        )
-        .unwrap();
+fn attach(
+    factory: &PeerConnectionFactory,
+    pc: &PeerConnection,
+    index: usize,
+    tx: &mpsc::UnboundedSender<Remote>,
+) -> Sources {
+    let received = tx.clone();
+    pc.on_track(Some(Box::new(move |e| {
+        let _ = received.send((index, e.track));
+    })));
+    let audio = NativeAudioSource::new(Default::default(), 48000, 1, 0);
+    let video = NativeVideoSource::new(
+        VideoResolution {
+            width: 320,
+            height: 180,
+        },
+        false,
+    );
+    pc.add_track(
+        MediaStreamTrack::Audio(factory.create_audio_track(&format!("mic-{index}"), audio.clone())),
+        &[format!("media-{index}")],
+    )
+    .unwrap();
+    pc.add_track(
+        MediaStreamTrack::Video(
+            factory.create_video_track(&format!("camera-{index}"), video.clone()),
+        ),
+        &[format!("media-{index}")],
+    )
+    .unwrap();
 
-(audio,video)
+    (audio, video)
 }
 
-async fn measure(sources: Vec<Sources>,mut rx:mpsc::UnboundedReceiver<Remote>){
+async fn measure(sources: Vec<Sources>, mut rx: mpsc::UnboundedReceiver<Remote>) {
     let mut readers = Vec::new();
-    let count=sources.len();
-    for _ in 0..count*2 {
+    let count = sources.len();
+    for _ in 0..count * 2 {
         let (index, track) = rx.recv().await.unwrap();
         readers.push(tokio::spawn(async move {
             match track {
@@ -176,43 +178,56 @@ async fn measure(sources: Vec<Sources>,mut rx:mpsc::UnboundedReceiver<Remote>){
         received.push(reader.await.unwrap());
     }
     received.sort();
-    let expected: Vec<_>=(0..count).flat_map(|i|[(i,"audio"),(i,"video")]).collect();
-    assert_eq!(received,expected);
-    if std::env::var_os("BROWSER_PEERS").is_some(){
-        while !std::path::Path::new("received").exists(){sleep(Duration::from_millis(50)).await;}
+    let expected: Vec<_> = (0..count)
+        .flat_map(|i| [(i, "audio"), (i, "video")])
+        .collect();
+    assert_eq!(received, expected);
+    if std::env::var_os("BROWSER_PEERS").is_some() {
+        while !std::path::Path::new("received").exists() {
+            sleep(Duration::from_millis(50)).await;
+        }
     }
     writer.abort();
-
 }
 
-#[tokio::test(flavor="multi_thread")]
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "started by browser.cjs with local SDP fixtures"]
-async fn chromium(){
- timeout(Duration::from_secs(40),async{
-  let count:usize=std::env::var("BROWSER_PEERS").unwrap().parse().unwrap();
-  let mut peers=Vec::new();
-  let mut sources=Vec::new();
-  let (tx,rx)=mpsc::unbounded_channel();
-  for index in 0..count{
-    let factory=PeerConnectionFactory::default();
-    let pc=factory.create_peer_connection(Default::default()).unwrap();
-    sources.push(attach(&factory,&pc,index,&tx));
-    let sdp=std::fs::read_to_string(format!("offer{index}")).unwrap();
-    let Ok(offer)=SessionDescription::parse(&sdp,SdpType::Offer) else {panic!("browser offer rejected")};
-    pc.set_remote_description(offer).await.unwrap();
-    let answer=pc.create_answer(Default::default()).await.unwrap();
-    pc.set_local_description(answer).await.unwrap();
-    while pc.ice_gathering_state()!=IceGatheringState::Complete{sleep(Duration::from_millis(20)).await;}
-    let answer=pc.current_local_description().unwrap().to_string();
-    std::fs::write("pending",answer).unwrap();
-    std::fs::rename("pending",format!("answer{index}")).unwrap();
-    peers.push((factory,pc));
-  }
-  if count==2{
-    tokio::join!(measure(sources,rx),pair([&peers[0].0,&peers[1].0]));
-  }else{
-    measure(sources,rx).await;
-  }
-  for (_,pc) in peers{pc.close()}
- }).await.expect("Timed out receiving Chromium media");
+async fn chromium() {
+    timeout(Duration::from_secs(40), async {
+        let count: usize = std::env::var("BROWSER_PEERS").unwrap().parse().unwrap();
+        let mut peers = Vec::new();
+        let mut sources = Vec::new();
+        let (tx, rx) = mpsc::unbounded_channel();
+        for index in 0..count {
+            let factory = PeerConnectionFactory::default();
+            let mut config = RtcConfiguration::default();
+            config.continual_gathering_policy = ContinualGatheringPolicy::GatherOnce;
+            let pc = factory.create_peer_connection(config).unwrap();
+            sources.push(attach(&factory, &pc, index, &tx));
+            let sdp = std::fs::read_to_string(format!("offer{index}")).unwrap();
+            let Ok(offer) = SessionDescription::parse(&sdp, SdpType::Offer) else {
+                panic!("browser offer rejected")
+            };
+            pc.set_remote_description(offer).await.unwrap();
+            let answer = pc.create_answer(Default::default()).await.unwrap();
+            pc.set_local_description(answer).await.unwrap();
+            while pc.ice_gathering_state() != IceGatheringState::Complete {
+                sleep(Duration::from_millis(20)).await;
+            }
+            let answer = pc.current_local_description().unwrap().to_string();
+            std::fs::write("pending", answer).unwrap();
+            std::fs::rename("pending", format!("answer{index}")).unwrap();
+            peers.push((factory, pc));
+        }
+        if count == 2 {
+            tokio::join!(measure(sources, rx), pair([&peers[0].0, &peers[1].0]));
+        } else {
+            measure(sources, rx).await;
+        }
+        for (_, pc) in peers {
+            pc.close()
+        }
+    })
+    .await
+    .expect("Timed out receiving Chromium media");
 }
