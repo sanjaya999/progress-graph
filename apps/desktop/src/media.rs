@@ -163,8 +163,21 @@ fn encode_voice(samples: Vec<u8>, rate: &str) -> Result<Vec<u8>> {
     transcode(
         samples,
         &[
-            "-f", "s16le", "-ar", rate, "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-b:a",
-            "24k", "-f", "webm", "pipe:1",
+            "-f",
+            "s16le",
+            "-ar",
+            rate,
+            "-ch_layout",
+            "mono",
+            "-i",
+            "pipe:0",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "24k",
+            "-f",
+            "webm",
+            "pipe:1",
         ],
     )
 }
