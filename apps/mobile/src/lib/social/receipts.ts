@@ -27,6 +27,8 @@ const isRefused = (error: unknown) => {
 export function createReceipts(deps: ReceiptDeps) {
   const waiting = new Map<string, Positions>();
   const sent = new Map<string, Positions>();
+  /** On their way in the request that runs now. */
+  const sending = new Set<string>();
   let timer: { at: number; cancel: () => void } | null = null;
   let flushing: Promise<void> | null = null;
 
@@ -52,6 +54,7 @@ export function createReceipts(deps: ReceiptDeps) {
         ...(deliveredSeq ? { deliveredSeq } : {}),
         ...(seenSeq ? { seenSeq } : {}),
       }));
+      news.forEach(([id]) => sending.add(id));
       try {
         await deps.send(receipts);
       } catch (error) {
@@ -60,6 +63,8 @@ export function createReceipts(deps: ReceiptDeps) {
         news.forEach(([id, positions]) => mark(id, positions, null));
         plan(RETRY_DELAY_MS);
         return;
+      } finally {
+        sending.clear();
       }
       news.forEach(([id, positions]) => sent.set(id, positions));
     }
@@ -89,8 +94,12 @@ export function createReceipts(deps: ReceiptDeps) {
   return {
     delivered: (id: string, seq: number) => mark(id, { deliveredSeq: seq }, DELIVERED_DELAY_MS),
     seen: (id: string, seq: number) => mark(id, { seenSeq: seq }, SEEN_DELAY_MS),
-    /** What the server already has, so it is not sent again. */
+    /**
+     * What the server already has, so it is not sent again. Ignored while something waits here: the chat
+     * itself shows a position before the server has it, and taking that one for sent would drop it.
+     */
     known(id: string, positions: Positions) {
+      if (waiting.has(id) || sending.has(id)) return;
       const before = sent.get(id);
       sent.set(id, {
         deliveredSeq: Math.max(before?.deliveredSeq ?? 0, positions.deliveredSeq),

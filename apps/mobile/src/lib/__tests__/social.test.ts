@@ -350,6 +350,25 @@ describe('receipts', () => {
     assert.equal(sent.length, 1);
   });
 
+  test('are sent although the chat already shows them', async () => {
+    const sent: unknown[][] = [];
+    let answer = () => {};
+    const { timers, receipts } = setup((list) => {
+      sent.push(list);
+      return new Promise((resolve) => (answer = resolve));
+    });
+    receipts.seen('a', 3);
+    receipts.known('a', { deliveredSeq: 3, seenSeq: 3 });
+    await timers.pass(1_000);
+    assert.deepEqual(sent, [[{ conversationId: 'a', deliveredSeq: 3, seenSeq: 3 }]]);
+    // The same while a request is on its way.
+    receipts.seen('a', 4);
+    receipts.known('a', { deliveredSeq: 4, seenSeq: 4 });
+    answer();
+    await timers.pass(1_000);
+    assert.deepEqual(sent[1], [{ conversationId: 'a', deliveredSeq: 4, seenSeq: 4 }]);
+  });
+
   test('are split into full requests', async () => {
     const sizes: number[] = [];
     const { timers, receipts } = setup(async (list) => void sizes.push(list.length));

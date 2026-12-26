@@ -982,6 +982,9 @@ export function createEngine(deps: EngineDeps) {
       notifiedSeq: held?.notifiedSeq ?? 0,
       ...(partner ? { partner } : {}),
     });
+    // Read here, but the app closed before the server was told.
+    const seen = held ? seenSeqOf(held.conversation) : 0;
+    if (seen > seenSeqOf(incoming)) receipts.seen(incoming.id, seen);
     void publishThread(incoming.id);
   }
 
