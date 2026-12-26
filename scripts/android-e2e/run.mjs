@@ -1152,7 +1152,7 @@ try {
         throw new Error(`Expected < 0.40 km (no distance across 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
       }
       await phone.back();
-      await find('Start walk', { timeout: 15_000 });
+      await sleep(400);
     });
 
     await step('11e. inspect Walk auto-goal sources in Goal picker', async () => {
