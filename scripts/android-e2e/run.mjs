@@ -749,8 +749,18 @@ try {
       await shown('End call');
       await shot('call_video');
       await shotWeb(arjun, 'video-call');
-      await shown('Switch camera');
-      await tap('Switch camera');
+      const lens = async () => /Active Camera Clients:[\s\S]*?Camera ID: (\d+)/.exec(await shell('dumpsys media.camera'))?.[1] ?? 'none';
+      const first = await lens();
+      let second = first;
+      // The buttons go away after five seconds, so the tap may only bring them back.
+      for (let attempt = 0; attempt < 4 && (second === first || second === 'none'); attempt++) {
+        const button = await shown('Switch camera');
+        await phone.tapAt(button.x, button.y);
+        await sleep(2_500);
+        second = await lens();
+      }
+      note(`camera ${first}, then ${second}`);
+      if (second === first || second === 'none') throw new Error('The camera does not switch');
       const before = await media(arjun);
       await sleep(4_000);
       note(`${(await media(arjun)).framesDecoded - before.framesDecoded} frames in 4 s after switching the camera`);
