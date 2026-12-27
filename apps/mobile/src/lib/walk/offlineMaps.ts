@@ -17,6 +17,7 @@ import {
   clearPinnedMapStyles,
   ensureMapLibreUserAgent,
   fetchOpenFreeMapMaxZoom,
+  isStylePinned,
 } from './mapStyles';
 import {
   OPENFREEMAP_DEFAULT_MAX_ZOOM,
@@ -51,7 +52,6 @@ export interface ActiveOfflineDownload {
   completedBytes: number;
   completedTiles: number;
   requiredResources: number;
-  updating: boolean;
 }
 
 export interface OfflineMapsSnapshot {
@@ -265,14 +265,12 @@ export async function cancelOfflineDownload(errorMessage?: string): Promise<void
     // Ignore if already unsubscribed.
   }
   await markInProgress(current.name, false);
-  if (!current.updating) {
-    try {
-      await OfflineManager.deletePack(current.name);
-    } catch {
-      // Pack may not have finished registering.
-    }
-    await saveCompletedRecord(current.name, null);
+  try {
+    await OfflineManager.deletePack(current.name);
+  } catch {
+    // Pack may not have finished registering.
   }
+  await saveCompletedRecord(current.name, null);
   await refreshOfflineAreas();
 }
 
@@ -304,13 +302,21 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
       completedBytes: 0,
       completedTiles: 0,
       requiredResources: check.tileCount,
-      updating: false,
     },
   });
 
   await markInProgress(name, true);
-  // Pin both light and enhanced dark styles to the exact current TileJSON before downloading tiles.
-  await cacheBothMapStyles().catch(() => {});
+  // Every saved area shares one dated tile address: MapLibre reuses the TileJSON stored with the first.
+  if (!(await isStylePinned())) {
+    // A TileJSON left from an online map may be weeks old, and MapLibre would take it without asking the server.
+    await OfflineManager.clearAmbientCache().catch(() => {});
+    if (!(await cacheBothMapStyles())) {
+      await cancelOfflineDownload(mapOfflineErrorMessage(null));
+      return false;
+    }
+  }
+  // Cancelled in the meantime.
+  if (snapshot.active?.name !== name) return false;
 
   const onProgress = (_pack: OfflinePack, status: OfflinePackStatus) => {
     const active = snapshot.active;
@@ -380,31 +386,6 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
   } catch (err) {
     await cancelOfflineDownload(mapOfflineErrorMessage(err));
     return false;
-  }
-}
-
-export async function updateOfflineArea(area: SavedOfflineArea): Promise<void> {
-  if (Platform.OS !== 'android' || snapshot.active) return;
-  ensureMapLibreUserAgent();
-  publish({
-    error: null,
-    active: {
-      name: area.name,
-      label: area.label,
-      percentage: 0,
-      completedBytes: area.sizeBytes,
-      completedTiles: area.tileCount,
-      requiredResources: area.tileCount,
-      updating: true,
-    },
-  });
-  try {
-    await cacheBothMapStyles();
-    await OfflineManager.invalidatePack(area.name);
-    publish({ active: null, error: null });
-    await refreshOfflineAreas();
-  } catch (err) {
-    publish({ active: null, error: mapOfflineErrorMessage(err) });
   }
 }
 

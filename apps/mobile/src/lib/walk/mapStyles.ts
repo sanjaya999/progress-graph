@@ -53,7 +53,7 @@ function pinnedMarkerFile(): string | null {
   return dir ? `${dir}pinned.flag` : null;
 }
 
-async function isStylePinned(): Promise<boolean> {
+export async function isStylePinned(): Promise<boolean> {
   const path = pinnedMarkerFile();
   if (!path) return false;
   try {
@@ -208,20 +208,23 @@ export async function loadMapStyle(
 
 /**
  * Fetches OpenFreeMap's current TileJSON once and caches both light and
- * enhanced dark styles pinned to that exact dated tile URL so offline areas
- * stay valid across weekly OpenFreeMap updates until the user taps Update.
+ * enhanced dark styles pinned to that exact dated tile URL, so offline areas
+ * stay valid across weekly OpenFreeMap updates.
+ *
+ * Call it for the first area only. MapLibre builds every later area from the
+ * TileJSON it stored with the first one, whatever its age, so a newer pin would
+ * leave all of them blank offline. False when anything could not be fetched.
  */
-export async function cacheBothMapStyles(): Promise<TileJsonLike | null> {
+export async function cacheBothMapStyles(): Promise<boolean> {
   ensureMapLibreUserAgent();
   const tileJson = await fetchOpenFreeMapTileJson(6_000);
   const [light, dark] = await Promise.all([
     fetchStyleJson('light', 6_000, tileJson),
     fetchStyleJson('dark', 6_000, tileJson),
   ]);
-  if (tileJson && (light || dark)) {
-    await setStylePinned(true);
-  }
-  return tileJson;
+  if (!tileJson || !light || !dark) return false;
+  await setStylePinned(true);
+  return isStylePinned();
 }
 
 /** Looks up the real maxzoom from OpenFreeMap's TileJSON, falling back to 14 if offline. */

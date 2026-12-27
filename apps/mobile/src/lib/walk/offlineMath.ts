@@ -15,10 +15,10 @@ export const OPENFREEMAP_RASTER_MAX_ZOOM = 6;
 export const OPENFREEMAP_PLANET_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const OPENFREEMAP_USER_AGENT = 'ProgressGraph/1.7 (Android)';
 
-/** Average compressed vector tile size used for pre-download estimates (bytes). */
-const AVG_VECTOR_TILE_BYTES = 18_000;
-/** Shared style, sprite, and glyph overhead (bytes). */
-const BASE_STYLE_OVERHEAD_BYTES = 2 * 1024 * 1024;
+/** Tile size in a dense city (measured 130–240 KB), so the estimate is an upper one and a download rarely hits the limit. */
+const CITY_TILE_BYTES = 200_000;
+/** Style, sprite and every glyph range of three fonts, which MapLibre always stores with an area (measured). */
+const BASE_STYLE_OVERHEAD_BYTES = 16 * 1024 * 1024;
 
 export interface GeoBounds {
   south: number;
@@ -70,10 +70,10 @@ export function countTilesForBounds(bounds: GeoBounds, minZoom: number, maxZoom:
   return total;
 }
 
-/** Conservative download size estimate in bytes. */
+/** The most a download is likely to take, in bytes. */
 export function estimateDownloadBytes(tileCount: number): number {
   if (tileCount <= 0) return 0;
-  return BASE_STYLE_OVERHEAD_BYTES + tileCount * AVG_VECTOR_TILE_BYTES;
+  return BASE_STYLE_OVERHEAD_BYTES + tileCount * CITY_TILE_BYTES;
 }
 
 /** Checks a chosen bounding box against OpenFreeMap's 3,000-tile and 50 MB limits. */
@@ -157,8 +157,7 @@ export interface TileJsonLike {
  * OpenFreeMap's `/planet` TileJSON rotates weekly to a new dated path
  * (`.../planet/YYYYMMDD_HHMMSS_pt/{z}/{x}/{y}.pbf`). Pinning the exact `tiles`
  * URLs into both cached light and dark styles ensures saved offline areas keep
- * loading from MapLibre's local tile cache even after a weekly server update,
- * until the user explicitly taps Update.
+ * loading from MapLibre's local tile cache even after a weekly server update.
  */
 export function pinTileJsonInStyle(
   styleObj: Record<string, unknown>,

@@ -1245,6 +1245,11 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.equal(smallCheck.tileCount, smallTiles);
   assert.equal(smallCheck.estimatedBytes, estimateDownloadBytes(smallTiles));
 
+  // Measured on a phone: 28 tiles of a dense city took 22 MB with fonts. The estimate must not promise less.
+  assert.ok(estimateDownloadBytes(28) >= 21 * 1024 * 1024 && estimateDownloadBytes(28) <= 25 * 1024 * 1024);
+  // A town of about 10 km x 10 km still fits.
+  assert.equal(validateOfflineSelection({ north: 40.83, south: 40.74, east: -73.9, west: -74.02 }, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM).ok, true);
+
   // Huge region (~2 deg x 2 deg) at z0..14 exceeds the 3,000-tile / 50 MB OpenFreeMap cap.
   const hugeBounds = { north: 41.8, south: 39.8, east: -73.0, west: -75.0 };
   const hugeCheck = validateOfflineSelection(hugeBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
@@ -1319,7 +1324,7 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.equal(omtLightV1.url, undefined);
   assert.deepEqual(omtLightV1.tiles, tileJsonV1.tiles);
   assert.deepEqual(omtDarkV1.tiles, tileJsonV1.tiles);
-  // Explicit Update re-pins to version B.
+  // Pinning again, for a first area saved later, takes version B.
   const pinnedDarkV2 = pinTileJsonInStyle(darkBase, tileJsonV2);
   assert.deepEqual(
     (pinnedDarkV2.sources as Record<string, Record<string, unknown>>).openmaptiles.tiles,

@@ -1,12 +1,12 @@
 /**
- * Offline maps manager: pan/zoom OpenFreeMap under a frame, see tile & size
- * estimate within OpenFreeMap's 3,000-tile / 50 MB limits, download once for
- * both light and dark modes, cancel, update, or delete saved areas.
+ * Offline maps manager: pan/zoom OpenFreeMap under a frame, see the most a
+ * download can take within OpenFreeMap's 3,000-tile / 50 MB limits, download
+ * once for both light and dark modes, cancel, or delete saved areas.
  */
 import { Camera, LocationManager, MapView } from '@maplibre/maplibre-react-native';
 import type { MapViewRef } from '@maplibre/maplibre-react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Download, RefreshCw, Trash2, X } from 'lucide-react-native';
+import { ArrowLeft, Download, Trash2, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,6 @@ import {
   deleteOfflineArea,
   refreshOfflineAreas,
   startOfflineDownload,
-  updateOfflineArea,
   useOfflineMapsStore,
 } from '../../src/lib/walk/offlineMaps';
 import {
@@ -149,7 +148,7 @@ export default function OfflineMapsScreen() {
     haptics.tap();
     Alert.alert(
       'Download offline map?',
-      `About ${formatBytesShort(selection.estimatedBytes)} (${selection.tileCount.toLocaleString()} tiles). Use Wi-Fi if you are on mobile data.`,
+      `Up to ${formatBytesShort(selection.estimatedBytes)}. Use Wi-Fi if you are on mobile data.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -270,7 +269,7 @@ export default function OfflineMapsScreen() {
               {!selection
                 ? 'Move map under frame'
                 : selection.ok
-                  ? `~${formatBytesShort(selection.estimatedBytes)} · ${selection.tileCount.toLocaleString()} tiles`
+                  ? `Up to ${formatBytesShort(selection.estimatedBytes)}`
                   : selection.reason}
             </T>
             <T variant="caption">Light &amp; dark included</T>
@@ -297,7 +296,7 @@ export default function OfflineMapsScreen() {
             >
               <Row style={{ justifyContent: 'space-between', alignItems: 'center', gap: SPACE.sm }}>
                 <T variant="strong" style={{ flex: 1 }} numberOfLines={1}>
-                  {store.active.updating ? `Updating ${store.active.label}` : `Downloading ${store.active.label}`}
+                  {`Downloading ${store.active.label}`}
                 </T>
                 <T variant="caption">
                   {store.active.percentage}% · {formatBytesShort(store.active.completedBytes)}
@@ -351,23 +350,13 @@ export default function OfflineMapsScreen() {
                       {formatBytesShort(area.sizeBytes)} · {area.tileCount.toLocaleString()} tiles
                     </T>
                   </View>
-                  <Row style={{ gap: SPACE.xs }}>
-                    <Button
-                      small
-                      variant="secondary"
-                      icon={RefreshCw}
-                      label="Update"
-                      disabled={Boolean(store.active)}
-                      onPress={() => void updateOfflineArea(area)}
-                    />
-                    <IconButton
-                      icon={Trash2}
-                      label={`Delete ${area.label}`}
-                      color={colors.miss}
-                      size={36}
-                      onPress={() => handleDelete(area.name, area.label)}
-                    />
-                  </Row>
+                  <IconButton
+                    icon={Trash2}
+                    label={`Delete ${area.label}`}
+                    color={colors.miss}
+                    size={36}
+                    onPress={() => handleDelete(area.name, area.label)}
+                  />
                 </Row>
               </View>
             ))

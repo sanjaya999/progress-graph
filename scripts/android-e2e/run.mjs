@@ -2725,7 +2725,10 @@ try {
               await shot(`share_${spec.tag}_cut_on_${themeTag}`, 400);
               const tog2 = await find(button('Hide start and end'), { timeout: 10_000 });
               await phone.tapAt(tog2.x, tog2.y);
-              await sleep(1_500);
+              // The button spins while the new picture is drawn.
+              await sleep(700);
+              await find('Share image', { timeout: 30_000 });
+              await sleep(500);
               await shot(`share_${spec.tag}_cut_off_${themeTag}`, 400);
               await tap('Close');
               await sleep(300);
