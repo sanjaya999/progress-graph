@@ -1898,9 +1898,10 @@ try {
         await feedTrack(afterInit.lat, 12, 0.000065, afterInit.alt, 0.1);
 
         const powerDump = await shell('dumpsys power');
+        // Only fail on our own app wake lock (not GMS's brief GCoreFlp/NlpWakeLock delivery wakeups).
         const walkWakeLocks = powerDump
           .split('\n')
-          .filter((l) => /ProgressGraph:WalkRecording|PARTIAL_WAKE_LOCK.*com\.sanjaya/i.test(l))
+          .filter((l) => /ProgressGraph:WalkRecording/i.test(l))
           .map((l) => l.trim());
         const bstats = await shell(`dumpsys batterystats ${APP}`);
         const bLines = bstats.split('\n').map((l) => l.trim());
