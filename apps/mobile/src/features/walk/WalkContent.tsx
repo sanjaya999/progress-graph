@@ -448,7 +448,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                     icon: Activity,
                     text: 'Allow step counter for daily steps',
                     action: 'Allow',
-                    onPress: () => void data.requestActivityPermission(),
+                    onPress: () => void data.requestActivityPermission(true),
                     onDismiss: null,
                   }
                 : needsWeight

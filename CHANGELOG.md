@@ -11,8 +11,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Walks wait for you**: Start walk opens a page at 0. Start works once GPS is ready; after 15 seconds "Start without GPS" counts time and steps only. A route shows on a plain background when there is no map.
 - **Share walk** says that 200 m are hidden at each end, remembers the choice, and leaves the route out when too little of it is left.
 ### Fixed
-- **Steps no longer stay at 0** when the phone may not count them: Start walk asks for the permission, the page says when it is off, and such a walk shows steps worked out from its distance, marked "~".
 - **Split bars** follow the real pace, and Android's navigation bar follows the app's theme.
+
+## [1.7.18] - 2026-12-27
+### Fixed
+- **Steps of a walk**: Start walk asks for the step counter when it is not allowed yet, and Allow opens the phone's settings once Android no longer asks. A walk without counted steps shows an estimate from its distance, such as ~7,140, instead of 0. No new APK (runtime 1.1.32).
 
 ## [1.7.17] - 2026-12-27
 ### Added
