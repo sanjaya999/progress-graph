@@ -18,6 +18,7 @@ import {
   defaultWalkTitle,
   fastestKmPace,
   formatCaloriesEstimate,
+  formatWalkSteps,
   formatDistanceKm,
   formatPace,
   formatTime12h,
@@ -464,6 +465,9 @@ test('formatting helpers use km, 12-hour AM/PM and plain estimate text', () => {
   assert.equal(formatPace(605), '10:05 /km');
   assert.equal(formatCaloriesEstimate(214), '~214 kcal');
   assert.equal(formatCaloriesEstimate(null), '—');
+  assert.equal(formatWalkSteps(2576, 1770), '2,576');
+  assert.equal(formatWalkSteps(0, 5280), '~7,140');
+  assert.equal(formatWalkSteps(0, 40), '0');
   assert.match(formatTime12h(new Date(2026, 5, 15, 14, 5).getTime()), /^2:05 PM$/);
   assert.match(formatTime12h(new Date(2026, 5, 15, 0, 9).getTime()), /^12:09 AM$/);
   assert.equal(defaultWalkTitle(new Date(2026, 5, 15, 8, 0).getTime()), 'Morning walk');

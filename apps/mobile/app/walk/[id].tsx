@@ -43,6 +43,7 @@ import {
   formatPace,
   formatTime12h,
   formatWalkClock,
+  formatWalkSteps,
   haversineM,
   simplifyForDrawing,
   smoothElevation,
@@ -249,7 +250,7 @@ export default function WalkDetailScreen() {
           distanceLabel: formatDistanceKm(walk.distanceM),
           timeLabel: formatWalkClock(walk.movingMs),
           paceLabel: formatPace(walk.avgPaceSecPerKm),
-          stepsLabel: walk.steps.toLocaleString(),
+          stepsLabel: formatWalkSteps(walk.steps, walk.distanceM),
           caloriesLabel: formatCaloriesEstimate(walk.caloriesKcal),
           dark: mode === 'dark',
           accentColor: colors.primary,
@@ -340,7 +341,7 @@ export default function WalkDetailScreen() {
   ];
   const secondaryMetrics = [
     { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
-    { label: 'Steps', value: walk.steps.toLocaleString() },
+    { label: 'Steps', value: formatWalkSteps(walk.steps, walk.distanceM) },
     { label: 'Est. calories', value: formatCaloriesEstimate(walk.caloriesKcal) },
   ];
 
