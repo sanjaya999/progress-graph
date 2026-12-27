@@ -15,6 +15,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Desktop app 0.1.2**: closing the window keeps the app running, also when signed out. Quit is in the tray and profile menus, or Ctrl+Q and Command+Q.
 - **Desktop app 0.1.1**: long chats open and scroll with less work, Shift+Enter adds a line, Escape closes what is open, Tab moves between controls, and small windows fit. Drafts stay when the connection drops.
 ### Fixed
+- **Walk split bars and dark Android navigation bar**: split bar lengths now reflect real pace ratios (`fastest / pace`) instead of stretching between fastest and slowest, and Android's bottom navigation bar now matches the app's light or dark theme.
 - **Desktop app 0.1.2**: on Wayland desktops that draw no title bar, such as GNOME, the window has its own with minimize, maximize and close.
 - **Desktop app 0.1.1**: calls still ring when the computer's clock is wrong, and go on after sleep.
 

@@ -78,7 +78,7 @@ function useForegroundSync(accountId: string | undefined) {
 
 function Navigator() {
   const { status, account } = useAuth();
-  const { surfaces, mode } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   const signedIn = inSession(status);
   useDocumentShare();
   useReminderLinks(signedIn);
@@ -93,7 +93,13 @@ function Navigator() {
           <Loading />
         </View>
       ) : (
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: surfaces.canvas } }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: surfaces.canvas },
+            navigationBarColor: colors.canvas,
+          }}
+        >
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />

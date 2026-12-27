@@ -328,9 +328,9 @@ export default function WalkDetailScreen() {
     (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
     Infinity,
   );
-  const slowestSplit = summary.splits.reduce(
-    (worst, s) => (s.paceSecPerKm > worst ? s.paceSecPerKm : worst),
-    0,
+  const fastestAnySplit = summary.splits.reduce(
+    (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
+    Infinity,
   );
 
   const primaryMetrics = [
@@ -518,12 +518,11 @@ export default function WalkDetailScreen() {
             <Section title="Splits">
               <View style={{ paddingHorizontal: GUTTER, gap: SPACE.sm, paddingBottom: SPACE.md }}>
                 {summary.splits.map((split) => {
-                  const span = Math.max(1, slowestSplit - fastestSplit);
-                  // Faster splits get a longer bar.
+                  // Bar length is proportional to speed (fastest / pace), with a small floor so slow splits remain visible.
                   const ratio =
-                    summary.splits.length === 1
-                      ? 0.85
-                      : 0.35 + 0.65 * (1 - (split.paceSecPerKm - fastestSplit) / span);
+                    split.paceSecPerKm > 0 && Number.isFinite(fastestAnySplit)
+                      ? Math.max(0.15, Math.min(1, fastestAnySplit / split.paceSecPerKm))
+                      : 0.15;
                   const isFastest =
                     fastestPool.length > 1 &&
                     (fullSplits.length === 0 || split.distanceM >= 990) &&
