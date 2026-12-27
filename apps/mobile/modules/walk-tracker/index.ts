@@ -94,9 +94,17 @@ export interface ShareCardOptions {
   showEndpoints?: boolean;
 }
 
+export interface GpsPreviewFix {
+  lat: number;
+  lng: number;
+  accuracyM: number | null;
+  timestampMs: number;
+}
+
 declare class WalkTrackerNative extends NativeModule<{
   onWalkUpdate: (event: { delta: ActiveWalkDelta | null }) => void;
   onWalkAction: (event: { action: 'finish' | 'pause' | 'resume' }) => void;
+  onGpsPreview: (event: GpsPreviewFix) => void;
 }> {
   getPermissionsStatus(): Promise<WalkPermissionsStatus>;
   openLocationSettings(): void;
@@ -131,6 +139,8 @@ declare class WalkTrackerNative extends NativeModule<{
   }): Promise<boolean>;
 
   renderShareCard(options: ShareCardOptions): Promise<string>;
+  startGpsPreview?: () => void;
+  stopGpsPreview?: () => void;
 }
 
 const native = requireOptionalNativeModule<WalkTrackerNative>('WalkTracker');
@@ -205,6 +215,17 @@ export const WalkTracker = {
   },
   addActionListener(listener: (action: 'finish' | 'pause' | 'resume') => void): { remove: () => void } {
     const sub = native?.addListener('onWalkAction', (event) => listener(event.action));
+    return { remove: () => sub?.remove() };
+  },
+  hasNativeGpsPreview: typeof native?.startGpsPreview === 'function',
+  startGpsPreview: (): void => {
+    if (typeof native?.startGpsPreview === 'function') native.startGpsPreview();
+  },
+  stopGpsPreview: (): void => {
+    if (typeof native?.stopGpsPreview === 'function') native.stopGpsPreview();
+  },
+  addGpsPreviewListener(listener: (fix: GpsPreviewFix) => void): { remove: () => void } {
+    const sub = native?.addListener('onGpsPreview', (event) => listener(event));
     return { remove: () => sub?.remove() };
   },
 };

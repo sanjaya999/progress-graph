@@ -117,6 +117,7 @@ export default function WalkRecordScreen() {
   const lastAcceptedFixRef = useRef<ReadyFixCandidate | null>(null);
   const attachingPreviewRef = useRef(false);
   const previewListenerRef = useRef<((loc: MapLibreLocation) => void) | null>(null);
+  const previewNativeSubRef = useRef<{ remove: () => void } | null>(null);
   const previewPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
@@ -217,6 +218,11 @@ export default function WalkRecordScreen() {
       clearInterval(previewPollRef.current);
       previewPollRef.current = null;
     }
+    if (previewNativeSubRef.current) {
+      previewNativeSubRef.current.remove();
+      previewNativeSubRef.current = null;
+      WalkTracker.stopGpsPreview();
+    }
     const listener = previewListenerRef.current;
     if (listener) {
       previewListenerRef.current = null;
@@ -282,7 +288,26 @@ export default function WalkRecordScreen() {
   );
 
   const startGpsPreview = useCallback(() => {
-    if (!WalkTracker.available || previewListenerRef.current) return;
+    if (!WalkTracker.available || previewListenerRef.current || previewNativeSubRef.current) return;
+    if (WalkTracker.hasNativeGpsPreview) {
+      previewNativeSubRef.current = WalkTracker.addGpsPreviewListener((fix) => {
+        const now = Date.now();
+        const candidate: ReadyFixCandidate = {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracyM: typeof fix.accuracyM === 'number' ? fix.accuracyM : 0,
+          timestampMs: typeof fix.timestampMs === 'number' ? fix.timestampMs : now,
+        };
+        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
+          lastAcceptedFixRef.current = candidate;
+          readyFixAtRef.current = now;
+          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+        }
+      });
+      WalkTracker.startGpsPreview();
+      return;
+    }
+
     const onLocation = (loc: MapLibreLocation) => handleReadyLocation(loc, 'live');
     previewListenerRef.current = onLocation;
     try {

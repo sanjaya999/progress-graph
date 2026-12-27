@@ -1,5 +1,6 @@
 package expo.modules.walktracker
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -8,9 +9,21 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -28,11 +41,15 @@ class WalkTrackerModule : Module() {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var pendingHcPromise: Promise? = null
+  private var previewFusedClient: FusedLocationProviderClient? = null
+  private var previewFusedCallback: LocationCallback? = null
+  private var previewLocationManager: LocationManager? = null
+  private var previewLocationListener: LocationListener? = null
 
   override fun definition() = ModuleDefinition {
     Name("WalkTracker")
 
-    Events("onWalkUpdate", "onWalkAction")
+    Events("onWalkUpdate", "onWalkAction", "onGpsPreview")
 
     OnCreate { current = WeakReference(this@WalkTrackerModule) }
 
@@ -42,6 +59,7 @@ class WalkTrackerModule : Module() {
 
     OnDestroy {
       isForeground = false
+      stopPreviewInternal()
       if (current?.get() === this@WalkTrackerModule) current = null
       scope.cancel()
     }
@@ -265,6 +283,14 @@ class WalkTrackerModule : Module() {
       }
     }
 
+    Function("startGpsPreview") {
+      startPreviewInternal()
+    }
+
+    Function("stopGpsPreview") {
+      stopPreviewInternal()
+    }
+
     AsyncFunction("renderShareCard") { options: Map<String, Any?>, promise: Promise ->
       scope.launch {
         try {
@@ -274,6 +300,84 @@ class WalkTrackerModule : Module() {
         }
       }
     }
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun startPreviewInternal() {
+    if (!WalkRecordingService.hasAnyLocationPermission(context)) return
+    stopPreviewInternal()
+
+    fun emitFix(loc: Location) {
+      val nowWall = System.currentTimeMillis()
+      val elapsedNanos = loc.elapsedRealtimeNanos
+      val ts = if (elapsedNanos > 0L) {
+        val ageMs = (SystemClock.elapsedRealtimeNanos() - elapsedNanos) / 1_000_000L
+        if (ageMs in -5_000L..86_400_000L) nowWall - ageMs else nowWall
+      } else {
+        nowWall
+      }
+      val acc: Double? = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null
+      sendEvent(
+        "onGpsPreview",
+        mapOf(
+          "lat" to loc.latitude,
+          "lng" to loc.longitude,
+          "accuracyM" to acc,
+          "timestampMs" to ts.toDouble(),
+        ),
+      )
+    }
+
+    try {
+      val client = LocationServices.getFusedLocationProviderClient(context)
+      val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
+        .setMinUpdateIntervalMillis(500L)
+        .setMinUpdateDistanceMeters(0f)
+        .build()
+      val cb = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+          val loc = result.lastLocation ?: return
+          emitFix(loc)
+        }
+      }
+      client.requestLocationUpdates(req, cb, Looper.getMainLooper())
+      previewFusedClient = client
+      previewFusedCallback = cb
+      return
+    } catch (_: Exception) {
+      // Fall through to Android LocationManager when Google Play Services is unavailable.
+    }
+
+    try {
+      val mgr = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+      val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = emitFix(location)
+        @Deprecated("Deprecated in API 29")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+      }
+      if (mgr.allProviders.contains(LocationManager.GPS_PROVIDER)) {
+        mgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
+      }
+      previewLocationManager = mgr
+      previewLocationListener = listener
+    } catch (_: Exception) {
+      // Best effort.
+    }
+  }
+
+  private fun stopPreviewInternal() {
+    previewFusedCallback?.let { cb ->
+      try { previewFusedClient?.removeLocationUpdates(cb) } catch (_: Exception) {}
+    }
+    previewFusedCallback = null
+    previewFusedClient = null
+    previewLocationListener?.let { l ->
+      try { previewLocationManager?.removeUpdates(l) } catch (_: Exception) {}
+    }
+    previewLocationListener = null
+    previewLocationManager = null
   }
 
   private fun startActivitySafe(intent: Intent): Boolean =
