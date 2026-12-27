@@ -2440,6 +2440,12 @@ try {
             await geoFix(-73.9665 + tries * 0.00001, 40.7812 + tries * 0.00001, 25);
           }
           await find('GPS ready', { timeout: 15_000 });
+          // The step before ended 1.7 km away. Until the phone has the new place, Start would record the
+          // old one first, and the recorder then drops the jump as bad GPS.
+          for (let i = 0; i < 4; i++) {
+            await geoFix(-73.9665 + i * 0.00002, 40.7812 + i * 0.00002, 25);
+            await sleep(1_000);
+          }
           await find('00:00', { timeout: 5_000 });
           await shot('offline_ready_gps_light', 400);
           await tap(/^Start$/);
