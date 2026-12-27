@@ -1981,7 +1981,8 @@ try {
         await sleep(400);
         await phone.back();
         await shell('settings put system font_scale 1.0');
-        await sleep(600);
+        // Android rebuilds the screen now, and a link opened meanwhile is lost.
+        await sleep(2_500);
         note('TalkBack labels verified and font_scale=2.0 screenshots captured (walk_record_fs2, walk_detail_fs2, walk_share_fs2)');
       });
 
