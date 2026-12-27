@@ -57,6 +57,7 @@ import {
   formatDistanceKm,
   formatPace,
   formatWalkClock,
+  formatWalkSteps,
   rollingPaceSecPerKm,
 } from '../../src/lib/walk/math';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
@@ -646,7 +647,7 @@ export default function WalkRecordScreen() {
               {[
                 { label: 'Pace', value: formatPace(liveStats.currentPace) },
                 { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
               ].map((stat) => (
                 <View
@@ -687,7 +688,7 @@ export default function WalkRecordScreen() {
               </Row>
               <Row>
                 {[
-                  { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
                   { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
                 ].map((stat, idx) => (
                   <View

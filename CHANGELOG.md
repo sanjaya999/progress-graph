@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.18] - 2026-12-27
+### Fixed
+- **Steps of a walk**: Start walk asks for the step counter when it is not allowed yet, and Allow opens the phone's settings once Android no longer asks. A walk without counted steps shows an estimate from its distance, such as ~7,140, instead of 0. No new APK (runtime 1.1.32).
+
 ## [1.7.17] - 2026-12-27
 ### Added
 - **Tasks for one day**: add something for today, tomorrow or a date, with a reminder if you want one. They show under Tasks on Today and under Once in Plans; one that is not done stays on Today with its day until you tick, move or delete it. Works offline, and never touches the score or streaks. Needs web v1.6.10. No new APK (runtime 1.1.32).
