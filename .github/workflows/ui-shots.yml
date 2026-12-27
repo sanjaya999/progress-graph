@@ -43,7 +43,7 @@ jobs:
         id: app
         with:
           path: out/app.apk
-          key: ui-shots-1-${{ steps.hash.outputs.source }}
+          key: ui-shots-2-${{ steps.hash.outputs.source }}
       - uses: actions/cache@v4
         id: native
         if: steps.app.outputs.cache-hit != 'true'
@@ -76,6 +76,16 @@ jobs:
           # An update published to staging must not replace the code under test.
           sed -i '/updates: {/,/}/s/enabled: true/enabled: false/' apps/mobile/app.config.ts
           grep -q 'enabled: false' apps/mobile/app.config.ts
+
+      # Recovery code and vault refuse screen captures, so their pictures would be black. All their
+      # data here is made up; this build only takes pictures and is never published.
+      - name: Let the protected screens be pictured
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          cd apps/mobile
+          sed -i -E 's/void ScreenCapture\.preventScreenCaptureAsync\([^)]*\)\.catch\(\(\) => \{\}\);//; s/^( *)usePreventScreenCapture\([^)]*\);/\1void usePreventScreenCapture;/' \
+            src/features/social/people/RecoveryCode.tsx src/features/vault/VaultContent.tsx app/vault-photo.tsx
+          ! grep -rnE "preventScreenCaptureAsync\(|usePreventScreenCapture\('" src app
 
       - name: Build with Gradle
         if: steps.app.outputs.cache-hit != 'true' && steps.native.outputs.cache-hit != 'true'

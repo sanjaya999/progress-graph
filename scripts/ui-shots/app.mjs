@@ -125,15 +125,34 @@ const page = (name, path, options) => step(name, async () => { await fresh(path)
 /** Opens a page, does the pressing, pictures what came up. */
 const sheet = (name, path, open, options) => step(name, async () => { await fresh(path); await open(); await shoot(name, { most: 4, ...options }); });
 
+const field = (index) => phone.focus(async () => (await inputs())[index]);
+
+/** A busy emulator drops what is typed just after it starts, so this is tried a few times. */
 async function signIn({ email, password }) {
-  await phone.launch();
-  await find('Continue offline', { timeout: 90_000 });
-  await write(0, email);
-  await write(1, password);
-  await phone.key('KEYCODE_ENTER');
-  await sleep(3_000);
-  await clear();
-  await find('Collections', { timeout: 60_000 });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await phone.kill();
+      await phone.launch();
+      await find('Continue offline', { timeout: 120_000 });
+      await settle(8);
+      for (const [index, text] of [email, password].entries()) {
+        await field(index);
+        await sleep(800);
+        await phone.type(text, { over: true });
+      }
+      await phone.key('KEYCODE_ENTER');
+      await sleep(3_000);
+      await clear();
+      await find('Collections', { timeout: 60_000 });
+      return;
+    } catch (error) {
+      console.log('sign-in attempt', attempt, error.message.split('\n')[0]);
+      if (attempt === 4) throw error;
+      await shell(`pm clear ${APP}`);
+      await grant();
+      await sleep(20_000);
+    }
+  }
 }
 
 /** Switches in Profile. Only two modules fit in the bar beside Overview, Plans and Analytics. */
@@ -194,7 +213,7 @@ const groups = {
       await find('Use offline');
       await shoot('account__login__offline-sheet', { long: false });
       await phone.back();
-      await tap(/^Create/, { last: true });
+      await tap(/Create an account/, { last: true });
       await shoot('account__register');
     });
     await step('account__sign-in', async () => { await signIn(seed.me); });
@@ -202,12 +221,12 @@ const groups = {
     await page('account__profile', 'profile');
     await page('account__widgets', 'widgets');
     await page('account__signin-computer', 'signin');
-    await page('account__open', 'open');
-    await page('account__not-found', 'nothing-here');
+    await page('account__open', 'open', { long: false });
+    await page('account__not-found', 'nothing-here', { long: false });
     await page('reminders__list', 'reminders');
-    await sheet('reminders__new', 'reminders', () => tap('New'));
+    await sheet('reminders__new', 'reminders', () => tap('New', { last: true }));
     await sheet('reminders__edit', 'reminders', () => reach('Edit Drink water'));
-    await sheet('reminders__time-picker', 'reminders', async () => { await tap('New'); await reach(/^\d{1,2}:\d{2}( [AP]M)?$/); }, { long: false });
+    await sheet('reminders__time-picker', 'reminders', async () => { await tap('New', { last: true }); await reach(/^\d{1,2}:\d{2}( [AP]M)?$/); }, { long: false });
     await sheet('reminders__delete', 'reminders', async () => { await reach('Edit Drink water'); await reach('Delete reminder'); }, { long: false });
     await sheet('account__profile__server-url', 'profile', () => reach('Server URL'));
     await sheet('account__profile__sign-out', 'profile', () => reach('Sign Out'), { long: false });
@@ -484,7 +503,9 @@ async function grant() {
 
 try {
   // The system is still busy just after the reboot.
-  await sleep(20_000);
+  await sleep(60_000);
+  // The system's own apps stall on a new emulator; their complaints would cover ours.
+  await shell('settings put global hide_error_dialogs 1');
   await shell('wm size 720x1600; wm density 280');
   await shell('settings put secure autofill_service null; cmd uimode night no; settings put global heads_up_notifications_enabled 0; settings put system screen_off_timeout 1800000; svc power stayon true');
   await shell('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done');
