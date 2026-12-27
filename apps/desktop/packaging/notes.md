@@ -14,6 +14,8 @@
 
 Sign in with the email and password of your account. Google sign-in isn't in the desktop app yet.
 
-Long conversations open with less work. Drafts survive reconnects, calls recover after sleep, and Shift+Enter adds a line in chat.
+New: long chats open with less work, drafts stay when the connection drops, calls recover after sleep, and Shift+Enter adds a line.
+
+Calls with real microphones, cameras and phones are not tried yet.
 
 The app updates itself. The `.nupkg` files are for those updates.
