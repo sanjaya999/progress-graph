@@ -2398,6 +2398,12 @@ try {
           await shell('wm size 720x1280');
           await shell('wm density 320');
           await shell('settings put system font_scale 1.0');
+          // Wait for Android to finish rebuilding after wm size/density changes, then relaunch cleanly.
+          await sleep(2_500);
+          await phone.kill();
+          await sleep(800);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
           await setDark(false);
 
           // 1) Ready state without a fresh GPS fix stays at 00:00 / 0.00 km; leaving starts nothing.
