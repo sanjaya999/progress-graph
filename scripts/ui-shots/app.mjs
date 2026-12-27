@@ -16,8 +16,8 @@ const seed = JSON.parse(readFileSync(process.env.SEED_OUT, 'utf8'));
 const exec = promisify(execFile);
 const taken = [];
 const failed = [];
-let width = 1080;
-let height = 2400;
+let width = 720;
+let height = 1600;
 let mode = 'light';
 
 // ---- The phone ----
@@ -34,12 +34,12 @@ async function clear() {
   if (button) { await phone.tapAt(button.x, button.y); await sleep(1_000); }
 }
 
-/** Waits until two looks in a row are the same: nothing loading, nothing moving. */
-async function settle(tries = 14) {
-  await sleep(900);
+/** Waits until two looks in a row are the same: nothing loading, nothing moving. A spinner never is. */
+async function settle(tries = 6) {
+  await sleep(500);
   let last = await png();
   for (let look = 0; look < tries; look++) {
-    await sleep(900);
+    await sleep(500);
     const next = await png();
     if (next.equals(last)) return next;
     last = next;
@@ -55,17 +55,21 @@ function save(name, picture, folder = mode) {
   console.log('shot', path);
 }
 
-/** One picture for each screenful, until scrolling changes nothing. */
-async function shoot(name, { long = true, folder, most = 8 } = {}) {
+/** What is written where: the same after a swipe means the page has ended. */
+const layout = async () => (await phone.nodes()).filter((node) => node.pkg === APP && (node.text || node.desc))
+  .map((node) => `${node.box} ${node.text} ${node.desc}`).join('|');
+
+/** One picture for each screenful, until scrolling moves nothing. */
+async function shoot(name, { long = true, folder, most = 6 } = {}) {
   await clear();
   let picture = await settle();
   if (!long) return save(`${name}__1`, picture, folder);
   for (let page = 1; page <= most; page++) {
     save(`${name}__${page}`, picture, folder);
+    const before = await layout();
     await swipe(Math.round(width * 0.96), Math.round(height * 0.72), Math.round(width * 0.96), Math.round(height * 0.3), 900);
-    const next = await settle(6);
-    if (next.equals(picture)) return;
-    picture = next;
+    picture = await settle(4);
+    if (await layout() === before) return;
   }
 }
 
@@ -165,10 +169,15 @@ async function restoreChats() {
     await shoot('people__unlock', { long: false });
     await tap('Enter recovery code');
     await shoot('people__enter-code', { long: false });
-    await write(0, seed.me.recovery);
+    const box = (await inputs())[0];
+    await phone.tapAt(box.x, box.y);
+    await sleep(1_000);
+    // The field redraws itself as it is typed into and loses keys that come all at once.
+    for (const four of seed.me.recovery.match(/.{1,4}/g)) { await shell(`input text ${four}`); await sleep(900); }
+    await find(/^28 of 28/);
     if (!(await has('Unlock'))) await phone.back();
     await tap('Unlock');
-    await sleep(5_000);
+    await phone.gone('Unlock', 45_000);
   });
 }
 
@@ -188,7 +197,8 @@ const groups = {
       await tap(/^Create/, { last: true });
       await shoot('account__register');
     });
-    await step('account__sign-in', () => signIn(seed.me));
+    await step('account__sign-in', async () => { await signIn(seed.me); });
+    await restoreChats();
     await page('account__profile', 'profile');
     await page('account__widgets', 'widgets');
     await page('account__signin-computer', 'signin');
@@ -228,6 +238,7 @@ const groups = {
 
   async goals() {
     await signIn(seed.me);
+    await restoreChats();
     const looks = async () => {
       await tabPage('goals__overview', 'Overview');
       await tabPage('goals__plans', 'Plans');
@@ -474,6 +485,7 @@ async function grant() {
 try {
   // The system is still busy just after the reboot.
   await sleep(20_000);
+  await shell('wm size 720x1600; wm density 280');
   await shell('settings put secure autofill_service null; cmd uimode night no; settings put global heads_up_notifications_enabled 0; settings put system screen_off_timeout 1800000; svc power stayon true');
   await shell('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done');
   // The same clock and a quiet status bar in every picture.
@@ -481,8 +493,6 @@ try {
   for (const command of ['enter', 'clock -e hhmm 0941', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e mobile hide', 'notifications -e visible false']) {
     await shell(`am broadcast -a com.android.systemui.demo -e command ${command} || true`).catch((error) => console.log('demo mode', error.message.slice(0, 200)));
   }
-  const size = /(\d+)x(\d+)\s*$/.exec((await shell('wm size')).trim());
-  if (size) [width, height] = [Number(size[1]), Number(size[2])];
   await phone.startDriver();
   phone.installApp(process.env.APK);
   await grant();
