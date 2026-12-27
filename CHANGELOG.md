@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.15] - 2026-12-27
+### Fixed
+- **The fastest kilometre of a walk** is marked among the full kilometres only, no longer on the short rest at the end. While waiting for GPS there is one message instead of two. The app needs no new APK.
+
 ## [1.7.14] - 2026-12-27
 ### Changed
 - **The Walk tab opens at once** instead of waiting for the network, and a long list of walks shows 15 at a time. Its texts are shorter. The app needs no new APK.
