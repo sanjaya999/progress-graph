@@ -1138,7 +1138,7 @@ impl Render for Panel {
         );
         v_flex()
             .size_full()
-            .capture_key_down(chrome::quit)
+            
             .when(chrome::shown(w), |root| {
                 root.child(chrome::bar(
                     w,

@@ -63,7 +63,7 @@ export const identityInputSchema = z.strictObject({
   replacesVersion: z.number().int().min(0),
 });
 
-export const linkInputSchema = z.strictObject({ publicKey: publicKeySchema });
+export const linkInputSchema = z.strictObject({ publicKey: publicKeySchema, name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}\p{Cf}]+$/u).optional() });
 export const linkApprovalSchema = z.strictObject({ box: z.string().min(1).max(400).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/) });
 
 export const personQuerySchema = z.strictObject({ username: usernameSchema });

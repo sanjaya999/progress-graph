@@ -48,6 +48,7 @@ pub struct Inbox {
     pub older: bool,
     pub code: String,
     pub digits: String,
+    pub refused: bool,
     pub requests: Vec<V>,
     pub unlocked: bool,
     pub changed: Vec<V>,
@@ -433,7 +434,15 @@ impl Engine {
         self.load()?;
         let account = text(&self.state.me["profile"]["publicKey"]).to_owned();
         if let Some((request, link)) = &self.link {
-            let data = self.get(&format!("links/{}", path(request)))?;
+            let data = match self.get(&format!("links/{}", path(request))) {
+                Err("No match found.") => {
+                    self.link = None;
+                    self.state.digits.clear();
+                    self.state.refused = true;
+                    return Ok(());
+                }
+                other => other?,
+            };
             if let Some(packet) = data["box"].as_str() {
                 let seed = link
                     .linked_seed(packet, &account, &self.user)
@@ -666,11 +675,17 @@ impl Engine {
                     identity::recover_seed(&self.user, &code, text(&packet["recovery"]), &account)
                         .map_err(|_| "Check the recovery code.")?;
                 self.store(seed)?;
+                if let Some((request,_)) = self.link.take() {
+                    self.state.digits.clear();
+                    let _ = self.write("DELETE", &format!("links/{}", path(&request)), V::Null);
+                }
             }
             Op::Link => {
                 let link = Identity::link();
                 let pk = link.public_key();
-                let req = self.write("POST", "links", json!({"publicKey":pk}))?;
+                let device = match std::env::consts::OS { "windows" => "Windows desktop", "macos" => "Mac desktop", _ => "Linux desktop" };
+                let req = self.write("POST", "links", json!({"publicKey":pk, "name":device}))?;
+                self.state.refused=false;
                 self.state.digits =
                     identity::link_digits(&pk, &account, &self.user).map_err(|_| INVALID)?;
                 self.link = Some((id(&req).into(), link));

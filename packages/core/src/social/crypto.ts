@@ -403,3 +403,13 @@ export function sealDeviceSeed(seed: Uint8Array, publicKey: string, id: string, 
   const key = derive(sharedSecret(ephemeral.privateKey, publicKey), 'signin', salt);
   return `${ephemeral.publicKey}.${toBase64Url(seal(key, seed, context('signin', id, userId), random))}`;
 }
+
+export function openDeviceSeed(packet: string, link: ReturnType<typeof createLinkKey>, id: string, userId: string, accountKey: string): Uint8Array {
+  const [sender, sealed, extra] = packet.split('.');
+  if (!sender || !sealed || extra !== undefined) throw new DecryptError();
+  const salt = utf8Encode(`${sender}.${link.publicKey}`);
+  const key = derive(sharedSecret(link.privateKey, sender), 'signin', salt);
+  const seed = open(key, decodeOrThrow(sealed), context('signin', id, userId));
+  if (seed.length !== KEY_BYTES || identityFromSeed(seed).publicKey !== accountKey) throw new DecryptError();
+  return seed;
+}

@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         stop(wm)
 
+    wm=sp.Popen(["openbox","--sm-disable"],env=env)
+    time.sleep(1)
     weston=sp.Popen(['weston','--backend=x11-backend.so','--use-pixman','--socket=wayland-pg','--width=1400','--height=1000','--idle-time=0','--no-config'],env=env)
     try:
         wait_until(lambda:(root/'wayland-pg').exists())
@@ -77,9 +79,11 @@ with tempfile.TemporaryDirectory() as folder:
             wait_until(lambda:(root/'visible').exists())
             assert (root/'visible').read_text()==str(client.pid)
             shot('wayland-reopened')
+            click(630,380)
             command('xdotool','key','ctrl+q')
             assert client.wait(timeout=8)==0
         finally:
             stop(client)
     finally:
         stop(weston)
+        stop(wm)

@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
+gpui::actions!(desktop, [QuitDesktop]);
 mod activity;
 mod auth;
 mod background;
@@ -424,6 +425,8 @@ fn main() {
             ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
+        cx.bind_keys([KeyBinding::new(if cfg!(target_os="macos") { "cmd-q" } else { "ctrl-q" }, QuitDesktop, None)]);
+        cx.on_action(|_: &QuitDesktop, cx| cx.quit());
         cx.on_app_quit(|_| {
             background::recovery::state(b'Q');
             update::well();
@@ -1225,7 +1228,6 @@ impl Render for Desktop {
             .text_size(px(15.))
             .bg(p.canvas)
             .text_color(p.ink)
-            .capture_key_down(chrome::quit)
             .when(chrome::shown(w), |root| root.child(chrome::bar(w, p, "Progress Graph", cx.listener(|s, _, w, cx| {
                 s.conceal(cx);
                 background::inform();

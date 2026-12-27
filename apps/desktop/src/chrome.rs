@@ -8,13 +8,6 @@ pub fn shown(w: &Window) -> bool {
         && !w.is_fullscreen()
 }
 
-pub fn quit(e: &KeyDownEvent, _: &mut Window, cx: &mut App) {
-    let m = &e.keystroke.modifiers;
-    if e.keystroke.key == "q" && (m.platform || m.control) && !m.alt && !m.shift {
-        cx.stop_propagation();
-        cx.quit();
-    }
-}
 
 pub fn bar(
     w: &Window,

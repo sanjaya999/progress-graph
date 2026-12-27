@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLinkKey, prepareDeviceScan, scannedDevice } from '../social';
+import { createIdentity, openDeviceSeed, sealDeviceSeed, createLinkKey, prepareDeviceScan, scannedDevice } from '../social';
 
 const id = 'a'.repeat(32);
 const { publicKey } = createLinkKey(n => new Uint8Array(n).fill(7));
@@ -27,4 +27,15 @@ describe('phone approval', () => {
       expect(sent).toEqual([decision]);
     }
   });
+});
+
+it('opens only for this request, account and recipient', () => {
+  const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+  const owner = createIdentity(random);
+  const link = createLinkKey(random);
+  const packet = sealDeviceSeed(owner.seed, link.publicKey, id, 'owner', random);
+  const seed = openDeviceSeed(packet, link, id, 'owner', owner.publicKey);
+  expect(seed.every((b,i) => b === owner.seed[i])).toBe(true);
+  expect(() => openDeviceSeed(packet, link, id, 'owner', createIdentity(random).publicKey)).toThrow();
+  expect(() => openDeviceSeed(packet, link, 'other', 'owner', owner.publicKey)).toThrow();
 });
