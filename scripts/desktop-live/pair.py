@@ -264,14 +264,14 @@ def voice():
     feed=tone(a,700)
     try:
         a.click(574,828)
-    a.shot("recording")
+        a.shot("recording")
         time.sleep(4)
         a.click(580,828)
         time.sleep(7)
         b.shot("note")
         coords=b.find("Play") or b.find("voice")
-    assert coords
-    b.click(*coords)
+        assert coords
+        b.click(*coords)
         assert hear(b,700)
     finally:
         feed.terminate()
