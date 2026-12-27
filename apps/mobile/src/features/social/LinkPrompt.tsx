@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { Button, Sheet, T } from '../../components/ui';
 import { dismissNotice } from '../../lib/notifications';
 import { social, usePendingLinks, useSocialStatus } from '../../lib/social';
-import { nextRequest } from '../../lib/social/linkPrompt';
+import { expires, nextRequest } from '../../lib/social/linkPrompt';
 import { readJson, writeJson } from '../../lib/storage';
 import { useCall } from '../calls/call';
 import { useVault } from '../vault/store';
@@ -21,42 +21,41 @@ export function LinkPrompt({ user }: { user: string }) {
   const { view } = useCall();
   const [active, setActive] = useState(AppState.currentState === 'active');
   // A request may have been answered on another phone while this one slept.
-  const [fresh, setFresh] = useState(false);
+  const [stale, setStale] = useState(links);
   const [dismissed, setDismissed] = useState<string[]>();
-  const [now, setNow] = useState(Date.now);
+  const [, setNow] = useState(Date.now);
   const storage = 'link-dismissed-' + user;
   useEffect(() => {
     void readJson<string[]>(storage).then(ids => setDismissed(ids ?? []), () => setDismissed([]));
+  }, [storage]);
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       setNow(Date.now());
-      if (state !== 'active') setFresh(false);
+      if (state !== 'active') setStale(links);
       setActive(state === 'active');
     });
     return () => subscription.remove();
-  }, [storage]);
+  }, [links]);
   useEffect(() => {
     if (!active || !ready) return;
     void dismissNotice('device-link');
-    let current = true;
-    const refresh = () => void social.pendingLinks().then(() => {
-      if (current) setFresh(true);
-    }).catch(() => undefined);
-    refresh();
-    const timer = setInterval(refresh, links.length ? 5000 : 60000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [active, ready, links.length]);
-  useEffect(() => {
-    if (!active || !links.length) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active, links.length]);
-  const link = nextRequest(links, dismissed ?? [], now, {
-    active, ready: ready && fresh, call: !!view,
+    void social.pendingLinks().catch(() => undefined);
+  }, [active, ready]);
+  const link = nextRequest(links, dismissed ?? [], Date.now(), {
+    active, ready: ready && links !== stale && !!dismissed, call: !!view,
     locked: (path.startsWith('/vault') && vault.status !== 'open') || path === '/signin',
   });
+  const visibleId = link?.id;
+  const until = link && expires(link);
+  useEffect(() => {
+    if (!visibleId || !until) return;
+    const refresh = setInterval(() => void social.pendingLinks().catch(() => undefined), 10000);
+    const expiry = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
+    return () => {
+      clearInterval(refresh);
+      clearTimeout(expiry);
+    };
+  }, [visibleId, until]);
   if (!dismissed || !link) return null;
   function hide(id: string) {
     const ids = [...(dismissed ?? []), id].slice(-20);

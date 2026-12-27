@@ -1466,6 +1466,7 @@ export function createEngine(deps: EngineDeps) {
       if (connected) {
         // Whatever happened while it was down is read now; events from here on are live. A read
         // that began before the socket opened may have missed some, so it does not count.
+        if (foreground && isReady()) keep(refreshLinks());
         keep((refreshing ?? Promise.resolve()).catch(() => {}).then(refreshAll).then(watch));
         keep(receipts.flush());
         void outbox.kick();
