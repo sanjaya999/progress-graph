@@ -154,6 +154,7 @@ impl Desktop {
         #[cfg(debug_assertions)]
         if background::probe().is_some() {
             fixture::configure(&mut app, "dm");
+            app.draft = "fixture draft".into();
             if let Some(port) = std::env::var("PG_RESIDENT_PORT")
                 .ok()
                 .and_then(|s| s.parse::<u16>().ok())
@@ -663,6 +664,12 @@ impl Desktop {
                         return;
                     }
                     live::Event::Online => {
+                        #[cfg(debug_assertions)]
+                        if background::probe().is_some() && self.visible
+                            && self.ui().compose.read(cx).value().as_bytes() == b"fixture draft"
+                        {
+                            background::mark("draft-preserved");
+                        }
                         if let Some(c) = &mut self.call {
                             c.reconnect();
                         }

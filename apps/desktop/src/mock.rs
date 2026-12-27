@@ -118,3 +118,18 @@ fn session_errors_are_distinct_from_server_failures() {
         server.join().unwrap();
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires the isolated runner keyring"]
+fn isolated_secret_service() {
+    match std::env::var("PG_STORE_PROBE").as_deref() {
+        Ok("writable") => {
+            keyring::Entry::new("app.progress-graph.desktop", "session")
+                .unwrap().set_password("fixture").unwrap();
+            assert!(Client::session().is_ok_and(|c| c.token == "fixture"));
+        }
+        Ok("missing" | "locked") => assert!(matches!(Client::session(), Err(STORE))),
+        _ => panic!("Use contract/keyring.sh in an isolated session"),
+    }
+}
