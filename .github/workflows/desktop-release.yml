@@ -146,6 +146,43 @@ jobs:
           path: apps/desktop/shot.png
           if-no-files-found: ignore
 
+  upgrade:
+    if: github.ref == 'refs/heads/feat/desktop'
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, channel: linux-x64 }
+          - { os: windows-2025, channel: win-x64 }
+          - { os: macos-15, channel: osx-arm64 }
+          - { os: macos-15-intel, channel: osx-x64 }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-${{ matrix.channel }}
+          path: apps/desktop
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/updater
+          save-if: 'true'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install cryptography psutil
+      - run: cargo test --locked --manifest-path updater/Cargo.toml --no-run
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq mesa-vulkan-drivers xvfb dbus-x11 xauth fuse3 desktop-file-utils libxss1 libpulse0 libasound2t64 libxcb-xkb1 libxkbcommon-x11-0 libxcb-xfixes0
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1366x980x24" python packaging/upgrade.py ${{ matrix.channel }}
+      - if: runner.os != 'Linux'
+        run: python packaging/upgrade.py ${{ matrix.channel }}
+
   linux:
     needs: build
     runs-on: ubuntu-24.04

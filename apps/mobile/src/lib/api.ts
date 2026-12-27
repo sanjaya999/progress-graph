@@ -448,6 +448,7 @@ export interface RequestOptions {
   body?: unknown;
   /** Sends no Authorization header (sign-in and public endpoints). */
   anonymous?: boolean;
+  expectedSession?: string;
   timeoutMs?: number;
 }
 
@@ -471,6 +472,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const { method = 'GET', query, body, anonymous = false, timeoutMs = 15_000 } = options;
   if (await isOffline()) return requestOffline<T>({ method, path, query, body });
   const [baseUrl, bearer] = await Promise.all([getApiUrl(), anonymous ? null : getToken()]);
+  if (options.expectedSession !== undefined && bearer !== options.expectedSession) throw new ApiError(401, "Sign in again.");
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';

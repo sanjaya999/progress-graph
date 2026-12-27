@@ -27,6 +27,8 @@ pub struct Updater {
     dir: PathBuf,
     version: String,
     state: Mutex<State>,
+    #[cfg(test)]
+    test_install: Option<velopack::locator::VelopackLocatorConfig>,
 }
 
 /// The app's identity towards Windows, for its shortcuts and notifications.
@@ -64,6 +66,8 @@ pub fn start(
         dir: dir.into(),
         version: String::new(),
         state: Mutex::new(State::load(dir)),
+        #[cfg(test)]
+        test_install: None,
     };
     updater.version = updater.manager(false).ok()?.get_current_version_as_string();
     let (back, waiting) = {
@@ -216,13 +220,16 @@ impl Updater {
             MaximumDeltasBeforeFallback: -1,
             ..Default::default()
         };
+        let location = places(&self.dir);
+        #[cfg(test)]
+        let location = self.test_install.clone().or(location);
         UpdateManager::new(
             feed::Trusted {
                 source: self.source.clone(),
                 refused,
             },
             Some(options),
-            places(&self.dir),
+            location,
         )
     }
 
@@ -237,4 +244,52 @@ impl Updater {
             })
             .unwrap_or_default()
     }
+}
+
+/// The public build only checks its production URL. Exercise the same check and
+/// download code with an ephemeral key, then let the untouched app handle restart.
+#[test]
+#[ignore = "runs inside packaging/upgrade.py on a disposable runner"]
+fn released_install() {
+    use velopack::locator::{LocationContext, VelopackLocatorConfig, auto_locate_app_manifest};
+    let port: u16 = std::env::var("PG_TEST_PORT").unwrap().parse().unwrap();
+    let url = format!("http://127.0.0.1:{port}");
+    let dir = PathBuf::from(std::env::var_os("PG_TEST_STATE").unwrap());
+    let exe = PathBuf::from(std::env::var_os("PG_TEST_BINARY").unwrap());
+    let installed =
+        auto_locate_app_manifest(LocationContext::FromSpecifiedAppExecutable(exe)).unwrap();
+    assert_eq!(installed.get_manifest_version().to_string(), "0.1.1");
+    let bin = installed.get_current_bin_dir();
+    #[cfg(target_os = "linux")]
+    let root = installed.get_appimage_path();
+    #[cfg(not(target_os = "linux"))]
+    let root = installed.get_root_dir();
+    let mut manifest = bin.join("sq.version");
+    if cfg!(target_os = "macos") && !manifest.exists() {
+        manifest = root.join("Contents/Resources/sq.version");
+    }
+    let config = VelopackLocatorConfig {
+        RootAppDir: root,
+        UpdateExePath: installed.get_update_path(),
+        PackagesDir: if cfg!(target_os = "linux") {
+            dir.join("packages")
+        } else {
+            installed.get_packages_dir()
+        },
+        ManifestPath: manifest,
+        CurrentBinaryDir: bin,
+        IsPortable: installed.get_is_portable(),
+    };
+    let updater = Updater {
+        state: Mutex::new(State::load(&dir)),
+        dir,
+        version: "0.1.1".into(),
+        test_install: Some(config),
+        source: Source {
+            feed: url.clone(),
+            files: url,
+            key: std::env::var("PG_TEST_VERIFY").unwrap(),
+        },
+    };
+    assert_eq!(updater.check().unwrap().as_deref(), Some("0.1.2"));
 }
