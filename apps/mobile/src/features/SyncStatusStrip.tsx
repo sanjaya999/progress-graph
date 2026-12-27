@@ -44,6 +44,12 @@ function describe(op: OutboxOp): string {
       return `${op.title} on ${shortDate(op.dateKey)}, continued`;
     case 'workout.delete':
       return `Delete ${op.title} on ${shortDate(op.dateKey)}`;
+    case 'task.create':
+      return `Task “${op.title}”`;
+    case 'task.update':
+      return `Change to “${op.label}”`;
+    case 'task.delete':
+      return `Delete “${op.label}”`;
   }
 }
 

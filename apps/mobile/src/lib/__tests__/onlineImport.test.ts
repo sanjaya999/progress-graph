@@ -90,6 +90,7 @@ function snapshot(): OfflineSnapshot {
       reminders: [
         { id: 'r-1', goalId: 'g-old', title: 'Walk', channel: 'goal', timeOfDay: '07:00', daysOfWeek: [], enabled: true, email: false, dateKey: null },
       ],
+      tasks: [],
       nutritionTarget: { calories: 2000, protein: 100, carbs: 250, fat: 60, waterMl: 2500 },
       preferences: { gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', timeZone: 'Asia/Kathmandu' },
     },
@@ -134,6 +135,7 @@ function fakeServer(refuse: (method: string, args: unknown[]) => boolean = () =>
     },
     weight: { save: answer('weight.save', 'weightLog') },
     reminders: { create: answer('reminders.create', 'reminder') },
+    tasks: { create: answer('tasks.create', 'task') },
     preferences: { update: answer('preferences.update', 'preferences') },
   } as unknown as ImportClient;
   const bodyOf = (method: string) => calls.find((call) => call.method === method)?.args.at(-1) as Record<string, unknown>;
@@ -274,4 +276,28 @@ test('a meal keeps the items it can rebuild and reports the ones it cannot', asy
   const meal = server.bodyOf('nutrition.createMeal') as { items: unknown[] };
   assert.equal(meal.items.length, 2);
   assert.deepEqual(result.failures.map((failure) => failure.item), ['Meal “Dal bhat”']);
+});
+
+test('tasks keep their ids and take their one-off reminder along, also when tried again', async () => {
+  const data = snapshot();
+  data.data.tasks = [
+    { id: 't-open', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: CREATED, updatedAt: CREATED },
+    { id: 't-done', title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z', createdAt: CREATED, updatedAt: CREATED },
+  ];
+  data.data.reminders.push({ ...data.data.reminders[0], id: 'r-task', goalId: 't-open', title: 'Call the bank', timeOfDay: '17:00', dateKey: '2026-12-09' });
+
+  const ledger = memoryLedger();
+  const down = fakeServer((method) => method === 'tasks.create');
+  const failed = await importIntoAccount({ snapshot: data, accountId: 'user-1', client: down.client, ledger });
+  assert.deepEqual(failed.failures.map((failure) => failure.item), ['Task “Call the bank”', 'Task “Buy a gift”']);
+  // Only the goal's reminder is a record of its own.
+  assert.equal(down.calls.filter((call) => call.method === 'reminders.create').length, 1);
+
+  const up = fakeServer();
+  const retried = await importIntoAccount({ snapshot: data, accountId: 'user-1', client: up.client, ledger });
+  assert.deepEqual(retried.failures, []);
+  assert.deepEqual(up.calls.map((call) => [call.method, ...call.args]), [
+    ['tasks.create', { id: 't-open', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, remindAt: '17:00' }],
+    ['tasks.create', { id: 't-done', title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z' }],
+  ]);
 });

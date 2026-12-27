@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.17] - 2026-12-27
+### Added
+- **Tasks for one day**: add something for today, tomorrow or a date, with a reminder if you want one. They show under Tasks on Today and under Once in Plans; one that is not done stays on Today with its day until you tick, move or delete it. Works offline, and never touches the score or streaks. Needs web v1.6.10. No new APK (runtime 1.1.32).
+### Changed
+- **Daily, Weekly and Monthly** say what they mean in one line, in Plans and in the goal form, where Repeat now sits under the title.
+
 ## [1.7.16] - 2026-12-27
 ### Added
 - **Sign in on a computer**: Profile opens a scanner; scan the code on the desktop app or the website, then tap Sign in. The chats come along when they are unlocked on the phone. Needs web v1.6.9. No new APK (runtime 1.1.32).
