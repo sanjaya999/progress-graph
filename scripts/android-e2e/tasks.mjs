@@ -63,12 +63,15 @@ async function setClock(offset, clock) {
   const [hour, minute, second] = clock.split(':');
   await shell(`settings put global auto_time 0; date ${month}${day}${hour}${minute}${year}.${second}`);
 }
-async function reveal(query, up = false) {
-  for (let look = 0; look < 10; look++) {
+/** Scrolls until it is clear of the header and the tab bar: down to the end, then back up, as lists load late. */
+async function reveal(query) {
+  await find('Overview');
+  for (let look = 0; look < 24; look++) {
     const node = await has(query, look ? 0 : 3000);
-    if (node && node.y > 160 && node.y < 1380) return node;
-    await swipe(360, up ? 600 : 1150, 360, up ? 1150 : 600, 500);
-    await sleep(900);
+    if (node && node.y > 160 && node.y < 1300) return node;
+    const up = look > 7 && look < 18;
+    await swipe(360, up ? 600 : 1150, 360, up ? 1150 : 600, 800);
+    await sleep(700);
   }
   throw new Error(`Not on this page: ${query}`);
 }
@@ -101,6 +104,8 @@ try {
 } catch (error) {
   await shot('failure').catch(() => {});
   console.log(await phone.outline().catch(() => ''));
+  // Made up in this run: what the phone holds of the task list and of unsent changes.
+  console.log(await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key, substr(value, 1, 700) from catalystLocalStorage where key like '%:tasks' or key like '%utbox%'"`).catch(() => ''));
   throw error;
 } finally {
   server.close();
