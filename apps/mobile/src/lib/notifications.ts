@@ -11,7 +11,7 @@ import { getPeriodEndDateKey, getPeriodKeyForCadence } from '@progress-graph/cor
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { api, getSessionKey } from './api';
+import { ApiError, api, getSessionKey } from './api';
 import { todayKey } from './format';
 import { planReminders } from './reminderPlan';
 import type { AndroidChannelId, GoalState } from './reminderPlan';
@@ -110,6 +110,15 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/** Open tasks that a one-off reminder may name. A server from before tasks has none. */
+async function openTaskIds(): Promise<ReadonlySet<string>> {
+  const { tasks } = await api.tasks.list().catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 404) return { tasks: [] };
+    throw error;
+  });
+  return new Set(tasks.filter((task) => !task.doneAt).map((task) => task.id));
+}
+
 export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncResult> {
   const startedAt = generation;
   return enqueue(async () => {
@@ -120,9 +129,11 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
       api.reminders.list(),
       api.goals.list({ dateKey: today }),
     ]);
+    const enabled = reminders.filter((reminder) => reminder.enabled);
+    const ofTask = enabled.some(({ goalId, dateKey }) => goalId && dateKey && !goals.some((goal) => goal.id === goalId));
+    const taskIds = ofTask ? await openTaskIds() : undefined;
     if (startedAt !== generation) return { permitted: false, scheduled: 0 };
 
-    const enabled = reminders.filter((reminder) => reminder.enabled);
     await ensureChannels();
     const permitted =
       options.prompt && enabled.length > 0
@@ -144,7 +155,7 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
         periodEnd: getPeriodEndDateKey(today, goal.cadence),
       };
     });
-    const planned = planReminders({ reminders: enabled, goals: goalStates, now: new Date() });
+    const planned = planReminders({ reminders: enabled, goals: goalStates, taskIds, now: new Date() });
     for (const { identifier, date, channelId, data, ...content } of planned) {
       await Notifications.scheduleNotificationAsync({
         identifier,
@@ -153,6 +164,16 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
       });
     }
     return { permitted, scheduled: planned.length };
+  });
+}
+
+/** Silences a task that was just ticked, moved or deleted, before the server hears of it. */
+export function cancelTaskReminder(taskId: string): Promise<void> {
+  return enqueue(async () => {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(scheduled
+      .filter(({ content }) => content.data?.taskId === taskId)
+      .map(({ identifier }) => Notifications.cancelScheduledNotificationAsync(identifier)));
   });
 }
 
