@@ -32,6 +32,8 @@ export interface WalkSettings {
   weightPromptDismissed: boolean;
   /** Last known body weight in kg for this account, used offline for calorie estimates. */
   lastKnownWeightKg: number | null;
+  /** Whether the live map is shown on the recording screen (default on, remembered per account). */
+  showMapOnRecord: boolean;
 }
 
 export const DEFAULT_WALK_SETTINGS: WalkSettings = {
@@ -41,6 +43,7 @@ export const DEFAULT_WALK_SETTINGS: WalkSettings = {
   mapNoticeSeen: false,
   weightPromptDismissed: false,
   lastKnownWeightKg: null,
+  showMapOnRecord: true,
 };
 
 export interface WalkStoreSnapshot {

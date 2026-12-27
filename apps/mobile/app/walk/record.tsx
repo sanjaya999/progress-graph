@@ -19,6 +19,9 @@ import {
   ArrowLeft,
   BatteryLow,
   Check,
+  Download,
+  EyeOff,
+  Map as MapIcon,
   MapPinOff,
   Pause,
   Play,
@@ -99,6 +102,8 @@ export default function WalkRecordScreen() {
   const [offerNoGps, setOfferNoGps] = useState(false);
   const [startedWithoutGps, setStartedWithoutGps] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
   const previewListenerRef = useRef<((loc: MapLibreLocation) => void) | null>(null);
 
@@ -449,6 +454,13 @@ export default function WalkRecordScreen() {
     if (!isReady) WalkTracker.setAutoPause(on);
   };
 
+  const handleToggleMap = () => {
+    haptics.tap();
+    const next = !showMap;
+    if (!next) setMapUnavailable(false);
+    void updateWalkSettings({ showMapOnRecord: next }).catch(() => {});
+  };
+
   const handleDiscard = () => {
     if (!accountId) return;
     Alert.alert('Discard this walk?', 'All recorded GPS points and stats for this walk will be deleted.', [
@@ -497,232 +509,269 @@ export default function WalkRecordScreen() {
     else WalkTracker.openAppSettings();
   };
 
-  return (
-    <View style={{ flex: 1, flexDirection: isLandscape ? 'row' : 'column', backgroundColor: surfaces.canvas }}>
-      {/* Live full-screen map */}
-      <View style={{ flex: 1, minHeight: isLandscape ? undefined : 150, position: 'relative' }}>
-        <WalkMap
-          points={cleanedPoints}
-          current={currentCoord}
-          followCurrent={!finishing}
-          showWaitingLabel={false}
-          style={StyleSheet.absoluteFill}
-        />
-
-        {/* Top bar overlaid on map */}
+  const topControlsAndBanners = (
+    <View
+      style={
+        showMap
+          ? {
+              position: 'absolute',
+              top: insets.top + SPACE.sm,
+              left: GUTTER,
+              right: GUTTER,
+              gap: SPACE.xs,
+            }
+          : {
+              paddingTop: insets.top + SPACE.sm,
+              paddingHorizontal: GUTTER,
+              paddingBottom: SPACE.xs,
+              gap: SPACE.xs,
+            }
+      }
+    >
+      <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
+        <IconButton icon={ArrowLeft} label="Back to Walk" onPress={exitRecordScreen} />
         <View
+          accessible
+          accessibilityRole="text"
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`Walk status: ${statusLabel}`}
           style={{
-            position: 'absolute',
-            top: insets.top + SPACE.sm,
-            left: GUTTER,
-            right: GUTTER,
-            gap: SPACE.xs,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: 6,
+            borderRadius: RADIUS.pill,
+            backgroundColor: surfaces.raised,
+            borderWidth: HAIRLINE,
+            borderColor: colors.hairline,
+            flexShrink: 1,
           }}
         >
-          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-            <IconButton icon={ArrowLeft} label="Back to Walk" onPress={exitRecordScreen} />
-            <View
-              accessible
-              accessibilityRole="text"
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={`Walk status: ${statusLabel}`}
-              style={{
-                paddingHorizontal: SPACE.md,
-                paddingVertical: 6,
-                borderRadius: RADIUS.pill,
-                backgroundColor: surfaces.raised,
-                borderWidth: HAIRLINE,
-                borderColor: colors.hairline,
-                flexShrink: 1,
-              }}
-            >
-              <T
-                variant="caption"
-                color={isReady ? (readyFix ? colors.done : colors.ink2) : isPaused ? colors.semi : colors.done}
-                numberOfLines={1}
-                style={{ fontWeight: '700' }}
-              >
-                {statusLabel}
-              </T>
-            </View>
-            {isReady ? (
-              <View style={{ width: 40, height: 40 }} />
-            ) : (
-              <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
-            )}
-          </Row>
-
-          {/* Ready-state GPS status line */}
-          {isReady ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={readyFix ? 'GPS ready' : 'Finding GPS'}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: readyFix ? colors.done : colors.hairline }]}
-            >
-              <SignalLow size={15} color={readyFix ? colors.done : colors.semi} />
-              <T variant="caption" color={readyFix ? colors.done : colors.ink2} style={{ flex: 1, fontWeight: readyFix ? '600' : '400' }}>
-                {readyFix ? 'GPS ready' : 'Finding GPS…'}
-              </T>
-            </View>
-          ) : null}
-
-          {/* Status banners for weak GPS, location off, approximate-only, permission lost, battery saver */}
-          {!isReady && meta && !meta.locationEnabled ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Location is off. Tap to turn it on."
-              onPress={WalkTracker.openLocationSettings}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-            >
-              <MapPinOff size={15} color={colors.miss} />
-              <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-                Location is off. Tap to turn it on.
-              </T>
-            </Pressable>
-          ) : null}
-
-          {meta?.status === 'permission_lost' ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Location permission removed. Tap to allow again."
-              onPress={handleRegrantLocation}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-            >
-              <AlertTriangle size={15} color={colors.miss} />
-              <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-                Location permission removed. Tap to allow again.
-              </T>
-            </Pressable>
-          ) : null}
-
-          {meta?.approximateOnly ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Approximate location only. Tap for precise."
-              onPress={WalkTracker.openAppSettings}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
-            >
-              <AlertTriangle size={15} color={colors.semi} />
-              <T variant="caption" color={colors.semi} style={{ flex: 1 }}>
-                Approximate location only. Tap for precise.
-              </T>
-            </Pressable>
-          ) : null}
-
-          {!isReady && startedWithoutGps && points.length === 0 ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel="No route yet"
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-            >
-              <SignalLow size={15} color={colors.semi} />
-              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                No route yet
-              </T>
-            </View>
-          ) : !isReady && meta && meta.locationEnabled && meta.gpsQuality !== 'good' ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-            >
-              <SignalLow size={15} color={colors.semi} />
-              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                {meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
-              </T>
-            </View>
-          ) : null}
-
-          {meta?.batterySaver ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel="Battery saver is on; GPS may be slower."
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-            >
-              <BatteryLow size={15} color={colors.ink2} />
-              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                Battery saver is on; GPS may be slower.
-              </T>
-            </View>
-          ) : null}
-
-          {meta?.backgroundRestricted ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Background use is restricted. Tap to allow in settings."
-              onPress={WalkTracker.openAppSettings}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
-            >
-              <AlertTriangle size={15} color={colors.semi} />
-              <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
-                Background use is restricted. Tap to allow in settings.
-              </T>
-            </Pressable>
-          ) : null}
-
-          {meta?.usingGpsFallback ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel="No Play services; using phone GPS."
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-            >
-              <SignalLow size={15} color={colors.ink2} />
-              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                No Play services; using phone GPS.
-              </T>
-            </View>
-          ) : null}
-
-          {meta?.storageFull ? (
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel="Storage is full. Free space to save."
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-            >
-              <AlertTriangle size={15} color={colors.miss} />
-              <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-                Storage is full. Free space to save.
-              </T>
-            </View>
-          ) : null}
-
-          {!settings.mapNoticeSeen ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Map from OpenFreeMap. Tap to dismiss."
-              onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
-              style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-            >
-              <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                Map from OpenFreeMap. Tap to dismiss.
-              </T>
-            </Pressable>
-          ) : null}
+          <T
+            variant="caption"
+            color={isReady ? (readyFix ? colors.done : colors.ink2) : isPaused ? colors.semi : colors.done}
+            numberOfLines={1}
+            style={{ fontWeight: '700' }}
+          >
+            {statusLabel}
+          </T>
         </View>
-      </View>
+        <Row style={{ gap: SPACE.xs }}>
+          <IconButton
+            icon={showMap ? EyeOff : MapIcon}
+            label={showMap ? 'Hide map' : 'Show map'}
+            onPress={handleToggleMap}
+          />
+          {!isReady ? (
+            <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
+          ) : null}
+        </Row>
+      </Row>
 
-      {/* Live metrics & controls panel (side-by-side in landscape, compact & scrollable in portrait so buttons stay reachable) */}
+      {/* Ready-state GPS status line */}
+      {isReady ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={readyFix ? 'GPS ready' : 'Finding GPS'}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: readyFix ? colors.done : colors.hairline }]}
+        >
+          <SignalLow size={15} color={readyFix ? colors.done : colors.semi} />
+          <T variant="caption" color={readyFix ? colors.done : colors.ink2} style={{ flex: 1, fontWeight: readyFix ? '600' : '400' }}>
+            {readyFix ? 'GPS ready' : 'Finding GPS…'}
+          </T>
+        </View>
+      ) : null}
+
+      {/* Status banners for weak GPS, location off, approximate-only, permission lost, battery saver */}
+      {!isReady && meta && !meta.locationEnabled ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Location is off. Tap to turn it on."
+          onPress={WalkTracker.openLocationSettings}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
+        >
+          <MapPinOff size={15} color={colors.miss} />
+          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
+            Location is off. Tap to turn it on.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {meta?.status === 'permission_lost' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Location permission removed. Tap to allow again."
+          onPress={handleRegrantLocation}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
+        >
+          <AlertTriangle size={15} color={colors.miss} />
+          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
+            Location permission removed. Tap to allow again.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {meta?.approximateOnly ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Approximate location only. Tap for precise."
+          onPress={WalkTracker.openAppSettings}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
+        >
+          <AlertTriangle size={15} color={colors.semi} />
+          <T variant="caption" color={colors.semi} style={{ flex: 1 }}>
+            Approximate location only. Tap for precise.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {!isReady && startedWithoutGps && points.length === 0 ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel="No route yet"
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <SignalLow size={15} color={colors.semi} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            No route yet
+          </T>
+        </View>
+      ) : !isReady && meta && meta.locationEnabled && meta.gpsQuality !== 'good' ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <SignalLow size={15} color={colors.semi} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            {meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
+          </T>
+        </View>
+      ) : null}
+
+      {meta?.batterySaver ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel="Battery saver is on; GPS may be slower."
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <BatteryLow size={15} color={colors.ink2} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            Battery saver is on; GPS may be slower.
+          </T>
+        </View>
+      ) : null}
+
+      {meta?.backgroundRestricted ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Background use is restricted. Tap to allow in settings."
+          onPress={WalkTracker.openAppSettings}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
+        >
+          <AlertTriangle size={15} color={colors.semi} />
+          <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
+            Background use is restricted. Tap to allow in settings.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {meta?.usingGpsFallback ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel="No Play services; using phone GPS."
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <SignalLow size={15} color={colors.ink2} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            No Play services; using phone GPS.
+          </T>
+        </View>
+      ) : null}
+
+      {meta?.storageFull ? (
+        <View
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel="Storage is full. Free space to save."
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
+        >
+          <AlertTriangle size={15} color={colors.miss} />
+          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
+            Storage is full. Free space to save.
+          </T>
+        </View>
+      ) : null}
+
+      {showMap && mapUnavailable ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Map unavailable offline. Tap for Offline maps."
+          onPress={() => router.push('/walk/offline-maps')}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <Download size={15} color={colors.ink2} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            Map offline. Tap to manage Offline maps.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {showMap && !settings.mapNoticeSeen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Map from OpenFreeMap. Tap to dismiss."
+          onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
+        >
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+            Map from OpenFreeMap. Tap to dismiss.
+          </T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View style={{ flex: 1, flexDirection: showMap && isLandscape ? 'row' : 'column', backgroundColor: surfaces.canvas }}>
+      {/* Live full-screen map (unmounted completely when map is toggled off) */}
+      {showMap ? (
+        <View style={{ flex: 1, minHeight: isLandscape ? undefined : 150, position: 'relative' }}>
+          <WalkMap
+            points={cleanedPoints}
+            current={currentCoord}
+            followCurrent={!finishing}
+            showWaitingLabel={false}
+            onMapUnavailable={setMapUnavailable}
+            style={StyleSheet.absoluteFill}
+          />
+          {topControlsAndBanners}
+        </View>
+      ) : (
+        topControlsAndBanners
+      )}
+
+      {/* Live metrics & controls panel (gets full room when map is off) */}
       <View
         style={{
           backgroundColor: surfaces.canvas,
-          ...(isLandscape
-            ? {
-                width: Math.min(340, Math.round(width * 0.5)),
-                borderLeftWidth: HAIRLINE,
-                borderLeftColor: colors.hairline,
-                paddingTop: Math.max(SPACE.sm, insets.top),
-              }
-            : {
-                maxHeight: Math.round(height * (isLargeText ? 0.72 : 0.62)),
-                borderTopWidth: HAIRLINE,
-                borderTopColor: colors.hairline,
-              }),
+          ...(!showMap
+            ? { flex: 1 }
+            : isLandscape
+              ? {
+                  width: Math.min(340, Math.round(width * 0.5)),
+                  borderLeftWidth: HAIRLINE,
+                  borderLeftColor: colors.hairline,
+                  paddingTop: Math.max(SPACE.sm, insets.top),
+                }
+              : {
+                  maxHeight: Math.round(height * (isLargeText ? 0.72 : 0.62)),
+                  borderTopWidth: HAIRLINE,
+                  borderTopColor: colors.hairline,
+                }),
         }}
       >
         <ScrollView

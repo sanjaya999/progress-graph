@@ -31,6 +31,17 @@ import {
   walkEnd,
 } from '../walk/math.ts';
 import { WalkRefused, createWalkQueue } from '../walk/queue.ts';
+import {
+  OPENFREEMAP_DEFAULT_MAX_ZOOM,
+  OPENFREEMAP_MAX_BYTES,
+  OPENFREEMAP_MAX_TILES,
+  buildFallbackMapStyle,
+  countTilesForBounds,
+  estimateDownloadBytes,
+  formatBytesShort,
+  parseTileJsonMaxZoom,
+  validateOfflineSelection,
+} from '../walk/offlineMath.ts';
 import { READY_OFFER_NO_GPS_MS, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
@@ -1219,4 +1230,49 @@ test('start readiness: rejects stale or inaccurate fixes, accepts fresh <=35 m f
   assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + 14_999, false), false);
   assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, false), true);
   assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, true), false);
+});
+
+test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom, fallback style, and showMapOnRecord default', async () => {
+  // Small neighborhood (~1 km x 1 km in Central Park) at z0..14 should be tiny and allowed.
+  const smallBounds = { north: 40.786, south: 40.776, east: -73.961, west: -73.972 };
+  const smallTiles = countTilesForBounds(smallBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.ok(smallTiles >= 15 && smallTiles <= 80, `unexpected small tile count: ${smallTiles}`);
+  const smallCheck = validateOfflineSelection(smallBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(smallCheck.ok, true);
+  assert.equal(smallCheck.tiles, smallTiles);
+  assert.equal(smallCheck.estimatedBytes, estimateDownloadBytes(smallTiles));
+
+  // Huge region (~2 deg x 2 deg) at z0..14 exceeds the 3,000-tile / 50 MB OpenFreeMap cap.
+  const hugeBounds = { north: 41.8, south: 39.8, east: -73.0, west: -75.0 };
+  const hugeCheck = validateOfflineSelection(hugeBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(hugeCheck.ok, false);
+  assert.ok(hugeCheck.tiles > OPENFREEMAP_MAX_TILES || hugeCheck.estimatedBytes > OPENFREEMAP_MAX_BYTES);
+  assert.equal(hugeCheck.reason, 'Zoom in to save a smaller area');
+
+  // TileJSON maxzoom parsing clamps to sensible bounds and falls back to 14.
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 14 }), 14);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 16 }), 16);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 22 }), 16);
+  assert.equal(parseTileJsonMaxZoom({}), OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(parseTileJsonMaxZoom(null), OPENFREEMAP_DEFAULT_MAX_ZOOM);
+
+  // Byte formatting stays concise.
+  assert.equal(formatBytesShort(512 * 1024), '0.5 MB');
+  assert.equal(formatBytesShort(12.4 * 1024 * 1024), '12.4 MB');
+
+  // Fallback map style is valid MapLibre v8 JSON with no network sources, distinct light/dark backgrounds.
+  const lightStyle = JSON.parse(buildFallbackMapStyle(false));
+  const darkStyle = JSON.parse(buildFallbackMapStyle(true));
+  assert.equal(lightStyle.version, 8);
+  assert.deepEqual(lightStyle.sources, {});
+  assert.equal(lightStyle.layers[0].type, 'background');
+  assert.notEqual(lightStyle.layers[0].paint['background-color'], darkStyle.layers[0].paint['background-color']);
+
+  // showMapOnRecord defaults to true and persists per account in storeCore.
+  const mem = makeMemoryBackend();
+  const store = createWalkStore(mem.backend);
+  await store.attach('user-map-toggle');
+  assert.equal(store.getSnapshot().settings.showMapOnRecord, true);
+  await store.updateSettings({ showMapOnRecord: false });
+  assert.equal(store.getSnapshot().settings.showMapOnRecord, false);
 });

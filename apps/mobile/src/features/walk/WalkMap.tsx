@@ -7,45 +7,20 @@
 import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
 import type { MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 import { RADIUS, SPACE } from '../../lib/tokens';
-import { enhanceDarkMapStyle } from '../../lib/walk/mapStyle';
+import { OPENFREEMAP_DARK, OPENFREEMAP_LIGHT, loadMapStyle } from '../../lib/walk/mapStyles';
 import { simplifyForDrawing } from '../../lib/walk/math';
+import { buildFallbackMapStyle } from '../../lib/walk/offlineMath';
 import type { CleanPoint } from '../../lib/walk/types';
 
-export const OPENFREEMAP_LIGHT = 'https://tiles.openfreemap.org/styles/positron';
-export const OPENFREEMAP_DARK = 'https://tiles.openfreemap.org/styles/dark';
+export { OPENFREEMAP_LIGHT, OPENFREEMAP_DARK };
 export const MAP_ATTRIBUTION = 'OpenFreeMap · OpenStreetMap';
-
-let cachedDarkStyleJson: string | null = null;
-let darkStylePromise: Promise<string | null> | null = null;
-
-function loadHighContrastDarkStyle(): Promise<string | null> {
-  if (cachedDarkStyleJson) return Promise.resolve(cachedDarkStyleJson);
-  if (!darkStylePromise) {
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 5_000);
-    darkStylePromise = fetch(OPENFREEMAP_DARK, { signal: abort.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!json || typeof json !== 'object') return null;
-        cachedDarkStyleJson = JSON.stringify(enhanceDarkMapStyle(json as Record<string, unknown>));
-        return cachedDarkStyleJson;
-      })
-      .catch(() => null)
-      .finally(() => {
-        clearTimeout(timer);
-        // Offline now is no reason to keep the dim map until the app restarts.
-        darkStylePromise = null;
-      });
-  }
-  return darkStylePromise;
-}
 
 export interface WalkMapHandle {
   takeSnapshot: () => Promise<string | null>;
@@ -61,6 +36,8 @@ export interface WalkMapProps {
   showEndpoints?: boolean;
   /** Show centered waiting label when no fix has arrived yet (set false when caller shows a banner). */
   showWaitingLabel?: boolean;
+  /** Called when the map style cannot load (e.g. offline with no saved area) and falls back to plain route canvas. */
+  onMapUnavailable?: (unavailable: boolean) => void;
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -118,29 +95,43 @@ function boundsOf(points: readonly CleanPoint[]): { ne: [number, number]; sw: [n
 }
 
 export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
-  { points, current, followCurrent = false, showEndpoints = false, showWaitingLabel = true, interactive = true, style },
+  { points, current, followCurrent = false, showEndpoints = false, showWaitingLabel = true, onMapUnavailable, interactive = true, style },
   ref,
 ) {
   const { mode, colors } = useTheme();
   const mapRef = useRef<MapViewRef>(null);
-  const [darkStyle, setDarkStyle] = useState<string | null>(cachedDarkStyleJson);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const [mapStyle, setMapStyle] = useState<string>(() => buildFallbackMapStyle(mode === 'dark'));
+  const [usingFallback, setUsingFallback] = useState(false);
+
+  const loadStyleForMode = useCallback(
+    (preferFresh = false) => {
+      let alive = true;
+      void loadMapStyle(mode, { preferFresh }).then(({ style: loaded, isFallback }) => {
+        if (!alive) return;
+        setMapStyle(loaded);
+        setUsingFallback(isFallback);
+        onMapUnavailable?.(isFallback);
+      });
+      return () => {
+        alive = false;
+      };
+    },
+    [mode, onMapUnavailable],
+  );
+
+  useEffect(() => loadStyleForMode(false), [loadStyleForMode]);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
-    return () => sub.remove();
-  }, []);
-
-  useEffect(() => {
-    if (mode !== 'dark' || darkStyle) return;
-    let active = true;
-    void loadHighContrastDarkStyle().then((json) => {
-      if (active) setDarkStyle(json ?? OPENFREEMAP_DARK);
+    const sub = AppState.addEventListener('change', (state) => {
+      const active = state === 'active';
+      setAppActive(active);
+      if (active && usingFallback) {
+        loadStyleForMode(true);
+      }
     });
-    return () => {
-      active = false;
-    };
-  }, [mode, darkStyle]);
+    return () => sub.remove();
+  }, [usingFallback, loadStyleForMode]);
 
   useImperativeHandle(ref, () => ({
     async takeSnapshot(): Promise<string | null> {
@@ -182,8 +173,6 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     };
   }, [current]);
 
-  // A map whose style changes after it opened loses the route, so it opens once the style is known.
-  const mapStyle = mode === 'dark' ? darkStyle : OPENFREEMAP_LIGHT;
   const lineColor = colors.primary;
 
   // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.
@@ -208,20 +197,26 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   return (
     <View style={[styles.container, { backgroundColor: colors.sunken }, style]}>
-      {mapStyle ? (
-        <MapView
-          key={mode}
-          ref={mapRef}
-          style={StyleSheet.absoluteFill}
-          mapStyle={mapStyle}
-          logoEnabled={false}
-          attributionEnabled={false}
-          compassEnabled={false}
-          scrollEnabled={interactive}
-          zoomEnabled={interactive}
-          rotateEnabled={false}
-          pitchEnabled={false}
-        >
+      <MapView
+        key={`${mode}-${usingFallback ? 'plain' : 'tiles'}`}
+        ref={mapRef}
+        style={StyleSheet.absoluteFill}
+        mapStyle={mapStyle}
+        logoEnabled={false}
+        attributionEnabled={false}
+        compassEnabled={false}
+        scrollEnabled={interactive}
+        zoomEnabled={interactive}
+        rotateEnabled={false}
+        pitchEnabled={false}
+        onDidFailLoadingMap={() => {
+          if (!usingFallback) {
+            setMapStyle(buildFallbackMapStyle(mode === 'dark'));
+            setUsingFallback(true);
+            onMapUnavailable?.(true);
+          }
+        }}
+      >
           {appActive ? (
             followCurrent && current ? (
               <Camera
@@ -319,7 +314,6 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
             </ShapeSource>
           ) : null}
         </MapView>
-      ) : null}
 
       {/* Required OpenFreeMap & OpenStreetMap attribution kept visible on every map. */}
       <View

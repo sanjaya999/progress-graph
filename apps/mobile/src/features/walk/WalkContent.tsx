@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import {
   Activity,
   ChevronRight,
+  Download,
   HeartPulse,
   MapPin,
   Play,
@@ -562,6 +563,18 @@ export function WalkContent({ data }: { data: WalkData }) {
             ) : null}
           </>
         )}
+      </Section>
+
+      {/* Offline maps */}
+      <Divider />
+      <Section title="Maps">
+        <ListRow
+          icon={Download}
+          title="Offline maps"
+          detail="Save an area for walking offline"
+          onPress={() => router.push('/walk/offline-maps')}
+          right={<ChevronRight size={16} color={colors.ink3} />}
+        />
       </Section>
 
       {/* Health Connect & privacy footer */}
