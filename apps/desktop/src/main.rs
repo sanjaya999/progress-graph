@@ -84,6 +84,8 @@ struct Desktop {
     draft: String,
     edited_at: Instant,
     history_scroll: ScrollHandle,
+    long_history: gpui::ListState,
+    rooms_list: gpui::ListState,
     compact: bool,
     history_height: Pixels,
     last_sync: Instant,
@@ -135,6 +137,8 @@ impl Desktop {
             draft: String::new(),
             edited_at: Instant::now(),
             history_scroll: ScrollHandle::new(),
+            long_history: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.)),
+            rooms_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(100.)),
             compact: false,
             history_height: px(520.),
             last_sync: Instant::now(),
@@ -153,7 +157,7 @@ impl Desktop {
         };
         #[cfg(debug_assertions)]
         if background::probe().is_some() {
-            fixture::configure(&mut app, "dm");
+            fixture::configure(&mut app, if std::env::var_os("PG_STRESS").is_some() { "stress" } else { "dm" });
             app.draft = "fixture draft".into();
             if let Some(port) = std::env::var("PG_RESIDENT_PORT")
                 .ok()
@@ -813,6 +817,17 @@ impl Desktop {
                             && e.state.messages.last().map(id) != s.inbox.messages.last().map(id))
                     {
                         s.history_scroll.scroll_to_bottom();
+                    }
+                    if e.state.active != s.inbox.active {
+                        s.long_history.reset(0);
+                    } else if matches!(trigger, Op::Older) && s.long_history.item_count() > 0 {
+                        let before = s.inbox.messages.len() + usize::from(s.inbox.older);
+                        let after = e.state.messages.len() + usize::from(e.state.older);
+                        if after > before {
+                            s.long_history.splice(0..0, after-before);
+                        }
+                    } else if sending {
+                        s.long_history.scroll_to_end();
                     }
                     s.inbox = e.state.clone();
                     s.notice(&e.user);

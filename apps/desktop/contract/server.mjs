@@ -64,11 +64,13 @@ function coreClient(room,action) {
   const id=randomUUID(), msg={conversationId:room.id,epoch:room.epoch,senderId:'core',messageId:id}
   if(action==='change'){
     last.ciphertext=core.encryptMessage(key,{...value,text:'private-fixture-changed'}, {...last,messageId:last.id},randomBytes)
+    last.rev=++room.rev
     last.editedAt=new Date().toISOString()
     return
   }
   if(action==='remove'){
     last.ciphertext=null
+    last.rev=++room.rev
     last.deletedAt=new Date().toISOString()
     return
   }
@@ -248,6 +250,10 @@ const server=createServer(async(req,res)=>{
         if(method==='GET'){
           const query=Object.fromEntries(url.searchParams)
           check(schema.messagesQuerySchema,query)
+          if(query.sinceRev!==undefined){
+            const changes=room.messages.filter(m=>m.rev>Number(query.sinceRev)).sort((a,b)=>a.rev-b.rev)
+            return send({messages:changes.slice(0,1),hasMore:changes.length>1,rev:room.rev})
+          }
           const rows=room.messages.filter(m=>!query.before||m.seq<Number(query.before))
           return send({messages:rows.slice(-2).reverse(),hasMore:rows.length>2,rev:room.rev})
         }
@@ -263,6 +269,7 @@ const server=createServer(async(req,res)=>{
       if(sub==='reactions'){check(schema.reactionInputSchema,body);m.reactions.push({...body,userId:user,id:other})}
       else if(method==='PATCH'){check(schema.messageEditSchema,body);Object.assign(m,body,{editedAt:new Date().toISOString()})}
       else if(method==='DELETE'){m.ciphertext=null;m.deletedAt=new Date().toISOString()}
+      m.rev=++room.rev
       return send({message:m})
     }
     }

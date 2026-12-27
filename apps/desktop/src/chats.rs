@@ -521,34 +521,12 @@ impl Desktop {
         }
         panel
     }
-    fn chats(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+    fn room_row(&self, room: &V, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::get(cx);
-        let mut sidebar = p
-            .card()
-            .p_4()
-            .gap_2()
-            .when(!narrow, |d| d.w(px(316.)))
-            .when(narrow, |d| d.w_full())
-            .child(
-                h_flex()
-                    .mb_2()
-                    .justify_between()
-                    .child(title("Chats", 24.))
-                    .child(go("New group", Page::Group, cx)),
-            );
-        if self.inbox.rooms.is_empty() {
-            sidebar = sidebar.child(p.caption("No conversations yet.")).child(go(
-                "Find friends",
-                Page::People,
-                cx,
-            ))
-        }
-        for room in &self.inbox.rooms {
             let r = id(room).to_owned();
             let label = text(&room["label"]).to_owned();
             let count = room["unread"].as_u64().unwrap_or(0);
             let selected = r == self.inbox.active;
-            sidebar = sidebar.child(
                 h_flex()
                     .id(SharedString::from(r.clone()))
                     .gap_3()
@@ -597,8 +575,41 @@ impl Desktop {
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.clear_compose(w, cx);
                         s.social(Op::Open(r.clone()), cx)
-                    })),
+                    }))
+        }
+    fn chats(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let p = Palette::get(cx);
+        let mut sidebar = p
+            .card()
+            .p_4()
+            .gap_2()
+            .when(!narrow, |d| d.w(px(316.)))
+            .when(narrow, |d| d.w_full())
+            .child(
+                h_flex()
+                    .mb_2()
+                    .justify_between()
+                    .child(title("Chats", 24.))
+                    .child(go("New group", Page::Group, cx)),
             );
+        if self.inbox.rooms.is_empty() {
+            sidebar = sidebar.child(p.caption("No conversations yet.")).child(go(
+                "Find friends",
+                Page::People,
+                cx,
+            ))
+        }
+        if self.inbox.rooms.len() > 8 {
+            if self.rooms_list.item_count() != self.inbox.rooms.len() {
+                self.rooms_list.reset_with_uniform_height(self.inbox.rooms.len(), px(74.));
+            }
+            sidebar = sidebar.child(gpui::list(self.rooms_list.clone(), cx.processor(|s, i:usize, _, cx| {
+                div().pb_2().child(s.room_row(&s.inbox.rooms[i],cx)).into_any_element()
+            })).w_full().h(self.history_height));
+        } else {
+            for room in &self.inbox.rooms {
+                sidebar = sidebar.child(self.room_row(room,cx));
+            }
         }
         let Some(room) = self.inbox.room() else {
             return h_flex()
@@ -678,6 +689,24 @@ impl Desktop {
                 )
                 .child(go("Details", Page::Details, cx)),
         );
+        if self.inbox.messages.len() > 50 {
+            let count = self.inbox.messages.len() + usize::from(self.inbox.older);
+            let previous = self.long_history.item_count();
+            if previous == 0 || previous > count {
+                self.long_history.reset_with_uniform_height(count, px(84.));
+                self.long_history.set_follow_mode(gpui::FollowMode::Tail);
+            } else if previous < count {
+                self.long_history.splice(previous..previous, count-previous);
+            }
+            chat = chat.child(gpui::list(self.long_history.clone(), cx.processor(|s, i:usize, _, cx| {
+                if i == 0 && s.inbox.older {
+                    return op_button("older", "Earlier messages", Op::Older, false, cx).into_any_element();
+                }
+                let Some(room) = s.inbox.room() else { return div().into_any_element() };
+                let m = &s.inbox.messages[i-usize::from(s.inbox.older)];
+                div().py_1().child(s.bubble(m,room,cx)).into_any_element()
+            })).w_full().h(self.history_height));
+        } else {
         let mut messages = v_flex()
             .id("history")
             .h(self.history_height)
@@ -697,6 +726,7 @@ impl Desktop {
             messages = messages.child(self.bubble(m, room, cx).flex_shrink_0())
         }
         chat = chat.child(messages);
+        }
         if self.gif_search {
             let mut choices = h_flex().flex_wrap().gap_2();
             for item in &self.inbox.gifs {

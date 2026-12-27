@@ -330,6 +330,9 @@ fn exchange() {
             };
             a.perform(file, true).unwrap();
             check("file");
+            assert_eq!(a.state.messages.len(),5);
+            a.perform(Op::Refresh,true).unwrap();
+            assert_eq!(a.state.messages.len(),5);
             assert!(a.room().unwrap()["preview"] == "GIF");
         }
         if group {

@@ -102,7 +102,7 @@ fn day_skew_in_either_direction() {
 }
 
 #[test]
-fn session_errors_are_distinct_from_server_failures() {
+fn session_vs_server_errors() {
     for (status, message) in [(401, EXPIRED), (500, "Server unavailable. Try again later.")] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

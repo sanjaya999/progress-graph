@@ -98,6 +98,7 @@ pub struct Engine {
     link: Option<(String, Identity)>,
     keys: HashMap<(String, u32), Key>,
     pins: HashMap<String, String>,
+    history_revision: Option<u64>,
     pub passes: HashMap<String, String>,
     pub device: String,
     #[cfg(test)]
@@ -113,6 +114,7 @@ impl Engine {
             link: None,
             keys: HashMap::new(),
             pins: HashMap::new(),
+            history_revision: None,
             passes: HashMap::new(),
             device: new_id(),
             #[cfg(test)]
@@ -335,38 +337,36 @@ impl Engine {
             self.state.messages.clear();
             return Ok(());
         };
-        let boundary = if older {
-            self.state.messages.first().and_then(|m| m["seq"].as_u64())
-        } else {
-            None
-        };
-        let from = if older {
-            0
-        } else {
-            self.state
-                .messages
-                .first()
-                .and_then(|m| m["seq"].as_u64())
-                .unwrap_or(u64::MAX)
-        };
-        let mut query = boundary.map(|n| format!("?before={n}")).unwrap_or_default();
-        let mut rows = vec![];
+        let first = self.state.messages.first().and_then(|m| m["seq"].as_u64());
+        let mut since = if !older && first.is_some() { self.history_revision } else { None };
+        let incremental = since.is_some();
+        let mut rows = Vec::new();
+        let mut revision = self.history_revision;
+        let mut has_older = self.state.older;
         loop {
+            let query = match (older, first, since) {
+                (true, Some(seq), _) => format!("?before={seq}"),
+                (_, _, Some(rev)) => format!("?sinceRev={rev}"),
+                _ => String::new(),
+            };
             let page = self.get(&format!("conversations/{}/messages{query}", path(&room)))?;
             let slice = list(&page["messages"]);
-            rows.extend_from_slice(slice);
-            self.state.older = page["hasMore"] == true;
-            let Some(min) = slice.iter().filter_map(|m| m["seq"].as_u64()).min() else {
-                break;
-            };
-            if older || min <= from || !self.state.older {
+            // A change below the oldest loaded row belongs to a future history page.
+            rows.extend(slice.iter().filter(|m| !incremental || m["seq"].as_u64() >= first).cloned());
+            if !older {
+                revision = page["rev"].as_u64();
+            }
+            if !incremental {
+                has_older = page["hasMore"] == true;
                 break;
             }
-            let next = format!("?before={min}");
-            if next == query {
-                return Err(INVALID);
+            if page["hasMore"] != true {
+                break;
             }
-            query = next;
+            // The page revision includes unseen rows. Advance only through actual changes.
+            let next = slice.iter().filter_map(|m| m["rev"].as_u64()).max();
+            if next <= since { return Err(INVALID); }
+            since = next;
         }
         if let Some(min) = rows.iter().map(|m| number(&m["epoch"])).min()
             && self.key(&room, min).is_err()
@@ -379,12 +379,22 @@ impl Engine {
             }
             m["body"] = self.decrypt(m);
         }
-        if older {
-            rows.append(&mut self.state.messages)
+        self.history_revision = revision;
+        self.state.older = has_older;
+        if incremental {
+            for row in rows {
+                let seq = number(&row["seq"]);
+                match self.state.messages.binary_search_by_key(&seq, |m| number(&m["seq"])) {
+                    Ok(i) => self.state.messages[i] = row,
+                    Err(i) => self.state.messages.insert(i, row),
+                }
+            }
+        } else {
+            if older { rows.append(&mut self.state.messages); }
+            rows.sort_by_key(|m| number(&m["seq"]));
+            rows.dedup_by_key(|m| number(&m["seq"]));
+            self.state.messages = rows;
         }
-        rows.sort_by_key(|m| number(&m["seq"]));
-        rows.dedup_by_key(|m| number(&m["seq"]));
-        self.state.messages = rows;
         if seen
             && let Some(m) = self.state.messages.last()
             && !m["body"].is_null()
@@ -669,7 +679,10 @@ impl Engine {
                     self.write("DELETE", &uri, V::Null)?;
                 }
             }
-            Op::Trust(p) => self.pin(&p, true)?,
+            Op::Trust(p) => {
+                self.pin(&p, true)?;
+                self.history_revision = None;
+            }
             Op::Gifs(query) => {
                 self.state.gifs.clear();
                 let data = self
