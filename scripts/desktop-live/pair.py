@@ -203,7 +203,7 @@ def attempt(name,check):
         print("Failed",name,type(err).__name__)
         missing.append(name)
         for s in (a,b):
-            s.shot(name+"-failed")
+            if s.window(): s.shot(name+"-failed")
 
 def exchange_call():
     caller=callee=None
@@ -221,32 +221,41 @@ def exchange_call():
         assert hear(a,940) and hear(b,590)
     finally:
         for p in feeds:p.terminate()
-        if caller:a.run("xdotool","windowactivate",caller,"key","alt+F4")
+        if caller:a.click(315,401,caller)
     wait(lambda:not room()["call"] and not b.window("Progress Graph call"))
 
 def reaction():
     b.click(497,201)
     b.shot("menu")
-    b.click(472,278)
+    b.click(472,266)
     wait(lambda:any(m["reactions"] for m in b.get("conversations/"+room()["id"]+"/messages")["messages"]),10)
     a.shot("reaction")
 
 def reply():
-    if not b.find("Reply"): b.click(497,201)
-    b.click(*wait(lambda:b.find("Reply"),4))
+    if not b.find("Reply"):
+        b.click(497,201)
+    b.shot("before-reply")
+    b.click(750,266)
+    b.shot("replying")
     b.send("Sunrise")
+    b.shot("replied")
     a.shot("reply")
     assert a.find("Sunrise")
 
 def picture():
     a.click(526,827)
     time.sleep(4)
+    print("File chooser active", a.run("xdotool","getactivewindow").strip()!=a.w.encode())
     a.key("ctrl+l")
     a.type(os.environ["RUNNER_TEMP"]+"/sky.png")
     a.key("Return")
+    time.sleep(1)
+    a.key("Return")
     time.sleep(10)
     b.shot("picture")
-    b.click(*wait(lambda:b.find("picture"),6))
+    coords=b.find("picture") or b.find("view")
+    assert coords
+    b.click(*coords)
     time.sleep(6)
     b.shot("opened")
     assert not b.find("picture")
@@ -255,11 +264,14 @@ def voice():
     feed=tone(a,700)
     try:
         a.click(574,828)
+    a.shot("recording")
         time.sleep(4)
         a.click(580,828)
         time.sleep(7)
         b.shot("note")
-        b.click(*wait(lambda:b.find("Play"),6))
+        coords=b.find("Play") or b.find("voice")
+    assert coords
+    b.click(*coords)
         assert hear(b,700)
     finally:
         feed.terminate()
@@ -270,6 +282,8 @@ def notice():
     time.sleep(3)
     a.send("Clouds")
     time.sleep(5)
+    b.run("dunstctl","close-all")
+    time.sleep(1)
     archive=b.run("dunstctl","history")
     assert b"Clouds" in archive
     b.start("/opt/progress-graph/progress-graph.AppImage")
@@ -277,6 +291,6 @@ def notice():
     time.sleep(5)
     b.shot("reopened")
 
-for check in [exchange_call,reaction,reply,picture,voice,notice]:
+for check in [reaction,reply,voice,picture,exchange_call,notice]:
     attempt(check.__name__,check)
 assert not missing
