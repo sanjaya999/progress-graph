@@ -32,7 +32,12 @@ pub fn overview() -> Snapshot {
 use super::{Desktop, Page};
 pub fn configure(s: &mut Desktop, screen: &str) {
     let route = screen.split('-').next().unwrap();
-    if matches!(route, "login" | "register") {
+    if matches!(route, "login" | "expired") {
+        s.qr.demo(route == "expired");
+        return;
+    }
+    if matches!(route, "email" | "register") {
+        s.qr.email = true;
         return;
     }
     s.data = Some(overview());
@@ -67,6 +72,11 @@ pub fn configure(s: &mut Desktop, screen: &str) {
         }
         "recovery" => {
             state.code = "DEMO-CODE-ONLY-NOT-A-REAL-KEY".into();
+            Page::Devices
+        }
+        "waiting" => {
+            state.unlocked=false;
+            state.digits="12345 23456 34567 45678 56789 67890".into();
             Page::Devices
         }
         "unlock" => {

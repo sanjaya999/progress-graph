@@ -139,7 +139,7 @@ export interface SocialHooks {
   /** A decrypted file's local URI; null while it loads. */
   useMediaUri: (media: ChatMedia) => { uri: string | null; failed: boolean; retry: () => void };
   /** Devices asking for this account's key, kept fresh while mounted. */
-  usePendingLinks: () => Array<{ id: string; checkCode: string; createdAt: string }>;
+  usePendingLinks: () => Array<{ id: string; checkCode: string; createdAt: string; name?: string | null; expiresAt?: string }>;
   /** A recovery code the person has not said they saved; null when there is none. Show it until they do. */
   useUnsavedCode: () => string | null;
 }
@@ -155,8 +155,8 @@ export interface SocialActions {
   confirmRecoveryCode: () => Promise<void>;
   /** Shows `checkCode` until another device approves. Resolves once linked. */
   startLink: () => Promise<{ checkCode: string; done: Promise<void>; cancel: () => void }>;
-  pendingLinks: () => Promise<Array<{ id: string; checkCode: string; createdAt: string }>>;
-  approveLink: (id: string) => Promise<void>;
+  pendingLinks: () => Promise<Array<{ id: string; checkCode: string; createdAt: string; name?: string | null; expiresAt?: string }>>;
+  approveLink: (id: string, code?: string) => Promise<void>;
   refuseLink: (id: string) => Promise<void>;
   /** A new identity: old messages become unreadable. */
   startOver: () => Promise<{ recoveryCode: string }>;

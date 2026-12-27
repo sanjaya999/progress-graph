@@ -99,6 +99,7 @@ export default function Profile() {
           <OfflineDataSection profile={offline} />
         </>
       ) : null}
+      {!offline ? <ListRow icon={Smartphone} title="Sign in on a computer" onPress={() => router.push('/signin')} /> : null}
       <SocialProfileSection />
       <Divider />
       <Section title="Modules & Units">

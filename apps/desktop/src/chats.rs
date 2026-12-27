@@ -159,11 +159,21 @@ impl Desktop {
                     }),
                 ));
             }
-            panel = panel
-                .child(title("Unlock messages", 26.))
-                .child(p.caption(
-                    "Use your recovery code or approve this computer from another device.",
-                ))
+            if !inbox.digits.is_empty() {
+                panel = panel.child(title("Check your phone",26.))
+                    .child(p.caption("Approve only if your phone shows the same numbers."));
+                let groups: Vec<_> = inbox.digits.split_whitespace().collect();
+                for line in groups.chunks(3) {
+                    panel = panel.child(title(line.join("  "),22.));
+                }
+            } else {
+                panel = panel.child(title("Unlock messages",26.));
+                if inbox.refused {
+                    panel = panel.child(p.caption("Request refused or expired."));
+                }
+                panel = panel.child(op_button("link", if inbox.refused {"Try again"} else {"Approve on your phone"}, Op::Link, true, cx));
+            }
+            return panel.child(p.caption("Use recovery code"))
                 .child(Input::new(&self.ui().secret))
                 .child(
                     p.action("unlock", "Unlock", true)
@@ -173,12 +183,6 @@ impl Desktop {
                             s.social(Op::Unlock(code), cx)
                         })),
                 );
-            if !inbox.digits.is_empty() {
-                return panel.child(title(inbox.digits.clone(), 18.)).child(
-                    p.caption("Compare all 30 digits before approving on your other device."),
-                );
-            }
-            return panel.child(op_button("link", "Ask another device", Op::Link, false, cx));
         }
         panel = panel
             .child(title("Linked devices", 24.))

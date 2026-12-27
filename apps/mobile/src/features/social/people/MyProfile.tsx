@@ -116,7 +116,7 @@ function Devices() {
       {links.map((link) => (
         <View key={link.id} style={{ padding: GUTTER, gap: SPACE.md }}>
           <View>
-            <T variant="strong">New device</T>
+            <T variant="strong">{link.name || "A new device"}</T>
             <T variant="label">{`Asked at ${clockTime(link.createdAt)}. Approve only if it shows the same numbers.`}</T>
           </View>
           <CheckCode code={link.checkCode} />
@@ -126,7 +126,7 @@ function Devices() {
               label="Approve"
               style={{ flex: 1 }}
               loading={busy === link.id}
-              onPress={() => void run(link.id, () => social.approveLink(link.id).then(haptics.success), 'Approved')}
+              onPress={() => void run(link.id, () => social.approveLink(link.id, link.checkCode).then(haptics.success), 'Approved')}
             />
           </Row>
         </View>

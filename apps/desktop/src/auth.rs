@@ -89,5 +89,15 @@ impl Desktop {
                         cx.notify()
                     })),
             )
+            .child(
+                p.action("phone", "Use a QR code", false)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.qr = device::Login::default();
+                        s.register = false;
+                        s.error = None;
+                        s.start_code(cx);
+                        cx.notify();
+                    })),
+            )
     }
 }

@@ -1,11 +1,14 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
+gpui::actions!(desktop, [QuitDesktop]);
 mod activity;
 mod auth;
 mod background;
 mod calls;
 mod chats;
+mod chrome;
 mod design;
+mod device;
 mod gif;
 mod live;
 mod media;
@@ -53,6 +56,7 @@ struct Inputs {
     password: Entity<InputState>,
 }
 struct Desktop {
+    qr: device::Login,
     inputs: Option<Inputs>,
     call: Option<calls::Call>,
     declined: HashMap<String, Instant>,
@@ -106,6 +110,7 @@ struct Desktop {
 impl Desktop {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut app = Self {
+            qr: device::Login::default(),
             call: None,
             declined: HashMap::new(),
             page: Page::Overview,
@@ -157,6 +162,9 @@ impl Desktop {
         };
         #[cfg(debug_assertions)]
         if background::probe().is_some() {
+            if std::env::var_os("PG_SIGNED_OUT").is_some() {
+                return app;
+            }
             fixture::configure(
                 &mut app,
                 if std::env::var_os("PG_STRESS").is_some() {
@@ -189,6 +197,8 @@ impl Desktop {
         self.inputs.as_ref().expect("window controls")
     }
     fn bind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        if background::probe().is_some() && std::env::var_os("PG_SIGNED_OUT").is_some() { self.qr.demo(false); }
         background::recovery::state(b'V');
         self.inputs = Some(Inputs {
             field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
@@ -277,10 +287,12 @@ impl Desktop {
         self.sampling = None;
         self.cadence = None;
         if !self.visible {
+            self.qr.stop();
             self.idle = Duration::MAX;
             self.announce();
             return;
         }
+        self.start_code(cx);
         self.cadence = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -349,6 +361,7 @@ impl Desktop {
                     Ok(data) => {
                         let entering = this.data.is_none() && data.is_some();
                         this.expired = false;
+                        this.qr = device::Login::default();
                         this.data = data;
                         this.range = range;
                         if entering && !background::fixture() && this.startup {
@@ -369,6 +382,7 @@ impl Desktop {
                     Err(api::EXPIRED) => this.expire(cx),
                     Err(e) => this.error = Some(e),
                 }
+                this.start_code(cx);
                 cx.notify();
             });
         })
@@ -411,6 +425,8 @@ fn main() {
             ])
             .expect("Bundled Roboto Flex font");
         gpui::init(cx);
+        cx.bind_keys([KeyBinding::new(if cfg!(target_os="macos") { "cmd-q" } else { "ctrl-q" }, QuitDesktop, None)]);
+        cx.on_action(|_: &QuitDesktop, cx| cx.quit());
         cx.on_app_quit(|_| {
             background::recovery::state(b'Q');
             update::well();
@@ -543,12 +559,8 @@ fn open_main(
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = weak.update(cx, |s, cx| {
-                if s.data.is_some() {
-                    s.conceal(cx);
-                    background::inform();
-                } else {
-                    cx.quit();
-                }
+                s.conceal(cx);
+                background::inform();
             });
             true
         });
@@ -558,6 +570,7 @@ fn open_main(
 
 impl Desktop {
     fn conceal(&mut self, cx: &mut Context<Self>) {
+        background::mark("concealed");
         background::recovery::state(b'H');
         if let Some(ui) = self.inputs.take() {
             self.draft = ui.compose.read(cx).value().to_string();
@@ -660,6 +673,7 @@ impl Desktop {
         self.data = None;
         self.expired = true;
         self.error = Some("Session expired. Sign in again.");
+        self.start_code(cx);
         if !self.visible && !self.muted {
             notices::tell("Session expired. Sign in again.");
         }
@@ -1076,6 +1090,7 @@ impl Render for Desktop {
             .saturating_sub(1)
             .min(2);
         self.history_height = (w.viewport_size().height
+            - px(if chrome::shown(w) { 34. } else { 0. })
             - px(extra_lines as f32 * 22.)
             - px(if self.gif_search { 570. } else { 288. })
             - px(if self.reply.is_some() || self.edit.is_some() {
@@ -1205,7 +1220,7 @@ impl Render for Desktop {
                 body = body.child(self.social_page(narrow, cx))
             }
         } else if !self.loading {
-            body = body.child(self.form(cx))
+            body = if self.qr.email { body.child(self.form(cx)) } else { body.child(self.code_form(cx)) }
         }
         v_flex()
             .size_full()
@@ -1213,6 +1228,11 @@ impl Render for Desktop {
             .text_size(px(15.))
             .bg(p.canvas)
             .text_color(p.ink)
+            .when(chrome::shown(w), |root| root.child(chrome::bar(w, p, "Progress Graph", cx.listener(|s, _, w, cx| {
+                s.conceal(cx);
+                background::inform();
+                w.remove_window();
+            }))))
             .child(
                 h_flex()
                     .flex_shrink_0()

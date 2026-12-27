@@ -8,7 +8,7 @@ import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform } from 'react-native';
 
-import { dismissNotice, postCallNotice, prepareSocialNotifications } from '../notifications';
+import { dismissNotice, postCallNotice, postLinkNotice, prepareSocialNotifications } from '../notifications';
 import { socialApi } from './api';
 import type { IncomingCallPush, SocialCallBridge } from './contract';
 import type { Engine } from './engine';
@@ -37,11 +37,18 @@ async function ring(engine: Engine, conversationId: string, callId: string): Pro
   else await dismissNotice(callNoticeId(callId));
 }
 
+const isForeground = () => AppState.currentState === 'active';
+
 export async function handlePush(payload: unknown): Promise<void> {
   // On screen the socket has already brought it.
   if (AppState.currentState === 'active') return;
   const data = (payload as { data?: Record<string, unknown> } | null)?.data;
   const { t, conversationId, callId } = data ?? {};
+  if (t === "link") {
+    const opened = await backgroundEngine();
+    if (opened && (await opened.refreshLinks()).length && !isForeground()) await postLinkNotice();
+    return;
+  }
   if ((t !== 'message' && t !== 'call') || typeof conversationId !== 'string') return;
   const engine = await backgroundEngine();
   if (!engine) return;

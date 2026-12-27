@@ -40,7 +40,7 @@ const PREFIX = 'social:';
 /** One notification per chat: a newer one replaces it. */
 export const noticeId = (conversationId: string) => `${PREFIX}${conversationId}`;
 export const callNoticeId = (callId: string) => `${PREFIX}call:${callId}`;
-export const isSocialNotice = (identifier: string) => identifier.startsWith(PREFIX);
+export const isSocialNotice = (identifier: string) => identifier === 'device-link' || identifier.startsWith(PREFIX);
 
 /** The chat a tapped notification opens, or null for any other link. */
 export function chatLink(url: unknown): string | null {

@@ -45,6 +45,11 @@ const ANDROID_CHANNELS = {
 } satisfies Record<AndroidChannelId, Notifications.NotificationChannelInput>;
 
 const SOCIAL_CHANNELS = {
+  devices: {
+    name: 'Device approvals',
+    description: 'Requests to open messages on another device',
+    importance: Notifications.AndroidImportance.HIGH,
+  },
   messages: {
     name: 'Messages',
     description: 'New messages from friends and groups',
@@ -212,3 +217,13 @@ export const dismissNotice = (identifier: string): Promise<void> =>
   Notifications.dismissNotificationAsync(identifier).catch(() => {});
 
 export const clearSocialNotices = () => dismissWhere(isSocialNotice);
+
+export async function postLinkNotice() {
+  if (!(await hasNotificationPermission())) return;
+  await ensureSocialChannels();
+  await Notifications.scheduleNotificationAsync({
+    identifier: 'device-link',
+    content: { title: 'New device wants to open your messages', sound: true, data: { url: '/device-link' } },
+    trigger: Platform.OS === 'android' ? { channelId: 'devices' } : null,
+  });
+}
