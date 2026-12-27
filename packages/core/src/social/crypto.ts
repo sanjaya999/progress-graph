@@ -194,7 +194,7 @@ export function createLinkKey(random: RandomBytes): { privateKey: Uint8Array; pu
 }
 
 /** True for the one way to write a public key. Others would work as the same key but give other digits. */
-function isCanonicalKey(publicKey: string): boolean {
+export function isCanonicalKey(publicKey: string): boolean {
   let bytes: Uint8Array;
   try {
     bytes = fromBase64Url(publicKey);
@@ -394,4 +394,12 @@ export const MEDIA_OVERHEAD_BYTES = 1 + NONCE_BYTES + 16;
 export function safetyCode(a: { userId: string; publicKey: string }, b: { userId: string; publicKey: string }): string {
   const [first, second] = a.userId < b.userId ? [a, b] : [b, a];
   return thirtyDigits(sha256(context('safety', first.userId, first.publicKey, second.userId, second.publicKey)));
+}
+
+/** Bind a phone-approved login to its request as well as the account. */
+export function sealDeviceSeed(seed: Uint8Array, publicKey: string, id: string, userId: string, random: RandomBytes): string {
+  const ephemeral = createLinkKey(random);
+  const salt = utf8Encode(`${ephemeral.publicKey}.${publicKey}`);
+  const key = derive(sharedSecret(ephemeral.privateKey, publicKey), 'signin', salt);
+  return `${ephemeral.publicKey}.${toBase64Url(seal(key, seed, context('signin', id, userId), random))}`;
 }

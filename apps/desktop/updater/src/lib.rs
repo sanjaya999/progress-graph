@@ -258,7 +258,7 @@ fn released_install() {
     let exe = PathBuf::from(std::env::var_os("PG_TEST_BINARY").unwrap());
     let installed =
         auto_locate_app_manifest(LocationContext::FromSpecifiedAppExecutable(exe)).unwrap();
-    assert_eq!(installed.get_manifest_version().to_string(), "0.1.0");
+    assert_eq!(installed.get_manifest_version().to_string(), "0.1.1");
     let bin = installed.get_current_bin_dir();
     #[cfg(target_os = "linux")]
     let root = installed.get_appimage_path();
@@ -283,7 +283,7 @@ fn released_install() {
     let updater = Updater {
         state: Mutex::new(State::load(&dir)),
         dir,
-        version: "0.1.0".into(),
+        version: "0.1.1".into(),
         test_install: Some(config),
         source: Source {
             feed: url.clone(),
@@ -291,5 +291,5 @@ fn released_install() {
             key: std::env::var("PG_TEST_VERIFY").unwrap(),
         },
     };
-    assert_eq!(updater.check().unwrap().as_deref(), Some("0.1.1"));
+    assert_eq!(updater.check().unwrap().as_deref(), Some("0.1.2"));
 }

@@ -4,6 +4,10 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Desktop 0.1.2 and mobile
+- Sign in on a computer by scanning its code from Profile. Requires the device sign-in API. The phone keeps runtime 1.1.32.
+- Closing keeps the desktop running even before sign-in. Client-decorated windows now have window controls.
+
 ### Changed
 - **Desktop app 0.1.1**: long chats open and scroll with less work, Shift+Enter adds a line, Escape closes what is open, Tab moves between controls, and small windows fit. Drafts stay when the connection drops.
 ### Fixed
