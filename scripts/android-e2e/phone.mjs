@@ -12,8 +12,11 @@ mkdirSync(OUT, { recursive: true });
 
 const exec = promisify(execFile);
 const BIG = { maxBuffer: 256 << 20 };
+const ADB_TIMEOUT_MS = 30_000;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-export const adb = async (...args) => (await exec('adb', args, BIG)).stdout;
+export const adbTimeout = async (timeoutMs, ...args) =>
+  (await exec('adb', args, { ...BIG, timeout: timeoutMs })).stdout;
+export const adb = (...args) => adbTimeout(ADB_TIMEOUT_MS, ...args);
 /** One shell line on the emulator. adb joins its arguments, so quote for the shell there. */
 export const shell = (line) => adb('shell', line);
 export const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
@@ -33,7 +36,7 @@ async function http(method, path, body) {
 
 export async function startDriver() {
   const folder = join(dirname(createRequire(import.meta.url).resolve('appium-uiautomator2-server/package.json')), 'apks');
-  for (const file of readdirSync(folder).filter((name) => name.endsWith('.apk'))) await adb('install', '-r', '-g', join(folder, file));
+  for (const file of readdirSync(folder).filter((name) => name.endsWith('.apk'))) await adbTimeout(90_000, 'install', '-r', '-g', join(folder, file));
   await adb('forward', `tcp:${PORT}`, `tcp:${PORT}`);
   await connect();
 }
@@ -179,7 +182,7 @@ let count = 0;
 export async function shot(name, wait = 600) {
   await sleep(wait);
   const file = `${String(++count).padStart(2, '0')}_${name}.png`;
-  const { stdout } = await exec('adb', ['exec-out', 'screencap', '-p'], { ...BIG, encoding: 'buffer' });
+  const { stdout } = await exec('adb', ['exec-out', 'screencap', '-p'], { ...BIG, encoding: 'buffer', timeout: ADB_TIMEOUT_MS });
   writeFileSync(join(OUT, file), stdout);
   console.log('shot', file);
   return stdout.length;
@@ -234,5 +237,5 @@ export const putPicture = (name, mime, link) =>
 export const putText = (text) => shell(`am broadcast -a e2e.keyboard.SEND -p e2e.keyboard --es text ${quoted(text)}`);
 
 export function installApp(path) {
-  execFileSync('adb', ['install', '-r', path], { stdio: 'inherit' });
+  execFileSync('adb', ['install', '-r', path], { stdio: 'inherit', timeout: 120_000 });
 }

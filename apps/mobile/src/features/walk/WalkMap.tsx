@@ -59,6 +59,8 @@ export interface WalkMapProps {
   followCurrent?: boolean;
   /** Draw start (green) and end (ink) markers for completed walks. */
   showEndpoints?: boolean;
+  /** Show centered waiting label when no fix has arrived yet (set false when caller shows a banner). */
+  showWaitingLabel?: boolean;
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -116,7 +118,7 @@ function boundsOf(points: readonly CleanPoint[]): { ne: [number, number]; sw: [n
 }
 
 export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
-  { points, current, followCurrent = false, showEndpoints = false, interactive = true, style },
+  { points, current, followCurrent = false, showEndpoints = false, showWaitingLabel = true, interactive = true, style },
   ref,
 ) {
   const { mode, colors } = useTheme();
@@ -194,8 +196,12 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
           style,
         ]}
       >
-        <MapPin size={22} color={colors.ink2} />
-        <T variant="label">Finding your location…</T>
+        {showWaitingLabel ? (
+          <>
+            <MapPin size={22} color={colors.ink2} />
+            <T variant="label">Finding your location…</T>
+          </>
+        ) : null}
       </View>
     );
   }
