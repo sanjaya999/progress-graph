@@ -222,6 +222,10 @@ export function WalkContent({ data }: { data: WalkData }) {
         return;
       }
     }
+    // Asked here too: without it the walk has no counted steps, and the setup row below is easily missed.
+    if (permissions.hasStepSensor && !permissions.activityRecognition) {
+      await data.requestActivityPermission().catch(() => false);
+    }
     // Ask notification permission before opening the map; recording still works if refused.
     await requestNotificationPermission().catch(() => {});
     router.push('/walk/record');
@@ -443,7 +447,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                     icon: Activity,
                     text: 'Allow step counter for daily steps',
                     action: 'Allow',
-                    onPress: () => void data.requestActivityPermission(),
+                    onPress: () => void data.requestActivityPermission(true),
                     onDismiss: null,
                   }
                 : needsWeight

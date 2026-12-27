@@ -150,13 +150,15 @@ export function useWalkData() {
     return 'none';
   }, [load]);
 
-  const requestActivityPermission = useCallback(async (): Promise<boolean> => {
+  /** `openSettings`: after two refusals Android no longer asks, and only the app's settings page helps. */
+  const requestActivityPermission = useCallback(async (openSettings = false): Promise<boolean> => {
     if (Platform.OS !== 'android') return false;
     if (Number(Platform.Version) < 29) {
       await load(false);
       return true;
     }
     const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
+    if (openSettings && res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) WalkTracker.openAppSettings();
     await load(false);
     return res === PermissionsAndroid.RESULTS.GRANTED;
   }, [load]);
