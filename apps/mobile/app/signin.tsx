@@ -1,7 +1,7 @@
 import { prepareDeviceScan } from '@progress-graph/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 
 import { closeModal, ModalScreen } from '../src/components/ModalScreen';
 import { Button, GUTTER, Sheet, T } from '../src/components/ui';
@@ -21,7 +21,7 @@ function problem(error: unknown) {
 export default function ComputerSignIn() {
   const auth = useAuth();
   const user = auth.status === 'signedIn' ? auth.user?.id : undefined;
-  const [permission, ask] = useCameraPermissions();
+  const [permission, ask, refreshPermission] = useCameraPermissions();
   const [pending, setPending] = useState<Confirmation>();
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -35,6 +35,13 @@ export default function ComputerSignIn() {
       void ask().catch(() => setError('Camera unavailable.'));
     }
   }, [user, permission, ask]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && user) void refreshPermission().catch(() => setError('Camera unavailable.'));
+    });
+    return () => subscription.remove();
+  }, [refreshPermission, user]);
 
   async function scan(data: string) {
     if (locked.current || !user) return;

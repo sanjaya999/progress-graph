@@ -20,6 +20,8 @@ export function LinkPrompt({ user }: { user: string }) {
   const vault = useVault();
   const { view } = useCall();
   const [active, setActive] = useState(AppState.currentState === 'active');
+  // A request may have been answered on another phone while this one slept.
+  const [fresh, setFresh] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>();
   const [now, setNow] = useState(Date.now);
   const storage = 'link-dismissed-' + user;
@@ -27,6 +29,7 @@ export function LinkPrompt({ user }: { user: string }) {
     void readJson<string[]>(storage).then(ids => setDismissed(ids ?? []), () => setDismissed([]));
     const subscription = AppState.addEventListener('change', state => {
       setNow(Date.now());
+      if (state !== 'active') setFresh(false);
       setActive(state === 'active');
     });
     return () => subscription.remove();
@@ -34,10 +37,16 @@ export function LinkPrompt({ user }: { user: string }) {
   useEffect(() => {
     if (!active || !ready) return;
     void dismissNotice('device-link');
-    const refresh = () => void social.pendingLinks().catch(() => undefined);
+    let current = true;
+    const refresh = () => void social.pendingLinks().then(() => {
+      if (current) setFresh(true);
+    }).catch(() => undefined);
     refresh();
     const timer = setInterval(refresh, links.length ? 5000 : 60000);
-    return () => clearInterval(timer);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
   }, [active, ready, links.length]);
   useEffect(() => {
     if (!active || !links.length) return;
@@ -45,7 +54,7 @@ export function LinkPrompt({ user }: { user: string }) {
     return () => clearInterval(timer);
   }, [active, links.length]);
   const link = nextRequest(links, dismissed ?? [], now, {
-    active, ready, call: !!view && view.phase !== 'ended',
+    active, ready: ready && fresh, call: !!view,
     locked: (path.startsWith('/vault') && vault.status !== 'open') || path === '/signin',
   });
   if (!dismissed || !link) return null;
