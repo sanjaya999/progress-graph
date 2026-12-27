@@ -1,5 +1,6 @@
 // One-time tasks on the emulator: against a local server that first has no tasks route, with the
-// connection cut in between, then in offline mode across midnight. Pictures land in $OUT.
+// connection cut in between (PART=account), and in offline mode across midnight (PART=offline).
+// Each part has its own emulator. Pictures land in $OUT.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
@@ -91,7 +92,18 @@ try {
   phone.installApp(process.env.APK);
   await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
 
-  // ---- An account on a server from before tasks ----
+  await (process.env.PART === 'account' ? account() : offline());
+} catch (error) {
+  await shot('failure').catch(() => {});
+  console.log(await phone.outline().catch(() => ''));
+  throw error;
+} finally {
+  server.close();
+  server.closeAllConnections();
+}
+
+async function account() {
+  // ---- A server from before tasks ----
   await launch();
   await find('Continue offline', { timeout: 60_000 });
   await field(0);
@@ -111,7 +123,7 @@ try {
   await shot('old-server');
   await phone.back();
 
-  // ---- The same account once the server has tasks; a tick made offline survives a restart ----
+  // ---- The same once the server has tasks; a tick made offline survives a restart ----
   supported = true;
   const at = new Date().toISOString();
   tasks = [{ id: '11111111-1111-4111-8111-111111111111', title: 'Water the plants', dateKey: await dayOf(0), doneAt: null, remindAt: null, createdAt: at, updatedAt: at }];
@@ -134,10 +146,10 @@ try {
   for (let look = 0; look < 60 && writes.length === 0; look++) await sleep(1000);
   check(writes.length === 1 && writes[0][0] === 'PATCH' && Boolean(writes[0][2].doneAt), 'the tick reached the server once');
 
-  // ---- Offline mode: everything on the phone ----
-  await kill();
-  await shell(`pm clear ${APP}`);
-  await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+}
+
+/** Everything on the phone, no server. */
+async function offline() {
   await disconnect();
   // Morning, so a reminder at 5:00 PM is still ahead.
   await setClock(0, '08:00:00');
@@ -300,11 +312,4 @@ try {
   await once();
   await find(edit('Buy a birthday gift for the whole family'));
   check(!(await has(edit('Renew passport'))), 'it stays gone after a restart');
-} catch (error) {
-  await shot('failure').catch(() => {});
-  console.log(await phone.outline().catch(() => ''));
-  throw error;
-} finally {
-  server.close();
-  server.closeAllConnections();
 }
