@@ -304,7 +304,7 @@ class WalkTrackerModule : Module() {
 
   @SuppressLint("MissingPermission")
   private fun startPreviewInternal() {
-    if (!WalkRecordingService.hasAnyLocationPermission(context)) return
+    if (!WalkRecordingService.hasFineLocation(context) && !WalkRecordingService.hasCoarseLocation(context)) return
     stopPreviewInternal()
 
     fun emitFix(loc: Location) {
