@@ -29,6 +29,7 @@ import type {
   SessionRecord,
   SetRecord,
   TargetRecord,
+  TaskRecord,
   VariationRecord,
   WaterLogRecord,
   WeightLogRecord,
@@ -216,6 +217,15 @@ const reminderSchema = z.object({
   createdAt: at,
 });
 
+const taskSchema = z.object({
+  id,
+  title: z.string().trim().min(1).max(120),
+  dateKey,
+  doneAt: at.nullable(),
+  createdAt: at,
+  updatedAt: at,
+});
+
 const targetSchema = z.object({ ...nutrients, waterMl: z.int().positive(), updatedAt: at.nullable() });
 
 const preferencesSchema = z.object({
@@ -246,6 +256,8 @@ const snapshotSchema = z.object({
     waterLogs: z.array(waterLogSchema),
     weightLogs: z.array(weightLogSchema),
     reminders: z.array(reminderSchema),
+    // Files from before tasks have none.
+    tasks: z.array(taskSchema).default([]),
     nutritionTarget: targetSchema.nullable(),
     preferences: preferencesSchema.nullable(),
   }),
@@ -303,6 +315,7 @@ function referenceProblem(data: SnapshotData): string | null {
     ?? duplicate(data.weightLogs, (log) => log.id, 'weightLogs', 'id')
     ?? duplicate(data.weightLogs, (log) => log.dateKey, 'weightLogs', 'date')
     ?? duplicate(data.reminders, (reminder) => reminder.id, 'reminders', 'id')
+    ?? duplicate(data.tasks, (task) => task.id, 'tasks', 'id')
     ?? missing(data.goals, (goal) => goal.collectionId, ids(data.collections), 'goals', 'collectionId')
     ?? missing(data.checkIns, (checkIn) => checkIn.goalId, ids(data.goals), 'checkIns', 'goalId')
     ?? missing(data.workouts, (workout) => workout.variationId, ids(data.variations), 'workouts', 'variationId')
@@ -350,6 +363,7 @@ export interface LocalRecords {
   waterLogs: WaterLogRecord[];
   weightLogs: WeightLogRecord[];
   reminders: ReminderRecord[];
+  tasks: TaskRecord[];
   target: TargetRecord | null;
   preferences: PreferencesRecord | null;
 }

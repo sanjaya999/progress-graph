@@ -26,6 +26,8 @@ import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalChecklist } from '../../src/features/GoalChecklist';
 import { ProgressChart } from '../../src/features/ProgressChart';
 import { FacesRow } from '../../src/features/social/FacesRow';
+import { TodayTasks } from '../../src/features/tasks/TodayTasks';
+import { useTasks } from '../../src/features/tasks/useTasks';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { useStreak } from '../../src/features/useStreaks';
 import { api, errorMessage } from '../../src/lib/api';
@@ -76,6 +78,7 @@ export default function Overview() {
 
   // After midnight the checklist stays up, dimmed and inert, until the new day's check-ins arrive.
   const goals = useResource(`goals:${dateKey}`, () => api.goals.list({ dateKey }), { keepPrevious: true });
+  const tasks = useTasks();
   const collections = useCollections(today);
   const groups = collections.data?.collections;
   // Streaks over all history, independent of the chart's range.
@@ -138,6 +141,7 @@ export default function Overview() {
   const refresh = () => {
     setVersion((value) => value + 1);
     goals.refresh();
+    tasks.reload();
     collections.reload();
     reloadStreak();
     nutrition.reload();
@@ -199,6 +203,8 @@ export default function Overview() {
             ))
           )}
         </Section>
+
+        <TodayTasks today={today} state={tasks} />
 
         <Divider />
         <Section

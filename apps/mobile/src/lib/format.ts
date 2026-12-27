@@ -30,6 +30,12 @@ export function longDateLabel(dateKey: string, today: string): string {
   return year === today.slice(0, 4) ? longDate(dateKey) : `${longDate(dateKey)}, ${year}`;
 }
 
+/** "9:00 PM" for "21:00". */
+export function timeLabel(timeOfDay: string): string {
+  const [hour, minute] = timeOfDay.split(':').map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
 /** The Monday of the ISO week containing the date. */
 export function weekStart(dateKey: string): string {
   return getPeriodStartDateKey(getIsoWeekKey(dateKey), 'weekly');

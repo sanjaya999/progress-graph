@@ -49,6 +49,7 @@ import type {
   RecordedCheckInStatus,
   Reminder,
   ReminderChannel,
+  Task,
   TrendStatus,
   TrendSummary,
   CheckInStatus,
@@ -289,6 +290,14 @@ export interface FoodInput extends Nutrients {
   servingLabel: string;
   category: string;
   isFavorite?: boolean;
+}
+
+export interface TaskInput {
+  title: string;
+  dateKey: string;
+  doneAt?: string | null;
+  /** Its one reminder, at this time on `dateKey`; null removes it. Ticking the task removes it too. */
+  remindAt?: string | null;
 }
 
 export interface ReminderInput {
@@ -775,6 +784,15 @@ export const api = {
         method: 'POST',
         timeoutMs: 30_000,
       }),
+  },
+
+  tasks: {
+    list: () => request<{ tasks: Task[] }>('/api/tasks'),
+    /** `id` makes a retry safe: the server keeps one task. */
+    create: (body: TaskInput & { id: string }) => request<{ task: Task }>('/api/tasks', { method: 'POST', body }),
+    update: (taskId: string, body: Partial<TaskInput>) =>
+      request<{ task: Task }>(`/api/tasks/${id(taskId)}`, { method: 'PATCH', body }),
+    remove: (taskId: string) => request<{ ok: true }>(`/api/tasks/${id(taskId)}`, { method: 'DELETE' }),
   },
 
   assistant: {

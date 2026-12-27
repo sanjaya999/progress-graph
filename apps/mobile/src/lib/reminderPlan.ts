@@ -74,7 +74,7 @@ export interface PlannedNotification {
   title: string;
   subtitle: string;
   body: string;
-  data: { url: string; reminderId: string };
+  data: { url: string; reminderId: string; taskId?: string };
 }
 
 export function parseTime(timeOfDay: string): { hour: number; minute: number } | null {
@@ -107,11 +107,13 @@ function contentFor(
   reminder: ServerReminder,
   dateKey: string,
   goals: readonly GoalState[],
+  taskIds: ReadonlySet<string>,
 ): Pick<PlannedNotification, 'subtitle' | 'body'> | null {
   const kind = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
   const message = reminder.message?.trim();
 
   if (reminder.channel === 'goal' && reminder.goalId) {
+    if (taskIds.has(reminder.goalId)) return { subtitle: 'Task', body: message || 'Planned for today.' };
     const goal = goals.find((candidate) => candidate.id === reminder.goalId);
     // Deleted or archived.
     if (!goal) return null;
@@ -135,11 +137,14 @@ function contentFor(
 export function planReminders({
   reminders,
   goals,
+  taskIds = new Set(),
   now,
   days = HORIZON_DAYS,
 }: {
   reminders: readonly ServerReminder[];
   goals: readonly GoalState[];
+  /** Open one-time tasks; a reminder's `goalId` may name one. */
+  taskIds?: ReadonlySet<string>;
   now: Date;
   days?: number;
 }): PlannedNotification[] {
@@ -158,7 +163,7 @@ export function planReminders({
       // A one-off fires on its date only; a later one is scheduled once it enters the window.
       const occurs = reminder.dateKey ? dateKey === reminder.dateKey : weekdays.length === 0 || weekdays.includes(date.getDay());
       if (!occurs) continue;
-      const content = contentFor(reminder, dateKey, goals);
+      const content = contentFor(reminder, dateKey, goals, taskIds);
       if (!content) continue;
       planned.push({
         identifier: `pg-${reminder.id}-${dateKey}`,
@@ -166,7 +171,11 @@ export function planReminders({
         channelId: kind.channelId,
         title: reminder.title,
         ...content,
-        data: { url: kind.route, reminderId: reminder.id },
+        data: {
+          url: kind.route,
+          reminderId: reminder.id,
+          ...(reminder.goalId && taskIds.has(reminder.goalId) ? { taskId: reminder.goalId } : {}),
+        },
       });
     }
   }
