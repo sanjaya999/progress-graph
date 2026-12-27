@@ -37,7 +37,7 @@ pub fn configure(s: &mut Desktop, screen: &str) {
         return;
     }
     if matches!(route, "email" | "register") {
-        s.qr.email=true;
+        s.qr.email = true;
         return;
     }
     s.data = Some(overview());

@@ -1,4 +1,4 @@
-import { deviceInfoSchema, scannedDevice } from '@progress-graph/core';
+import { prepareDeviceScan } from '@progress-graph/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
@@ -39,14 +39,11 @@ export default function ComputerSignIn() {
   async function scan(data: string) {
     if (locked.current || !user) return;
     locked.current = true;
-    const code = scannedDevice(data);
-    if (!code) return setError('Scan a Progress Graph sign-in code.');
     try {
       const expectedSession = await getToken();
       if (!expectedSession) return setError('Sign in again.');
-      const path = '/api/auth/device/' + code.id;
-      const info = deviceInfoSchema.parse(await request(path, { expectedSession }));
-      if (info.publicKey !== code.publicKey) return setError('Code changed. Scan a new one.');
+      const info = await prepareDeviceScan(data, id => request('/api/auth/device/' + id, { expectedSession }));
+      if (!info) return setError('Scan a valid Progress Graph sign-in code.');
       submitted.current = false;
       setPending({
         name: info.name,
@@ -55,14 +52,17 @@ export default function ComputerSignIn() {
           submitted.current = true;
           setBusy(true);
           try {
-            if (approve) {
-              const box = currentEngine()?.deviceBox(user, code.id, code.publicKey);
-              await request(path, { method: 'PUT', expectedSession, body: { box } });
-              setDone('Signed in on ' + info.name);
-            } else {
-              await request(path, { method: 'DELETE', expectedSession });
-              closeModal();
-            }
+            await info.decide(approve, async (id, key) => {
+              const path = '/api/auth/device/' + id;
+              if (key) {
+                const box = currentEngine()?.deviceBox(user, id, key);
+                await request(path, { method: 'PUT', expectedSession, body: { box } });
+                setDone('Signed in on ' + info.name);
+              } else {
+                await request(path, { method: 'DELETE', expectedSession });
+                closeModal();
+              }
+            });
           } catch (e) {
             setError(problem(e));
           } finally {

@@ -20,3 +20,20 @@ export function scannedDevice(data: string) {
   if (!match || !deviceKey.safeParse(match[2]).success) return null;
   return { id: match[1], publicKey: match[2] };
 }
+
+/** Scanning only prepares a confirmation. A decision is consumed synchronously, before any network work. */
+export async function prepareDeviceScan(data: string, inspect: (id: string) => Promise<unknown>) {
+  const code = scannedDevice(data);
+  if (!code) return null;
+  const info = deviceInfoSchema.parse(await inspect(code.id));
+  if (info.publicKey !== code.publicKey) return null;
+  let decided = false;
+  return {
+    name: info.name,
+    decide(approve: boolean, send: (id: string, key: string | null) => Promise<void>) {
+      if (decided) return;
+      decided = true;
+      return send(code.id, approve ? code.publicKey : null);
+    },
+  };
+}

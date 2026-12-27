@@ -160,9 +160,20 @@ impl Identity {
         Self(StaticSecret::from(random_key()))
     }
     fn link_channel(&self, other: &str, salt: &str, user: &str) -> Result<Channel, InvalidPacket> {
-        self.approval_channel(other, salt, "pg-social/v1/link", json!(["pg-social/v1/link", user]))
+        self.approval_channel(
+            other,
+            salt,
+            "pg-social/v1/link",
+            json!(["pg-social/v1/link", user]),
+        )
     }
-    fn approval_channel(&self, other: &str, salt: &str, purpose: &str, context: Value) -> Result<Channel, InvalidPacket> {
+    fn approval_channel(
+        &self,
+        other: &str,
+        salt: &str,
+        purpose: &str,
+        context: Value,
+    ) -> Result<Channel, InvalidPacket> {
         let shared = self.0.diffie_hellman(&public(other)?);
         if !shared.was_contributory() {
             return Err(InvalidPacket);
@@ -202,11 +213,25 @@ impl Identity {
         Ok(seed)
     }
 
-    pub fn device_seed(&self, packet: &str, id: &str, user: &str, account: &str) -> Result<[u8; 32], InvalidPacket> {
+    pub fn device_seed(
+        &self,
+        packet: &str,
+        id: &str,
+        user: &str,
+        account: &str,
+    ) -> Result<[u8; 32], InvalidPacket> {
         let (public, sealed) = packet.split_once('.').ok_or(InvalidPacket)?;
         let purpose = "pg-social/v1/signin";
-        let channel = self.approval_channel(public, &format!("{public}.{}", self.public_key()), purpose, json!([purpose, id, user]))?;
-        let seed = channel.open_bytes(sealed)?.try_into().map_err(|_| InvalidPacket)?;
+        let channel = self.approval_channel(
+            public,
+            &format!("{public}.{}", self.public_key()),
+            purpose,
+            json!([purpose, id, user]),
+        )?;
+        let seed = channel
+            .open_bytes(sealed)?
+            .try_into()
+            .map_err(|_| InvalidPacket)?;
         if Self::from_seed(&seed).public_key() != account {
             return Err(InvalidPacket);
         }

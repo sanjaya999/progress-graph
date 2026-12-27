@@ -61,6 +61,10 @@ impl Request {
 }
 
 fn picture(data: &str) -> api::Result<Arc<gpui::Image>> {
+    Ok(Arc::new(gpui::Image::from_bytes(ImageFormat::Png, png(data)?)))
+}
+
+fn png(data: &str) -> api::Result<Vec<u8>> {
     let code = qrcode::QrCode::new(data.as_bytes()).map_err(|_| INVALID)?;
     let n = code.width() as u32;
     let side = (n+8)*8;
@@ -72,7 +76,7 @@ fn picture(data: &str) -> api::Result<Arc<gpui::Image>> {
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
     pixels.write_to(&mut bytes,::image::ImageFormat::Png).map_err(|_| INVALID)?;
-    Ok(Arc::new(gpui::Image::from_bytes(ImageFormat::Png,bytes.into_inner())))
+    Ok(bytes.into_inner())
 }
 
 #[derive(Default)]
@@ -98,7 +102,7 @@ impl Login {
 
 impl Desktop {
     pub fn start_code(&mut self, cx: &mut Context<Self>) {
-        if !self.visible || self.data.is_some() || self.loading || self.qr.email || self.qr.task.is_some() || self.qr.error.is_some() || self.error.is_some() || background::fixture() { return; }
+        if !self.visible || self.data.is_some() || self.loading || self.qr.email || self.qr.task.is_some() || self.qr.error.is_some() || self.error.is_some() || background::fixture() || background::probe().is_some() { return; }
         self.qr.task = Some(cx.spawn(async move |this,cx| {
             let client = || Client { base: api::SERVER, token: String::new() };
             let result: api::Result<Approval> = async {
@@ -155,4 +159,33 @@ impl Desktop {
                 cx.notify();
             })))
     }
+}
+
+#[test]
+#[ignore = "needs the web route harness on a loopback port"]
+fn device_web_pair() {
+    use progress_social::{Channel, Context as Seal, identity::Envelope};
+    let port: u16 = std::env::var("PAIR_PORT").unwrap().parse().unwrap();
+    let base = format!("http://127.0.0.1:{port}/api");
+    let mut client = Client { base: &base, token: String::new() };
+    let request = Request::create(&client).unwrap();
+    assert!(request.poll(&client).unwrap()["status"]=="waiting");
+    let photo = png(&request.code()).unwrap();
+    let chat = client.send("POST", "scan", Some(json!({"png": B64.encode(photo)}))).unwrap();
+    let data = request.poll(&client).unwrap();
+    client.token = text(&data["token"]).to_owned();
+    assert!(id(&client.send("GET","auth/me",None).unwrap()["user"])=="phone");
+    let account = text(&chat["account"]);
+    let packet = text(&data["box"]);
+    assert!(request.key.device_seed(packet, "other", "phone", account).is_err());
+    assert!(request.key.linked_seed(packet, account, "phone").is_err());
+    let seed = request.key.device_seed(packet, &request.id, "phone", account).unwrap();
+    let identity = Identity::from_seed(&seed);
+    let key = identity.unwrap_key(text(&chat["sealed"]), &Envelope {
+        conversation:"chat", epoch:1, sender:"phone", sender_key:account, recipient:"phone", recipient_key:account,
+    }).unwrap();
+    let channel = Channel::new(&key,Seal::Message{ conversation:"chat",epoch:1,sender:"phone",id:"one" });
+    assert!(channel.open(text(&chat["message"])).unwrap()["text"] == "fixture");
+    client.token.clear();
+    assert!(request.poll(&client).is_err());
 }

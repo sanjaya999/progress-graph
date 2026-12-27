@@ -654,15 +654,15 @@ impl Desktop {
         self.dirty = true;
     }
     fn close_panel(&mut self, cx: &mut Context<Self>) {
-                        if let Some(c) = &mut self.call {
-                            c.window = None;
-                            if c.ringing {
-                                self.declined
-                                    .insert(text(&c.summary["startedBy"]).into(), Instant::now());
-                                c.request("decline");
-                            }
-                        }
-                        self.finish_call(cx);
+        if let Some(c) = &mut self.call {
+            c.window = None;
+            if c.ringing {
+                self.declined
+                    .insert(text(&c.summary["startedBy"]).into(), Instant::now());
+                c.request("decline");
+            }
+        }
+        self.finish_call(cx);
     }
     pub(super) fn finish_call(&mut self, cx: &mut Context<Self>) {
         if let Some(mut c) = self.call.take() {
@@ -1136,11 +1136,20 @@ impl Render for Panel {
                     })
                 })),
         );
-        v_flex().size_full().capture_key_down(chrome::quit)
-            .when(chrome::shown(w), |root| root.child(chrome::bar(w, p, "Progress Graph call", cx.listener(|panel, _, w, cx| {
-                panel.0.update(cx, |s, cx| s.close_panel(cx));
-                w.remove_window();
-            }))))
+        v_flex()
+            .size_full()
+            .capture_key_down(chrome::quit)
+            .when(chrome::shown(w), |root| {
+                root.child(chrome::bar(
+                    w,
+                    p,
+                    "Progress Graph call",
+                    cx.listener(|panel, _, w, cx| {
+                        panel.0.update(cx, |s, cx| s.close_panel(cx));
+                        w.remove_window();
+                    }),
+                ))
+            })
             .child(body.flex_1().min_h_0().child(bar))
     }
 }

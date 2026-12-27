@@ -161,6 +161,9 @@ impl Desktop {
         };
         #[cfg(debug_assertions)]
         if background::probe().is_some() {
+            if std::env::var_os("PG_SIGNED_OUT").is_some() {
+                return app;
+            }
             fixture::configure(
                 &mut app,
                 if std::env::var_os("PG_STRESS").is_some() {
@@ -193,6 +196,8 @@ impl Desktop {
         self.inputs.as_ref().expect("window controls")
     }
     fn bind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        if background::probe().is_some() && std::env::var_os("PG_SIGNED_OUT").is_some() { self.qr.demo(false); }
         background::recovery::state(b'V');
         self.inputs = Some(Inputs {
             field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
@@ -562,6 +567,7 @@ fn open_main(
 
 impl Desktop {
     fn conceal(&mut self, cx: &mut Context<Self>) {
+        background::mark("concealed");
         background::recovery::state(b'H');
         if let Some(ui) = self.inputs.take() {
             self.draft = ui.compose.read(cx).value().to_string();
