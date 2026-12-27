@@ -274,6 +274,20 @@ export interface WidgetSummary {
   latestWeight: WeightPoint | null;
 }
 
+/** Something to do on one day, once. Never counts toward the score, streaks or charts. */
+export interface Task {
+  id: string;
+  title: string;
+  /** The local day it is for (YYYY-MM-DD). Still open after it, the task carries over. */
+  dateKey: string;
+  /** When it was ticked; null while open. */
+  doneAt: string | null;
+  /** 24-hour HH:MM of its one reminder on `dateKey`, kept as a one-off `Reminder`; null without one. */
+  remindAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ReminderChannel = 'goal' | 'checkin' | 'nutrition' | 'water' | 'weight';
 
 export interface Reminder {

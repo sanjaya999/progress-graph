@@ -61,8 +61,8 @@ export const outbox = createOutbox({
     invalidationListeners.forEach((listener) => listener(ops));
     // Coalesces a burst of taps into one widget redraw.
     scheduleWidgetRefresh();
-    // A goal checked off today stops nagging; one un-checked starts again.
-    if (ops.some((op) => op.kind === 'checkin.upsert' || op.kind === 'checkin.delete')) {
+    // A goal checked off today stops nagging; one un-checked starts again. A task takes its reminder along.
+    if (ops.some((op) => op.kind.startsWith('checkin.') || op.kind.startsWith('task.'))) {
       syncReminders().catch(() => {});
     }
   },

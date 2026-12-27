@@ -105,6 +105,16 @@ describe('planReminders', () => {
     assert.deepEqual(planReminders({ reminders: [reminder({ dateKey: '2027-03-01' })], goals: [goal()], now }), []);
   });
 
+  it('reminds of an open task once, and of a ticked or deleted one never', () => {
+    const task = reminder({ goalId: 'task-1', title: 'Call the bank', dateKey: '2026-12-06', timeOfDay: '17:00' });
+    const planned = planReminders({ reminders: [task], goals: [goal()], taskIds: new Set(['task-1']), now });
+    assert.deepEqual(days(planned), ['2026-12-06']);
+    assert.equal(planned[0].subtitle, 'Task');
+    assert.equal(planned[0].data.taskId, 'task-1');
+    assert.deepEqual(planReminders({ reminders: [task], goals: [goal()], taskIds: new Set(), now }), []);
+    assert.deepEqual(planReminders({ reminders: [task], goals: [goal()], now }), []);
+  });
+
   it('ignores disabled reminders and malformed times', () => {
     const reminders = [reminder({ enabled: false }), reminder({ id: 'bad', timeOfDay: '9pm' })];
     assert.deepEqual(planReminders({ reminders, goals: [goal()], now }), []);

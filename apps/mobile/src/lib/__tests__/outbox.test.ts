@@ -426,6 +426,77 @@ describe('outbox continued workouts', () => {
   });
 });
 
+const addTask: OutboxOp = { kind: 'task.create', id: 't1', title: 'Call the bank', dateKey: '2026-12-07' };
+const changeTask = (changes: Extract<OutboxOp, { kind: 'task.update' }>['changes'], id = 't1'): OutboxOp => ({
+  kind: 'task.update',
+  id,
+  label: 'Call the bank',
+  changes,
+});
+const deleteTask: OutboxOp = { kind: 'task.delete', id: 't1', label: 'Call the bank' };
+const TICKED = '2026-12-07T10:00:00.000Z';
+
+describe('outbox tasks', () => {
+  test('a tick made offline survives a restart and is sent once', async () => {
+    const storage = memoryStorage();
+    const first = setup(storage);
+    first.server.respond = () => 0;
+    await first.outbox.attach(ME);
+    await first.outbox.enqueue(changeTask({ doneAt: TICKED }));
+    await first.outbox.drain();
+    assert.equal(first.server.received.length, 0);
+
+    const second = setup(storage);
+    await second.outbox.attach(ME);
+    await second.outbox.drain();
+    assert.deepEqual(second.server.received, [changeTask({ doneAt: TICKED })]);
+    assert.equal(second.outbox.getStatus().pending, 0);
+  });
+
+  test('a later change keeps the earlier unsent ones, and the newest value wins', async () => {
+    const { outbox, server, scheduler } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue(changeTask({ title: 'Call the new bank', dateKey: '2026-12-08' }));
+    await outbox.enqueue(changeTask({ doneAt: TICKED }));
+    await outbox.enqueue(changeTask({ doneAt: null, dateKey: '2026-12-09' }));
+    await outbox.enqueue(changeTask({ doneAt: TICKED }, 't2'));
+    await outbox.drain();
+    server.respond = () => 200;
+    scheduler.fire();
+    await outbox.drain();
+    assert.deepEqual(server.received, [
+      changeTask({ title: 'Call the new bank', dateKey: '2026-12-09', doneAt: null }),
+      changeTask({ doneAt: TICKED }, 't2'),
+    ]);
+  });
+
+  test('a change to a task that never left the device is created that way', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('first'));
+    const first = await nextRequest();
+    await outbox.enqueue(addTask);
+    await outbox.enqueue(changeTask({ doneAt: TICKED }));
+    first.release(200);
+    (await nextRequest()).release(200);
+    await outbox.drain();
+    assert.deepEqual(sent.slice(1), [{ ...addTask, doneAt: TICKED }]);
+  });
+
+  test('deleting a task that never left the device sends nothing', async () => {
+    const { outbox, sent, nextRequest } = gatedSetup();
+    await outbox.attach(ME);
+    await outbox.enqueue(water('first'));
+    const first = await nextRequest();
+    await outbox.enqueue(addTask);
+    await outbox.enqueue(deleteTask);
+    first.release(200);
+    await outbox.drain();
+    assert.deepEqual(sent.map((op) => op.kind), ['water.add']);
+  });
+});
+
 describe('outbox food delete', () => {
   test('deleting a food log that was never sent cancels both: nothing reaches the server', async () => {
     const { outbox, server, storage } = setup();
@@ -763,6 +834,18 @@ describe('deliver', () => {
     await assert.rejects(deliver(undoWater('w'), removing(0)), (error: Failure) => error.status === 0);
   });
 
+  test('a task deleted elsewhere counts as delivered; other failures still reach the outbox', async () => {
+    const failing = (status: number) => {
+      const fail = async () => Promise.reject(new Failure(status));
+      return { tasks: { create: fail, update: fail, remove: fail } } as unknown as OutboxClient;
+    };
+    for (const op of [changeTask({ doneAt: TICKED }), deleteTask]) {
+      await assert.doesNotReject(deliver(op, failing(404)));
+      await assert.rejects(deliver(op, failing(500)), (error: Failure) => error.status === 500);
+    }
+    await assert.rejects(deliver(addTask, failing(404)), (error: Failure) => error.status === 404);
+  });
+
   function recordingClient() {
     const calls: Array<[string, unknown[]]> = [];
     const record =
@@ -786,6 +869,7 @@ describe('deliver', () => {
         updateWorkout: record('gym.updateWorkout'),
         removeWorkout: record('gym.removeWorkout'),
       },
+      tasks: { create: record('tasks.create'), update: record('tasks.update'), remove: record('tasks.remove') },
     } as unknown as OutboxClient;
     return { client, calls };
   }
@@ -862,6 +946,18 @@ describe('deliver', () => {
     assert.equal(body.durationMin, 20);
     assert.equal(body.variationId, 'v-a');
     assert.deepEqual(repsSent(body as unknown as OutboxOp), [10, 8]);
+  });
+
+  test('task ops send the client id and only what changed', async () => {
+    const { client, calls } = recordingClient();
+    await deliver(addTask, client);
+    await deliver(changeTask({ doneAt: TICKED }), client);
+    await deliver(deleteTask, client);
+    assert.deepEqual(calls, [
+      ['tasks.create', [{ id: 't1', title: 'Call the bank', dateKey: '2026-12-07' }]],
+      ['tasks.update', ['t1', { doneAt: TICKED }]],
+      ['tasks.remove', ['t1']],
+    ]);
   });
 
   test('check-in, weight and note ops call their upsert endpoints with the tapped keys', async () => {

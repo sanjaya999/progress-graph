@@ -5,10 +5,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Added
+- **Tasks for one day**: add something for today, tomorrow or a date, with a reminder if you want one. They show under Tasks on Today and under Once in Plans; one that is not done stays on Today with its day until you tick, move or delete it. Works offline, and never touches the score or streaks. Online it needs the website with migration `0013_tasks.sql`. No new APK (runtime 1.1.32).
 - **Sign in on a computer**: Profile opens a scanner; scan the code on the desktop app or the website, then tap Sign in. The chats come along when they are unlocked on the phone. Needs web v1.6.9. No new APK (runtime 1.1.32).
 - **"Is this you?"**: when a new device asks for the chats, the phone shows a sheet with the 30 digits to compare, or a notification when the app is closed. Requests closed without an answer stay in Profile.
 - **Desktop app 0.1.2**: sign in with the phone's scanner. Email stays.
 ### Changed
+- **Daily, Weekly and Monthly** say what they mean in one line, in Plans and in the goal form, where Repeat now sits under the title.
 - **Desktop app 0.1.2**: closing the window keeps the app running, also when signed out. Quit is in the tray and profile menus, or Ctrl+Q and Command+Q.
 - **Desktop app 0.1.1**: long chats open and scroll with less work, Shift+Enter adds a line, Escape closes what is open, Tab moves between controls, and small windows fit. Drafts stay when the connection drops.
 ### Fixed
