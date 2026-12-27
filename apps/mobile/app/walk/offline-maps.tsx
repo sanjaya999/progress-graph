@@ -257,7 +257,9 @@ export default function OfflineMapsScreen() {
         </View>
 
         {/* Saved areas */}
-        <Divider style={{ marginTop: SPACE.lg }} />
+        <View style={{ marginTop: SPACE.lg }}>
+          <Divider />
+        </View>
         <Section title="Saved areas">
           {store.areas.length === 0 ? (
             <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.lg }}>

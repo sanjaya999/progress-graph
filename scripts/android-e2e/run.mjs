@@ -2540,7 +2540,7 @@ try {
           await tap('Delete');
           await find('Delete offline area?', { timeout: 10_000 });
           await tap(/^delete$/i, { last: true });
-          await find('No offline areas saved yet.', { timeout: 15_000 });
+          await find('No saved areas yet.', { timeout: 15_000 });
 
           // 6) Offline with NO saved area or cached map styles: route still renders cleanly on plain background (dark & light).
           await phone.kill();

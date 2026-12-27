@@ -1239,14 +1239,14 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.ok(smallTiles >= 15 && smallTiles <= 80, `unexpected small tile count: ${smallTiles}`);
   const smallCheck = validateOfflineSelection(smallBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
   assert.equal(smallCheck.ok, true);
-  assert.equal(smallCheck.tiles, smallTiles);
+  assert.equal(smallCheck.tileCount, smallTiles);
   assert.equal(smallCheck.estimatedBytes, estimateDownloadBytes(smallTiles));
 
   // Huge region (~2 deg x 2 deg) at z0..14 exceeds the 3,000-tile / 50 MB OpenFreeMap cap.
   const hugeBounds = { north: 41.8, south: 39.8, east: -73.0, west: -75.0 };
   const hugeCheck = validateOfflineSelection(hugeBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
   assert.equal(hugeCheck.ok, false);
-  assert.ok(hugeCheck.tiles > OPENFREEMAP_MAX_TILES || hugeCheck.estimatedBytes > OPENFREEMAP_MAX_BYTES);
+  assert.ok(hugeCheck.tileCount > OPENFREEMAP_MAX_TILES || hugeCheck.estimatedBytes > OPENFREEMAP_MAX_BYTES);
   assert.equal(hugeCheck.reason, 'Zoom in to save a smaller area');
 
   // TileJSON maxzoom parsing clamps to sensible bounds and falls back to 14.
