@@ -255,6 +255,8 @@ export async function refreshOfflineAreas(): Promise<void> {
   }
 }
 
+const isDownloading = (name: string) => snapshot.active?.name === name;
+
 export async function cancelOfflineDownload(errorMessage?: string): Promise<void> {
   const current = snapshot.active;
   publish({ active: null, error: errorMessage ?? null });
@@ -316,7 +318,7 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
     }
   }
   // Cancelled in the meantime.
-  if (snapshot.active?.name !== name) return false;
+  if (!isDownloading(name)) return false;
 
   const onProgress = (_pack: OfflinePack, status: OfflinePackStatus) => {
     const active = snapshot.active;
