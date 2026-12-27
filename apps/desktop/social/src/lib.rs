@@ -206,6 +206,12 @@ mod tests {
         output.push(a.wrap(&key, &envelope).unwrap());
         let digits = identity::link_digits(&a.public_key(), &b.public_key(), "b").unwrap();
         assert!(input["digits"] == digits);
+        let packet = input["device"].as_str().unwrap();
+        let account = b.public_key();
+        let wrong = a.public_key();
+        assert!(a.device_seed(packet, "request", "b", &account).unwrap() == seed);
+        assert!(a.device_seed(packet, "other", "b", &account).is_err());
+        assert!(a.device_seed(packet, "request", "b", &wrong).is_err());
         let link = input["box"].as_str().unwrap();
         assert!(a.linked_seed(link, &b.public_key(), "b").unwrap() == seed);
         assert!(a.linked_seed(link, &b.public_key(), "a").is_err());

@@ -29,7 +29,7 @@ old = {"linux-x64":"Linux.AppImage", "win-x64":"Windows.exe",
 installer = folder / ("Progress-Graph-"+old)
 site = Path("updates").resolve()
 assets = json.loads((site/f"releases.{channel}.json").read_bytes())["Assets"]
-packages = [a for a in assets if a["Version"]=="0.1.1" and a["Type"]=="Full"]
+packages = [a for a in assets if a["Version"]=="0.1.2" and a["Type"]=="Full"]
 assert len(packages)==1
 key = Ed25519PrivateKey.generate()
 (site/f"desktop-{channel}.feed").write_bytes(feed.signed(packages,channel,key))
@@ -57,7 +57,7 @@ def running():
     return any("--monitor" not in (p.info["cmdline"] or []) for p in clients())
 
 run("curl","-fsSL","--retry","4","-o",installer,
-    "https://github.com/sanjaya999/progress-graph/releases/download/desktop-v0.1.0/"+installer.name)
+    "https://github.com/sanjaya999/progress-graph/releases/download/desktop-v0.1.1/"+installer.name)
 if windows:
     state = Path(os.environ["APPDATA"])/"progress-graph"
     program = Path(os.environ["LOCALAPPDATA"])/"ProgressGraph/current/progress-graph.exe"
@@ -97,7 +97,7 @@ if windows or mac:
     time.sleep(3)
     if not running():
         launch()
-wait("Released version started",lambda: read().get("running")=="0.1.0" and running())
+wait("Released version started",lambda: read().get("running")=="0.1.1" and running())
 time.sleep(5)
 assert running()
 # Stop the watchdog first to avoid simulating a crash on a deliberate stop.
@@ -120,12 +120,12 @@ else:
     env["PG_TEST_BINARY"]=str(next((folder/"squashfs-root").rglob("usr/bin/progress-graph")))
     env["APPIMAGE"]=str(program)
 run("cargo","test","--locked","--manifest-path","updater/Cargo.toml","released_install","--","--ignored",env=env)
-assert read()["ready"]["Version"]=="0.1.1"
+assert read()["ready"]["Version"]=="0.1.2"
 server.shutdown()
-print("Starting unchanged 0.1.0 with its downloaded update",flush=True)
+print("Starting unchanged 0.1.1 with its downloaded update",flush=True)
 launch()
-wait("New version restarted",lambda:read().get("running")=="0.1.1" and running())
-wait("New version reported healthy",lambda:read().get("good")=="0.1.1" and running())
+wait("New version restarted",lambda:read().get("running")=="0.1.2" and running())
+wait("New version reported healthy",lambda:read().get("good")=="0.1.2" and running())
 assert read().get("ready") is None
 if mac:
     run("codesign","--verify","--deep","--strict",app)

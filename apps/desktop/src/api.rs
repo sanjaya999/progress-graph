@@ -14,11 +14,12 @@ fn offset(date: &str, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
     (difference.abs() <= 172800).then_some(difference)
 }
 
-const SERVER: &str = "https://progress-graph.vercel.app/api";
+pub const SERVER: &str = "https://progress-graph.vercel.app/api";
 pub const STORE: &str = "Unlock your system keychain and try again.";
 pub type Result<T> = std::result::Result<T, &'static str>;
 
 pub enum Command {
+    Device(Box<crate::device::Approval>),
     Restore,
     Login {
         name: String,
@@ -169,6 +170,9 @@ pub fn execute(cmd: Command, mut range: &str) -> Result<Option<Snapshot>> {
             .filter(|s| !s.is_empty())
             .ok_or("Missing session.")?
             .to_owned();
+        entry.set_password(&client.token).map_err(|_| STORE)?;
+    } else if let Command::Device(approval) = cmd {
+        client = approval.accept()?;
         entry.set_password(&client.token).map_err(|_| STORE)?;
     } else {
         client.token = match entry.get_password() {

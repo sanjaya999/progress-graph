@@ -653,6 +653,17 @@ impl Desktop {
         }
         self.dirty = true;
     }
+    fn close_panel(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = &mut self.call {
+            c.window = None;
+            if c.ringing {
+                self.declined
+                    .insert(text(&c.summary["startedBy"]).into(), Instant::now());
+                c.request("decline");
+            }
+        }
+        self.finish_call(cx);
+    }
     pub(super) fn finish_call(&mut self, cx: &mut Context<Self>) {
         if let Some(mut c) = self.call.take() {
             for (_, frame) in c.frames.drain() {
@@ -857,15 +868,7 @@ impl Desktop {
                 let weak = view.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
                     let _ = weak.update(cx, |s, cx| {
-                        if let Some(c) = &mut s.call {
-                            c.window = None;
-                            if c.ringing {
-                                s.declined
-                                    .insert(text(&c.summary["startedBy"]).into(), Instant::now());
-                                c.request("decline");
-                            }
-                        }
-                        s.finish_call(cx);
+                        s.close_panel(cx);
                     });
                     true
                 });
@@ -880,7 +883,7 @@ impl Desktop {
 }
 struct Panel(Entity<Desktop>);
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::get(cx);
         let Some(c) = &self.0.read(cx).call else {
             return div();
@@ -1133,7 +1136,21 @@ impl Render for Panel {
                     })
                 })),
         );
-        body.child(bar)
+        v_flex()
+            .size_full()
+            
+            .when(chrome::shown(w), |root| {
+                root.child(chrome::bar(
+                    w,
+                    p,
+                    "Progress Graph call",
+                    cx.listener(|panel, _, w, cx| {
+                        panel.0.update(cx, |s, cx| s.close_panel(cx));
+                        w.remove_window();
+                    }),
+                ))
+            })
+            .child(body.flex_1().min_h_0().child(bar))
     }
 }
 #[cfg(debug_assertions)]
