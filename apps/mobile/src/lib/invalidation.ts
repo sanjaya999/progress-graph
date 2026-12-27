@@ -13,6 +13,9 @@ const WEIGHT = ['weight:', 'overview-weight:', ...NUTRITION];
 
 const GYM = ['gym:', 'gym-workouts', 'gym-progress:', 'gym-compare:'];
 
+// A task's reminder is listed with the others.
+const TASK = ['tasks', 'reminders'];
+
 export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'checkin.upsert': CHECK_IN,
   'checkin.delete': CHECK_IN,
@@ -25,6 +28,9 @@ export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'workout.create': GYM,
   'workout.update': GYM,
   'workout.delete': GYM,
+  'task.create': TASK,
+  'task.update': TASK,
+  'task.delete': TASK,
 };
 
 export function invalidates(ops: readonly OutboxOp[], key: string): boolean {

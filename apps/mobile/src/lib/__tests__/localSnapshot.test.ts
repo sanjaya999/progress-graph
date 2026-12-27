@@ -71,6 +71,7 @@ function backup(): OfflineSnapshot {
         id: 'r1', goalId: 'g1', title: 'Read', message: null, channel: 'goal', timeOfDay: '21:00', daysOfWeek: [],
         enabled: true, lastDismissedDate: null, email: false, dateKey: null, lastEmailedAt: null, createdAt: AT,
       }],
+      tasks: [{ id: 't1', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: AT, updatedAt: AT }],
       nutritionTarget: { calories: 2200, protein: 160, carbs: 220, fat: 70, waterMl: 3000, updatedAt: AT } as OfflineSnapshot['data']['nutritionTarget'],
       preferences: {
         gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', timeZone: 'Asia/Kathmandu', documentsEnabled: false,
@@ -103,6 +104,7 @@ describe('offline backup file', () => {
     assert.deepEqual(records.goals, source.data.goals);
     assert.deepEqual(records.calorieLogs, source.data.calorieLogs);
     assert.deepEqual(records.reminders, source.data.reminders);
+    assert.deepEqual(records.tasks, source.data.tasks);
     assert.deepEqual(records.target, source.data.nutritionTarget);
     assert.deepEqual(records.preferences, source.data.preferences);
     const { isCustom, ...food } = source.data.foods[0];
@@ -121,6 +123,14 @@ describe('offline backup file', () => {
     const file = asFile(backup()) as { data: { goals: Array<Record<string, unknown>> } };
     file.data.goals[0].userId = 'someone';
     assert.equal('userId' in parseSnapshot(file).data.goals[0], false);
+  });
+
+  test('opens a file from before tasks', () => {
+    const file = damage((snapshot) => { delete (snapshot.data as Partial<OfflineSnapshot['data']>).tasks; });
+    const opened = parseSnapshot(file);
+    assert.deepEqual(opened.data.tasks, []);
+    assert.deepEqual(toRecords(opened).tasks, []);
+    assert.deepEqual(opened.data.goals, backup().data.goals);
   });
 
   test('refuses a file that is not a backup', () => {
@@ -165,6 +175,10 @@ describe('offline backup file', () => {
     assert.throws(
       () => parseSnapshot(damage((snapshot) => { snapshot.data.weightLogs.push({ ...snapshot.data.weightLogs[0], id: 'wt2' }); })),
       /data\.weightLogs\[1\]: another record has the same date/,
+    );
+    assert.throws(
+      () => parseSnapshot(damage((snapshot) => { snapshot.data.tasks.push(snapshot.data.tasks[0]); })),
+      /data\.tasks\[1\]: another record has the same id/,
     );
     assert.throws(
       () => parseSnapshot(damage((snapshot) => { snapshot.data.workouts[0].sets[0].sessionId = 'w9'; })),
