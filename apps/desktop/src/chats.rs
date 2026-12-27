@@ -827,7 +827,7 @@ impl Desktop {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&self.ui().compose)),
+                        .child(Textarea::new(&self.ui().compose)),
                 )
                 .child(
                     p.action("send", "Send", true)
@@ -1038,8 +1038,11 @@ impl Desktop {
             let original = m.clone();
             menu = menu.child(p.action("reply", "Reply", false).on_click(cx.listener(
                 move |s, _, w, cx| {
-                    s.clear_compose(w, cx);
+                    s.edit = None;
+                    s.actions.clear();
                     s.reply = Some(original.clone());
+                    s.ui().compose.read(cx).focus_handle(cx).focus(w,cx);
+                    cx.notify();
                 },
             )));
             if mine {

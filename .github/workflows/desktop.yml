@@ -91,6 +91,8 @@ jobs:
         run: RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo" dbus-run-session -- bash contract/keyring.sh
       - run: python -m pip install psutil==7.0.0
       - if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" python contract/keyboard.py
+      - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1000x24" python contract/stress.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a python contract/resident.py
@@ -98,7 +100,7 @@ jobs:
         run: python contract/resident.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1800x24" bash smoke.sh target/debug/progress-graph
-      - if: runner.os == 'Linux'
+      - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v6
         with:
           name: screenshots
