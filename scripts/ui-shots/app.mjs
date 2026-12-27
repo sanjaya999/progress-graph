@@ -472,12 +472,14 @@ async function grant() {
 }
 
 try {
+  // The system is still busy just after the reboot.
+  await sleep(20_000);
   await shell('settings put secure autofill_service null; cmd uimode night no; settings put global heads_up_notifications_enabled 0; settings put system screen_off_timeout 1800000; svc power stayon true');
   await shell('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done');
   // The same clock and a quiet status bar in every picture.
   await shell('settings put global sysui_demo_allowed 1');
   for (const command of ['enter', 'clock -e hhmm 0941', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e mobile hide', 'notifications -e visible false']) {
-    await shell(`am broadcast -a com.android.systemui.demo -e command ${command}`);
+    await shell(`am broadcast -a com.android.systemui.demo -e command ${command} || true`).catch((error) => console.log('demo mode', error.message.slice(0, 200)));
   }
   const size = /(\d+)x(\d+)\s*$/.exec((await shell('wm size')).trim());
   if (size) [width, height] = [Number(size[1]), Number(size[2])];
