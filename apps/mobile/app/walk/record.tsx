@@ -402,6 +402,7 @@ export default function WalkRecordScreen() {
           points={cleanedPoints}
           current={currentCoord}
           followCurrent={!finishing}
+          showWaitingLabel={false}
           style={StyleSheet.absoluteFill}
         />
 
