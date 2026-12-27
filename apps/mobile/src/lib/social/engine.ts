@@ -31,6 +31,7 @@ import {
   reactionId,
   safetyCode,
   sealSeedForLink,
+  sealDeviceSeed,
   sealSeedForRecovery,
   SOCIAL_LIMITS,
 } from '@progress-graph/core';
@@ -2213,6 +2214,8 @@ export function createEngine(deps: EngineDeps) {
     on: emitter.on,
 
     status: () => status,
+    deviceBox: (account: string, id: string, key: string) =>
+      userId === account && isReady() && identity ? sealDeviceSeed(identity.seed, key, id, userId, random) : undefined,
     chats: () => chats,
     chatsLoading: () => chatsLoading,
     /** Only when there is nothing to show instead. */

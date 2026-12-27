@@ -95,6 +95,7 @@ function Navigator() {
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
           <Stack.Screen name="profile" options={DRAWER_ROUTE} />
+          <Stack.Screen name="signin" options={DRAWER_ROUTE} />
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
           <Stack.Screen name="walk/index" options={DRAWER_ROUTE} />
