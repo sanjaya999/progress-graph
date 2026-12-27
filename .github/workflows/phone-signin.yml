@@ -151,10 +151,12 @@ jobs:
           npm install qrcode@1.5.4 appium-uiautomator2-server@11.10.0 @grpc/grpc-js@1 @grpc/proto-loader@0.7 > /dev/null
           node signin.mjs --poster
           resources="$ANDROID_HOME/emulator/resources"
-          if [ ! -f "$resources/Toren1BD.posters" ]; then sdkmanager "emulator"; fi
-          test -f "$resources/Toren1BD.posters"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "emulator"
+          find "$resources" -iname '*.posters' -print
           sudo cp picture.png "$resources/device-signin.png"
-          sudo tee -a "$resources/Toren1BD.posters" >/dev/null <<'POSTER'
+          for scene in "$resources"/*.posters; do
+            [ -f "$scene" ] || continue
+            sudo tee -a "$scene" >/dev/null <<'POSTER'
 
           poster signin
           size 1 1
@@ -162,6 +164,7 @@ jobs:
           rotation 0 0 0
           default device-signin.png
           POSTER
+          done
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
