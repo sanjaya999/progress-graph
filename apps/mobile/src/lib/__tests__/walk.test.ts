@@ -1257,7 +1257,7 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.equal(parseTileJsonMaxZoom(null), OPENFREEMAP_DEFAULT_MAX_ZOOM);
 
   // Byte formatting stays concise.
-  assert.equal(formatBytesShort(512 * 1024), '0.5 MB');
+  assert.equal(formatBytesShort(512 * 1024), '512 KB');
   assert.equal(formatBytesShort(12.4 * 1024 * 1024), '12.4 MB');
 
   // Fallback map style is valid MapLibre v8 JSON with no network sources, distinct light/dark backgrounds.
