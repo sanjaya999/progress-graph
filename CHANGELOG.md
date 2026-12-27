@@ -4,6 +4,12 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **Desktop app 0.1.1**: long chats open and scroll with less work, Shift+Enter adds a line, Escape closes what is open, Tab moves between controls, and small windows fit. Drafts stay when the connection drops.
+### Fixed
+- **Desktop app 0.1.1**: calls still ring when the computer's clock is wrong, and go on after sleep.
+
+## [1.7.15] - 2026-12-27
 ### Fixed
 - **The fastest kilometre of a walk** is marked among the full kilometres only, no longer on the short rest at the end. While waiting for GPS there is one message instead of two. The app needs no new APK.
 

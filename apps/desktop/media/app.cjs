@@ -154,6 +154,19 @@ async function exercise(browser, app, desktop) {
     felt = new Set()
     start()
     await both('the call goes on after the desktop started over')
+    // Suspend the native side with its sockets open. Clear the browser's
+    // evidence so pre-sleep frames cannot satisfy the resume check.
+    const freeze = spawn('python',['-c',[
+      'import psutil, sys, time',
+      'process = psutil.Process(int(sys.argv[1]))',
+      'process.suspend()',
+      'try: time.sleep(12)',
+      'finally: process.resume()',
+    ].join('\n'),String(helper.pid)],{stdio:'inherit'})
+    if (await new Promise(resolve=>freeze.once('exit',resolve))!==0) throw Error('Suspend failed')
+    await page.evaluate(()=>{window.range=[255,0]})
+    send({op:'restart'})
+    await until('sound and new video frames arrive after wake',async()=>!(await page.evaluate(missing)).length)
   } finally {
     helper?.kill()
     await page.close()

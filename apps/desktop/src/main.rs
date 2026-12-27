@@ -38,7 +38,7 @@ use api::{Client, Command, Snapshot};
 use gpui::assets::Assets;
 use gpui::component::{
     button::*,
-    input::{Input, InputState},
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
     *,
 };
 use gpui::prelude::FluentBuilder;
@@ -46,7 +46,7 @@ use gpui::*;
 
 struct Inputs {
     field: Entity<InputState>,
-    compose: Entity<InputState>,
+    compose: Entity<TextareaState>,
     secret: Entity<InputState>,
     display_name: Entity<InputState>,
     email: Entity<InputState>,
@@ -84,6 +84,9 @@ struct Desktop {
     draft: String,
     edited_at: Instant,
     history_scroll: ScrollHandle,
+    long_history: gpui::ListState,
+    rooms_list: gpui::ListState,
+    compact: bool,
     history_height: Pixels,
     last_sync: Instant,
     selected: Vec<V>,
@@ -134,6 +137,9 @@ impl Desktop {
             draft: String::new(),
             edited_at: Instant::now(),
             history_scroll: ScrollHandle::new(),
+            long_history: gpui::ListState::new(0, gpui::ListAlignment::Top, px(240.)),
+            rooms_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(100.)),
+            compact: false,
             history_height: px(520.),
             last_sync: Instant::now(),
             selected: vec![],
@@ -151,7 +157,15 @@ impl Desktop {
         };
         #[cfg(debug_assertions)]
         if background::probe().is_some() {
-            fixture::configure(&mut app, "dm");
+            fixture::configure(
+                &mut app,
+                if std::env::var_os("PG_STRESS").is_some() {
+                    "stress"
+                } else {
+                    "dm"
+                },
+            );
+            app.draft = "fixture draft".into();
             if let Some(port) = std::env::var("PG_RESIDENT_PORT")
                 .ok()
                 .and_then(|s| s.parse::<u16>().ok())
@@ -178,7 +192,12 @@ impl Desktop {
         background::recovery::state(b'V');
         self.inputs = Some(Inputs {
             field: cx.new(|cx| InputState::new(window, cx).placeholder("Enter a name")),
-            compose: cx.new(|cx| InputState::new(window, cx).placeholder("Write a message")),
+            compose: cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 3)
+                    .submit_on_enter(true)
+                    .placeholder("Write a message")
+            }),
             secret: cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
@@ -192,6 +211,20 @@ impl Desktop {
                     .placeholder("Password")
             }),
         });
+        cx.subscribe_in(
+            &self.ui().compose,
+            window,
+            |s, _, event: &InputEvent, w, cx| {
+                if matches!(event, InputEvent::PressEnter { shift: false, .. })
+                    && s.page == Page::Chats
+                    && s.inbox.unlocked
+                    && !s.inbox.active.is_empty()
+                {
+                    s.submit(w, cx);
+                }
+            },
+        )
+        .detach();
         self.visible = true;
         self.focused = true;
         self.idle = Duration::ZERO;
@@ -209,6 +242,20 @@ impl Desktop {
             self.register = screen.starts_with("register");
             fixture::configure(self, &screen);
             return;
+        }
+        #[cfg(debug_assertions)]
+        if background::probe().is_some()
+            && let Ok(theme) = std::env::var("PG_KEYS")
+        {
+            Theme::change(
+                if theme == "dark" {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                Some(window),
+                cx,
+            );
         }
         self.observe(window, cx);
         if self.engine.is_some() {
@@ -476,13 +523,16 @@ fn open_main(
         let height = cx.primary_display().map_or(px(920.), |d| {
             (d.visible_bounds().size.height - px(48.)).min(px(920.))
         });
+        let width = cx.primary_display().map_or(px(1280.), |d| {
+            (d.visible_bounds().size.width - px(32.)).clamp(px(420.), px(1280.))
+        });
         WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
-                size(px(if narrow { 590. } else { 1280. }), height),
+                size(if narrow { width.min(px(590.)) } else { width }, height),
                 cx,
             )),
-            window_min_size: Some(size(px(470.), px(480.))),
+            window_min_size: Some(size(px(420.), px(480.))),
             app_id: Some("progress-graph".into()),
             ..Default::default()
         }
@@ -658,6 +708,13 @@ impl Desktop {
                         return;
                     }
                     live::Event::Online => {
+                        #[cfg(debug_assertions)]
+                        if background::probe().is_some()
+                            && self.visible
+                            && self.ui().compose.read(cx).value().as_bytes() == b"fixture draft"
+                        {
+                            background::mark("draft-preserved");
+                        }
                         if let Some(c) = &mut self.call {
                             c.reconnect();
                         }
@@ -741,6 +798,16 @@ impl Desktop {
         }
         let Some(data) = &self.data else { return };
         let user = id(&data.profile["user"]).to_owned();
+        #[cfg(debug_assertions)]
+        if background::probe().is_some()
+            && let Op::Send { body, .. } = &op
+        {
+            background::mark(if body["text"] == "first\nsecond" {
+                "multiline"
+            } else {
+                "unexpected-send"
+            });
+        }
         let mut previous = self.engine.take();
         if previous.is_none()
             && cfg!(debug_assertions)
@@ -801,6 +868,17 @@ impl Desktop {
                             && e.state.messages.last().map(id) != s.inbox.messages.last().map(id))
                     {
                         s.history_scroll.scroll_to_bottom();
+                    }
+                    if e.state.active != s.inbox.active {
+                        s.long_history.reset(0);
+                    } else if matches!(trigger, Op::Older) && s.long_history.item_count() > 0 {
+                        let before = s.inbox.messages.len() + usize::from(s.inbox.older);
+                        let after = e.state.messages.len() + usize::from(e.state.older);
+                        if after > before {
+                            s.long_history.splice(0..0, after - before);
+                        }
+                    } else if sending {
+                        s.long_history.scroll_to_end();
                     }
                     s.inbox = e.state.clone();
                     s.notice(&e.user);
@@ -890,7 +968,9 @@ impl Desktop {
             .w_full()
             .justify_between()
             .gap_2()
-            .child(div().flex_1().child(brand(narrow && self.data.is_some())));
+            .when(!self.compact || self.data.is_none(), |row| {
+                row.child(div().flex_1().child(brand(narrow && self.data.is_some())))
+            });
         if let Some(data) = &self.data {
             let mut rail = p.rail();
             for (label, page) in [
@@ -932,6 +1012,10 @@ impl Desktop {
                     .child(
                         div()
                             .id("profile")
+                            .focusable()
+                            .tab_stop(true)
+                            .rounded_full()
+                            .focus_visible(move |d| d.border_2().border_color(p.ink))
                             .cursor_pointer()
                             .child(p.avatar(&name(&data.profile["user"])))
                             .on_click(cx.listener(|s, _, _, cx| {
@@ -980,9 +1064,26 @@ impl Desktop {
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = w.viewport_size().width < px(960.);
+        self.compact = w.viewport_size().width < px(540.);
         self.focused = w.is_window_active();
+        let extra_lines = self
+            .ui()
+            .compose
+            .read(cx)
+            .value()
+            .lines()
+            .count()
+            .saturating_sub(1)
+            .min(2);
         self.history_height = (w.viewport_size().height
-            - px(if self.gif_search { 570. } else { 288. }))
+            - px(extra_lines as f32 * 22.)
+            - px(if self.gif_search { 570. } else { 288. })
+            - px(if self.reply.is_some() || self.edit.is_some() {
+                44.
+            } else {
+                0.
+            })
+            - px(if self.compact { 42. } else { 0. }))
         .max(px(170.));
         let p = Palette::get(cx);
         let mut body = v_flex()
@@ -1136,23 +1237,55 @@ impl Render for Desktop {
                 s.idle = Duration::ZERO;
                 s.announce();
             }))
+            .capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "tab" {
+                    if e.keystroke.modifiers.shift {
+                        w.focus_prev(cx);
+                    } else {
+                        w.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                } else if e.keystroke.key == "escape" {
+                    if s.confirm.is_some() {
+                        s.confirm = None;
+                    } else if s.menu {
+                        s.menu = false;
+                        #[cfg(debug_assertions)]
+                        background::mark("dismissed");
+                    } else if s.gif_search {
+                        s.gif_search = false;
+                    } else if !s.actions.is_empty() {
+                        s.actions.clear();
+                    } else if s.log {
+                        s.log = false;
+                    } else if s.reply.is_some() {
+                        s.reply = None;
+                    } else if s.edit.is_some() {
+                        s.clear_compose(w, cx);
+                    } else if matches!(s.page, Page::Details | Page::Devices | Page::Group) {
+                        s.nav(Page::Chats, w, cx);
+                    } else {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 s.idle = Duration::ZERO;
                 s.announce();
                 if e.keystroke.key == "enter" {
-                    if s.data.is_none() {
+                    if s.data.is_none()
+                        && [&s.ui().email, &s.ui().display_name, &s.ui().password]
+                            .iter()
+                            .any(|field| field.read(cx).focus_handle(cx).is_focused(w))
+                    {
                         s.login(w, cx)
                     } else if s.page == Page::Chats
                         && s.gif_search
                         && s.ui().field.read(cx).focus_handle(cx).is_focused(w)
                     {
                         s.social(Op::Gifs(s.ui().field.read(cx).value().to_string()), cx)
-                    } else if s.page == Page::Chats
-                        && !s.inbox.active.is_empty()
-                        && s.inbox.unlocked
-                        && s.ui().compose.read(cx).focus_handle(cx).is_focused(w)
-                    {
-                        s.submit(w, cx)
                     }
                 }
                 if e.keystroke.modifiers.control || e.keystroke.modifiers.platform {
