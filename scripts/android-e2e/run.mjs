@@ -2454,14 +2454,18 @@ try {
           await tap(/^discard$/i, { last: true });
           await find('Start walk', { timeout: 15_000 });
 
-          // 3) Start without GPS after 15 s -> No route yet -> then GPS arrives.
-          await sleep(6_000);
+          // 3) Start without GPS after 15 s (with location off so emulator stops re-emitting last fix) -> No route yet -> then GPS arrives.
+          await shell('settings put secure location_mode 0');
+          await sleep(600);
           await tap('Start walk');
-          await find('Finding GPS…', { timeout: 15_000 });
+          await find(/Location is off/, { timeout: 15_000 });
+          await shot('offline_ready_loc_off_light', 400);
           await find('Start without GPS', { timeout: 22_000 });
           await tap('Start without GPS');
           await find(/Hold to finish/, { timeout: 15_000 });
           await find('No route yet', { timeout: 10_000 });
+          await shell('settings put secure location_mode 3');
+          await sleep(1_200);
           await feedTrack(40.7820, 6, 0.000065, 25, 0.2);
           const noGpsDist = await find(/^\d+\.\d{2} km$/, { timeout: 8_000 });
           if (!(parseFloat(noGpsDist.text) > 0)) {
