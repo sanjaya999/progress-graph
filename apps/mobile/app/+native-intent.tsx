@@ -1,4 +1,1 @@
-/** A deep link may open the scanner, never supply a scan. */
-export function redirectSystemPath({ path }: { path: string; initial: boolean }) {
-  return /^progressgraph:(?:\/\/?)?signin(?:[?#/]|$)/i.test(path) ? '/signin' : path;
-}
+export { redirectSystemPath } from '../src/lib/scannerPath';

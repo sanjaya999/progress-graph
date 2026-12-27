@@ -18,6 +18,7 @@ import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox, subscribeInvalidation } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
+import { social } from '../src/lib/social';
 import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
@@ -42,6 +43,7 @@ function useReminderLinks(ready: boolean) {
     const url = response.notification.request.content.data?.url;
     if (handled.current === key) return;
     handled.current = key;
+    if (url === '/device-link') void social.pendingLinks().catch(() => undefined);
     const chat = chatLink(url);
     if (chat) router.navigate(chat as Href);
     else if (url === '/' || url === '/nutrition') router.navigate(url);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { redirectSystemPath } from '../scannerPath.ts';
 import { nextRequest } from '../social/linkPrompt.ts';
 
 const state = { active: true, ready: true, call: false, locked: false };
@@ -19,5 +20,15 @@ test('wait for unlock, a ready identity, foreground and the end of calls', () =>
   for (const override of [{locked:true},{ready:false},{active:false},{call:true}]) {
     assert.equal(nextRequest([first],[],now,{...state,...override}),undefined);
     assert.equal(nextRequest([first],[],now,state),first);
+  }
+});
+
+
+test('sign-in links can only open the scanner, with no supplied scan', () => {
+  for (const initial of [true, false]) {
+    for (const prefix of ['progressgraph:', 'progressgraph://', 'progressgraph-staging:///']) {
+      assert.equal(redirectSystemPath({ path: prefix + 'signin?v=1&i=test&k=test', initial }), '/signin');
+    }
+    assert.equal(redirectSystemPath({ path: '/chat/demo', initial }), '/chat/demo');
   }
 });

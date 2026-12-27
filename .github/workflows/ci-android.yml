@@ -71,3 +71,22 @@ jobs:
           npx expo config --type public > /dev/null
           npx expo export --platform android --output-dir .expo-ci-android
           rm -rf .expo-ci-android
+
+  link-compatibility:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ce2af79308c535f1d18bb7a08162569126184b53
+          path: before-ota
+          sparse-checkout: apps/mobile/src/lib/social
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/android-e2e/push-compat.mjs before-ota/apps/mobile/src/lib/social/background.ts
