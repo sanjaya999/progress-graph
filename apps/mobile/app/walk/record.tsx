@@ -51,6 +51,7 @@ import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { generateUuid } from '../../src/lib/uuid';
 import {
   computeWalkMetrics,
+  createLiveElevationGain,
   createLiveTrack,
   formatCaloriesEstimate,
   formatDistanceKm,
@@ -289,10 +290,12 @@ export default function WalkRecordScreen() {
     finishActionRef.current();
   }, [finishParam, accountId, applyFullSnapshot]);
 
-  // Recalculate cleaned track ONLY when points are added, and compute live stats in O(1)
-  // using the native LiveTrackSmoother distance (never re-scanning all points with summarizeTrack).
+  // Recalculate cleaned track and bounded incremental elevation gain ONLY when points are added,
+  // so live calories include climbing and match saved calories with O(1) per-fix work.
   const [liveTrack] = useState(createLiveTrack);
+  const [liveElevationGain] = useState(createLiveElevationGain);
   const cleanedPoints = useMemo(() => liveTrack(points), [liveTrack, points]);
+  const liveElevationGainM = useMemo(() => liveElevationGain(cleanedPoints), [liveElevationGain, cleanedPoints]);
   const currentPace = useMemo(() => rollingPaceSecPerKm(cleanedPoints, 20), [cleanedPoints]);
 
   const liveStats = useMemo(() => {
@@ -300,6 +303,7 @@ export default function WalkRecordScreen() {
       cleanedPoints: [],
       serviceDistanceM: meta?.distanceM ?? 0,
       serviceMovingMs: meta?.movingMs ?? 0,
+      elevationGainM: liveElevationGainM,
       steps: meta?.steps ?? 0,
       weightKg,
       startedAt: meta?.startedAt ?? Date.now(),
@@ -313,7 +317,7 @@ export default function WalkRecordScreen() {
       steps: metrics.steps,
       caloriesKcal: metrics.caloriesKcal,
     };
-  }, [currentPace, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
+  }, [currentPace, liveElevationGainM, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
 
   const currentCoord = useMemo(() => {
     if (points.length === 0) return null;
@@ -472,13 +476,13 @@ export default function WalkRecordScreen() {
           {meta?.approximateOnly ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Approximate location only. Enable precise location for accurate routes."
+              accessibilityLabel="Approximate location only. Tap for precise."
               onPress={WalkTracker.openAppSettings}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
             >
               <AlertTriangle size={15} color={colors.semi} />
               <T variant="caption" color={colors.semi} style={{ flex: 1 }}>
-                Approximate location only. Enable precise location for accurate routes.
+                Approximate location only. Tap for precise.
               </T>
             </Pressable>
           ) : null}
@@ -501,12 +505,12 @@ export default function WalkRecordScreen() {
             <View
               accessible
               accessibilityLiveRegion="polite"
-              accessibilityLabel="Battery saver is on; GPS updates may be less frequent."
+              accessibilityLabel="Battery saver is on; GPS may be slower."
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
             >
               <BatteryLow size={15} color={colors.ink2} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                Battery saver is on; GPS updates may be less frequent.
+                Battery saver is on; GPS may be slower.
               </T>
             </View>
           ) : null}
@@ -529,12 +533,12 @@ export default function WalkRecordScreen() {
             <View
               accessible
               accessibilityLiveRegion="polite"
-              accessibilityLabel="No Google Play services; using phone GPS directly."
+              accessibilityLabel="No Play services; using phone GPS."
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
             >
               <SignalLow size={15} color={colors.ink2} />
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                No Google Play services; using phone GPS directly.
+                No Play services; using phone GPS.
               </T>
             </View>
           ) : null}
@@ -543,12 +547,12 @@ export default function WalkRecordScreen() {
             <View
               accessible
               accessibilityLiveRegion="polite"
-              accessibilityLabel="Storage is full. Free space so this walk can save."
+              accessibilityLabel="Storage is full. Free space to save."
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
             >
               <AlertTriangle size={15} color={colors.miss} />
               <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-                Storage is full. Free space so this walk can save.
+                Storage is full. Free space to save.
               </T>
             </View>
           ) : null}
@@ -556,12 +560,12 @@ export default function WalkRecordScreen() {
           {!settings.mapNoticeSeen ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Map tiles load from OpenFreeMap for the area shown. Tap to dismiss."
+              accessibilityLabel="Map from OpenFreeMap. Tap to dismiss."
               onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
               style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
             >
               <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-                Map tiles load from OpenFreeMap for the area shown. Tap to dismiss.
+                Map from OpenFreeMap. Tap to dismiss.
               </T>
             </Pressable>
           ) : null}
