@@ -1249,10 +1249,10 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.ok(hugeCheck.tileCount > OPENFREEMAP_MAX_TILES || hugeCheck.estimatedBytes > OPENFREEMAP_MAX_BYTES);
   assert.equal(hugeCheck.reason, 'Zoom in to save a smaller area');
 
-  // TileJSON maxzoom parsing clamps to sensible bounds and falls back to 14.
+  // TileJSON maxzoom parsing clamps to sensible bounds (<= 14) and falls back to 14.
   assert.equal(parseTileJsonMaxZoom({ maxzoom: 14 }), 14);
-  assert.equal(parseTileJsonMaxZoom({ maxzoom: 16 }), 16);
-  assert.equal(parseTileJsonMaxZoom({ maxzoom: 22 }), 16);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 12 }), 12);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 22 }), 14);
   assert.equal(parseTileJsonMaxZoom({}), OPENFREEMAP_DEFAULT_MAX_ZOOM);
   assert.equal(parseTileJsonMaxZoom(null), OPENFREEMAP_DEFAULT_MAX_ZOOM);
 
