@@ -141,3 +141,74 @@ export function buildFallbackMapStyle(dark: boolean): string {
     ],
   });
 }
+
+export interface TileJsonLike {
+  tiles?: unknown;
+  minzoom?: unknown;
+  maxzoom?: unknown;
+  bounds?: unknown;
+  attribution?: unknown;
+}
+
+/**
+ * Inlines a fetched TileJSON's dated `tiles` URLs directly into the style's
+ * `openmaptiles` vector source (removing its remote `url`).
+ *
+ * OpenFreeMap's `/planet` TileJSON rotates weekly to a new dated path
+ * (`.../planet/YYYYMMDD_HHMMSS_pt/{z}/{x}/{y}.pbf`). Pinning the exact `tiles`
+ * URLs into both cached light and dark styles ensures saved offline areas keep
+ * loading from MapLibre's local tile cache even after a weekly server update,
+ * until the user explicitly taps Update.
+ */
+export function pinTileJsonInStyle(
+  styleObj: Record<string, unknown>,
+  tileJson: TileJsonLike | null | undefined,
+): Record<string, unknown> {
+  if (!tileJson || !Array.isArray(tileJson.tiles) || tileJson.tiles.length === 0) {
+    return styleObj;
+  }
+  const tiles = tileJson.tiles.filter((t): t is string => typeof t === 'string' && t.length > 0);
+  if (tiles.length === 0) return styleObj;
+
+  const sources = styleObj.sources;
+  if (!sources || typeof sources !== 'object') return styleObj;
+  const sourcesRec = sources as Record<string, unknown>;
+  const omt = sourcesRec.openmaptiles;
+  if (!omt || typeof omt !== 'object') return styleObj;
+
+  const nextOmt: Record<string, unknown> = { ...(omt as Record<string, unknown>) };
+  delete nextOmt.url;
+  nextOmt.tiles = tiles;
+  if (typeof tileJson.minzoom === 'number') nextOmt.minzoom = tileJson.minzoom;
+  if (typeof tileJson.maxzoom === 'number') nextOmt.maxzoom = tileJson.maxzoom;
+  if (Array.isArray(tileJson.bounds)) nextOmt.bounds = tileJson.bounds;
+  if (typeof tileJson.attribution === 'string') nextOmt.attribution = tileJson.attribution;
+
+  return {
+    ...styleObj,
+    sources: {
+      ...sourcesRec,
+      openmaptiles: nextOmt,
+    },
+  };
+}
+
+/**
+ * Extracts all literal `text-font` stacks declared in a MapLibre style JSON.
+ * Used to verify that dark-mode fonts are a subset of the light-mode style
+ * downloaded by OfflineManager (so offline dark mode needs no extra downloads).
+ */
+export function collectStyleFontStacks(styleObj: Record<string, unknown>): string[] {
+  const stacks = new Set<string>();
+  const layers = Array.isArray(styleObj.layers) ? styleObj.layers : [];
+  for (const layer of layers) {
+    if (!layer || typeof layer !== 'object') continue;
+    const layout = (layer as { layout?: unknown }).layout;
+    if (!layout || typeof layout !== 'object') continue;
+    const font = (layout as { 'text-font'?: unknown })['text-font'];
+    if (Array.isArray(font) && font.length > 0 && font.every((f) => typeof f === 'string')) {
+      stacks.add(font.join(','));
+    }
+  }
+  return [...stacks].sort();
+}

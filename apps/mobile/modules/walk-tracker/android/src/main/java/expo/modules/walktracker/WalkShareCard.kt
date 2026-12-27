@@ -35,6 +35,7 @@ object WalkShareCard {
     val accentHex = (options["accentColor"] as? String) ?: if (dark) "#FFFFFF" else "#111111"
     val mapPath = options["mapSnapshotPath"] as? String
     val attribution = (options["attribution"] as? String).orEmpty()
+    val showEndpoints = options["showEndpoints"] as? Boolean ?: true
 
     @Suppress("UNCHECKED_CAST")
     val rawPoints = (options["points"] as? List<Map<String, Any?>>).orEmpty()
@@ -112,7 +113,7 @@ object WalkShareCard {
         canvas.drawLine(mapRect.left, y, mapRect.right, y, gridPaint)
         y += step
       }
-      drawRoute(canvas, mapRect, rawPoints, accent, ink, bg)
+      drawRoute(canvas, mapRect, rawPoints, accent, ink, bg, showEndpoints)
     }
 
     // Border around map frame
@@ -193,6 +194,7 @@ object WalkShareCard {
     accent: Int,
     ink: Int,
     bg: Int,
+    showEndpoints: Boolean,
   ) {
     if (rawPoints.size < 2) {
       val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -258,7 +260,8 @@ object WalkShareCard {
     }
     canvas.drawPath(path, linePaint)
 
-    // Start & end markers
+    // Only draw start & end markers on an untrimmed route; cut ends must not look like start/finish.
+    if (!showEndpoints) return
     val start = pts.first()
     val end = pts.last()
     val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; style = Paint.Style.FILL }

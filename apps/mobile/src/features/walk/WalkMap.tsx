@@ -5,7 +5,7 @@
  * OpenFreeMap / OpenStreetMap attribution visible at all times.
  */
 import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
-import type { MapViewRef } from '@maplibre/maplibre-react-native';
+import type { CameraRef, MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
@@ -100,17 +100,23 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 ) {
   const { mode, colors } = useTheme();
   const mapRef = useRef<MapViewRef>(null);
+  const cameraRef = useRef<CameraRef>(null);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-  const [mapStyle, setMapStyle] = useState<string>(() => buildFallbackMapStyle(mode === 'dark'));
-  const [usingFallback, setUsingFallback] = useState(false);
+  const [styleState, setStyleState] = useState<{
+    style: string | null;
+    usingFallback: boolean;
+    epoch: number;
+  }>({ style: null, usingFallback: false, epoch: 0 });
 
   const loadStyleForMode = useCallback(
     (preferFresh = false) => {
       let alive = true;
       void loadMapStyle(mode, { preferFresh }).then(({ style: loaded, isFallback }) => {
         if (!alive) return;
-        setMapStyle(loaded);
-        setUsingFallback(isFallback);
+        setStyleState((prev) => {
+          if (prev.style === loaded && prev.usingFallback === isFallback) return prev;
+          return { style: loaded, usingFallback: isFallback, epoch: prev.epoch + 1 };
+        });
         onMapUnavailable?.(isFallback);
       });
       return () => {
@@ -126,26 +132,36 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     const sub = AppState.addEventListener('change', (state) => {
       const active = state === 'active';
       setAppActive(active);
-      if (active && usingFallback) {
+      if (active && styleState.usingFallback) {
         loadStyleForMode(true);
       }
     });
     return () => sub.remove();
-  }, [usingFallback, loadStyleForMode]);
-
-  useImperativeHandle(ref, () => ({
-    async takeSnapshot(): Promise<string | null> {
-      try {
-        const uri = await mapRef.current?.takeSnap(true);
-        return uri ?? null;
-      } catch {
-        return null;
-      }
-    },
-  }));
+  }, [styleState.usingFallback, loadStyleForMode]);
 
   const routeShape = useMemo(() => buildRouteGeoJson(points), [points]);
   const bounds = useMemo(() => boundsOf(points), [points]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      async takeSnapshot(): Promise<string | null> {
+        try {
+          if (bounds && cameraRef.current) {
+            // Re-fit the full route with generous padding before capturing so user panning/zooming
+            // or center-cropping to the 1080x1350 card never clips the line.
+            cameraRef.current.fitBounds(bounds.ne, bounds.sw, [56, 56, 56, 56], 0);
+            await new Promise((resolve) => setTimeout(resolve, 350));
+          }
+          const uri = await mapRef.current?.takeSnap(true);
+          return uri ?? null;
+        } catch {
+          return null;
+        }
+      },
+    }),
+    [bounds],
+  );
 
   const startShape = useMemo<GeoJSON.FeatureCollection>(() => {
     if (!showEndpoints || points.length === 0) return { type: 'FeatureCollection', features: [] };
@@ -195,13 +211,19 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     );
   }
 
+  // Wait until the style JSON is resolved before mounting MapView so MapLibre never swaps
+  // styles on an already-mounted view (which drops ShapeSource route layers).
+  if (!styleState.style) {
+    return <View style={[styles.container, { backgroundColor: colors.sunken }, style]} />;
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: colors.sunken }, style]}>
       <MapView
-        key={`${mode}-${usingFallback ? 'plain' : 'tiles'}`}
+        key={`${mode}-${styleState.usingFallback ? 'plain' : 'tiles'}-${styleState.epoch}`}
         ref={mapRef}
         style={StyleSheet.absoluteFill}
-        mapStyle={mapStyle}
+        mapStyle={styleState.style}
         logoEnabled={false}
         attributionEnabled={false}
         compassEnabled={false}
@@ -210,9 +232,12 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
         rotateEnabled={false}
         pitchEnabled={false}
         onDidFailLoadingMap={() => {
-          if (!usingFallback) {
-            setMapStyle(buildFallbackMapStyle(mode === 'dark'));
-            setUsingFallback(true);
+          if (!styleState.usingFallback) {
+            setStyleState((prev) => ({
+              style: buildFallbackMapStyle(mode === 'dark'),
+              usingFallback: true,
+              epoch: prev.epoch + 1,
+            }));
             onMapUnavailable?.(true);
           }
         }}
@@ -220,12 +245,14 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
           {appActive ? (
             followCurrent && current ? (
               <Camera
+                ref={cameraRef}
                 centerCoordinate={[current.lng, current.lat]}
                 zoomLevel={16}
                 animationDuration={0}
               />
             ) : bounds ? (
               <Camera
+                ref={cameraRef}
                 defaultSettings={{
                   bounds: {
                     ne: bounds.ne,
@@ -239,7 +266,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
                 animationDuration={0}
               />
             ) : (
-              <Camera centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
+              <Camera ref={cameraRef} centerCoordinate={[0, 20]} zoomLevel={2} animationDuration={0} />
             )
           ) : null}
 

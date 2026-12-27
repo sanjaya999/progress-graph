@@ -1111,7 +1111,7 @@ try {
 
       // Open share sheet (200 m privacy trim ON by default, route visible since > 500 m).
       await tap('Share walk');
-      await find('Hide start & end 200 m', { timeout: 15_000 });
+      await find('Hide start and end', { timeout: 15_000 });
       await sleep(1_500);
       await shot('walk_share_light', 800);
       await phone.back();
@@ -1230,7 +1230,7 @@ try {
         await find('Moving time', { timeout: 15_000 });
         await shot('walk_detail_dark', 1_500);
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         await sleep(1_500);
         await shot('walk_share_dark', 800);
         await phone.back();
@@ -1452,7 +1452,7 @@ try {
         await shot('walk_small_detail_light', 1_500);
 
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         const shareBtn = await find('Share image', { timeout: 15_000 });
         if (shareBtn.box[3] > 1280) {
           throw new Error(`Share image button off-screen: ${shareBtn.box}`);
@@ -1507,7 +1507,7 @@ try {
         await shot('walk_small_detail_dark', 1_500);
 
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         const shareBtnDark = await find('Share image', { timeout: 15_000 });
         if (shareBtnDark.box[3] > 1280) {
           throw new Error(`Share image button off-screen in dark mode: ${shareBtnDark.box}`);
@@ -2497,7 +2497,7 @@ try {
           await phone.back();
           await find('Start walk', { timeout: 15_000 });
 
-          // 5) Offline maps: download one tiny zoomed-in area around the 5K route, then test airplane mode + restart (light & dark).
+          // 5) Offline maps: download one tiny zoomed-in area around the 5K route, then test kill+offline+restart (light & dark).
           await geoFix(-73.9815, 40.7685, 30);
           await sleep(500);
           await go('walk/offline-maps');
@@ -2507,12 +2507,14 @@ try {
           await shot('offline_maps_picker_light', 500);
 
           await tap('Download');
+          await find('Download offline map?', { timeout: 10_000 });
+          await tap(/^Download$/, { last: true });
           // Wait for saved area to appear in Saved areas list.
           await find('Delete', { timeout: 60_000 });
           await sleep(800);
           await shot('offline_maps_saved_light', 500);
 
-          // Enable airplane mode (wifi + data off), restart app, and open the saved 5K walk in light & dark mode.
+          // Enable airplane mode (wifi + data off), kill & restart app -> saved area MUST still be in list AND render in light & dark.
           await shell('svc wifi disable');
           await shell('svc data disable');
           await sleep(1_500);
@@ -2520,6 +2522,10 @@ try {
           await sleep(1_000);
           await phone.launch();
           await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await find('Delete', { timeout: 15_000 });
 
           await go(`walk/${hillyId}`);
           await find('Hill loop 5K', { timeout: 20_000 });
@@ -2538,11 +2544,11 @@ try {
           await find('Delete', { timeout: 15_000 });
           await shot('offline_maps_saved_dark', 500);
           await tap('Delete');
-          await find('Delete offline area?', { timeout: 10_000 });
+          await find(/Delete .+\?/, { timeout: 10_000 });
           await tap(/^delete$/i, { last: true });
           await find('No saved areas yet.', { timeout: 15_000 });
 
-          // 6) Offline with NO saved area or cached map styles: route still renders cleanly on plain background (dark & light).
+          // 6) Offline with NO saved area or cached map styles: route still renders cleanly on plain background (dark & light) + share snapshot.
           await phone.kill();
           await phone.root(`rm -rf /data/data/${APP}/files/walk_map_styles /data/data/${APP}/files/mbgl-offline.db* 2>/dev/null || true`);
           await phone.launch();
@@ -2559,10 +2565,178 @@ try {
           await sleep(2_000);
           await shot('offline_detail_no_map_light', 600);
 
-          // 7) Restore network and capture large-text (1.3 and 2.0) screenshots of new screens.
+          // 6b) Share sheet checks on 4 shapes (loop, there-and-back, short <400m, 2-segment paused) with cut ON and OFF, light & dark.
           await shell('svc wifi enable');
           await shell('svc data enable');
           await sleep(2_000);
+
+          // Verify Location is off banner appears on the Ready page too.
+          await shell('settings put secure location_mode 0');
+          await go('walk');
+          await find('Start walk', { timeout: 15_000 });
+          await tap('Start walk');
+          await find(/Location is off/, { timeout: 15_000 });
+          await shot('offline_ready_loc_off_light', 400);
+          await phone.back();
+          await shell('settings put secure location_mode 3');
+          await sleep(800);
+
+          const encodeRouteSeg = (pts) => {
+            const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+            const buf = [1];
+            const writeU = (val) => {
+              let v = Math.floor(val);
+              while (v >= 0x80) { buf.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); }
+              buf.push(v & 0x7f);
+            };
+            const writeS = (val) => {
+              const v = Math.round(val);
+              writeU(v >= 0 ? v * 2 : -v * 2 - 1);
+            };
+            writeU(pts.length);
+            let prevLat = 0;
+            let prevLng = 0;
+            let prevTimeDs = Math.round(pts[0].timeMs / 100);
+            let prevAltDm = 0;
+            writeU(prevTimeDs);
+            for (let i = 0; i < pts.length; i++) {
+              const pt = pts[i];
+              const lat = Math.round(pt.lat * 1_000_000);
+              const lng = Math.round(pt.lng * 1_000_000);
+              const timeDs = Math.max(prevTimeDs, Math.round(pt.timeMs / 100));
+              const altDm = Math.round((pt.altitudeM ?? 25) * 10);
+              const newSeg = i > 0 && pt.segment !== pts[i - 1].segment ? 0x01 : 0x00;
+              buf.push(0x02 | newSeg);
+              writeS(lat - prevLat);
+              writeS(lng - prevLng);
+              writeU(i === 0 ? 0 : timeDs - prevTimeDs);
+              writeS(altDm - prevAltDm);
+              prevLat = lat;
+              prevLng = lng;
+              prevTimeDs = timeDs;
+              prevAltDm = altDm;
+            }
+            let out = '';
+            for (let i = 0; i < buf.length; i += 3) {
+              const a = buf[i];
+              const b = buf[i + 1] ?? 0;
+              const c = buf[i + 2] ?? 0;
+              const n = (a << 16) | (b << 8) | c;
+              out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+              if (i + 1 < buf.length) out += B64[(n >> 6) & 63];
+              if (i + 2 < buf.length) out += B64[n & 63];
+            }
+            return out;
+          };
+
+          const nowShare = Date.now();
+          const t0 = nowShare - 3_600_000;
+          const makeLoop = () =>
+            Array.from({ length: 121 }, (_, i) => {
+              const a = (i / 120) * Math.PI * 2;
+              return { lat: 40.7812 + Math.sin(a) * 0.0026, lng: -73.9665 + Math.cos(a) * 0.0034, timeMs: t0 + i * 10_000, altitudeM: 25, segment: 0 };
+            });
+          const makeOutBack = () =>
+            Array.from({ length: 101 }, (_, i) => {
+              const f = i <= 50 ? i / 50 : (100 - i) / 50;
+              return { lat: 40.7812 + f * 0.0072, lng: -73.9665, timeMs: t0 + i * 10_000, altitudeM: 25, segment: 0 };
+            });
+          const makeShort = () =>
+            Array.from({ length: 35 }, (_, i) => ({
+              lat: 40.7812 + i * 0.00008, lng: -73.9665, timeMs: t0 + i * 6_000, altitudeM: 25, segment: 0,
+            }));
+          const makePaused = () =>
+            Array.from({ length: 100 }, (_, i) => ({
+              lat: 40.7812 + i * 0.00014 + (i >= 50 ? 0.0018 : 0),
+              lng: -73.9665 + (i >= 50 ? 0.0012 : 0),
+              timeMs: t0 + i * 10_000 + (i >= 50 ? 180_000 : 0),
+              altitudeM: 25,
+              segment: i >= 50 ? 1 : 0,
+            }));
+
+          const shareWalkKey = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
+          const shareRaw = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key='${shareWalkKey}'"`)).trim();
+          const shareData = JSON.parse(shareRaw);
+          const scopeNameShare = shareWalkKey.replace('pg.walkData:', '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'default';
+          const filesUidShare = (await phone.root(`stat -c %u:%g /data/data/${APP}/files`)).trim();
+          const fsMod = await import('node:fs');
+          const todayKey = new Date(t0).toISOString().slice(0, 10);
+          const shapeSpecs = [
+            { id: '77777777-1111-4777-8777-000000000001', tag: 'loop', title: 'Closed loop', distM: 1800, pts: makeLoop() },
+            { id: '77777777-1111-4777-8777-000000000002', tag: 'outback', title: 'There and back', distM: 1600, pts: makeOutBack() },
+            { id: '77777777-1111-4777-8777-000000000003', tag: 'short', title: 'Short 320m', distM: 320, pts: makeShort() },
+            { id: '77777777-1111-4777-8777-000000000004', tag: 'paused', title: 'Paused two parts', distM: 1500, pts: makePaused() },
+          ];
+          const extraWalks = [];
+          for (const spec of shapeSpecs) {
+            const enc = encodeRouteSeg(spec.pts);
+            const tmp = `/tmp/share_${spec.tag}.route`;
+            fsMod.writeFileSync(tmp, enc);
+            await phone.adb('push', tmp, `/data/local/tmp/share_${spec.tag}.route`);
+            await phone.root(`mkdir -p /data/data/${APP}/files/walks/${scopeNameShare} && cp /data/local/tmp/share_${spec.tag}.route /data/data/${APP}/files/walks/${scopeNameShare}/${spec.id}.route && chown -R ${filesUidShare} /data/data/${APP}/files/walks && rm -f /data/local/tmp/share_${spec.tag}.route`);
+            const movMs = Math.round((spec.distM / 1.35) * 1000);
+            extraWalks.push({
+              id: spec.id,
+              title: spec.title,
+              startedAt: t0,
+              endedAt: t0 + movMs,
+              dateKey: todayKey,
+              distanceM: spec.distM,
+              movingMs: movMs,
+              elapsedMs: movMs,
+              avgPaceSecPerKm: Math.round((movMs / 1000) / (spec.distM / 1000)),
+              elevationGainM: 12,
+              elevationLossM: 12,
+              steps: Math.round(spec.distM * 1.35),
+              caloriesKcal: Math.round(spec.distM * 0.04),
+              weightKg: 70,
+              source: 'app',
+              routeEncoded: null,
+              hasRoute: true,
+              previewRoute: enc,
+              updatedAt: t0 + movMs,
+              deletedAt: null,
+            });
+          }
+          const sqlShare = '/tmp/share_shapes.sql';
+          const mergedShare = { ...shareData, walks: [...extraWalks, ...shareData.walks] };
+          fsMod.writeFileSync(sqlShare, `UPDATE catalystLocalStorage SET value='${JSON.stringify(mergedShare).replaceAll("'", "''")}' WHERE key='${shareWalkKey}';\n`);
+          await phone.adb('push', sqlShare, '/data/local/tmp/share_shapes.sql');
+          await phone.kill();
+          await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage < /data/local/tmp/share_shapes.sql && rm -f /data/local/tmp/share_shapes.sql`);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          for (const dark of [false, true]) {
+            const themeTag = dark ? 'dark' : 'light';
+            await setDark(dark);
+            for (const spec of shapeSpecs) {
+              await go(`walk/${spec.id}`);
+              await find(spec.title, { timeout: 20_000 });
+              await sleep(1_200);
+              await tap('Share walk');
+              await find('Hide start and end', { timeout: 15_000 });
+              const tog = await find(button('Hide start and end'), { timeout: 10_000 });
+              if (!tog.checked) {
+                await phone.tapAt(tog.x, tog.y);
+                await sleep(1_000);
+              } else {
+                await sleep(1_000);
+              }
+              await shot(`share_${spec.tag}_cut_on_${themeTag}`, 400);
+              const tog2 = await find(button('Hide start and end'), { timeout: 10_000 });
+              await phone.tapAt(tog2.x, tog2.y);
+              await sleep(1_500);
+              await shot(`share_${spec.tag}_cut_off_${themeTag}`, 400);
+              await tap('Close');
+              await sleep(300);
+              await phone.back();
+              await sleep(300);
+            }
+          }
+          await setDark(false);
+
+          // 7) Capture large-text (1.3 and 2.0) screenshots of new screens.
 
           await shell('settings put system font_scale 1.3');
           await sleep(1_500);

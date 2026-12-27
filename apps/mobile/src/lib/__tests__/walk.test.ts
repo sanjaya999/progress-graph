@@ -16,6 +16,7 @@ import {
   createLiveElevationGain,
   createLiveTrack,
   defaultWalkTitle,
+  evaluateShareRoute,
   fastestKmPace,
   formatCaloriesEstimate,
   formatDistanceKm,
@@ -36,10 +37,12 @@ import {
   OPENFREEMAP_MAX_BYTES,
   OPENFREEMAP_MAX_TILES,
   buildFallbackMapStyle,
+  collectStyleFontStacks,
   countTilesForBounds,
   estimateDownloadBytes,
   formatBytesShort,
   parseTileJsonMaxZoom,
+  pinTileJsonInStyle,
   validateOfflineSelection,
 } from '../walk/offlineMath.ts';
 import { READY_OFFER_NO_GPS_MS, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
@@ -1269,11 +1272,121 @@ test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom,
   assert.equal(lightStyle.layers[0].type, 'background');
   assert.notEqual(lightStyle.layers[0].paint['background-color'], darkStyle.layers[0].paint['background-color']);
 
-  // showMapOnRecord defaults to true and persists per account in storeCore.
+  // showMapOnRecord and shareHideEnds default to true and persist per account in storeCore.
   const mem = makeMemoryBackend();
   const store = createWalkStore(mem.backend);
   await store.attach('user-map-toggle');
   assert.equal(store.getSnapshot().settings.showMapOnRecord, true);
-  await store.updateSettings({ showMapOnRecord: false });
+  assert.equal(store.getSnapshot().settings.shareHideEnds, true);
+  await store.updateSettings({ showMapOnRecord: false, shareHideEnds: false });
   assert.equal(store.getSnapshot().settings.showMapOnRecord, false);
+  assert.equal(store.getSnapshot().settings.shareHideEnds, false);
+
+  // Weekly OpenFreeMap TileJSON version pinning: downloaded area stays pinned to version A
+  // in both light & dark styles even when server advances to version B, until Update re-pins.
+  const tileJsonV1 = {
+    tiles: ['https://tiles.openfreemap.org/planet/20261220_080001_pt/{z}/{x}/{y}.pbf'],
+    minzoom: 0,
+    maxzoom: 14,
+  };
+  const tileJsonV2 = {
+    tiles: ['https://tiles.openfreemap.org/planet/20261227_080001_pt/{z}/{x}/{y}.pbf'],
+    minzoom: 0,
+    maxzoom: 14,
+  };
+  const lightBase = {
+    version: 8,
+    sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+    layers: [
+      { id: 'road-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Regular'] } },
+      { id: 'place-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Bold'] } },
+      { id: 'water-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Italic'] } },
+    ],
+  };
+  const darkBase = {
+    version: 8,
+    sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+    layers: [{ id: 'road-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Regular'] } }],
+  };
+  const pinnedLightV1 = pinTileJsonInStyle(lightBase, tileJsonV1);
+  const pinnedDarkV1 = pinTileJsonInStyle(darkBase, tileJsonV1);
+  const omtLightV1 = (pinnedLightV1.sources as Record<string, Record<string, unknown>>).openmaptiles;
+  const omtDarkV1 = (pinnedDarkV1.sources as Record<string, Record<string, unknown>>).openmaptiles;
+  assert.equal(omtLightV1.url, undefined);
+  assert.deepEqual(omtLightV1.tiles, tileJsonV1.tiles);
+  assert.deepEqual(omtDarkV1.tiles, tileJsonV1.tiles);
+  // Explicit Update re-pins to version B.
+  const pinnedDarkV2 = pinTileJsonInStyle(darkBase, tileJsonV2);
+  assert.deepEqual(
+    (pinnedDarkV2.sources as Record<string, Record<string, unknown>>).openmaptiles.tiles,
+    tileJsonV2.tiles,
+  );
+  // Dark style fonts & sprites are a strict subset of light style (no extra download needed).
+  assert.equal(darkBase.sprite, lightBase.sprite);
+  assert.equal(darkBase.glyphs, lightBase.glyphs);
+  const lightFonts = new Set(collectStyleFontStacks(lightBase));
+  for (const stack of collectStyleFontStacks(darkBase)) {
+    assert.ok(lightFonts.has(stack), `dark font stack ${stack} missing from light style`);
+  }
+});
+
+test('share route evaluation: loop, out-and-back, short (<400m), and 2-segment paused walk with cut on/off', () => {
+  // 1) Closed loop (~1.8 km)
+  const loopPts: CleanPoint[] = [];
+  for (let i = 0; i <= 180; i++) {
+    const a = (i / 180) * Math.PI * 2;
+    loopPts.push({
+      lat: BASE_LAT + Math.sin(a) * 0.0026,
+      lng: BASE_LNG + Math.cos(a) * 0.0034,
+      timeMs: START_MS + i * 5_000,
+      altitudeM: 25,
+      segment: 0,
+    });
+  }
+  const loopCut = evaluateShareRoute(loopPts, true, 200);
+  const loopFull = evaluateShareRoute(loopPts, false, 200);
+  assert.equal(loopCut.hiddenBecauseShort, false);
+  assert.equal(loopCut.trimmed, true);
+  assert.ok(loopCut.points.length > 20 && loopCut.points.length < loopPts.length);
+  assert.equal(loopFull.points.length, loopPts.length);
+
+  // 2) There-and-back (~1.6 km)
+  const outBackPts: CleanPoint[] = [];
+  for (let i = 0; i <= 160; i++) {
+    const frac = i <= 80 ? i / 80 : (160 - i) / 80;
+    outBackPts.push({
+      lat: BASE_LAT + frac * 0.0072,
+      lng: BASE_LNG,
+      timeMs: START_MS + i * 5_000,
+      altitudeM: 25,
+      segment: 0,
+    });
+  }
+  const outBackCut = evaluateShareRoute(outBackPts, true, 200);
+  assert.equal(outBackCut.hiddenBecauseShort, false);
+  assert.ok(outBackCut.points.length > 20);
+
+  // 3) Short walk under 400 m (~320 m): cut ON hides route, cut OFF shows full route.
+  const shortPts = makeStraightTrack(230); // ~322 m
+  const shortCut = evaluateShareRoute(shortPts, true, 200);
+  const shortFull = evaluateShareRoute(shortPts, false, 200);
+  assert.equal(shortCut.hiddenBecauseShort, true);
+  assert.equal(shortCut.points.length, 0);
+  assert.equal(shortFull.hiddenBecauseShort, false);
+  assert.equal(shortFull.points.length, shortPts.length);
+
+  // 4) Paused walk with 2 segments (~1.5 km total): cut ON keeps both segments; short 2-segment (~600 m) hides (<50% left).
+  const pausedLong = makeStraightTrack(1070, { pauseAt: 535, pauseLen: 120 });
+  const pausedLongCut = evaluateShareRoute(pausedLong, true, 200);
+  assert.equal(pausedLongCut.hiddenBecauseShort, false);
+  assert.ok(new Set(pausedLongCut.points.map((p) => p.segment)).size === 2);
+
+  const pausedShort = makeStraightTrack(430, { pauseAt: 215, pauseLen: 120 }); // ~600 m -> ~200 m left (< 50%)
+  const pausedShortCut = evaluateShareRoute(pausedShort, true, 200);
+  assert.equal(pausedShortCut.hiddenBecauseShort, true);
+  assert.equal(pausedShortCut.points.length, 0);
 });

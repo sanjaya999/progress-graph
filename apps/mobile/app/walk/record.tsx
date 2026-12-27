@@ -33,6 +33,7 @@ import {
   Alert,
   Animated,
   AppState,
+  NativeModules,
   PermissionsAndroid,
   Platform,
   Pressable,
@@ -44,7 +45,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WalkTracker } from '../../modules/walk-tracker';
-import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot } from '../../modules/walk-tracker';
+import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot, WalkPermissionsStatus } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
 import { finishWalk } from '../../src/features/walk/finishWalk';
 import { WalkMap } from '../../src/features/walk/WalkMap';
@@ -65,6 +66,7 @@ import {
   rollingPaceSecPerKm,
 } from '../../src/lib/walk/math';
 import {
+  READY_FRESH_WINDOW_MS,
   READY_OFFER_NO_GPS_MS,
   isUsableReadyFix,
 } from '../../src/lib/walk/ready';
@@ -99,13 +101,16 @@ export default function WalkRecordScreen() {
     return 'ready';
   });
   const [readyFix, setReadyFix] = useState<{ lat: number; lng: number } | null>(null);
+  const [readyPerm, setReadyPerm] = useState<WalkPermissionsStatus | null>(null);
   const [offerNoGps, setOfferNoGps] = useState(false);
   const [startedWithoutGps, setStartedWithoutGps] = useState(false);
   const [starting, setStarting] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
+  const readyFixAtRef = useRef<number | null>(null);
   const previewListenerRef = useRef<((loc: MapLibreLocation) => void) | null>(null);
+  const previewPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
   const [points, setPoints] = useState<RawTrackPoint[]>([]);
@@ -201,6 +206,10 @@ export default function WalkRecordScreen() {
   finishActionRef.current = finishAndSave;
 
   const stopGpsPreview = useCallback(() => {
+    if (previewPollRef.current) {
+      clearInterval(previewPollRef.current);
+      previewPollRef.current = null;
+    }
     const listener = previewListenerRef.current;
     if (listener) {
       previewListenerRef.current = null;
@@ -212,25 +221,24 @@ export default function WalkRecordScreen() {
     }
   }, []);
 
-  // In ready phase, watch for a fresh usable GPS fix (<= 35 m) without starting any walk or notification.
-  useEffect(() => {
-    if (phase !== 'ready' || !WalkTracker.available) return;
-    openedAtRef.current = Date.now();
-    setReadyFix(null);
-    setOfferNoGps(false);
-
-    const onLocation = (loc: MapLibreLocation) => {
-      const candidate = {
-        lat: loc.coords.latitude,
-        lng: loc.coords.longitude,
-        accuracyM: typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : null,
-        timestampMs: typeof loc.timestamp === 'number' ? loc.timestamp : null,
-      };
-      if (isUsableReadyFix(candidate, openedAtRef.current, Date.now())) {
-        setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-      }
+  const handleReadyLocation = useCallback((loc: MapLibreLocation | null | undefined) => {
+    if (!loc?.coords) return;
+    const now = Date.now();
+    const candidate = {
+      lat: loc.coords.latitude,
+      lng: loc.coords.longitude,
+      accuracyM: typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : null,
+      timestampMs: typeof loc.timestamp === 'number' ? loc.timestamp : null,
     };
+    if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
+      readyFixAtRef.current = now;
+      setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+    }
+  }, []);
 
+  const startGpsPreview = useCallback(() => {
+    if (!WalkTracker.available || previewListenerRef.current) return;
+    const onLocation = (loc: MapLibreLocation) => handleReadyLocation(loc);
     previewListenerRef.current = onLocation;
     try {
       LocationManager.start(0);
@@ -238,23 +246,84 @@ export default function WalkRecordScreen() {
     } catch {
       // If location preview fails to attach, "Start without GPS" becomes available after 15 s.
     }
+    // Poll native getLastKnownLocation as a backup in case MapLibre's event emitter drops updates on Android.
+    const mlrnLoc = NativeModules.MLRNLocationModule as
+      | { getLastKnownLocation?: () => Promise<MapLibreLocation | null> }
+      | undefined;
+    if (mlrnLoc?.getLastKnownLocation) {
+      previewPollRef.current = setInterval(() => {
+        void mlrnLoc
+          .getLastKnownLocation?.()
+          .then((loc) => handleReadyLocation(loc))
+          .catch(() => {});
+      }, 1_000);
+    }
+  }, [handleReadyLocation]);
 
-    const timer = setTimeout(() => {
+  // In ready phase, watch for a fresh usable GPS fix (<= 35 m), pause preview in background,
+  // check permissions/location-on status, and drop back to "Finding GPS…" after 15 s without a fix.
+  useEffect(() => {
+    if (phase !== 'ready' || !WalkTracker.available) return;
+    openedAtRef.current = Date.now();
+    readyFixAtRef.current = null;
+    setReadyFix(null);
+    setOfferNoGps(false);
+
+    const refreshPerm = () => {
+      void WalkTracker.getPermissionsStatus()
+        .then((p) => setReadyPerm(p))
+        .catch(() => {});
+    };
+    refreshPerm();
+    if (AppState.currentState === 'active') {
+      startGpsPreview();
+    }
+
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshPerm();
+        startGpsPreview();
+      } else {
+        stopGpsPreview();
+      }
+    });
+
+    const staleAndPermInterval = setInterval(() => {
+      refreshPerm();
+      const lastAt = readyFixAtRef.current;
+      if (lastAt !== null && Date.now() - lastAt > READY_FRESH_WINDOW_MS) {
+        readyFixAtRef.current = null;
+        setReadyFix(null);
+      }
+    }, 2_000);
+
+    const offerTimer = setTimeout(() => {
       setOfferNoGps(true);
     }, READY_OFFER_NO_GPS_MS);
 
     return () => {
-      clearTimeout(timer);
-      stopGpsPreview();
+      clearTimeout(offerTimer);
+      clearInterval(staleAndPermInterval);
+      appSub.remove();
     };
-  }, [phase, stopGpsPreview]);
+  }, [phase, startGpsPreview, stopGpsPreview]);
+
+  // Keep GPS preview running across the Start transition until the recorder has its first point,
+  // so GPS never goes cold between pressing Start and the first recorded fix.
+  useEffect(() => {
+    if (phase === 'recording' && points.length > 0) {
+      stopGpsPreview();
+    }
+  }, [phase, points.length, stopGpsPreview]);
+
+  // Always stop GPS preview if the screen unmounts.
+  useEffect(() => () => stopGpsPreview(), [stopGpsPreview]);
 
   const beginRecording = useCallback(
     async (withoutGps: boolean) => {
       if (!accountId || !WalkTracker.available || starting) return;
       haptics.tap();
       setStarting(true);
-      stopGpsPreview();
       try {
         const started = await WalkTracker.startRecording({
           id: generateUuid(),
@@ -263,6 +332,7 @@ export default function WalkRecordScreen() {
           notificationUrl: Linking.createURL('walk/record'),
         });
         if (!started) {
+          stopGpsPreview();
           toast('Location permission is needed to record a walk', { alert: true });
           exitRecordScreen();
           return;
@@ -566,23 +636,8 @@ export default function WalkRecordScreen() {
         </Row>
       </Row>
 
-      {/* Ready-state GPS status line */}
-      {isReady ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={readyFix ? 'GPS ready' : 'Finding GPS'}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: readyFix ? colors.done : colors.hairline }]}
-        >
-          <SignalLow size={15} color={readyFix ? colors.done : colors.semi} />
-          <T variant="caption" color={readyFix ? colors.done : colors.ink2} style={{ flex: 1, fontWeight: readyFix ? '600' : '400' }}>
-            {readyFix ? 'GPS ready' : 'Finding GPS…'}
-          </T>
-        </View>
-      ) : null}
-
-      {/* Status banners for weak GPS, location off, approximate-only, permission lost, battery saver */}
-      {!isReady && meta && !meta.locationEnabled ? (
+      {/* Status banners for location off, missing/approximate permission, weak GPS, battery saver */}
+      {(isReady && readyPerm && !readyPerm.locationEnabled) || (!isReady && meta && !meta.locationEnabled) ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Location is off. Tap to turn it on."
@@ -592,6 +647,20 @@ export default function WalkRecordScreen() {
           <MapPinOff size={15} color={colors.miss} />
           <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
             Location is off. Tap to turn it on.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {isReady && readyPerm?.location === 'none' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Location permission is off. Tap to allow."
+          onPress={handleRegrantLocation}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
+        >
+          <AlertTriangle size={15} color={colors.miss} />
+          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
+            Location permission is off. Tap to allow.
           </T>
         </Pressable>
       ) : null}
@@ -610,7 +679,7 @@ export default function WalkRecordScreen() {
         </Pressable>
       ) : null}
 
-      {meta?.approximateOnly ? (
+      {(isReady && readyPerm?.location === 'coarse') || meta?.approximateOnly ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Approximate location only. Tap for precise."

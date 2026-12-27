@@ -1,9 +1,11 @@
 /**
  * Singleton manager for MapLibre offline map areas on Android.
  * Survives leaving the Offline Maps screen, enforces OpenFreeMap's 3,000-tile
- * and 50 MB limits, caches both light & enhanced dark style JSONs on disk so
- * tiles are never downloaded twice, and cleans up half-finished packs.
+ * and 50 MB limits, pins both light & enhanced dark style JSONs to the
+ * downloaded TileJSON version so weekly server rotations never blank out saved
+ * areas, and cleans up ONLY packs explicitly recorded as interrupted mid-download.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OfflineManager, OfflinePackDownloadState } from '@maplibre/maplibre-react-native';
 import type { OfflinePack, OfflinePackError, OfflinePackStatus } from '@maplibre/maplibre-react-native';
 import { useSyncExternalStore } from 'react';
@@ -12,6 +14,7 @@ import { Platform } from 'react-native';
 import {
   OPENFREEMAP_LIGHT,
   cacheBothMapStyles,
+  clearPinnedMapStyles,
   ensureMapLibreUserAgent,
   fetchOpenFreeMapMaxZoom,
 } from './mapStyles';
@@ -21,6 +24,14 @@ import {
   validateOfflineSelection,
 } from './offlineMath';
 import type { GeoBounds } from './offlineMath';
+
+const IN_PROGRESS_KEY = 'pg.walkOfflineInProgress';
+const COMPLETED_KEY = 'pg.walkOfflineCompleted';
+
+interface CompletedRecord {
+  sizeBytes: number;
+  tileCount: number;
+}
 
 export interface SavedOfflineArea {
   name: string;
@@ -75,6 +86,54 @@ export function useOfflineMapsStore(): OfflineMapsSnapshot {
   );
 }
 
+async function readInProgressNames(): Promise<Set<string>> {
+  try {
+    const raw = await AsyncStorage.getItem(IN_PROGRESS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function writeInProgressNames(names: Set<string>): Promise<void> {
+  try {
+    await AsyncStorage.setItem(IN_PROGRESS_KEY, JSON.stringify([...names]));
+  } catch {
+    // Best effort.
+  }
+}
+
+async function markInProgress(name: string, active: boolean): Promise<void> {
+  const names = await readInProgressNames();
+  if (active) names.add(name);
+  else names.delete(name);
+  await writeInProgressNames(names);
+}
+
+async function readCompletedMap(): Promise<Record<string, CompletedRecord>> {
+  try {
+    const raw = await AsyncStorage.getItem(COMPLETED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, CompletedRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveCompletedRecord(name: string, rec: CompletedRecord | null): Promise<void> {
+  const map = await readCompletedMap();
+  if (rec) map[name] = rec;
+  else delete map[name];
+  try {
+    await AsyncStorage.setItem(COMPLETED_KEY, JSON.stringify(map));
+  } catch {
+    // Best effort.
+  }
+}
+
 function isCompleteState(state: number | string | undefined): boolean {
   return state === OfflinePackDownloadState.Complete || state === 2 || state === 'complete';
 }
@@ -109,48 +168,85 @@ export async function refreshOfflineAreas(): Promise<void> {
   ensureMapLibreUserAgent();
   publish({ loading: true });
   try {
-    const [packs, realMaxZoom] = await Promise.all([
+    const [packs, realMaxZoom, inProgress, completedMap] = await Promise.all([
       OfflineManager.getPacks().catch(() => [] as OfflinePack[]),
       fetchOpenFreeMapMaxZoom(),
+      readInProgressNames(),
+      readCompletedMap(),
     ]);
     const activeName = snapshot.active?.name ?? null;
     const saved: SavedOfflineArea[] = [];
+    let inProgressDirty = false;
 
     for (const pack of packs) {
       const name = pack.name;
-      if (!name) continue;
-      if (name === activeName) continue;
+      if (!name || name === activeName) continue;
+
       let status: OfflinePackStatus | null = null;
       try {
         status = await pack.status();
       } catch {
+        // Never delete a pack just because status() threw (e.g. offline/inactive after restart).
         status = null;
       }
-      // Clean up abandoned half-finished downloads from earlier sessions.
-      if (!status || (!isCompleteState(status.state) && status.percentage < 100)) {
+
+      const knownComplete = Boolean(completedMap[name]);
+      const statusComplete = status !== null && (isCompleteState(status.state) || (status.percentage ?? 0) >= 100);
+
+      // Delete ONLY packs we explicitly recorded as mid-download and never completed.
+      if (inProgress.has(name) && !knownComplete && !statusComplete) {
         try {
           await OfflineManager.deletePack(name);
         } catch {
-          // Best effort cleanup.
+          // Best effort cleanup of abandoned download.
         }
+        inProgress.delete(name);
+        inProgressDirty = true;
         continue;
       }
+
+      if (inProgress.has(name) && (knownComplete || statusComplete)) {
+        inProgress.delete(name);
+        inProgressDirty = true;
+      }
+
       const meta = (pack.metadata ?? {}) as Record<string, unknown>;
       const savedAt = typeof meta.savedAt === 'number' ? meta.savedAt : Date.now();
       const label =
         typeof meta.label === 'string' && meta.label.trim()
           ? meta.label
           : formatAreaLabel(savedAt, saved.map((a) => a.label));
+      const fallbackRec = completedMap[name];
+      const sizeBytes =
+        (status && (status.completedResourceSize || status.completedTileSize)) ||
+        fallbackRec?.sizeBytes ||
+        0;
+      const tileCount =
+        (status && (status.completedTileCount || status.completedResourceCount)) ||
+        fallbackRec?.tileCount ||
+        0;
+
+      if (statusComplete && !knownComplete) {
+        await saveCompletedRecord(name, { sizeBytes, tileCount });
+      }
+
       saved.push({
         name,
         label,
         savedAt,
-        sizeBytes: status.completedResourceSize ?? status.completedTileSize ?? 0,
-        tileCount: status.completedTileCount ?? status.completedResourceCount ?? 0,
+        sizeBytes,
+        tileCount,
         minZoom: typeof meta.minZoom === 'number' ? meta.minZoom : 0,
         maxZoom: typeof meta.maxZoom === 'number' ? meta.maxZoom : realMaxZoom,
         bounds: (meta.bounds as GeoBounds | undefined) ?? null,
       });
+    }
+
+    if (inProgressDirty) {
+      await writeInProgressNames(inProgress);
+    }
+    if (saved.length === 0 && !snapshot.active) {
+      await clearPinnedMapStyles();
     }
     saved.sort((a, b) => b.savedAt - a.savedAt);
     publish({ areas: saved, maxZoom: realMaxZoom, loading: false });
@@ -168,12 +264,14 @@ export async function cancelOfflineDownload(errorMessage?: string): Promise<void
   } catch {
     // Ignore if already unsubscribed.
   }
+  await markInProgress(current.name, false);
   if (!current.updating) {
     try {
       await OfflineManager.deletePack(current.name);
     } catch {
       // Pack may not have finished registering.
     }
+    await saveCompletedRecord(current.name, null);
   }
   await refreshOfflineAreas();
 }
@@ -210,8 +308,9 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
     },
   });
 
-  // Cache both light and enhanced dark styles so both modes work offline without downloading tiles twice.
-  void cacheBothMapStyles().catch(() => {});
+  await markInProgress(name, true);
+  // Pin both light and enhanced dark styles to the exact current TileJSON before downloading tiles.
+  await cacheBothMapStyles().catch(() => {});
 
   const onProgress = (_pack: OfflinePack, status: OfflinePackStatus) => {
     const active = snapshot.active;
@@ -223,6 +322,7 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
       return;
     }
 
+    const tiles = status.completedTileCount ?? status.completedResourceCount ?? 0;
     const pct = Math.max(0, Math.min(100, Math.round(status.percentage ?? 0)));
     if (isCompleteState(status.state) || pct >= 100) {
       try {
@@ -230,8 +330,11 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
       } catch {
         // Ignore.
       }
-      publish({ active: null, error: null });
-      void refreshOfflineAreas();
+      void markInProgress(name, false);
+      void saveCompletedRecord(name, { sizeBytes: bytes, tileCount: tiles }).then(() => {
+        publish({ active: null, error: null });
+        void refreshOfflineAreas();
+      });
       return;
     }
 
@@ -240,7 +343,7 @@ export async function startOfflineDownload(bounds: GeoBounds): Promise<boolean> 
         ...active,
         percentage: pct,
         completedBytes: bytes,
-        completedTiles: status.completedTileCount ?? status.completedResourceCount ?? 0,
+        completedTiles: tiles,
         requiredResources: status.requiredResourceCount || active.requiredResources,
       },
     });
@@ -307,6 +410,13 @@ export async function updateOfflineArea(area: SavedOfflineArea): Promise<void> {
 
 export async function deleteOfflineArea(name: string): Promise<void> {
   if (Platform.OS !== 'android') return;
+  try {
+    OfflineManager.unsubscribe(name);
+  } catch {
+    // Ignore.
+  }
+  await markInProgress(name, false);
+  await saveCompletedRecord(name, null);
   try {
     await OfflineManager.deletePack(name);
   } catch {

@@ -38,6 +38,7 @@ import { useTheme } from '../../src/lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
 import { decodeRoute } from '../../src/lib/walk/codec';
 import {
+  evaluateShareRoute,
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
@@ -47,9 +48,8 @@ import {
   simplifyForDrawing,
   smoothElevation,
   summarizeTrack,
-  trimRoutePrivacy,
 } from '../../src/lib/walk/math';
-import { deleteWalk, readWalkRoute, renameWalk } from '../../src/lib/walk/store';
+import { deleteWalk, readWalkRoute, renameWalk, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
 import type { CleanPoint } from '../../src/lib/walk/types';
 
 function MiniLineChart({
@@ -136,6 +136,7 @@ export default function WalkDetailScreen() {
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const isLargeText = fontScale >= 1.5 || (fontScale >= 1.25 && screenWidth <= 380);
   const data = useWalkData();
+  const { settings } = useWalkStore();
   const mapRef = useRef<WalkMapHandle>(null);
 
   const walk = useMemo(() => data.feed.find((w) => w.id === id) ?? null, [data.feed, id]);
@@ -143,7 +144,10 @@ export default function WalkDetailScreen() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [titleInput, setTitleInput] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
-  const [hideEnds, setHideEnds] = useState(true);
+  const hideEnds = settings.shareHideEnds;
+  const setHideEnds = (next: boolean) => {
+    void updateWalkSettings({ shareHideEnds: next }).catch(() => {});
+  };
   const [shareUri, setShareUri] = useState<string | null>(null);
   const [renderingShare, setRenderingShare] = useState(false);
   const [loadedRoute, setLoadedRoute] = useState<string | null>(null);
@@ -232,6 +236,8 @@ export default function WalkDetailScreen() {
     return { paceSeries: paces, elevationSeries: elev };
   }, [routePoints]);
 
+  const shareEval = useMemo(() => evaluateShareRoute(routePoints, hideEnds, 200), [routePoints, hideEnds]);
+
   // Render preview image whenever the share modal opens or privacy toggle flips.
   useEffect(() => {
     if (!shareOpen || !walk || !WalkTracker.available) return;
@@ -239,8 +245,7 @@ export default function WalkDetailScreen() {
     setRenderingShare(true);
     (async () => {
       try {
-        const pts = hideEnds ? trimRoutePrivacy(routePoints, 200) : routePoints;
-        const drawn = simplifyForDrawing(pts, 0.00004, 300);
+        const drawn = simplifyForDrawing(shareEval.points, 0.00004, 300);
         // Only attach a live map snapshot when user opted to include full route (so 200m trim is never bypassed by map tiles).
         const snap = !hideEnds ? await mapRef.current?.takeSnapshot() : null;
         const uri = await WalkTracker.renderShareCard({
@@ -256,6 +261,7 @@ export default function WalkDetailScreen() {
           points: drawn.map((pt) => ({ lat: pt.lat, lng: pt.lng, segment: pt.segment })),
           mapSnapshotPath: snap,
           attribution: snap ? MAP_ATTRIBUTION : '',
+          showEndpoints: !hideEnds,
         });
         if (active) setShareUri(uri);
       } catch {
@@ -267,7 +273,7 @@ export default function WalkDetailScreen() {
     return () => {
       active = false;
     };
-  }, [shareOpen, hideEnds, walk, routePoints, mode, colors.primary]);
+  }, [shareOpen, hideEnds, shareEval.points, walk, mode, colors.primary]);
 
   if (!walk || !summary) {
     return (
@@ -643,44 +649,62 @@ export default function WalkDetailScreen() {
 
       {/* Share as image sheet */}
       <Sheet visible={shareOpen} onClose={() => setShareOpen(false)} title="Share walk">
-        <View style={{ gap: SPACE.lg }}>
+        <View style={{ gap: SPACE.md }}>
           <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
             <View style={{ flex: 1 }}>
-              <T variant="strong">Hide start &amp; end 200 m</T>
-              <T variant="caption">Hides your start and end address</T>
+              <T variant="strong">Hide start and end</T>
+              <T variant="caption">Cuts 200 m off both ends</T>
             </View>
-            <Toggle label="Hide start and end 200 metres" value={hideEnds} onChange={setHideEnds} />
+            <Toggle label="Hide start and end" value={hideEnds} onChange={setHideEnds} />
           </Row>
 
-          <View
-            accessible
-            accessibilityRole="image"
-            accessibilityLabel={
-              shareUri
-                ? `Walk share card preview for ${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkClock(walk.movingMs)}`
-                : renderingShare
-                  ? 'Preparing share image'
-                  : 'Share preview unavailable'
-            }
-            style={{
-              height: isLargeText
-                ? Math.min(220, Math.max(150, Math.round(screenHeight * 0.28)))
-                : Math.min(280, Math.max(180, Math.round(screenHeight * 0.36))),
-              borderRadius: RADIUS.lg,
-              backgroundColor: surfaces.sunken,
-              borderWidth: HAIRLINE,
-              borderColor: colors.hairline,
-              overflow: 'hidden',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {shareUri ? (
-              <Image source={{ uri: shareUri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
-            ) : (
-              <T variant="caption">{renderingShare ? 'Preparing image…' : 'Preview unavailable'}</T>
-            )}
-          </View>
+          {(() => {
+            const maxH = isLargeText
+              ? Math.min(240, Math.max(170, Math.round(screenHeight * 0.3)))
+              : Math.min(340, Math.max(220, Math.round(screenHeight * 0.42)));
+            const maxW = Math.max(160, screenWidth - GUTTER * 2);
+            const previewW = Math.min(maxW, Math.round(maxH * (1080 / 1350)));
+            const previewH = Math.round(previewW * (1350 / 1080));
+            return (
+              <View style={{ alignItems: 'center', gap: SPACE.xs }}>
+                <View
+                  accessible
+                  accessibilityRole="image"
+                  accessibilityLabel={
+                    shareUri
+                      ? `Walk share card preview for ${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkClock(walk.movingMs)}`
+                      : renderingShare
+                        ? 'Preparing share image'
+                        : 'Share preview unavailable'
+                  }
+                  style={{
+                    width: previewW,
+                    height: previewH,
+                    borderRadius: RADIUS.lg,
+                    backgroundColor: surfaces.sunken,
+                    borderWidth: HAIRLINE,
+                    borderColor: colors.hairline,
+                    overflow: 'hidden',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {shareUri ? (
+                    <Image source={{ uri: shareUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  ) : (
+                    <T variant="caption">{renderingShare ? 'Preparing image…' : 'Preview unavailable'}</T>
+                  )}
+                </View>
+                {hideEnds ? (
+                  <T variant="caption" style={{ textAlign: 'center' }}>
+                    {shareEval.hiddenBecauseShort
+                      ? 'Route hidden — too short to cut both ends'
+                      : '200 m hidden at each end'}
+                  </T>
+                ) : null}
+              </View>
+            );
+          })()}
 
           <Button
             icon={Share2}

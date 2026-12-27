@@ -32,6 +32,8 @@ import {
   validateOfflineSelection,
 } from '../../src/lib/walk/offlineMath';
 import type { GeoBounds } from '../../src/lib/walk/offlineMath';
+import { decodeRoute } from '../../src/lib/walk/codec';
+import { useWalkStore } from '../../src/lib/walk/store';
 
 const FRAME_INSET_FRAC = 0.16;
 
@@ -52,26 +54,73 @@ export default function OfflineMapsScreen() {
   const { height, fontScale } = useWindowDimensions();
   const isLargeText = fontScale >= 1.4;
   const store = useOfflineMapsStore();
+  const { walks } = useWalkStore();
 
   const mapRef = useRef<MapViewRef>(null);
-  const [mapStyle, setMapStyle] = useState<string>(() => buildFallbackMapStyle(mode === 'dark'));
-  const [center, setCenter] = useState<[number, number]>([-73.9665, 40.7812]);
+  const [styleState, setStyleState] = useState<{
+    style: string | null;
+    usingFallback: boolean;
+    epoch: number;
+  }>({ style: null, usingFallback: false, epoch: 0 });
+  const [initialCamera, setInitialCamera] = useState<{ center: [number, number]; zoom: number } | null>(null);
   const [frameBounds, setFrameBounds] = useState<GeoBounds | null>(null);
+
+  // Pick initial camera before mounting: current/last known location -> last walk -> wide world view.
+  useEffect(() => {
+    let alive = true;
+    const lastWalkCenter = (): [number, number] | null => {
+      for (const w of walks) {
+        if (w.deletedAt !== null) continue;
+        const encoded = w.previewRoute ?? w.routeEncoded;
+        if (!encoded) continue;
+        try {
+          const pts = decodeRoute(encoded);
+          if (pts.length > 0) return [pts[0].lng, pts[0].lat];
+        } catch {
+          // Try next walk.
+        }
+      }
+      return null;
+    };
+
+    void LocationManager.getLastKnownLocation()
+      .then((loc) => {
+        if (!alive) return;
+        if (loc?.coords && Number.isFinite(loc.coords.longitude) && Number.isFinite(loc.coords.latitude)) {
+          setInitialCamera({ center: [loc.coords.longitude, loc.coords.latitude], zoom: 12.5 });
+          return;
+        }
+        const walkPos = lastWalkCenter();
+        if (walkPos) {
+          setInitialCamera({ center: walkPos, zoom: 12.5 });
+        } else {
+          setInitialCamera({ center: [0, 20], zoom: 1.5 });
+        }
+      })
+      .catch(() => {
+        if (!alive) return;
+        const walkPos = lastWalkCenter();
+        setInitialCamera(walkPos ? { center: walkPos, zoom: 12.5 } : { center: [0, 20], zoom: 1.5 });
+      });
+
+    return () => {
+      alive = false;
+    };
+    // Resolve once on open using the walks already in store.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     void refreshOfflineAreas();
     clearOfflineMapsError();
     let alive = true;
-    void loadMapStyle(mode).then(({ style }) => {
-      if (alive) setMapStyle(style);
+    void loadMapStyle(mode).then(({ style, isFallback }) => {
+      if (!alive) return;
+      setStyleState((prev) => {
+        if (prev.style === style && prev.usingFallback === isFallback) return prev;
+        return { style, usingFallback: isFallback, epoch: prev.epoch + 1 };
+      });
     });
-    void LocationManager.getLastKnownLocation()
-      .then((loc) => {
-        if (alive && loc?.coords) {
-          setCenter([loc.coords.longitude, loc.coords.latitude]);
-        }
-      })
-      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -152,21 +201,38 @@ export default function OfflineMapsScreen() {
               position: 'relative',
             }}
           >
-            <MapView
-              key={mode}
-              ref={mapRef}
-              style={StyleSheet.absoluteFill}
-              mapStyle={mapStyle}
-              logoEnabled={false}
-              attributionEnabled={false}
-              compassEnabled={false}
-              rotateEnabled={false}
-              pitchEnabled={false}
-              onDidFinishLoadingMap={() => void readVisibleFrame()}
-              onRegionDidChange={() => void readVisibleFrame()}
-            >
-              <Camera defaultSettings={{ centerCoordinate: center, zoomLevel: 12.5 }} animationDuration={0} />
-            </MapView>
+            {styleState.style && initialCamera ? (
+              <MapView
+                key={`${mode}-${styleState.usingFallback ? 'plain' : 'tiles'}-${styleState.epoch}`}
+                ref={mapRef}
+                style={StyleSheet.absoluteFill}
+                mapStyle={styleState.style}
+                logoEnabled={false}
+                attributionEnabled={false}
+                compassEnabled={false}
+                rotateEnabled={false}
+                pitchEnabled={false}
+                onDidFinishLoadingMap={() => void readVisibleFrame()}
+                onRegionDidChange={() => void readVisibleFrame()}
+                onDidFailLoadingMap={() => {
+                  if (!styleState.usingFallback) {
+                    setStyleState((prev) => ({
+                      style: buildFallbackMapStyle(mode === 'dark'),
+                      usingFallback: true,
+                      epoch: prev.epoch + 1,
+                    }));
+                  }
+                }}
+              >
+                <Camera
+                  defaultSettings={{
+                    centerCoordinate: initialCamera.center,
+                    zoomLevel: initialCamera.zoom,
+                  }}
+                  animationDuration={0}
+                />
+              </MapView>
+            ) : null}
 
             {/* Selection frame */}
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>

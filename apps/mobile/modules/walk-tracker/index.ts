@@ -90,6 +90,8 @@ export interface ShareCardOptions {
   /** Optional path to a MapLibre snapshot PNG to draw beneath the route. */
   mapSnapshotPath?: string | null;
   attribution?: string;
+  /** Whether to draw start/end dots on the route (false when privacy-trimmed). */
+  showEndpoints?: boolean;
 }
 
 declare class WalkTrackerNative extends NativeModule<{
