@@ -2298,6 +2298,8 @@ try {
             await shot(`polish_5km_share_${tag}`, 400);
             await tap('Close');
             await sleep(300);
+            await phone.back();
+            await sleep(400);
           }
 
           // Scroll to Settings / Health Connect at bottom of Walk tab at font_scale 1.3
