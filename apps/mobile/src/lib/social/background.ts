@@ -37,6 +37,8 @@ async function ring(engine: Engine, conversationId: string, callId: string): Pro
   else await dismissNotice(callNoticeId(callId));
 }
 
+const isForeground = () => AppState.currentState === 'active';
+
 export async function handlePush(payload: unknown): Promise<void> {
   // On screen the socket has already brought it.
   if (AppState.currentState === 'active') return;
@@ -44,7 +46,7 @@ export async function handlePush(payload: unknown): Promise<void> {
   const { t, conversationId, callId } = data ?? {};
   if (t === "link") {
     const opened = await backgroundEngine();
-    if (opened && (await opened.refreshLinks()).length && AppState.currentState !== "active") await postLinkNotice();
+    if (opened && (await opened.refreshLinks()).length && !isForeground()) await postLinkNotice();
     return;
   }
   if ((t !== 'message' && t !== 'call') || typeof conversationId !== 'string') return;
