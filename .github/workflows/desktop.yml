@@ -93,7 +93,7 @@ jobs:
       - if: runner.os != 'Linux'
         run: python contract/resident.py
       - if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run -a bash smoke.sh target/debug/progress-graph
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1800x24" bash smoke.sh target/debug/progress-graph
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v6
         with:

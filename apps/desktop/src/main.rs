@@ -84,6 +84,7 @@ struct Desktop {
     draft: String,
     edited_at: Instant,
     history_scroll: ScrollHandle,
+    compact: bool,
     history_height: Pixels,
     last_sync: Instant,
     selected: Vec<V>,
@@ -134,6 +135,7 @@ impl Desktop {
             draft: String::new(),
             edited_at: Instant::now(),
             history_scroll: ScrollHandle::new(),
+            compact: false,
             history_height: px(520.),
             last_sync: Instant::now(),
             selected: vec![],
@@ -476,13 +478,16 @@ fn open_main(
         let height = cx.primary_display().map_or(px(920.), |d| {
             (d.visible_bounds().size.height - px(48.)).min(px(920.))
         });
+        let width = cx.primary_display().map_or(px(1280.), |d| {
+            (d.visible_bounds().size.width - px(32.)).clamp(px(420.), px(1280.))
+        });
         WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
-                size(px(if narrow { 590. } else { 1280. }), height),
+                size(if narrow { width.min(px(590.)) } else { width }, height),
                 cx,
             )),
-            window_min_size: Some(size(px(470.), px(480.))),
+            window_min_size: Some(size(px(420.), px(480.))),
             app_id: Some("progress-graph".into()),
             ..Default::default()
         }
@@ -890,7 +895,7 @@ impl Desktop {
             .w_full()
             .justify_between()
             .gap_2()
-            .child(div().flex_1().child(brand(narrow && self.data.is_some())));
+            .when(!self.compact || self.data.is_none(), |row| row.child(div().flex_1().child(brand(narrow && self.data.is_some()))));
         if let Some(data) = &self.data {
             let mut rail = p.rail();
             for (label, page) in [
@@ -980,9 +985,12 @@ impl Desktop {
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = w.viewport_size().width < px(960.);
+        self.compact = w.viewport_size().width < px(540.);
         self.focused = w.is_window_active();
         self.history_height = (w.viewport_size().height
-            - px(if self.gif_search { 570. } else { 288. }))
+            - px(if self.gif_search { 570. } else { 288. })
+            - px(if self.reply.is_some() || self.edit.is_some() { 44. } else { 0. })
+            - px(if self.compact { 42. } else { 0. }))
         .max(px(170.));
         let p = Palette::get(cx);
         let mut body = v_flex()

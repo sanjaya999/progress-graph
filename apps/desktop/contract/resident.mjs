@@ -1,9 +1,19 @@
 import {createServer} from 'node:http'
 import {WebSocketServer} from 'ws'
 
-let connection, generation = 0, away = true, origin
+let outage = false, connection, generation = 0, away = true, origin
 const server = createServer((req,res) => {
   const json = body => res.end(JSON.stringify(body))
+  if (req.url === '/down') {
+    outage = true
+    connection.terminate()
+    return json(true)
+  }
+  if (req.url === '/up') {
+    outage = false
+    return json(true)
+  }
+  if (outage && req.url === '/social/live') return res.writeHead(500).end()
   if (req.url === '/social/live') return json({url: origin.replace('http:', 'ws:')+'/connect?ticket=fixture'})
   if (req.url === '/state') return json({generation, away})
   if (req.url !== '/burst' || !connection) return res.writeHead(400).end()

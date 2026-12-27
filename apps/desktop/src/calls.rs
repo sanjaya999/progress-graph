@@ -229,7 +229,7 @@ fn can_ring(room: &V, summary: &V, me: &str, declined: bool) -> bool {
             .iter()
             .any(|p| p["userId"] == me)
         && chrono::DateTime::parse_from_rfc3339(text(&summary["startedAt"]))
-            .is_ok_and(|ts| (chrono::Utc::now() - ts.to_utc()).num_seconds() < 45)
+            .is_ok_and(|ts| (api::server_now() - ts.to_utc()).num_seconds() < 45)
 }
 impl Call {
     fn camera_request(&self, on: bool) {
@@ -430,7 +430,7 @@ impl Call {
         let Some(user) = self.peers.get(device) else {
             return;
         };
-        self.stamp = (self.stamp + 1).max(chrono::Utc::now().timestamp_millis() as u64);
+        self.stamp = (self.stamp + 1).max(api::server_now().timestamp_millis() as u64);
         signal["n"] = json!(self.stamp);
         signal["toDeviceId"] = json!(device);
         if let Ok(data) = self.channel(&self.user, &self.device, user).seal(&signal) {
@@ -673,7 +673,7 @@ impl Desktop {
         if c.summary["status"] == "ringing"
             && c.joined()
             && chrono::DateTime::parse_from_rfc3339(text(&c.summary["startedAt"]))
-                .is_ok_and(|ts| (chrono::Utc::now() - ts.to_utc()).num_seconds() >= 45)
+                .is_ok_and(|ts| (api::server_now() - ts.to_utc()).num_seconds() >= 45)
         {
             self.error = Some("No answer.");
             self.finish_call(cx);
@@ -683,7 +683,7 @@ impl Desktop {
             && (self.muted
                 || c.started.elapsed().as_secs() >= 45
                 || chrono::DateTime::parse_from_rfc3339(text(&c.summary["startedAt"]))
-                    .is_ok_and(|ts| (chrono::Utc::now() - ts.to_utc()).num_seconds() >= 45))
+                    .is_ok_and(|ts| (api::server_now() - ts.to_utc()).num_seconds() >= 45))
         {
             self.finish_call(cx);
             return;
@@ -909,7 +909,7 @@ impl Render for Panel {
             && !c.info.contains("unavailable")
         {
             let elapsed = chrono::DateTime::parse_from_rfc3339(text(&c.summary["answeredAt"]))
-                .map(|t| (chrono::Utc::now() - t.to_utc()).num_seconds().max(0))
+                .map(|t| (api::server_now() - t.to_utc()).num_seconds().max(0))
                 .unwrap_or_default();
             let muted = if !c.silent.is_empty() {
                 " · Muted"

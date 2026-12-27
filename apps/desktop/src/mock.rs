@@ -90,3 +90,31 @@ fn login_dashboard_checkin_and_logout() {
     client.request("auth/logout", Some(json!({}))).unwrap();
     server.join().unwrap();
 }
+
+#[test]
+fn day_skew_in_either_direction() {
+    let date = "Sun, 27 Dec 2026 08:00:00 GMT";
+    let now = chrono::DateTime::parse_from_rfc2822(date).unwrap().to_utc();
+    for days in [-1, 1] {
+        assert_eq!(offset(date, now + chrono::Duration::days(days)), Some(-days * 86400));
+    }
+    assert!(offset("invalid", now).is_none());
+}
+
+#[test]
+fn session_errors_are_distinct_from_server_failures() {
+    for (status, message) in [(401, EXPIRED), (500, "Server unavailable. Try again later.")] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            for line in BufReader::new(&socket).lines() {
+                if line.unwrap().is_empty() { break; }
+            }
+            write!(socket, "HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let api = Client { base: &base, token: "fixture".into() };
+        assert_eq!(api.send("GET","auth/me",None).unwrap_err(), message);
+        server.join().unwrap();
+    }
+}

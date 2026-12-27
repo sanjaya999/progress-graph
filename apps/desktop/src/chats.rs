@@ -627,9 +627,10 @@ impl Desktop {
         } else {
             "End-to-end encrypted".into()
         };
-        let mut chat = p.card().flex_1().gap_3().child(
+        let mut chat = p.card().flex_1().min_w_0().gap_3().when(self.compact, |d| d.p_3()).child(
             h_flex()
                 .gap_3()
+                .when(self.compact, |row| row.gap_1().flex_wrap())
                 .when(narrow, |row| {
                     row.child(p.action("back", "Chats", false).on_click(cx.listener(
                         |s, _, w, cx| {
@@ -638,11 +639,12 @@ impl Desktop {
                         },
                     )))
                 })
-                .child(p.avatar(label))
+                .when(!self.compact, |row| row.child(p.avatar(label)))
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
+                        .when(self.compact, |d| d.min_w(px(165.)))
                         .child(title(label.to_owned(), 19.).truncate())
                         .child(p.caption(status)),
                 )

@@ -3,6 +3,17 @@ use chrono::Local;
 use serde_json::{Value, json};
 use std::time::Duration;
 
+// Only the authenticated server clock is used for call age. Leave local goal dates alone.
+static SKEW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+pub fn server_now() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now() + chrono::Duration::seconds(SKEW.load(std::sync::atomic::Ordering::Relaxed))
+}
+fn offset(date: &str, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+    let server = chrono::DateTime::parse_from_rfc2822(date).ok()?;
+    let difference = server.timestamp() - now.timestamp();
+    (difference.abs() <= 172800).then_some(difference)
+}
+
 const SERVER: &str = "https://progress-graph.vercel.app/api";
 pub const STORE: &str = "Unlock your system keychain and try again.";
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -91,6 +102,14 @@ impl Client<'_> {
             ureq::Error::StatusCode(_) => "Server unavailable. Try again later.",
             _ => "Could not connect. Check your connection and retry.",
         })?;
+        if self.base == SERVER
+            && path == "social/live"
+            && let Some(value) = response.headers().get("date")
+            && let Ok(date) = value.to_str()
+            && let Some(seconds) = offset(date, chrono::Utc::now())
+        {
+            SKEW.store(seconds, std::sync::atomic::Ordering::Relaxed);
+        }
         response
             .body_mut()
             .with_config()
