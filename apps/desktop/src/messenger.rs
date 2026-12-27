@@ -338,7 +338,11 @@ impl Engine {
             return Ok(());
         };
         let first = self.state.messages.first().and_then(|m| m["seq"].as_u64());
-        let mut since = if !older && first.is_some() { self.history_revision } else { None };
+        let mut since = if !older && first.is_some() {
+            self.history_revision
+        } else {
+            None
+        };
         let incremental = since.is_some();
         let mut rows = Vec::new();
         let mut revision = self.history_revision;
@@ -352,7 +356,12 @@ impl Engine {
             let page = self.get(&format!("conversations/{}/messages{query}", path(&room)))?;
             let slice = list(&page["messages"]);
             // A change below the oldest loaded row belongs to a future history page.
-            rows.extend(slice.iter().filter(|m| !incremental || m["seq"].as_u64() >= first).cloned());
+            rows.extend(
+                slice
+                    .iter()
+                    .filter(|m| !incremental || m["seq"].as_u64() >= first)
+                    .cloned(),
+            );
             if !older {
                 revision = page["rev"].as_u64();
             }
@@ -365,7 +374,9 @@ impl Engine {
             }
             // The page revision includes unseen rows. Advance only through actual changes.
             let next = slice.iter().filter_map(|m| m["rev"].as_u64()).max();
-            if next <= since { return Err(INVALID); }
+            if next <= since {
+                return Err(INVALID);
+            }
             since = next;
         }
         if let Some(min) = rows.iter().map(|m| number(&m["epoch"])).min()
@@ -384,13 +395,19 @@ impl Engine {
         if incremental {
             for row in rows {
                 let seq = number(&row["seq"]);
-                match self.state.messages.binary_search_by_key(&seq, |m| number(&m["seq"])) {
+                match self
+                    .state
+                    .messages
+                    .binary_search_by_key(&seq, |m| number(&m["seq"]))
+                {
                     Ok(i) => self.state.messages[i] = row,
                     Err(i) => self.state.messages.insert(i, row),
                 }
             }
         } else {
-            if older { rows.append(&mut self.state.messages); }
+            if older {
+                rows.append(&mut self.state.messages);
+            }
             rows.sort_by_key(|m| number(&m["seq"]));
             rows.dedup_by_key(|m| number(&m["seq"]));
             self.state.messages = rows;

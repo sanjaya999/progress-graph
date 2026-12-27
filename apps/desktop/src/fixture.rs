@@ -141,10 +141,13 @@ pub fn configure(s: &mut Desktop, screen: &str) {
         for i in 3..5000 {
             let mut row = sample.clone();
             row["id"] = json!(format!("sample-{i}"));
-            row["seq"] = json!(i+1);
-            if i%10 != 0 {
-                row["body"] = if i%10 == 1 { json!({"text":gif}) }
-                    else { json!({"text":format!("Trail report {i}. The lake is clear this morning.")}) };
+            row["seq"] = json!(i + 1);
+            if i % 10 != 0 {
+                row["body"] = if i % 10 == 1 {
+                    json!({"text":gif})
+                } else {
+                    json!({"text":format!("Trail report {i}. The lake is clear this morning.")})
+                };
             }
             state.messages.push(row);
         }

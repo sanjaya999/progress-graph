@@ -256,15 +256,20 @@ fn released_install() {
     let url = format!("http://127.0.0.1:{port}");
     let dir = PathBuf::from(std::env::var_os("PG_TEST_STATE").unwrap());
     let exe = PathBuf::from(std::env::var_os("PG_TEST_BINARY").unwrap());
-    let installed = auto_locate_app_manifest(LocationContext::FromSpecifiedAppExecutable(exe)).unwrap();
+    let installed =
+        auto_locate_app_manifest(LocationContext::FromSpecifiedAppExecutable(exe)).unwrap();
     assert_eq!(installed.get_manifest_version().to_string(), "0.1.0");
     let bin = installed.get_current_bin_dir();
+    #[cfg(target_os = "linux")]
+    let root = installed.get_appimage_path();
+    #[cfg(not(target_os = "linux"))]
+    let root = installed.get_root_dir();
     let mut manifest = bin.join("sq.version");
     if cfg!(target_os = "macos") && !manifest.exists() {
-        manifest = installed.get_root_dir().join("Contents/Resources/sq.version");
+        manifest = root.join("Contents/Resources/sq.version");
     }
     let config = VelopackLocatorConfig {
-        RootAppDir: installed.get_root_dir(),
+        RootAppDir: root,
         UpdateExePath: installed.get_update_path(),
         PackagesDir: if cfg!(target_os = "linux") {
             dir.join("packages")

@@ -96,25 +96,40 @@ fn day_skew_in_either_direction() {
     let date = "Sun, 27 Dec 2026 08:00:00 GMT";
     let now = chrono::DateTime::parse_from_rfc2822(date).unwrap().to_utc();
     for days in [-1, 1] {
-        assert_eq!(offset(date, now + chrono::Duration::days(days)), Some(-days * 86400));
+        assert_eq!(
+            offset(date, now + chrono::Duration::days(days)),
+            Some(-days * 86400)
+        );
     }
     assert!(offset("invalid", now).is_none());
 }
 
 #[test]
 fn session_vs_server_errors() {
-    for (status, message) in [(401, EXPIRED), (500, "Server unavailable. Try again later.")] {
+    for (status, message) in [
+        (401, EXPIRED),
+        (500, "Server unavailable. Try again later."),
+    ] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             for line in BufReader::new(&socket).lines() {
-                if line.unwrap().is_empty() { break; }
+                if line.unwrap().is_empty() {
+                    break;
+                }
             }
-            write!(socket, "HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
         });
-        let api = Client { base: &base, token: "fixture".into() };
-        assert_eq!(api.send("GET","auth/me",None).unwrap_err(), message);
+        let api = Client {
+            base: &base,
+            token: "fixture".into(),
+        };
+        assert_eq!(api.send("GET", "auth/me", None).unwrap_err(), message);
         server.join().unwrap();
     }
 }
@@ -126,7 +141,9 @@ fn isolated_secret_service() {
     match std::env::var("PG_STORE_PROBE").as_deref() {
         Ok("writable") => {
             keyring::Entry::new("app.progress-graph.desktop", "session")
-                .unwrap().set_password("fixture").unwrap();
+                .unwrap()
+                .set_password("fixture")
+                .unwrap();
             assert!(Client::session().is_ok_and(|c| c.token == "fixture"));
         }
         Ok("missing" | "locked") => assert!(matches!(Client::session(), Err(STORE))),

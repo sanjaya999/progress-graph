@@ -523,60 +523,60 @@ impl Desktop {
     }
     fn room_row(&self, room: &V, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::get(cx);
-            let r = id(room).to_owned();
-            let label = text(&room["label"]).to_owned();
-            let count = room["unread"].as_u64().unwrap_or(0);
-            let selected = r == self.inbox.active;
-                h_flex()
-                    .id(SharedString::from(r.clone()))
-                    .gap_3()
-                    .rounded(px(14.))
-                    .p_3()
-                    .cursor_pointer()
-                    .when(selected, |d| d.bg(p.track))
-                    .hover(move |d| d.bg(p.track))
-                    .child(p.avatar(&label).when(
-                        room["kind"] == "dm"
-                            && active_members(room).any(|person| self.online.contains(id(person))),
-                        |a| {
-                            a.relative().child(
-                                div()
-                                    .absolute()
-                                    .bottom_0()
-                                    .right_0()
-                                    .size(px(11.))
-                                    .rounded_full()
-                                    .bg(p.marks[0])
-                                    .border_2()
-                                    .border_color(p.paper),
-                            )
-                        },
-                    ))
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .flex_1()
-                            .gap_1()
-                            .child(title(label, 15.).truncate())
-                            .child(p.caption(text(&room["preview"]).to_owned()).truncate()),
+        let r = id(room).to_owned();
+        let label = text(&room["label"]).to_owned();
+        let count = room["unread"].as_u64().unwrap_or(0);
+        let selected = r == self.inbox.active;
+        h_flex()
+            .id(SharedString::from(r.clone()))
+            .gap_3()
+            .rounded(px(14.))
+            .p_3()
+            .cursor_pointer()
+            .when(selected, |d| d.bg(p.track))
+            .hover(move |d| d.bg(p.track))
+            .child(p.avatar(&label).when(
+                room["kind"] == "dm"
+                    && active_members(room).any(|person| self.online.contains(id(person))),
+                |a| {
+                    a.relative().child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .right_0()
+                            .size(px(11.))
+                            .rounded_full()
+                            .bg(p.marks[0])
+                            .border_2()
+                            .border_color(p.paper),
                     )
-                    .when(count > 0, |row| {
-                        row.child(
-                            div()
-                                .bg(p.ink)
-                                .text_color(p.paper)
-                                .px_2()
-                                .py_1()
-                                .rounded_full()
-                                .text_size(px(12.))
-                                .child(count.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        s.clear_compose(w, cx);
-                        s.social(Op::Open(r.clone()), cx)
-                    }))
-        }
+                },
+            ))
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .flex_1()
+                    .gap_1()
+                    .child(title(label, 15.).truncate())
+                    .child(p.caption(text(&room["preview"]).to_owned()).truncate()),
+            )
+            .when(count > 0, |row| {
+                row.child(
+                    div()
+                        .bg(p.ink)
+                        .text_color(p.paper)
+                        .px_2()
+                        .py_1()
+                        .rounded_full()
+                        .text_size(px(12.))
+                        .child(count.to_string()),
+                )
+            })
+            .on_click(cx.listener(move |s, _, w, cx| {
+                s.clear_compose(w, cx);
+                s.social(Op::Open(r.clone()), cx)
+            }))
+    }
     fn chats(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
         let p = Palette::get(cx);
         let mut sidebar = p
@@ -601,14 +601,25 @@ impl Desktop {
         }
         if self.inbox.rooms.len() > 8 {
             if self.rooms_list.item_count() != self.inbox.rooms.len() {
-                self.rooms_list.reset_with_uniform_height(self.inbox.rooms.len(), px(74.));
+                self.rooms_list
+                    .reset_with_uniform_height(self.inbox.rooms.len(), px(74.));
             }
-            sidebar = sidebar.child(gpui::list(self.rooms_list.clone(), cx.processor(|s, i:usize, _, cx| {
-                div().pb_2().child(s.room_row(&s.inbox.rooms[i],cx)).into_any_element()
-            })).w_full().h(self.history_height));
+            sidebar = sidebar.child(
+                gpui::list(
+                    self.rooms_list.clone(),
+                    cx.processor(|s, i: usize, _, cx| {
+                        div()
+                            .pb_2()
+                            .child(s.room_row(&s.inbox.rooms[i], cx))
+                            .into_any_element()
+                    }),
+                )
+                .w_full()
+                .h(self.history_height),
+            );
         } else {
             for room in &self.inbox.rooms {
-                sidebar = sidebar.child(self.room_row(room,cx));
+                sidebar = sidebar.child(self.room_row(room, cx));
             }
         }
         let Some(room) = self.inbox.room() else {
@@ -638,57 +649,63 @@ impl Desktop {
         } else {
             "End-to-end encrypted".into()
         };
-        let mut chat = p.card().flex_1().min_w_0().gap_3().when(self.compact, |d| d.p_3()).child(
-            h_flex()
-                .gap_3()
-                .when(self.compact, |row| row.gap_1().flex_wrap())
-                .when(narrow, |row| {
-                    row.child(p.action("back", "Chats", false).on_click(cx.listener(
-                        |s, _, w, cx| {
-                            s.clear_compose(w, cx);
-                            s.social(Op::Open(String::new()), cx)
-                        },
-                    )))
-                })
-                .when(!self.compact, |row| row.child(p.avatar(label)))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .when(self.compact, |d| d.min_w(px(165.)))
-                        .child(title(label.to_owned(), 19.).truncate())
-                        .child(p.caption(status)),
-                )
-                .when(
-                    self.call.is_none() && room["needsRotation"] != true,
-                    |row| {
-                        row.child(
-                            p.action(
-                                "voice-call",
-                                if room["call"].is_object() {
-                                    "Join"
-                                } else {
-                                    "Call"
-                                },
-                                false,
+        let mut chat = p
+            .card()
+            .flex_1()
+            .min_w_0()
+            .gap_3()
+            .when(self.compact, |d| d.p_3())
+            .child(
+                h_flex()
+                    .gap_3()
+                    .when(self.compact, |row| row.gap_1().flex_wrap())
+                    .when(narrow, |row| {
+                        row.child(p.action("back", "Chats", false).on_click(cx.listener(
+                            |s, _, w, cx| {
+                                s.clear_compose(w, cx);
+                                s.social(Op::Open(String::new()), cx)
+                            },
+                        )))
+                    })
+                    .when(!self.compact, |row| row.child(p.avatar(label)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .when(self.compact, |d| d.min_w(px(165.)))
+                            .child(title(label.to_owned(), 19.).truncate())
+                            .child(p.caption(status)),
+                    )
+                    .when(
+                        self.call.is_none() && room["needsRotation"] != true,
+                        |row| {
+                            row.child(
+                                p.action(
+                                    "voice-call",
+                                    if room["call"].is_object() {
+                                        "Join"
+                                    } else {
+                                        "Call"
+                                    },
+                                    false,
+                                )
+                                .on_click(cx.listener(|s, _, _, cx| s.dial(false, cx))),
                             )
-                            .on_click(cx.listener(|s, _, _, cx| s.dial(false, cx))),
-                        )
-                    },
-                )
-                .when(
-                    self.call.is_none()
-                        && room["needsRotation"] != true
-                        && !room["call"].is_object(),
-                    |row| {
-                        row.child(
-                            p.action("video", "Video", false)
-                                .on_click(cx.listener(|s, _, _, cx| s.dial(true, cx))),
-                        )
-                    },
-                )
-                .child(go("Details", Page::Details, cx)),
-        );
+                        },
+                    )
+                    .when(
+                        self.call.is_none()
+                            && room["needsRotation"] != true
+                            && !room["call"].is_object(),
+                        |row| {
+                            row.child(
+                                p.action("video", "Video", false)
+                                    .on_click(cx.listener(|s, _, _, cx| s.dial(true, cx))),
+                            )
+                        },
+                    )
+                    .child(go("Details", Page::Details, cx)),
+            );
         if self.inbox.messages.len() > 50 {
             let count = self.inbox.messages.len() + usize::from(self.inbox.older);
             let previous = self.long_history.item_count();
@@ -696,36 +713,48 @@ impl Desktop {
                 self.long_history.reset_with_uniform_height(count, px(84.));
                 self.long_history.set_follow_mode(gpui::FollowMode::Tail);
             } else if previous < count {
-                self.long_history.splice(previous..previous, count-previous);
+                self.long_history
+                    .splice(previous..previous, count - previous);
             }
-            chat = chat.child(gpui::list(self.long_history.clone(), cx.processor(|s, i:usize, _, cx| {
-                if i == 0 && s.inbox.older {
-                    return op_button("older", "Earlier messages", Op::Older, false, cx).into_any_element();
-                }
-                let Some(room) = s.inbox.room() else { return div().into_any_element() };
-                let m = &s.inbox.messages[i-usize::from(s.inbox.older)];
-                div().py_1().child(s.bubble(m,room,cx)).into_any_element()
-            })).w_full().h(self.history_height));
+            chat = chat.child(
+                gpui::list(
+                    self.long_history.clone(),
+                    cx.processor(|s, i: usize, _, cx| {
+                        if i == 0 && s.inbox.older {
+                            return op_button("older", "Earlier messages", Op::Older, false, cx)
+                                .into_any_element();
+                        }
+                        let Some(room) = s.inbox.room() else {
+                            return div().into_any_element();
+                        };
+                        let m = &s.inbox.messages[i - usize::from(s.inbox.older)];
+                        div().py_1().child(s.bubble(m, room, cx)).into_any_element()
+                    }),
+                )
+                .w_full()
+                .h(self.history_height),
+            );
         } else {
-        let mut messages = v_flex()
-            .id("history")
-            .h(self.history_height)
-            .overflow_y_scroll()
-            .track_scroll(&self.history_scroll)
-            .gap_3()
-            .py_3()
-            .border_y_1()
-            .border_color(p.line);
-        if self.inbox.older {
-            messages = messages.child(op_button("older", "Earlier messages", Op::Older, false, cx))
-        }
-        if self.inbox.messages.is_empty() {
-            messages = messages.child(p.caption("Send the first message."))
-        }
-        for m in &self.inbox.messages {
-            messages = messages.child(self.bubble(m, room, cx).flex_shrink_0())
-        }
-        chat = chat.child(messages);
+            let mut messages = v_flex()
+                .id("history")
+                .h(self.history_height)
+                .overflow_y_scroll()
+                .track_scroll(&self.history_scroll)
+                .gap_3()
+                .py_3()
+                .border_y_1()
+                .border_color(p.line);
+            if self.inbox.older {
+                messages =
+                    messages.child(op_button("older", "Earlier messages", Op::Older, false, cx))
+            }
+            if self.inbox.messages.is_empty() {
+                messages = messages.child(p.caption("Send the first message."))
+            }
+            for m in &self.inbox.messages {
+                messages = messages.child(self.bubble(m, room, cx).flex_shrink_0())
+            }
+            chat = chat.child(messages);
         }
         if self.gif_search {
             let mut choices = h_flex().flex_wrap().gap_2();
@@ -840,7 +869,7 @@ impl Desktop {
             .when(!narrow, |row| row.child(sidebar))
             .child(chat)
     }
-    fn clear_compose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_compose(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.gif_search = false;
         self.last_typing = None;
         self.draft.clear();
@@ -1041,7 +1070,7 @@ impl Desktop {
                     s.edit = None;
                     s.actions.clear();
                     s.reply = Some(original.clone());
-                    s.ui().compose.read(cx).focus_handle(cx).focus(w,cx);
+                    s.ui().compose.read(cx).focus_handle(cx).focus(w, cx);
                     cx.notify();
                 },
             )));
