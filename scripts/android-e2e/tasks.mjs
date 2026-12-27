@@ -43,12 +43,17 @@ function check(ok, what) {
 }
 
 const connect = () => adb('reverse', 'tcp:9443', 'tcp:9443');
-const disconnect = () => adb('reverse', '--remove', 'tcp:9443');
+async function disconnect() {
+  await adb('reverse', '--remove', 'tcp:9443');
+  // The tunnel keeps the connections it already has.
+  server.closeAllConnections();
+}
 const go = (path) => openLink(`progressgraph-staging:///${path}`);
 const field = (index) => phone.focus(async () => (await phone.nodes()).filter((node) => node.type.endsWith('EditText'))[index]);
 const tick = (title) => (node) => node.desc === title && node.type.endsWith('CheckBox');
 const ticked = (title, on) => (node) => tick(title)(node) && node.checked === on;
 const edit = (title) => (node) => node.desc.startsWith(`Edit ${title}`);
+const remindMe = (node) => node.desc === 'Remind me' && node.type.endsWith('Switch');
 const seconds = async () => Number((await shell('date +%s')).trim());
 const dayOf = async (offset) => (await shell(`date -d @${(await seconds()) + offset * DAY} +%F`)).trim();
 /** Local time `clock` on the day `offset` days from now. */
@@ -177,7 +182,7 @@ async function offline() {
   await phone.back();
   await sleep(500);
   await shot('task-form');
-  await tap('Remind me');
+  await tap(remindMe);
   await find('Time');
   await tap('9:00 AM');
   await sleep(700);
@@ -268,7 +273,7 @@ async function offline() {
   await once();
   await shot('once-list-dark');
   await tap('New task');
-  await tap('Remind me');
+  await tap(remindMe);
   await sleep(700);
   await shot('task-form-dark');
   await phone.back();
