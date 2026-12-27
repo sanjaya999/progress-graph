@@ -1,6 +1,6 @@
 /** One-time tasks and their writes. Every screen shows the same list, also while changes wait for a connection. */
 import type { Task } from '@progress-graph/core';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { haptics, toast } from '../../lib/haptics';
@@ -8,7 +8,7 @@ import { useResource } from '../../lib/hooks';
 import type { Resource } from '../../lib/hooks';
 import { cancelTaskReminder } from '../../lib/notifications';
 import { outbox } from '../../lib/sync';
-import { applyTaskOp, restoreTask } from '../../lib/taskList';
+import { applyTaskOp, freshest, restoreTask } from '../../lib/taskList';
 import type { TaskOp } from '../../lib/taskList';
 
 interface TaskList {
@@ -17,11 +17,22 @@ interface TaskList {
   supported: boolean;
 }
 
-type Mutate = Resource<TaskList>['mutate'];
-const mounted = new Set<Mutate>();
+type Mounted = Pick<Resource<TaskList>, 'data' | 'lastSyncedAt' | 'mutate'>;
+const mounted = new Set<Mounted>();
 
+/**
+ * Changes the list on every screen. A tab in the background may hold an older one, which would
+ * replace the stored list with it, so all of them take the freshest.
+ */
 function show(change: (tasks: Task[]) => Task[]) {
-  mounted.forEach((mutate) => mutate((current) => ({ ...current, tasks: change(current.tasks) })));
+  const list = freshest(mounted)?.data;
+  if (!list) return;
+  const next = { ...list, tasks: change(list.tasks) };
+  mounted.forEach((screen) => {
+    screen.mutate(() => next);
+    // Until it draws again, for a second change right after this one.
+    if (screen.data) screen.data = next;
+  });
 }
 
 export function useTasks() {
@@ -34,13 +45,17 @@ export function useTasks() {
       },
     ),
   );
-  const { mutate, data } = resource;
+  const { mutate, data, lastSyncedAt } = resource;
+  const screen = useRef<Mounted>({ data, lastSyncedAt, mutate }).current;
   useEffect(() => {
-    mounted.add(mutate);
+    Object.assign(screen, { data, lastSyncedAt, mutate });
+  }, [screen, data, lastSyncedAt, mutate]);
+  useEffect(() => {
+    mounted.add(screen);
     return () => {
-      mounted.delete(mutate);
+      mounted.delete(screen);
     };
-  }, [mutate]);
+  }, [screen]);
   return {
     ...resource,
     tasks: data?.tasks ?? [],

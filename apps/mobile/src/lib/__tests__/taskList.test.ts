@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { Task } from '@progress-graph/core';
 
-import { applyTaskOp, restoreTask } from '../taskList.ts';
+import { applyTaskOp, freshest, restoreTask } from '../taskList.ts';
 
 const AT = '2026-12-07T10:00:00.000Z';
 const bank: Task = {
@@ -29,4 +29,14 @@ test('a write that could not be stored is put back', () => {
   assert.deepEqual(gone, []);
   assert.deepEqual(restoreTask(gone, 't1', bank), [bank]);
   assert.deepEqual(restoreTask([bank], 't1', undefined), []);
+});
+
+test('a tab in the background never replaces a newer list with its own', () => {
+  const plans = { data: [], lastSyncedAt: 1 };
+  const today = { data: [bank], lastSyncedAt: 2 };
+  assert.equal(freshest([plans, today]), today);
+  assert.equal(freshest([today, plans]), today);
+  // Never loaded, or only read from the phone.
+  assert.equal(freshest([{ data: undefined, lastSyncedAt: null }, { data: [bank], lastSyncedAt: null }])?.data?.length, 1);
+  assert.equal(freshest([]), undefined);
 });

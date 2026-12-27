@@ -28,3 +28,10 @@ export function restoreTask(tasks: readonly Task[], id: string, before: Task | u
   const others = tasks.filter((task) => task.id !== id);
   return before ? [...others, before] : others;
 }
+
+/** Of the screens that hold a list, the one the server confirmed last. */
+export function freshest<Screen extends { data?: unknown; lastSyncedAt: number | null }>(screens: Iterable<Screen>): Screen | undefined {
+  return [...screens]
+    .filter((screen) => screen.data !== undefined)
+    .sort((a, b) => (b.lastSyncedAt ?? 0) - (a.lastSyncedAt ?? 0))[0];
+}

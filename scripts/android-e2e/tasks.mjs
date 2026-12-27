@@ -236,16 +236,18 @@ async function offline() {
   await sleep(700);
   await save('Add task');
 
-  // The reminder fires at its minute.
-  await kill();
+  // The reminder set yesterday fires with the app in the background. A force-stop would cancel it.
+  await phone.key('KEYCODE_HOME');
+  await sleep(1500);
   await setClock(1, '08:59:30');
-  await launch();
   let rang = false;
-  for (let look = 0; look < 40 && !rang; look++) {
+  for (let look = 0; look < 70 && !rang; look++) {
     await sleep(3000);
     rang = (await shell('dumpsys notification --noredact')).split('NotificationRecord(').some((record) => record.includes(`pkg=${APP}`) && record.includes('Call the bank'));
   }
+  if (!rang) console.log((await shell(`dumpsys alarm | grep -A 6 ${APP} | head -n 60; date`)).slice(0, 4000));
   check(rang, 'the reminder rang on its day');
+  await launch();
 
   // The next day: the two of tomorrow are due, the older one says Yesterday.
   await today();
