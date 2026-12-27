@@ -1,5 +1,5 @@
-import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, weightForPriority } from '@progress-graph/core';
-import type { Cadence, Collection, GoalPriority } from '@progress-graph/core';
+import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, repeatHint, weightForPriority } from '@progress-graph/core';
+import type { Cadence, Collection, GoalPriority, Repeat } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
@@ -14,18 +14,22 @@ import type { GoalPatch } from '../lib/goalList';
 import { haptics, toast } from '../lib/haptics';
 import { syncReminders } from '../lib/notifications';
 import { parseTime } from '../lib/reminderPlan';
+import { savedLabel } from '../lib/sync';
 import { useTheme } from '../lib/theme';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { AutoGoalPicker, AutoGoalRow } from './AutoGoalPicker';
 import { collectionColor } from './collections/shared';
 import { ScheduleFields } from './ScheduleFields';
 import { syncAutoGoals } from './syncAutoGoals';
+import { TaskFields, useTaskForm } from './tasks/TaskFields';
+import { useTasks } from './tasks/useTasks';
 
 const CADENCES = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
 ] as const;
+const ONCE = { value: 'once', label: 'Once' } as const;
 
 const PRIORITIES = GOAL_PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }));
 
@@ -62,7 +66,11 @@ export function GoalEditor({
   const [title, setTitle] = useState(goal?.title ?? '');
   const [category, setCategory] = useState(goal?.category ?? 'General');
   const [description, setDescription] = useState(goal?.description ?? '');
-  const [cadence, setCadence] = useState<Cadence>(goal?.cadence ?? defaultCadence);
+  const [repeat, setRepeat] = useState<Repeat>(goal?.cadence ?? defaultCadence);
+  /** "Once" is a task, not a goal: the form keeps its title and asks for a day instead. */
+  const cadence = repeat === 'once' ? defaultCadence : repeat;
+  const tasks = useTasks();
+  const taskForm = useTaskForm({ defaultDay: 'tomorrow', openCount: tasks.openCount });
   const rule = selectedRule && cadence === 'daily' ? { ...selectedRule, days: 1 } : selectedRule;
   const [priority, setPriority] = useState<GoalPriority>(goal ? priorityOfWeight(goal.weight) : 'medium');
   const [remind, setRemind] = useState(reminder?.enabled ?? false);
@@ -102,7 +110,16 @@ export function GoalEditor({
     }
   };
 
+  const saveTask = () =>
+    run(async () => {
+      if (!(await taskForm.save(title))) return;
+      haptics.success();
+      toast(savedLabel('Task added'));
+      onClose();
+    });
+
   const save = () => {
+    if (repeat === 'once') return void saveTask();
     if (!title.trim()) return Alert.alert('Name your goal', 'A title is required.');
     if (remind && !parseTime(time)) return Alert.alert('Check the reminder time');
     const parsed = parseRule(sourceDraft(rule), cadence);
@@ -216,57 +233,64 @@ export function GoalEditor({
   return (
     <Sheet
       visible
-      title={goal ? 'Edit goal' : 'New goal'}
+      title={goal ? 'Edit goal' : repeat === 'once' ? 'New task' : 'New goal'}
       onClose={onClose}
-      footer={<Button label={goal ? 'Save changes' : 'Add goal'} onPress={save} loading={busy} />}
+      footer={<Button label={goal ? 'Save changes' : repeat === 'once' ? 'Add task' : 'Add goal'} onPress={save} loading={busy} />}
     >
       <Field label="Title" value={title} onChangeText={setTitle} maxLength={120} placeholder="Deep work, 2 hours" />
-      <Field label="Category" value={category} onChangeText={setCategory} maxLength={80} />
-      <Field
-        label="Description (optional)"
-        value={description}
-        onChangeText={setDescription}
-        maxLength={2000}
-        multiline
-      />
-      <View style={{ gap: 8 }}>
-        <T variant="label">Cadence</T>
-        <Segmented options={CADENCES} value={cadence} onChange={setCadence} />
-        {goal && cadence !== goal.cadence ? (
+      <View>
+        <T variant="label">Repeat</T>
+        <PillRow inset={0} options={[...CADENCES, ...(goal || !tasks.available ? [] : [ONCE])]} value={repeat} onChange={setRepeat} />
+        <T variant="caption">{repeatHint(repeat, rule?.days)}</T>
+        {goal && repeat !== goal.cadence ? (
           <T variant="caption">Past check-ins were logged for the old cadence and won’t carry over.</T>
         ) : null}
       </View>
-      <View style={{ gap: 8 }}>
-        <T variant="label">Priority</T>
-        <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
-        <T variant="caption">High goals count more toward your score.</T>
-      </View>
-      {collections.length > 0 ? (
-        <View>
-          <T variant="label">Collection</T>
-          <PillRow
-            inset={0}
-            options={[
-              { value: '', label: 'None' },
-              ...collections.map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
-            ]}
-            value={collectionId ?? ''}
-            onChange={(value) => setCollectionId(value || null)}
-          />
-        </View>
-      ) : null}
-
-      {archived ? null : (
+      {repeat === 'once' ? (
+        <TaskFields form={taskForm} />
+      ) : (
         <>
-          <AutoGoalRow rule={rule} onPress={() => setDraft(sourceDraft(rule))} />
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">Remind me</T>
-              <T variant="caption">A notification on this phone</T>
+          <Field label="Category" value={category} onChangeText={setCategory} maxLength={80} />
+          <Field
+            label="Description (optional)"
+            value={description}
+            onChangeText={setDescription}
+            maxLength={2000}
+            multiline
+          />
+          <View style={{ gap: 8 }}>
+            <T variant="label">Priority</T>
+            <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
+            <T variant="caption">High goals count more toward your score.</T>
+          </View>
+          {collections.length > 0 ? (
+            <View>
+              <T variant="label">Collection</T>
+              <PillRow
+                inset={0}
+                options={[
+                  { value: '', label: 'None' },
+                  ...collections.map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
+                ]}
+                value={collectionId ?? ''}
+                onChange={(value) => setCollectionId(value || null)}
+              />
             </View>
-            <Toggle label="Remind me about this goal" value={remind} onChange={setRemind} />
-          </Row>
-          {remind ? <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} /> : null}
+          ) : null}
+
+          {archived ? null : (
+            <>
+              <AutoGoalRow rule={rule} onPress={() => setDraft(sourceDraft(rule))} />
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <T variant="strong">Remind me</T>
+                  <T variant="caption">A notification on this phone</T>
+                </View>
+                <Toggle label="Remind me about this goal" value={remind} onChange={setRemind} />
+              </Row>
+              {remind ? <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} /> : null}
+            </>
+          )}
         </>
       )}
 

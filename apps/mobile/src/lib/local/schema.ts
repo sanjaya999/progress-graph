@@ -168,4 +168,15 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX IF NOT EXISTS workout_sets_session_idx ON workout_sets ("sessionId", "setNumber");
   `,
+  `
+  CREATE TABLE IF NOT EXISTS tasks (
+    "id" TEXT PRIMARY KEY NOT NULL,
+    "title" TEXT NOT NULL,
+    "dateKey" TEXT NOT NULL,
+    "doneAt" TEXT,
+    "createdAt" TEXT NOT NULL,
+    "updatedAt" TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS tasks_date_idx ON tasks ("dateKey");
+  `,
 ];
