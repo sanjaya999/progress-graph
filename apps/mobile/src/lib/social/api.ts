@@ -63,9 +63,9 @@ export const socialApi = {
     call<unknown>('/keys', { method: 'PUT', body }),
   recovery: () => call<{ recovery: string | null; publicKey: string; version: number }>('/keys/recovery'),
 
-  startLink: (publicKey: string) => call<{ id: string }>('/links', { method: 'POST', body: { publicKey } }),
+  startLink: (publicKey: string) => call<{ id: string }>('/links', { method: 'POST', body: { publicKey, name: 'Phone' } }),
   links: async () =>
-    (await call<{ links: Array<{ id: string; publicKey: string; createdAt: string }> }>('/links')).links,
+    (await call<{ links: Array<{ id: string; publicKey: string; createdAt: string; name?: string | null; expiresAt?: string }> }>('/links')).links,
   link: (linkId: string) => call<{ box: string | null }>(`/links/${id(linkId)}`),
   approveLink: (linkId: string, box: string) => call<unknown>(`/links/${id(linkId)}`, { method: 'PUT', body: { box } }),
   removeLink: (linkId: string) => call<unknown>(`/links/${id(linkId)}`, { method: 'DELETE' }),

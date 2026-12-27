@@ -12,8 +12,10 @@
 - Mac: drag the app to Applications and open it. Then open System Settings, Privacy & Security, and choose Open Anyway.
 - AppImage: allow it to run as a program in its file properties, then open it. It adds itself to the menu.
 
-Sign in with the email and password of your account. Google sign-in isn't in the desktop app yet.
+Open Profile on your phone, choose **Sign in on a computer** and scan the code on your own screen. You can also use email and password.
 
-This is the first version. Messages, calls and updates pass automated checks on all systems; calls with real microphones, cameras and phones are not tried yet.
+On Wayland the window now has controls when the system supplies none. Close keeps the app running. To quit, use the tray or profile menu, Ctrl+Q or Command+Q.
+
+Calls with real microphones, cameras and phones are not tried yet.
 
 The app updates itself. The `.nupkg` files are for those updates.

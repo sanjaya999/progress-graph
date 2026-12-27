@@ -7,3 +7,4 @@ export * from './emoji';
 export * from './gif';
 export * from './schemas';
 export * from './types';
+export * from './device';

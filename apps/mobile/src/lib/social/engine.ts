@@ -31,6 +31,7 @@ import {
   reactionId,
   safetyCode,
   sealSeedForLink,
+  sealDeviceSeed,
   sealSeedForRecovery,
   SOCIAL_LIMITS,
 } from '@progress-graph/core';
@@ -176,6 +177,8 @@ interface Thread {
 }
 
 export interface PendingLink {
+  name?: string | null;
+  expiresAt?: string;
   id: string;
   checkCode: string;
   createdAt: string;
@@ -1463,6 +1466,7 @@ export function createEngine(deps: EngineDeps) {
       if (connected) {
         // Whatever happened while it was down is read now; events from here on are live. A read
         // that began before the socket opened may have missed some, so it does not count.
+        if (foreground && isReady()) keep(refreshLinks());
         keep((refreshing ?? Promise.resolve()).catch(() => {}).then(refreshAll).then(watch));
         keep(receipts.flush());
         void outbox.kick();
@@ -1707,15 +1711,19 @@ export function createEngine(deps: EngineDeps) {
     }
   }
 
-  let links: Array<{ id: string; publicKey: string; createdAt: string }> = [];
+  let links: Awaited<ReturnType<typeof api.links>> = [];
+  let linkRead = 0;
   let linkViews: PendingLink[] = [];
 
   async function refreshLinks(): Promise<PendingLink[]> {
     const { publicKey } = requireReady().identity;
-    links = await api.links();
-    linkViews = links.flatMap(({ id, publicKey: linkKey, createdAt }) => {
+    const version = ++linkRead;
+    const incoming = await api.links();
+    if (version !== linkRead || !isReady() || identity?.publicKey !== publicKey) return linkViews;
+    links = incoming;
+    linkViews = links.flatMap(({ id, publicKey: linkKey, createdAt, name, expiresAt }) => {
       try {
-        return [{ id, checkCode: linkCheckCode(linkKey, publicKey, userId), createdAt }];
+        return [{ id, name, expiresAt, checkCode: linkCheckCode(linkKey, publicKey, userId), createdAt }];
       } catch {
         // Not a real key, so there is nothing to approve.
         return [];
@@ -1726,6 +1734,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   const dropLink = (id: string) => {
+    linkRead++;
     links = links.filter((link) => link.id !== id);
     linkViews = linkViews.filter((link) => link.id !== id);
     emit('links');
@@ -1893,11 +1902,13 @@ export function createEngine(deps: EngineDeps) {
 
     pendingLinks: refreshLinks,
 
-    async approveLink(id) {
+    async approveLink(id, code) {
       const { identity: current } = requireReady();
       // Only a key whose digits were on screen: fetching it again could bring another one.
       const link = links.find((candidate) => candidate.id === id);
-      if (!link) throw new Error('This request ran out.');
+      if (!link || (code !== undefined && linkCheckCode(link.publicKey, current.publicKey, userId) !== code)) {
+        throw new Error('This request ran out.');
+      }
       await api.approveLink(id, sealSeedForLink(current.seed, link.publicKey, userId, random));
       dropLink(id);
     },
@@ -2213,6 +2224,8 @@ export function createEngine(deps: EngineDeps) {
     on: emitter.on,
 
     status: () => status,
+    deviceBox: (account: string, id: string, key: string) =>
+      userId === account && isReady() && identity ? sealDeviceSeed(identity.seed, key, id, userId, random) : undefined,
     chats: () => chats,
     chatsLoading: () => chatsLoading,
     /** Only when there is nothing to show instead. */

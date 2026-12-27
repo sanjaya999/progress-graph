@@ -6460,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "progress-graph"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -6475,10 +6475,12 @@ dependencies = [
  "progress-notify",
  "progress-social",
  "progress-update",
+ "qrcode",
  "regex",
  "rfd",
  "rodio",
  "serde_json",
+ "sha2 0.10.9",
  "tray-icon",
  "tungstenite",
  "ureq",
@@ -6541,6 +6543,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

@@ -535,6 +535,7 @@ describe('notification text', () => {
   });
 
   test('opens only a chat', () => {
+    assert.equal(isSocialNotice('device-link'), true);
     assert.equal(chatLink('/chat/7b2c-11'), '/chat/7b2c-11');
     for (const url of ['/chat/', '/chat/a/../vault', 'https://x.test/chat/a', '/vault', null, 3]) assert.equal(chatLink(url), null);
     assert.ok(isSocialNotice(noticeId('c')) && isSocialNotice(callNoticeId('c')) && !isSocialNotice('goal-1'));

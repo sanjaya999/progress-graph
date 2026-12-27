@@ -152,14 +152,8 @@ export const useMediaUri: SocialHooks['useMediaUri'] = (media) => {
   return { uri: loaded?.uri ?? known, failed: loaded?.failed ?? false, retry };
 };
 
-export const usePendingLinks: SocialHooks['usePendingLinks'] = () => {
-  const engine = useEngine();
-  const isReady = useReady();
-  useEffect(() => {
-    if (isReady) void quietly(engine?.refreshLinks());
-  }, [engine, isReady]);
-  return useEngineValue('links', (current) => current.links(), NO_LINKS);
-};
+export const usePendingLinks: SocialHooks['usePendingLinks'] = () =>
+  useEngineValue('links', (current) => current.links(), NO_LINKS);
 
 export const useUnsavedCode: SocialHooks['useUnsavedCode'] = () => useEngineValue('code', (engine) => engine.unsavedCode(), null);
 

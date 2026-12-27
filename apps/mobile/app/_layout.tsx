@@ -8,6 +8,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 
 import { Loading } from '../src/components/ui';
 import { CallHost } from '../src/features/calls';
+import { LinkPrompt } from '../src/features/social/LinkPrompt';
 import { useDocumentShare } from '../src/features/documents/useDocumentShare';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
@@ -17,6 +18,7 @@ import { syncReminders } from '../src/lib/notifications';
 import { useCheckForOtaUpdates } from '../src/lib/ota';
 import { outbox, subscribeInvalidation } from '../src/lib/sync';
 import { PreferencesProvider } from '../src/lib/preferences';
+import { social } from '../src/lib/social';
 import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
@@ -41,6 +43,7 @@ function useReminderLinks(ready: boolean) {
     const url = response.notification.request.content.data?.url;
     if (handled.current === key) return;
     handled.current = key;
+    if (url === '/device-link') void social.pendingLinks().catch(() => undefined);
     const chat = chatLink(url);
     if (chat) router.navigate(chat as Href);
     else if (url === '/' || url === '/nutrition') router.navigate(url);
@@ -95,6 +98,7 @@ function Navigator() {
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
           <Stack.Screen name="profile" options={DRAWER_ROUTE} />
+          <Stack.Screen name="signin" options={DRAWER_ROUTE} />
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
           <Stack.Screen name="walk/index" options={DRAWER_ROUTE} />
@@ -121,6 +125,7 @@ function Navigator() {
         </Stack>
       )}
       {status === 'signedIn' ? <CallHost /> : null}
+      {status === "signedIn" && account ? <LinkPrompt key={account.id} user={account.id} /> : null}
       {/* Data moved from offline mode is offered to the account signed in next. */}
       {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
     </View>
