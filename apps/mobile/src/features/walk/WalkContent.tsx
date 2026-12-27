@@ -15,8 +15,8 @@ import {
   Target,
   X,
 } from 'lucide-react-native';
-import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { memo, useCallback, useState } from 'react';
+import { Alert, Pressable, View, useWindowDimensions } from 'react-native';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
@@ -114,7 +114,17 @@ function WeekStepBars({ bars, target }: { bars: readonly WeekBar[]; target: numb
   );
 }
 
-function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) {
+const WALK_PAGE_SIZE = 15;
+
+const WalkCard = memo(function WalkCard({
+  walk,
+  compact,
+  onSelect,
+}: {
+  walk: WalkRecord;
+  compact: boolean;
+  onSelect: (id: string) => void;
+}) {
   const { colors } = useTheme();
   const dateText = `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`;
 
@@ -122,7 +132,7 @@ function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) 
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}`}
-      onPress={onPress}
+      onPress={() => onSelect(walk.id)}
       style={({ pressed }) => ({
         paddingHorizontal: GUTTER,
         paddingVertical: SPACE.md,
@@ -130,7 +140,11 @@ function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) 
       })}
     >
       <Row style={{ gap: SPACE.md, alignItems: 'center' }}>
-        <RoutePreview routeEncoded={walk.previewRoute ?? walk.routeEncoded} />
+        <RoutePreview
+          routeEncoded={walk.previewRoute ?? walk.routeEncoded}
+          width={compact ? 72 : 88}
+          height={compact ? 56 : 68}
+        />
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
             <T variant="strong" numberOfLines={1} style={{ flex: 1 }}>
@@ -172,16 +186,20 @@ function WalkCard({ walk, onPress }: { walk: WalkRecord; onPress: () => void }) 
       </Row>
     </Pressable>
   );
-}
+});
 
 export function WalkContent({ data }: { data: WalkData }) {
   const { account } = useAuth();
   const { colors, surfaces } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const isCompactLarge = fontScale >= 1.25 && width <= 380;
   const [targetSheet, setTargetSheet] = useState(false);
   const [targetInput, setTargetInput] = useState(String(data.settings.dailyStepTarget));
   const [weightSheet, setWeightSheet] = useState(false);
   const [weightInput, setWeightInput] = useState('');
   const [savingRecovered, setSavingRecovered] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(WALK_PAGE_SIZE);
+  const handleSelectWalk = useCallback((id: string) => router.push(`/walk/${id}`), []);
 
   if (!data.available) {
     return <EmptyState text="Android only for now" />;
@@ -396,7 +414,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                 idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
               ]}
             >
-              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+              <T variant="caption" numberOfLines={isCompactLarge ? 2 : 1} adjustsFontSizeToFit>
                 {stat.label}
               </T>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
@@ -415,7 +433,7 @@ export function WalkContent({ data }: { data: WalkData }) {
             permissions.location === 'none'
               ? {
                   icon: MapPin,
-                  text: 'Allow location to draw GPS routes while walking',
+                  text: 'Allow location for GPS routes',
                   action: 'Allow',
                   onPress: () => void data.requestLocationPermission(),
                   onDismiss: null,
@@ -423,7 +441,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               : !permissions.activityRecognition
                 ? {
                     icon: Activity,
-                    text: 'Allow step counter to track steps across the day',
+                    text: 'Allow step counter for daily steps',
                     action: 'Allow',
                     onPress: () => void data.requestActivityPermission(),
                     onDismiss: null,
@@ -431,7 +449,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                 : needsWeight
                   ? {
                       icon: Scale,
-                      text: 'Add your weight once to estimate calories burned',
+                      text: 'Add weight for calorie estimates',
                       action: 'Add weight',
                       onPress: () => setWeightSheet(true),
                       onDismiss: () => void updateWalkSettings({ weightPromptDismissed: true }).catch(() => {}),
@@ -506,7 +524,7 @@ export function WalkContent({ data }: { data: WalkData }) {
                 idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
               ]}
             >
-              <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
+              <T variant="caption" numberOfLines={isCompactLarge ? 2 : 1} adjustsFontSizeToFit>
                 {item.label}
               </T>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
@@ -517,22 +535,32 @@ export function WalkContent({ data }: { data: WalkData }) {
         </Row>
       </Section>
 
-      {/* Walks feed */}
+      {/* Walks feed — paginated so 60+ walks open and scroll smoothly and Health Connect stays reachable */}
       <Divider />
       <Section title="Walks">
         {feed.length === 0 ? (
           <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.lg }}>
-            <EmptyState
-              text="No walks recorded yet. Tap Start walk to track your first route."
-            />
+            <EmptyState text="No walks yet" />
           </View>
         ) : (
-          feed.map((walk, idx) => (
-            <View key={walk.id}>
-              {idx > 0 ? <Divider inset={GUTTER} /> : null}
-              <WalkCard walk={walk} onPress={() => router.push(`/walk/${walk.id}`)} />
-            </View>
-          ))
+          <>
+            {feed.slice(0, visibleCount).map((walk, idx) => (
+              <View key={walk.id}>
+                {idx > 0 ? <Divider inset={GUTTER} /> : null}
+                <WalkCard walk={walk} compact={isCompactLarge} onSelect={handleSelectWalk} />
+              </View>
+            ))}
+            {feed.length > visibleCount ? (
+              <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.md }}>
+                <Button
+                  small
+                  variant="secondary"
+                  label={`Show more (${feed.length - visibleCount})`}
+                  onPress={() => setVisibleCount((c) => c + WALK_PAGE_SIZE)}
+                />
+              </View>
+            ) : null}
+          </>
         )}
       </Section>
 
@@ -547,7 +575,7 @@ export function WalkContent({ data }: { data: WalkData }) {
               detail={
                 permissions.healthConnectReadGranted
                   ? '30-day steps and walks synced'
-                  : 'Sync daily steps and walks from other apps'
+                  : 'Sync steps and walks'
               }
               right={
                 permissions.healthConnectReadGranted ? (
@@ -572,13 +600,11 @@ export function WalkContent({ data }: { data: WalkData }) {
           </>
         ) : (
           <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.md }}>
-            <T variant="caption">
-              Health Connect is not available on this device. Using the phone step sensor instead.
-            </T>
+            <T variant="caption">Health Connect unavailable. Using phone step sensor.</T>
           </View>
         )}
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
-          Walks and steps stay private to your account and are never shared with friends, Compare or the assistant.
+          Private to your account.
         </T>
       </Section>
 
@@ -620,9 +646,7 @@ export function WalkContent({ data }: { data: WalkData }) {
       {/* One-time weight sheet */}
       <Sheet visible={weightSheet} onClose={() => setWeightSheet(false)} title="Your weight">
         <View style={{ gap: SPACE.lg }}>
-          <T variant="caption">
-            Used with the ACSM walking equation to estimate active calories burned. Also saved to your Nutrition weight log.
-          </T>
+          <T variant="caption">Used to estimate calories. Saved to your weight log.</T>
           <Field
             label="Weight (kg)"
             value={weightInput}

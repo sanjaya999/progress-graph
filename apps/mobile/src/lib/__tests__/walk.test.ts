@@ -13,6 +13,7 @@ import {
   cleanTrack,
   computeElevation,
   computeWalkMetrics,
+  createLiveElevationGain,
   createLiveTrack,
   defaultWalkTitle,
   fastestKmPace,
@@ -1138,4 +1139,55 @@ test('very long walks (4h = 9,600 fixes and 10h = 24,000 fixes): JS speed, uploa
     assert.ok(relErr <= 0.005, `${hours}h live vs saved mismatch: ${liveDist} vs ${summary.distanceM}`);
     assert.ok(encoded.length < 400_000, `${hours}h encoded route exceeds 400k API limit: ${encoded.length}`);
   }
+});
+
+test('live calories on a hilly 4h walk agree with saved calories with bounded O(1) elevation tracking', () => {
+  const count = 9_600; // 4 hours @ 1.5 s
+  const raw: RawTrackPoint[] = Array.from({ length: count }, (_, i) => ({
+    lat: BASE_LAT + (i * 2.1) / 111_195,
+    lng: BASE_LNG,
+    timeMs: START_MS + i * 1500,
+    // Steady climb + rolling hills (~600 m total climb)
+    altitudeM: 50 + (i / count) * 450 + Math.sin(i / 180) * 30,
+    accuracyM: 6,
+    speedMps: 1.4,
+  }));
+
+  const live = createLiveTrack();
+  const liveGain = createLiveElevationGain();
+  let liveCleaned: CleanPoint[] = [];
+  let gainM = 0;
+  for (let n = 200; n <= count; n += 200) {
+    liveCleaned = live(raw.slice(0, n));
+    gainM = liveGain(liveCleaned);
+  }
+  const savedCleaned = cleanTrack(raw);
+  const savedElev = computeElevation(savedCleaned);
+  const movingMs = count * 1500;
+  const savedMetrics = computeWalkMetrics({
+    cleanedPoints: savedCleaned,
+    serviceDistanceM: 0,
+    serviceMovingMs: movingMs,
+    steps: 24_000,
+    weightKg: 72,
+    startedAt: START_MS,
+    endedAt: START_MS + movingMs,
+  });
+  const liveMetrics = computeWalkMetrics({
+    cleanedPoints: [],
+    serviceDistanceM: savedMetrics.distanceM,
+    serviceMovingMs: movingMs,
+    elevationGainM: gainM,
+    steps: 24_000,
+    weightKg: 72,
+    startedAt: START_MS,
+    endedAt: START_MS + movingMs,
+  });
+
+  assert.ok(gainM > 400, `expected significant climb, got ${gainM} m`);
+  assert.ok(Math.abs(gainM - savedElev.gainM) < 2, `live gain ${gainM} m != saved gain ${savedElev.gainM} m`);
+  assert.ok(
+    liveMetrics.caloriesKcal !== null && savedMetrics.caloriesKcal !== null && Math.abs(liveMetrics.caloriesKcal - savedMetrics.caloriesKcal) <= 1,
+    `live calories ${liveMetrics.caloriesKcal} != saved calories ${savedMetrics.caloriesKcal}`,
+  );
 });

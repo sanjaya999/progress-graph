@@ -133,8 +133,8 @@ export default function WalkDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
-  const { height: screenHeight, fontScale } = useWindowDimensions();
-  const isLargeText = fontScale >= 1.5;
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
+  const isLargeText = fontScale >= 1.5 || (fontScale >= 1.25 && screenWidth <= 380);
   const data = useWalkData();
   const mapRef = useRef<WalkMapHandle>(null);
 
