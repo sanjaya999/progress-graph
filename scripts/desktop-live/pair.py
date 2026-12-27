@@ -237,10 +237,13 @@ def reply():
     b.shot("before-reply")
     b.click(750,266)
     b.shot("replying")
-    b.send("Sunrise")
+    b.click(780,872)
+    b.type("Sunrise")
+    b.click(1130,872)
+    time.sleep(7)
     b.shot("replied")
     a.shot("reply")
-    assert a.find("Sunrise")
+    assert a.find("Sunrise") and room()["lastSeq"] >= 3
 
 def picture():
     a.click(526,827)
