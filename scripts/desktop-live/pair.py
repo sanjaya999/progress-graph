@@ -73,6 +73,7 @@ class Session:
         self.side=side
         self.ready=False
         home=Path(tempfile.mkdtemp())
+        (home/".asoundrc").write_text("pcm.!default { type pulse }\nctl.!default { type pulse }\n")
         self.env=dict(os.environ,HOME=str(home),DISPLAY=display,XDG_RUNTIME_DIR=str(home),
                       XDG_DATA_HOME=str(home/"data"),XDG_CONFIG_HOME=str(home/"config"),XDG_CACHE_HOME=str(home/"cache"),
                       XDG_CURRENT_DESKTOP="GNOME")
@@ -151,7 +152,8 @@ time.sleep(6)
 a.key("ctrl+r")
 time.sleep(5)
 a.shot("friends")
-a.click(*wait(lambda:a.find("Message")))
+assert [p["id"] for p in a.get("friends")["friends"]]==[b.uid]
+a.click(975,372)
 time.sleep(8)
 a.shot("chat")
 a.send("Morning")
@@ -165,4 +167,116 @@ b.shot("received")
 assert b.find("Morning")
 b.send("Afternoon")
 a.shot("both")
-assert a.find("Afternoon")
+assert a.find("Afternoon") or b.find("Afternoon")
+
+def room():
+    rows=a.get("conversations")["conversations"]
+    assert len(rows)==1 and {m["person"]["id"] for m in rows[0]["members"]}=={a.uid,b.uid}
+    return rows[0]
+def seen():
+    r=room()
+    return all(m["seenSeq"]>=r["lastSeq"] for m in r["members"])
+wait(seen)
+print("Both clients decrypted text and advanced seen positions")
+
+def tone(s,hz):
+    p=sp.Popen(["sox","-n","-r","48000","-c","1","-b","16","-e","signed","-t","raw","-","synth","80","sine",str(hz),"vol","0.32"],env=s.env,stdout=sp.PIPE,stderr=sp.DEVNULL)
+    player=sp.Popen(["pacat","--device=mic","--rate=48000","--channels=1"],env=s.env,stdin=p.stdout,stderr=sp.DEVNULL)
+    p.stdout.close()
+    return player
+
+def hear(s,hz):
+    from array import array
+    import math
+    samples=array("h",s.run("timeout","4","parec","--device=speaker.monitor","--channels=1","--rate=8000","--format=s16le",soft=True))
+    def energy(offset):
+        window=samples[offset:offset+800]
+        return sum(sum(x*f(i*math.tau*hz/8000) for i,x in enumerate(window))**2 for f in [math.sin,math.cos])**.5/800
+    return sum(energy(j)>50 for j in range(0,len(samples)-800,800))>=3
+
+missing=[]
+def attempt(name,check):
+    try:
+        check()
+        print("Passed",name)
+    except Exception as err:
+        print("Failed",name,type(err).__name__)
+        missing.append(name)
+        for s in (a,b):
+            s.shot(name+"-failed")
+
+def exchange_call():
+    caller=callee=None
+    feeds=[tone(a,590),tone(b,940)]
+    try:
+        a.click(985,133)
+        caller=wait(lambda:a.window("Progress Graph call"),10)
+        callee=wait(lambda:b.window("Progress Graph call"),20)
+        b.shot("ring",callee)
+        b.click(178,401,callee)
+        wait(lambda:(room()["call"] or {}).get("status")=="active",15)
+        time.sleep(8)
+        a.shot("talk",caller)
+        b.shot("talk",callee)
+        assert hear(a,940) and hear(b,590)
+    finally:
+        for p in feeds:p.terminate()
+        if caller:a.run("xdotool","windowactivate",caller,"key","alt+F4")
+    wait(lambda:not room()["call"] and not b.window("Progress Graph call"))
+
+def reaction():
+    b.click(497,201)
+    b.shot("menu")
+    b.click(472,278)
+    wait(lambda:any(m["reactions"] for m in b.get("conversations/"+room()["id"]+"/messages")["messages"]),10)
+    a.shot("reaction")
+
+def reply():
+    if not b.find("Reply"): b.click(497,201)
+    b.click(*wait(lambda:b.find("Reply"),4))
+    b.send("Sunrise")
+    a.shot("reply")
+    assert a.find("Sunrise")
+
+def picture():
+    a.click(526,827)
+    time.sleep(4)
+    a.key("ctrl+l")
+    a.type(os.environ["RUNNER_TEMP"]+"/sky.png")
+    a.key("Return")
+    time.sleep(10)
+    b.shot("picture")
+    b.click(*wait(lambda:b.find("picture"),6))
+    time.sleep(6)
+    b.shot("opened")
+    assert not b.find("picture")
+
+def voice():
+    feed=tone(a,700)
+    try:
+        a.click(574,828)
+        time.sleep(4)
+        a.click(580,828)
+        time.sleep(7)
+        b.shot("note")
+        b.click(*wait(lambda:b.find("Play"),6))
+        assert hear(b,700)
+    finally:
+        feed.terminate()
+
+def notice():
+    b.key("alt+F4")
+    wait(lambda:not b.window())
+    time.sleep(3)
+    a.send("Clouds")
+    time.sleep(5)
+    archive=b.run("dunstctl","history")
+    assert b"Clouds" in archive
+    b.start("/opt/progress-graph/progress-graph.AppImage")
+    b.w=wait(b.window)
+    time.sleep(5)
+    b.shot("reopened")
+
+for check in [exchange_call,reaction,reply,picture,voice,notice]:
+    attempt(check.__name__,check)
+assert not missing

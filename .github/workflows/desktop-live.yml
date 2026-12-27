@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -yqq mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 gnome-keyring libsecret-tools openbox dunst pulseaudio pulseaudio-utils sox tesseract-ocr xdg-desktop-portal-gtk > /dev/null
+          sudo apt-get install -yqq mesa-vulkan-drivers xvfb xdotool imagemagick dbus-x11 gnome-keyring libsecret-tools openbox dunst libasound2-plugins pulseaudio pulseaudio-utils sox tesseract-ocr xdg-desktop-portal-gtk > /dev/null
           curl -fsSL -o app.deb https://github.com/sanjaya999/progress-graph/releases/download/desktop-v0.1.0/Progress-Graph-Linux.deb
           sudo apt-get install -yqq ./app.deb > /dev/null
       - run: bash scripts/desktop-live/run.sh
