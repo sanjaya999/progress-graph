@@ -670,6 +670,7 @@ impl Desktop {
         self.data = None;
         self.expired = true;
         self.error = Some("Session expired. Sign in again.");
+        self.start_code(cx);
         if !self.visible && !self.muted {
             notices::tell("Session expired. Sign in again.");
         }

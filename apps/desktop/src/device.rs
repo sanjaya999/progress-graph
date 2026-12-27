@@ -22,12 +22,12 @@ impl Approval {
         let user = id(&self.data["user"]);
         if token.is_empty() || user.is_empty() { return Err(INVALID); }
         let client = Client { base: api::SERVER, token: token.to_owned() };
-        if let Some(packet) = self.data["box"].as_str() {
-            let me = client.send("GET", "social/me", None)?;
-            let account = text(&me["profile"]["publicKey"]);
-            let seed = self.request.key.device_seed(packet, &self.request.id, user, account)
-                .map_err(|_| "Could not verify messages. Scan a new code.")?;
-            Engine::new(client.clone(), user.to_owned()).store(seed)?;
+        if let Some(packet) = self.data["box"].as_str()
+            && let Ok(me) = client.send("GET", "social/me", None)
+            && let Some(account) = me["profile"]["publicKey"].as_str()
+            && let Ok(seed) = self.request.key.device_seed(packet, &self.request.id, user, account)
+        {
+            let _ = Engine::new(client.clone(), user.to_owned()).store(seed);
         }
         Ok(client)
     }
@@ -102,30 +102,57 @@ impl Login {
 
 impl Desktop {
     pub fn start_code(&mut self, cx: &mut Context<Self>) {
-        if !self.visible || self.data.is_some() || self.loading || self.qr.email || self.qr.task.is_some() || self.qr.error.is_some() || self.error.is_some() || background::fixture() || background::probe().is_some() { return; }
+        if !self.visible || self.data.is_some() || self.loading || self.qr.email || self.qr.task.is_some() || self.qr.error.is_some() || background::fixture() || background::probe().is_some() { return; }
         self.qr.task = Some(cx.spawn(async move |this,cx| {
             let client = || Client { base: api::SERVER, token: String::new() };
             let result: api::Result<Approval> = async {
+                let mut requests: Vec<Arc<Request>> = Vec::new();
+                let mut count = 0;
+                let mut delay = 2;
                 loop {
-                    let (request, image) = cx.background_spawn(async move {
-                        let request = Request::create(&client())?;
-                        let image = picture(&request.code())?;
-                        Ok::<_, &'static str>((Arc::new(request), image))
-                    }).await?;
-                    this.update(cx, |s,cx| { s.qr.image=Some(image); cx.notify(); }).map_err(|_| INVALID)?;
-                    while request.created.elapsed() < Duration::from_secs(110) {
-                        cx.background_executor().timer(Duration::from_millis(1050)).await;
-                        let r = request.clone();
-                        let data = cx.background_spawn(async move { r.poll(&client()) }).await?;
-                        if data["status"] != "waiting" { return Ok(Approval { request, data }); }
+                    requests.retain(|r| r.created.elapsed().as_secs() < 150);
+                    let mut failed = false;
+                    if requests.last().is_none_or(|r| r.created.elapsed().as_secs() >= 110) {
+                        this.update(cx, |s,cx| {s.qr.image=None; cx.notify();}).map_err(|_| INVALID)?;
+                        if count == 5 {
+                            if requests.is_empty() { return Err(INVALID); }
+                            this.update(cx, |s,cx| {s.qr.error=Some(INVALID);cx.notify();}).map_err(|_| INVALID)?;
+                        }
+                        if count < 5 {
+                            match cx.background_spawn(async move { Request::create(&client()) }).await {
+                                Ok(request) => {
+                                    let image = picture(&request.code())?;
+                                    requests.push(Arc::new(request));
+                                    count += 1;
+                                    this.update(cx, |s,cx| { s.qr.image=Some(image); cx.notify(); }).map_err(|_| INVALID)?;
+                                }
+                                Err(_) => failed = true,
+                            }
+                        }
                     }
-                    let _ = this.update(cx, |s,cx| {s.qr.image=None; cx.notify();});
+                    for index in (0..requests.len()).rev() {
+                        let request = requests[index].clone();
+                        let r = request.clone();
+                        match cx.background_spawn(async move { r.poll(&client()) }).await {
+                            Ok(data) if data["status"] != "waiting" => return Ok(Approval { request, data }),
+                            Ok(_) => {}
+                            Err("No match found.") => {
+                                if index + 1 == requests.len() && request.created.elapsed().as_secs() < 110 {
+                                    return Err(INVALID);
+                                }
+                                requests.remove(index);
+                            }
+                            Err(_) => failed=true,
+                        }
+                    }
+                    delay = if failed { (delay*2).min(16) } else { 2 };
+                    cx.background_executor().timer(Duration::from_secs(delay)).await;
                 }
             }.await;
             let _ = this.update(cx, |s,cx| {
                 s.qr.image=None;
                 match result {
-                    Ok(approval) => s.run(Command::Device(Box::new(approval)),cx),
+                    Ok(approval) => { s.qr=Login::default(); s.run(Command::Device(Box::new(approval)),cx); },
                     Err(e) => s.qr.error=Some(if e=="No match found." {INVALID} else {e}),
                 }
                 cx.notify();
@@ -140,12 +167,12 @@ impl Desktop {
         if let Some(image) = &self.qr.image {
             card=card.child(img(image.clone()).size(px(228.)));
         } else if let Some(error) = self.qr.error {
-            card=card.child(p.caption(error)).child(p.action("new-code","Get a new code",true).on_click(cx.listener(|s,_,_,cx| {
+            card=card.child(p.caption(error)).child(p.action("new-code","Show a new code",true).on_click(cx.listener(|s,_,_,cx| {
                 s.qr=Login::default();
                 s.start_code(cx);
                 cx.notify();
             })));
-        } else if self.error.is_none() {
+        } else {
             card=card.child(p.caption("Getting a code…"));
         }
         card.child(v_flex().gap_2()
@@ -161,7 +188,7 @@ impl Desktop {
     }
 }
 
-#[test]
+#[core::prelude::v1::test]
 #[ignore = "needs the web route harness on a loopback port"]
 fn device_web_pair() {
     use progress_social::{Channel, Context as Seal, identity::Envelope};

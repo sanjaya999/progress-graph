@@ -64,7 +64,7 @@ export default function ComputerSignIn() {
               }
             });
           } catch (e) {
-            setError(problem(e));
+            if (approve) setError(problem(e)); else closeModal();
           } finally {
             setBusy(false);
             setPending(undefined);
