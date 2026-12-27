@@ -1010,7 +1010,7 @@ try {
       await sleep(600);
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      await find(/Allow location to draw GPS routes/, { timeout: 10_000 });
+      await find(/Allow location for GPS routes/, { timeout: 10_000 });
       await shot('walk_permissions_light', 800);
     });
 
@@ -1046,7 +1046,7 @@ try {
       await allow(5_000);
       await find(/Hold to finish/, { timeout: 20_000 });
       // Dismiss first-use map notice if visible so map is clean.
-      const notice = await has(/Map tiles load from OpenFreeMap/, 1_000);
+      const notice = await has(/Map from OpenFreeMap/, 1_000);
       if (notice) await phone.tapAt(notice.x, notice.y);
 
       // Feed ~520 m foreground track (72 points * ~7.2 m).
@@ -1360,7 +1360,7 @@ try {
         if (holdBtn.box[3] > 1280 || pauseBtn.box[3] > 1280) {
           throw new Error(`Buttons off-screen in small portrait: Pause=${pauseBtn.box}, Hold=${holdBtn.box}`);
         }
-        const notice = await has(/Map tiles load from OpenFreeMap/, 1_000);
+        const notice = await has(/Map from OpenFreeMap/, 1_000);
         if (notice) await phone.tapAt(notice.x, notice.y);
 
         // ~28 s foreground recording in portrait.
@@ -2141,6 +2141,10 @@ try {
             await sleep(200);
           }
           await shot('polish_settings_13', 400);
+          for (let s = 0; s < 16 && !(await has('Start walk', 200)); s++) {
+            await swipe(360, 260, 360, 1040);
+            await sleep(200);
+          }
 
           // 4) Record screen: waiting, running, paused at 360dp font_scale 1.3
           await go('walk');

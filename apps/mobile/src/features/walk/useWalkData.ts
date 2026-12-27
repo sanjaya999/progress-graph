@@ -40,15 +40,18 @@ const EMPTY_PERMS: WalkPermissionsStatus = {
   healthConnectWriteGranted: false,
 };
 
+/** What the phone last answered, so reopening the tab never asks for something already allowed. */
+let lastPermissions = EMPTY_PERMS;
+
 export function useWalkData() {
   const { account } = useAuth();
   const { walks: ownWalks, settings } = useWalkStore();
   const today = todayKey();
   const accountId = account?.id ?? null;
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(lastPermissions === EMPTY_PERMS);
   const [refreshing, setRefreshing] = useState(false);
-  const [permissions, setPermissions] = useState<WalkPermissionsStatus>(EMPTY_PERMS);
+  const [permissions, setPermissions] = useState<WalkPermissionsStatus>(lastPermissions);
   const [hcDays, setHcDays] = useState<NativeHealthConnectDay[]>([]);
   const [hcWalks, setHcWalks] = useState<NativeHealthConnectWalk[]>([]);
   const [sensorSteps, setSensorSteps] = useState<Record<string, number>>(() =>
@@ -72,6 +75,7 @@ export function useWalkData() {
       setSensorSteps(WalkTracker.getSensorDailySteps(accountId));
 
       const status = await WalkTracker.getPermissionsStatus();
+      lastPermissions = status;
       setPermissions(status);
       setLoading(false);
 
