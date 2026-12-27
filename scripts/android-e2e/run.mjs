@@ -2520,7 +2520,7 @@ try {
           await find('Download offline map?', { timeout: 10_000 });
           await tap(/^download$/i, { last: true });
           // Wait for saved area to appear in Saved areas list.
-          await find('Delete', { timeout: 60_000 });
+          await find(/^Delete /, { timeout: 60_000 });
           await sleep(800);
           await shot('offline_maps_saved_light', 500);
 
@@ -2535,7 +2535,7 @@ try {
 
           await go('walk/offline-maps');
           await find('Offline maps', { timeout: 15_000 });
-          await find('Delete', { timeout: 15_000 });
+          await find(/^Delete /, { timeout: 15_000 });
 
           await go(`walk/${hillyId}`);
           await find('Hill loop 5K', { timeout: 20_000 });
@@ -2551,9 +2551,9 @@ try {
           // Dark mode Offline maps saved list -> Delete the area.
           await go('walk/offline-maps');
           await find('Offline maps', { timeout: 15_000 });
-          await find('Delete', { timeout: 15_000 });
+          await find(/^Delete /, { timeout: 15_000 });
           await shot('offline_maps_saved_dark', 500);
-          await tap('Delete');
+          await tap(/^Delete /);
           await find(/Delete .+\?/, { timeout: 10_000 });
           await tap(/^delete$/i, { last: true });
           await find('No saved areas yet.', { timeout: 15_000 });
