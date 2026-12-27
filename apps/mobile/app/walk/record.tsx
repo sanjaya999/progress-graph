@@ -21,6 +21,7 @@ import {
   Check,
   Download,
   EyeOff,
+  Footprints,
   Map as MapIcon,
   MapPinOff,
   Pause,
@@ -63,6 +64,7 @@ import {
   formatDistanceKm,
   formatPace,
   formatWalkClock,
+  formatWalkSteps,
   rollingPaceSecPerKm,
 } from '../../src/lib/walk/math';
 import {
@@ -665,6 +667,13 @@ export default function WalkRecordScreen() {
     else WalkTracker.openAppSettings();
   };
 
+  const handleAllowSteps = async () => {
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
+    // Android no longer asks after two refusals; only the settings page helps then.
+    if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) WalkTracker.openAppSettings();
+    void WalkTracker.getPermissionsStatus().then(setReadyPerm).catch(() => {});
+  };
+
   const topControlsAndBanners = (
     <View
       style={
@@ -747,6 +756,20 @@ export default function WalkRecordScreen() {
           <AlertTriangle size={15} color={colors.miss} />
           <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
             Location permission is off. Tap to allow.
+          </T>
+        </Pressable>
+      ) : null}
+
+      {isReady && readyPerm && readyPerm.location !== 'none' && readyPerm.hasStepSensor && !readyPerm.activityRecognition ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Step counter is off. Tap to allow."
+          onPress={() => void handleAllowSteps()}
+          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
+        >
+          <Footprints size={15} color={colors.semi} />
+          <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
+            Step counter is off. Tap to allow.
           </T>
         </Pressable>
       ) : null}
@@ -984,7 +1007,7 @@ export default function WalkRecordScreen() {
               {[
                 { label: 'Pace', value: formatPace(liveStats.currentPace) },
                 { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
               ].map((stat) => (
                 <View
@@ -1025,7 +1048,7 @@ export default function WalkRecordScreen() {
               </Row>
               <Row>
                 {[
-                  { label: 'Steps', value: liveStats.steps.toLocaleString() },
+                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
                   { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
                 ].map((stat, idx) => (
                   <View

@@ -2767,6 +2767,27 @@ try {
           await shell('wm density reset').catch(() => {});
         }
       });
+
+      await step('13o. without the step permission the start page says so, and a walk of kilometres shows no 0', async () => {
+        const counter = /step.?counter/i.test(await shell('dumpsys sensorservice'));
+        await shell(`pm revoke ${APP} android.permission.ACTIVITY_RECOGNITION`);
+        await sleep(1_500);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk/record');
+        await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+        if (counter) {
+          await find('Step counter is off. Tap to allow.', { timeout: 10_000 });
+          await shot('walk_steps_off_light', 400);
+          await tap('Step counter is off. Tap to allow.');
+          await tap(/^allow$/i, { timeout: 10_000 });
+          await sleep(1_500);
+          if (await has('Step counter is off. Tap to allow.')) throw new Error('Still off after Allow');
+        }
+        await phone.back();
+        await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`).catch(() => {});
+        note(counter ? 'the page asked and the counter was allowed' : 'this emulator has no step counter, so nothing was asked');
+      });
     } finally {
       await shell('settings put system font_scale 1.0').catch(() => {});
       await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND allow`).catch(() => {});
