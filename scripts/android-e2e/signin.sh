@@ -7,6 +7,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout local.key -out local.c
 adb root
 adb wait-for-device
 adb remount
+adb reboot
+adb wait-for-device
+adb root
+adb wait-for-device
+adb remount
+timeout 180 adb shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+adb shell input keyevent 82
 adb push local.crt /system/etc/security/cacerts/$(openssl x509 -in local.crt -subject_hash_old -noout).0
 adb shell restorecon -R /system/etc/security/cacerts
 adb reverse tcp:9443 tcp:9443
