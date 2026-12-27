@@ -216,6 +216,8 @@ const groups = {
       await tap(/Create an account/, { last: true });
       await shoot('account__register');
     });
+    // Where sign-in returns to: it only waits there.
+    await step('account__auth-callback', async () => { await fresh('auth/callback'); save('account__auth-callback__1', await png()); });
     await step('account__sign-in', async () => { await signIn(seed.me); });
     await restoreChats();
     await page('account__profile', 'profile');
@@ -446,6 +448,7 @@ const groups = {
     await sheet('people__remove', `people/${jordan.id}`, () => reach('Remove friend'), { long: false });
     await sheet('people__block', `people/${jordan.id}`, () => reach('Block'), { long: false });
     await page('people__compare', 'compare');
+    await sheet('account__open-invite', `open?add=${seed.friends[0].username}`, () => sleep(3_000), { long: false });
     await step('call__outgoing', async () => {
       await fresh(chat);
       await tap('Voice call');
