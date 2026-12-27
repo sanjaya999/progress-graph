@@ -6,9 +6,16 @@ import * as phone from './phone.mjs';
 const {APP,shot,find,tap,shell,sleep,has,openLink,adb} = phone;
 const user={id:'river',name:'River',email:'river@example.invalid',createdAt:new Date().toISOString()};
 const token=randomBytes(32).toString('hex');
-const publicKey=generateKeyPairSync('x25519').publicKey.export({format:'jwk'}).x;
-const id=randomBytes(24).toString('base64url');
-const code='progressgraph:signin?v=1&i='+id+'&k='+publicKey;
+if (process.argv.includes('--poster')) {
+  const key=generateKeyPairSync('x25519').publicKey.export({format:'jwk'}).x;
+  const scan='progressgraph:signin?v=1&i='+randomBytes(24).toString('base64url')+'&k='+key;
+  await qr.toFile('picture.png',scan,{width:1024,margin:5});
+  const {writeFileSync}=await import('node:fs');
+  writeFileSync('scan.txt',scan);
+  process.exit(0);
+}
+const params=new URL(readFileSync('scan.txt','utf8')).searchParams;
+const id=params.get('i'), publicKey=params.get('k');
 const field=index=>phone.focus(async()=> (await phone.nodes()).filter(n=>n.type.endsWith("EditText"))[index]);
 const go=path=>openLink('progressgraph-staging:///'+path);
 let profile=null, links=[], logins=0, answers=0;
@@ -77,15 +84,15 @@ try {
   await shell('pm clear-permission-flags '+APP+' android.permission.CAMERA user-set user-fixed');
   await shell('pm grant '+APP+' android.permission.CAMERA');
   await phone.back();
-  await find('Scan the code on your computer.');
-  await shot('scanner',2000);
-  await qr.toFile(process.cwd()+'/picture.png',code,{width:1024,margin:6});
-  const poster=process.cwd()+'/picture.png';
-  const answer=await adb('emu','virtualscene-image','wall',poster).catch(()=>'KO');
-  if (answer.includes('KO')) await adb('emu','virtualscene-image','set','wall',poster).catch(()=>{});
-  await adb('emu','virtualscene-image','scale','wall','1').catch(()=>{});
-  if(await has(/Only scan a code/,8000)){await shot('confirmation');await tap('Cancel')}
-  else {console.log('Camera did not decode the virtual poster');await shot('poster');await phone.back()}
+  if (await has('Scan the code on your computer.',5000)) await shot('scanner',300);
+  if(await has(/Only scan a code/,12000)){
+    await shot('confirmation');
+    await tap('Cancel');
+  } else {
+    console.log('Camera did not decode the virtual poster');
+    await shot('poster');
+    await phone.back();
+  }
   await sleep(800);
   await go('social-setup');
   await find('Continue');
@@ -105,7 +112,21 @@ try {
   await resume();
   await find('Is this you?');
   await shot('prompt-light');
-  await shell('cmd uimode night yes');
+  links=[];
+  await phone.gone('Is this you?');
+  await go('profile');
+  const dark=node=>node.type.endsWith('Switch') && node.desc==='Dark mode';
+  await find('Sign in on a computer');
+  for(let i=0;i<7 && !await has(dark);i++) {
+    await phone.swipe(360,1200,360,600);
+    await sleep(500);
+  }
+  await tap(dark);
+  await sleep(1200);
+  await phone.back();
+  await sleep(1000);
+  links=[request('Linux desktop'),request('Web browser')];
+  await resume();
   await sleep(2500);
   await find('Is this you?');
   await shot('prompt-dark');

@@ -149,7 +149,19 @@ jobs:
           cd "$RUNNER_TEMP/e2e"
           npm init -y > /dev/null
           npm install qrcode@1.5.4 appium-uiautomator2-server@11.10.0 @grpc/grpc-js@1 @grpc/proto-loader@0.7 > /dev/null
-          google-chrome --version
+          node signin.mjs --poster
+          resources="$ANDROID_HOME/emulator/resources"
+          if [ ! -f "$resources/Toren1BD.posters" ]; then sdkmanager "emulator"; fi
+          test -f "$resources/Toren1BD.posters"
+          sudo cp picture.png "$resources/device-signin.png"
+          sudo tee -a "$resources/Toren1BD.posters" >/dev/null <<'POSTER'
+
+          poster signin
+          size 1 1
+          position 0 0 -1.45
+          rotation 0 0 0
+          default device-signin.png
+          POSTER
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

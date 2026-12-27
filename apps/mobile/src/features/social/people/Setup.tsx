@@ -2,7 +2,7 @@
 import { SOCIAL_LIMITS } from '@progress-graph/core';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, useWindowDimensions, View } from 'react-native';
 
 import { closeModal } from '../../../components/ModalScreen';
 import { Button, EmptyState, Field, Loading, Row, T } from '../../../components/ui';
@@ -194,13 +194,16 @@ function ApproveElsewhere({ onBack }: { onBack: () => void }) {
 /** Thirty digits as two lines of three groups, big enough to compare at arm's length. */
 export function CheckCode({ code }: { code: string }) {
   const groups = code.split(' ');
-  const half = Math.ceil(groups.length / 2);
+  const { width, fontScale } = useWindowDimensions();
+  const columns = width / fontScale >= 350 ? 3 : width / fontScale >= 220 ? 2 : 1;
   return (
     <View accessible accessibilityLabel={code.split('').join(' ')} style={{ gap: SPACE.xs, alignSelf: 'stretch' }}>
-      {[groups.slice(0, half), groups.slice(half)].map((line, index) => (
-        <T key={index} variant="heading" numberOfLines={1} adjustsFontSizeToFit style={{ letterSpacing: 1.5, textAlign: 'center' }}>
-          {line.join('  ')}
-        </T>
+      {groups.map((_, index) => index % columns === 0 && (
+        <Row key={index} style={{ justifyContent: 'center', gap: SPACE.lg }}>
+          {groups.slice(index, index + columns).map((digits, column) => (
+            <T key={column} variant="heading" style={{ letterSpacing: 1 }}>{digits}</T>
+          ))}
+        </Row>
       ))}
     </View>
   );
