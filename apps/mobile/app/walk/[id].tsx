@@ -112,7 +112,7 @@ function MiniLineChart({
       accessibilityRole="image"
       accessibilityLabel={`${label}, ${lowLabel}, ${highLabel}`}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ paddingHorizontal: GUTTER, height }}
+      style={{ paddingHorizontal: GUTTER, height, marginBottom: SPACE.sm }}
     >
       {width > 0 ? (
         <Svg width={width - GUTTER * 2} height={height}>
@@ -322,7 +322,9 @@ export default function WalkDetailScreen() {
     }
   };
 
-  const fastestSplit = summary.splits.reduce(
+  const fullSplits = summary.splits.filter((s) => s.distanceM >= 990);
+  const fastestPool = fullSplits.length > 0 ? fullSplits : summary.splits;
+  const fastestSplit = fastestPool.reduce(
     (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
     Infinity,
   );
@@ -522,7 +524,10 @@ export default function WalkDetailScreen() {
                     summary.splits.length === 1
                       ? 0.85
                       : 0.35 + 0.65 * (1 - (split.paceSecPerKm - fastestSplit) / span);
-                  const isFastest = summary.splits.length > 1 && split.paceSecPerKm === fastestSplit;
+                  const isFastest =
+                    fastestPool.length > 1 &&
+                    (fullSplits.length === 0 || split.distanceM >= 990) &&
+                    split.paceSecPerKm === fastestSplit;
                   const kmText = split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)} km`;
                   const paceText = formatPace(split.paceSecPerKm).replace(' /km', '');
                   const elevText =
@@ -643,7 +648,7 @@ export default function WalkDetailScreen() {
           <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
             <View style={{ flex: 1 }}>
               <T variant="strong">Hide start &amp; end 200 m</T>
-              <T variant="caption">Keeps your home address out of the shared image</T>
+              <T variant="caption">Hides your start and end address</T>
             </View>
             <Toggle label="Hide start and end 200 metres" value={hideEnds} onChange={setHideEnds} />
           </Row>

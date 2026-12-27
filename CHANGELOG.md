@@ -7,6 +7,16 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [1.7.14] - 2026-12-27
 ### Changed
+- **Desktop app 0.1.1**: long chats open and scroll with less work, Shift+Enter adds a line, Escape closes what is open, Tab moves between controls, and small windows fit. Drafts stay when the connection drops.
+### Fixed
+- **Desktop app 0.1.1**: calls still ring when the computer's clock is wrong, and go on after sleep.
+
+## [1.7.15] - 2026-12-27
+### Fixed
+- **The fastest kilometre of a walk** is marked among the full kilometres only, no longer on the short rest at the end. While waiting for GPS there is one message instead of two. The app needs no new APK.
+
+## [1.7.14] - 2026-12-27
+### Changed
 - **The Walk tab opens at once** instead of waiting for the network, and a long list of walks shows 15 at a time. Its texts are shorter. The app needs no new APK.
 ### Fixed
 - **Calories count climbing while you walk**, so the number no longer jumps up when the walk is saved.

@@ -62,6 +62,29 @@ with tempfile.TemporaryDirectory() as home:
         subprocess.run([binary], env=env, timeout=10, check=True)
         wait_for("activated")
         assert owner.poll() is None
+        request("down")
+        time.sleep(60)
+        assert request("state")["generation"] == 51
+        request("up")
+        start = time.monotonic()
+        while request("state")["generation"] == 51:
+            assert time.monotonic()-start < 42 and owner.poll() is None
+            time.sleep(.25)
+        wait_for("draft-preserved")
+        (base/"draft-preserved").unlink()
+        print(f"One minute offline, online again after {time.monotonic()-start:.1f}s")
+        # Freeze the client but leave its socket open, like a sleeping laptop.
+        process.suspend()
+        try:
+            time.sleep(12)
+        finally:
+            process.resume()
+        deadline = time.monotonic()+8
+        while request("state")["generation"] == 52:
+            assert time.monotonic()<deadline and owner.poll() is None
+            time.sleep(.25)
+        wait_for("draft-preserved")
+        print("Reconnected with the draft intact after suspended process resumed")
     finally:
         server.kill()
         server.wait()

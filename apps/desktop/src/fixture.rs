@@ -104,7 +104,7 @@ pub fn configure(s: &mut Desktop, screen: &str) {
     if route == "list" {
         return;
     }
-    let group = matches!(route, "group" | "details");
+    let group = matches!(route, "group" | "details" | "stress");
     state.active = if group { "group" } else { "dm" }.into();
     for (i, (by, line)) in [
         ("Fern", "Are we still on for Saturday?"),
@@ -129,5 +129,27 @@ pub fn configure(s: &mut Desktop, screen: &str) {
         state.messages[1]["body"] =
             json!({"text":"The ridge looks beautiful.","replyTo":{"text":"View from the summit"}});
         state.messages[2]["senderId"] = json!("Pine");
+    }
+
+    if route == "stress" {
+        let gif = "https://media.giphy.com/media/fixture/giphy.gif";
+        s.pictures.insert(gif.into(), s.pictures["ridge"].clone());
+        for i in 3..100 {
+            state.rooms.push(json!({"id":format!("room-{i}"),"label":format!("Hiking team {i}"),"kind":"group","preview":"Meet at the trailhead?"}));
+        }
+        let sample = state.messages[0].clone();
+        for i in 3..5000 {
+            let mut row = sample.clone();
+            row["id"] = json!(format!("sample-{i}"));
+            row["seq"] = json!(i + 1);
+            if i % 10 != 0 {
+                row["body"] = if i % 10 == 1 {
+                    json!({"text":gif})
+                } else {
+                    json!({"text":format!("Trail report {i}. The lake is clear this morning.")})
+                };
+            }
+            state.messages.push(row);
+        }
     }
 }
