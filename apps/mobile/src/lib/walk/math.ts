@@ -738,6 +738,18 @@ export function defaultWalkTitle(startedAt: number): string {
   return 'Night walk';
 }
 
+/** Metres of one adult walking step, for a walk the phone could not count. */
+const ESTIMATED_STEP_M = 0.74;
+
+/**
+ * Steps of a walk. Without a step counter, or without permission for it, they come from the
+ * distance and carry a "~" like the calories, never a 0 after kilometres.
+ */
+export function formatWalkSteps(steps: number, distanceM: number): string {
+  if (steps > 0 || distanceM < 100) return Math.max(0, Math.round(steps)).toLocaleString('en-US');
+  return `~${(Math.round(distanceM / ESTIMATED_STEP_M / 10) * 10).toLocaleString('en-US')}`;
+}
+
 export function formatCaloriesEstimate(kcal: number | null): string {
   if (kcal === null) return '—';
   return `~${Math.round(kcal)} kcal`;
