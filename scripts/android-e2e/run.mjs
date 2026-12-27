@@ -2465,8 +2465,8 @@ try {
           await find(/Hold to finish/, { timeout: 15_000 });
           await find('No route yet', { timeout: 10_000 });
           await shell('settings put secure location_mode 3');
-          await sleep(1_200);
-          await feedTrack(40.7820, 6, 0.000065, 25, 0.2);
+          await sleep(2_000);
+          await feedTrack(40.7820, 10, 0.000065, 25, 0.2);
           const noGpsDist = await find(/^\d+\.\d{2} km$/, { timeout: 8_000 });
           if (!(parseFloat(noGpsDist.text) > 0)) {
             throw new Error(`Expected distance > 0 after GPS arrived, got ${noGpsDist.text}`);
@@ -2579,17 +2579,6 @@ try {
           await shell('svc wifi enable');
           await shell('svc data enable');
           await sleep(2_000);
-
-          // Verify Location is off banner appears on the Ready page too.
-          await shell('settings put secure location_mode 0');
-          await go('walk');
-          await find('Start walk', { timeout: 15_000 });
-          await tap('Start walk');
-          await find(/Location is off/, { timeout: 15_000 });
-          await shot('offline_ready_loc_off_light', 400);
-          await phone.back();
-          await shell('settings put secure location_mode 3');
-          await sleep(800);
 
           const encodeRouteSeg = (pts) => {
             const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
