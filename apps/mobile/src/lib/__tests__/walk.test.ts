@@ -31,6 +31,7 @@ import {
   walkEnd,
 } from '../walk/math.ts';
 import { WalkRefused, createWalkQueue } from '../walk/queue.ts';
+import { READY_OFFER_NO_GPS_MS, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
 import type { WalkStoreBackend } from '../walk/storeCore.ts';
@@ -1190,4 +1191,32 @@ test('live calories on a hilly 4h walk agree with saved calories with bounded O(
     liveMetrics.caloriesKcal !== null && savedMetrics.caloriesKcal !== null && Math.abs(liveMetrics.caloriesKcal - savedMetrics.caloriesKcal) <= 1,
     `live calories ${liveMetrics.caloriesKcal} != saved calories ${savedMetrics.caloriesKcal}`,
   );
+});
+
+test('start readiness: rejects stale or inaccurate fixes, accepts fresh <=35 m fix, offers Start without GPS after 15 s', () => {
+  const openedAt = 1_750_000_100_000;
+  // Stale cached fix from 2 minutes before screen opened -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 6, timestampMs: openedAt - 120_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Poor accuracy (> 35 m) -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 42, timestampMs: openedAt + 1_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Missing accuracy or timestamp -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: null, timestampMs: openedAt + 1_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Fresh usable fix (<= 35 m) -> accepted
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 12, timestampMs: openedAt + 2_000 }, openedAt, openedAt + 2_500),
+    true,
+  );
+  // Start without GPS offered only after 15 s when no ready fix arrived
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + 14_999, false), false);
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, false), true);
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, true), false);
 });
