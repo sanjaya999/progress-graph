@@ -2518,7 +2518,7 @@ try {
 
           await tap('Download');
           await find('Download offline map?', { timeout: 10_000 });
-          await tap(/^Download$/, { last: true });
+          await tap(/^download$/i, { last: true });
           // Wait for saved area to appear in Saved areas list.
           await find('Delete', { timeout: 60_000 });
           await sleep(800);
