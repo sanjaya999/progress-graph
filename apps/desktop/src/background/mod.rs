@@ -39,7 +39,7 @@ pub fn choose(what:&str,on:bool){
 pub fn inform(){
     if fixture(){return;}
     if let Ok(d)=startup::dir() && std::fs::File::create_new(d.join("explained")).is_ok(){
-        crate::notices::tell("Still running, so messages reach you. Quit from the icon in the tray.");
+        crate::notices::tell("Progress Graph keeps running in the background.");
     }
 }
 pub fn probe()->Option<std::path::PathBuf>{

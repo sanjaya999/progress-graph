@@ -5,6 +5,7 @@ mod auth;
 mod background;
 mod calls;
 mod chats;
+mod chrome;
 mod design;
 mod gif;
 mod live;
@@ -543,12 +544,8 @@ fn open_main(
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = weak.update(cx, |s, cx| {
-                if s.data.is_some() {
-                    s.conceal(cx);
-                    background::inform();
-                } else {
-                    cx.quit();
-                }
+                s.conceal(cx);
+                background::inform();
             });
             true
         });
@@ -1076,6 +1073,7 @@ impl Render for Desktop {
             .saturating_sub(1)
             .min(2);
         self.history_height = (w.viewport_size().height
+            - px(if chrome::shown(w) { 34. } else { 0. })
             - px(extra_lines as f32 * 22.)
             - px(if self.gif_search { 570. } else { 288. })
             - px(if self.reply.is_some() || self.edit.is_some() {
@@ -1213,6 +1211,12 @@ impl Render for Desktop {
             .text_size(px(15.))
             .bg(p.canvas)
             .text_color(p.ink)
+            .capture_key_down(chrome::quit)
+            .when(chrome::shown(w), |root| root.child(chrome::bar(w, p, "Progress Graph", cx.listener(|s, _, w, cx| {
+                s.conceal(cx);
+                background::inform();
+                w.remove_window();
+            }))))
             .child(
                 h_flex()
                     .flex_shrink_0()
