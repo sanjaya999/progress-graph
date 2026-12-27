@@ -68,8 +68,11 @@ import {
 import {
   READY_FRESH_WINDOW_MS,
   READY_OFFER_NO_GPS_MS,
+  isAccurateReadyCoords,
+  isDifferentReadyFix,
   isUsableReadyFix,
 } from '../../src/lib/walk/ready';
+import type { ReadyFixCandidate } from '../../src/lib/walk/ready';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
 import type { RawTrackPoint } from '../../src/lib/walk/types';
 
@@ -109,6 +112,10 @@ export default function WalkRecordScreen() {
   const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
   const readyFixAtRef = useRef<number | null>(null);
+  const baselineFixRef = useRef<ReadyFixCandidate | null>(null);
+  const baselineSettledRef = useRef(false);
+  const lastAcceptedFixRef = useRef<ReadyFixCandidate | null>(null);
+  const attachingPreviewRef = useRef(false);
   const previewListenerRef = useRef<((loc: MapLibreLocation) => void) | null>(null);
   const previewPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -221,40 +228,91 @@ export default function WalkRecordScreen() {
     }
   }, []);
 
-  const handleReadyLocation = useCallback((loc: MapLibreLocation | null | undefined) => {
-    if (!loc?.coords) return;
-    const now = Date.now();
-    const candidate = {
-      lat: loc.coords.latitude,
-      lng: loc.coords.longitude,
-      accuracyM: typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : null,
-      timestampMs: typeof loc.timestamp === 'number' ? loc.timestamp : null,
-    };
-    if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
-      readyFixAtRef.current = now;
-      setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-    }
-  }, []);
+  const handleReadyLocation = useCallback(
+    (loc: MapLibreLocation | null | undefined, source: 'live' | 'poll' | 'baseline') => {
+      if (!loc?.coords) return;
+      const now = Date.now();
+      const candidate: ReadyFixCandidate = {
+        lat: loc.coords.latitude,
+        lng: loc.coords.longitude,
+        accuracyM: typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : null,
+        timestampMs: typeof loc.timestamp === 'number' ? loc.timestamp : null,
+      };
+      if (source === 'baseline') {
+        baselineFixRef.current = candidate;
+        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
+          lastAcceptedFixRef.current = candidate;
+          readyFixAtRef.current = now;
+          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+        }
+        return;
+      }
+      if (!isAccurateReadyCoords(candidate)) return;
+
+      // Ignore synchronous cached replay inside LocationManager.addListener unless genuinely fresh.
+      if (source === 'live' && attachingPreviewRef.current) {
+        baselineFixRef.current = candidate;
+        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
+          lastAcceptedFixRef.current = candidate;
+          readyFixAtRef.current = now;
+          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+        }
+        return;
+      }
+
+      if (source === 'live') {
+        // Asynchronous live callback from the OS GPS provider: fresh right now.
+        lastAcceptedFixRef.current = candidate;
+        readyFixAtRef.current = now;
+        setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+        return;
+      }
+
+      // Polled getLastKnownLocation: accept if timestamp is fresh OR if the fix appeared/changed after screen open.
+      const freshByTime = isUsableReadyFix(candidate, openedAtRef.current, now);
+      const reference = lastAcceptedFixRef.current ?? baselineFixRef.current;
+      const changed = isDifferentReadyFix(reference, candidate);
+      if (freshByTime || (baselineSettledRef.current && changed)) {
+        lastAcceptedFixRef.current = candidate;
+        readyFixAtRef.current = now;
+        setReadyFix({ lat: candidate.lat, lng: candidate.lng });
+      }
+    },
+    [],
+  );
 
   const startGpsPreview = useCallback(() => {
     if (!WalkTracker.available || previewListenerRef.current) return;
-    const onLocation = (loc: MapLibreLocation) => handleReadyLocation(loc);
+    const onLocation = (loc: MapLibreLocation) => handleReadyLocation(loc, 'live');
     previewListenerRef.current = onLocation;
     try {
       LocationManager.start(0);
+      attachingPreviewRef.current = true;
       LocationManager.addListener(onLocation);
     } catch {
       // If location preview fails to attach, "Start without GPS" becomes available after 15 s.
+    } finally {
+      attachingPreviewRef.current = false;
     }
     // Poll native getLastKnownLocation as a backup in case MapLibre's event emitter drops updates on Android.
     const mlrnLoc = NativeModules.MLRNLocationModule as
       | { getLastKnownLocation?: () => Promise<MapLibreLocation | null> }
       | undefined;
     if (mlrnLoc?.getLastKnownLocation) {
+      baselineSettledRef.current = false;
+      void mlrnLoc
+        .getLastKnownLocation()
+        .then((loc) => {
+          if (loc) handleReadyLocation(loc, 'baseline');
+        })
+        .catch(() => {})
+        .finally(() => {
+          baselineSettledRef.current = true;
+        });
       previewPollRef.current = setInterval(() => {
         void mlrnLoc
           .getLastKnownLocation?.()
-          .then((loc) => handleReadyLocation(loc))
+          .then((loc) => handleReadyLocation(loc, 'poll'))
           .catch(() => {});
       }, 1_000);
     }
@@ -266,6 +324,9 @@ export default function WalkRecordScreen() {
     if (phase !== 'ready' || !WalkTracker.available) return;
     openedAtRef.current = Date.now();
     readyFixAtRef.current = null;
+    baselineFixRef.current = null;
+    baselineSettledRef.current = false;
+    lastAcceptedFixRef.current = null;
     setReadyFix(null);
     setOfferNoGps(false);
 
