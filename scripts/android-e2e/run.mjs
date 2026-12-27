@@ -2774,7 +2774,10 @@ try {
         await sleep(1_500);
         await phone.launch();
         await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
-        await go('walk/record');
+        await go('walk');
+        await tap('Start walk', { timeout: 15_000 });
+        // Start walk asks by itself; after a refusal the start page still offers it.
+        if (counter) await tap(/^don.t allow$/i, { timeout: 10_000 });
         await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
         if (counter) {
           await find('Step counter is off. Tap to allow.', { timeout: 10_000 });
@@ -2786,7 +2789,7 @@ try {
         }
         await phone.back();
         await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`).catch(() => {});
-        note(counter ? 'the page asked and the counter was allowed' : 'this emulator has no step counter, so nothing was asked');
+        note(counter ? 'Start walk asked, and after a refusal the start page asked again and the counter was allowed' : 'this emulator has no step counter, so nothing was asked');
       });
     } finally {
       await shell('settings put system font_scale 1.0').catch(() => {});

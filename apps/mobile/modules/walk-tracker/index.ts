@@ -159,6 +159,99 @@ const DEFAULT_STATUS: WalkPermissionsStatus = {
 /** The recorder takes a moment to stop, and still names a discarded walk until then. */
 let discardedId: string | null = null;
 
+/**
+ * Installed apps without `startGpsPreview` look for GPS with the recorder itself, under this id.
+ * No screen ever sees that recording, and Start replaces it with a new walk at 0.
+ */
+const PREVIEW_ID = 'gps-preview';
+const PREVIEW_POLL_MS = 1_000;
+const PREVIEW_OPEN_SLACK_MS = 5_000;
+const PREVIEW_MAX_ACCURACY_M = 35;
+/** A start sent while the recorder is still stopping would be lost, and Android would end the app. */
+const RECORDER_STOP_MS = 1_200;
+
+let previewAccount: string | null = null;
+let previewPoll: ReturnType<typeof setInterval> | null = null;
+let previewWait: ReturnType<typeof setTimeout> | null = null;
+let previewSeen = false;
+let recorderStoppedAt = 0;
+const previewListeners = new Set<(fix: GpsPreviewFix) => void>();
+
+const recorderStopWait = (): number => Math.max(0, recorderStoppedAt + RECORDER_STOP_MS - Date.now());
+
+function stopRecorderPreview(discard: boolean): void {
+  if (previewPoll) clearInterval(previewPoll);
+  if (previewWait) clearTimeout(previewWait);
+  previewPoll = null;
+  previewWait = null;
+  const account = previewAccount;
+  previewAccount = null;
+  if (!discard || !account) return;
+  if (native?.getActiveWalk(account)?.id === PREVIEW_ID) {
+    recorderStoppedAt = Date.now();
+    native.discardActiveWalk(account);
+  } else {
+    // Closed before the recorder was up: it is up a moment later.
+    stopLeftoverPreview(account);
+  }
+}
+
+function startRecorderPreview(accountId: string): void {
+  if (!native || previewAccount || previewWait) return;
+  previewWait = setTimeout(() => {
+    previewWait = null;
+    // Starting under another id clears what is stored, so a real walk always comes first.
+    const stored = native.getActiveWalk(accountId);
+    if (stored && stored.id !== PREVIEW_ID) return;
+    previewSeen = true;
+    previewAccount = accountId;
+    const openedAt = Date.now();
+    void native
+      .startRecording({ id: PREVIEW_ID, accountId, autoPauseEnabled: false, notificationUrl: '' })
+      .then((started) => {
+        if (!started && previewAccount === accountId) stopRecorderPreview(false);
+      })
+      .catch(() => stopRecorderPreview(false));
+    previewPoll = setInterval(() => {
+      const walk = native.getActiveWalk(accountId);
+      if (!walk || walk.id !== PREVIEW_ID || !walk.locationEnabled) return;
+      const last = walk.points[walk.points.length - 1];
+      if (!last || last.timeMs < openedAt - PREVIEW_OPEN_SLACK_MS) return;
+      const accuracyM = walk.lastAccuracyM ?? last.accuracyM ?? 0;
+      if (accuracyM > PREVIEW_MAX_ACCURACY_M) return;
+      // The recorder names no new point for someone standing still, so the last one stays good.
+      const fix = { lat: last.lat, lng: last.lng, accuracyM, timestampMs: Date.now() };
+      previewListeners.forEach((listener) => listener(fix));
+    }, PREVIEW_POLL_MS);
+  }, recorderStopWait());
+}
+
+async function startWalk(
+  tracker: WalkTrackerNative,
+  options: { id: string; accountId: string; autoPauseEnabled: boolean; notificationUrl: string },
+): Promise<boolean> {
+  const fromPreview = previewAccount !== null;
+  // Not stopped first: the new id empties the recorder while GPS stays warm.
+  stopRecorderPreview(false);
+  const wait = recorderStopWait();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  const started = await tracker.startRecording(options);
+  if (started && fromPreview) {
+    // GPS already runs for the preview and names no point until the phone moves; asking again gives one now.
+    tracker.pauseRecording();
+    tracker.resumeRecording();
+  }
+  return started;
+}
+
+function stopLeftoverPreview(accountId: string): void {
+  setTimeout(() => {
+    if (previewAccount || native?.getActiveWalk(accountId)?.id !== PREVIEW_ID) return;
+    recorderStoppedAt = Date.now();
+    native.discardActiveWalk(accountId);
+  }, RECORDER_STOP_MS);
+}
+
 export const WalkTracker = {
   available: native !== null,
   getPermissionsStatus: (): Promise<WalkPermissionsStatus> =>
@@ -171,7 +264,7 @@ export const WalkTracker = {
       ? native.requestHealthConnectPermissions(includeWrite)
       : Promise.resolve({ readGranted: false, writeGranted: false }),
   startRecording: (options: { id: string; accountId: string; autoPauseEnabled: boolean; notificationUrl: string }): Promise<boolean> =>
-    native ? native.startRecording(options) : Promise.resolve(false),
+    native ? startWalk(native, options) : Promise.resolve(false),
   pauseRecording: (): void => { native?.pauseRecording(); },
   resumeRecording: (): void => { native?.resumeRecording(); },
   setAutoPause: (enabled: boolean): void => { native?.setAutoPause(enabled); },
@@ -180,14 +273,24 @@ export const WalkTracker = {
     native ? native.stopRecording(clearPersisted) : null,
   getActiveWalk: (accountId: string): ActiveWalkSnapshot | null => {
     const walk = native?.getActiveWalk(accountId) ?? null;
+    if (walk?.id === PREVIEW_ID) {
+      // The app was closed on the start page: end that search once.
+      if (!previewSeen) {
+        previewSeen = true;
+        recorderStoppedAt = Date.now();
+        native?.discardActiveWalk(accountId);
+      }
+      return null;
+    }
     return walk && walk.id === discardedId ? null : walk;
   },
   getActiveWalkDelta: (accountId: string, fromIndex: number): ActiveWalkDelta | null => {
     const delta = native?.getActiveWalkDelta(accountId, fromIndex) ?? null;
-    return delta && delta.id === discardedId ? null : delta;
+    return delta && (delta.id === discardedId || delta.id === PREVIEW_ID) ? null : delta;
   },
   discardActiveWalk: (accountId: string): void => {
     discardedId = native?.getActiveWalk(accountId)?.id ?? discardedId;
+    recorderStoppedAt = Date.now();
     native?.discardActiveWalk(accountId);
   },
   syncSensorSteps: (accountId: string): Promise<Record<string, number>> =>
@@ -210,22 +313,30 @@ export const WalkTracker = {
   renderShareCard: (options: ShareCardOptions): Promise<string> =>
     native ? native.renderShareCard(options) : Promise.reject(new Error('WalkTracker unavailable')),
   addUpdateListener(listener: (delta: ActiveWalkDelta | null) => void): { remove: () => void } {
-    const sub = native?.addListener('onWalkUpdate', (event) => listener(event.delta));
+    const sub = native?.addListener('onWalkUpdate', (event) => {
+      if (event.delta?.id !== PREVIEW_ID) listener(event.delta);
+    });
     return { remove: () => sub?.remove() };
   },
   addActionListener(listener: (action: 'finish' | 'pause' | 'resume') => void): { remove: () => void } {
     const sub = native?.addListener('onWalkAction', (event) => listener(event.action));
     return { remove: () => sub?.remove() };
   },
-  hasNativeGpsPreview: typeof native?.startGpsPreview === 'function',
-  startGpsPreview: (): void => {
+  /** Looks for GPS without recording a walk. */
+  startGpsPreview: (accountId: string): void => {
     if (typeof native?.startGpsPreview === 'function') native.startGpsPreview();
+    else startRecorderPreview(accountId);
   },
   stopGpsPreview: (): void => {
     if (typeof native?.stopGpsPreview === 'function') native.stopGpsPreview();
+    else stopRecorderPreview(true);
   },
   addGpsPreviewListener(listener: (fix: GpsPreviewFix) => void): { remove: () => void } {
-    const sub = native?.addListener('onGpsPreview', (event) => listener(event));
-    return { remove: () => sub?.remove() };
+    if (typeof native?.startGpsPreview !== 'function') {
+      previewListeners.add(listener);
+      return { remove: () => previewListeners.delete(listener) };
+    }
+    const sub = native.addListener('onGpsPreview', (event) => listener(event));
+    return { remove: () => sub.remove() };
   },
 };

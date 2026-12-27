@@ -50,28 +50,3 @@ export function shouldOfferStartWithoutGps(
 ): boolean {
   return !hasReadyFix && nowMs - openedAtMs >= READY_OFFER_NO_GPS_MS;
 }
-
-/** Returns true when coordinates and accuracy alone qualify as a usable GPS fix (<= 35 m). */
-export function isAccurateReadyCoords(fix: Pick<ReadyFixCandidate, 'lat' | 'lng' | 'accuracyM'>): boolean {
-  if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) return false;
-  if (Math.abs(fix.lat) > 90 || Math.abs(fix.lng) > 180) return false;
-  if (fix.accuracyM === null || !Number.isFinite(fix.accuracyM)) return false;
-  return fix.accuracyM >= 0 && fix.accuracyM <= READY_MAX_ACCURACY_M;
-}
-
-/**
- * Returns true when `next` is a genuinely different fix from `prev` (coordinates
- * or timestamp changed), proving the OS delivered a new reading after the screen
- * opened even when a device or emulator emits an offset GPS clock timestamp.
- */
-export function isDifferentReadyFix(
-  prev: ReadyFixCandidate | null,
-  next: ReadyFixCandidate,
-): boolean {
-  if (!prev) return true;
-  return (
-    Math.abs(next.lat - prev.lat) > 1e-7 ||
-    Math.abs(next.lng - prev.lng) > 1e-7 ||
-    next.timestampMs !== prev.timestampMs
-  );
-}

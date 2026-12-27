@@ -10,8 +10,6 @@
  *   recalculates the track only when points are added, and saves before clearing
  *   native in-progress files so a failed save never loses a walk.
  */
-import { LocationManager } from '@maplibre/maplibre-react-native';
-import type { Location as MapLibreLocation } from '@maplibre/maplibre-react-native';
 import * as Linking from 'expo-linking';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -34,7 +32,6 @@ import {
   Alert,
   Animated,
   AppState,
-  NativeModules,
   PermissionsAndroid,
   Platform,
   Pressable,
@@ -70,8 +67,6 @@ import {
 import {
   READY_FRESH_WINDOW_MS,
   READY_OFFER_NO_GPS_MS,
-  isAccurateReadyCoords,
-  isDifferentReadyFix,
   isUsableReadyFix,
 } from '../../src/lib/walk/ready';
 import type { ReadyFixCandidate } from '../../src/lib/walk/ready';
@@ -114,13 +109,7 @@ export default function WalkRecordScreen() {
   const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
   const readyFixAtRef = useRef<number | null>(null);
-  const baselineFixRef = useRef<ReadyFixCandidate | null>(null);
-  const baselineSettledRef = useRef(false);
-  const lastAcceptedFixRef = useRef<ReadyFixCandidate | null>(null);
-  const attachingPreviewRef = useRef(false);
-  const previewListenerRef = useRef<((loc: MapLibreLocation) => void) | null>(null);
-  const previewNativeSubRef = useRef<{ remove: () => void } | null>(null);
-  const previewPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const previewSubRef = useRef<{ remove: () => void } | null>(null);
 
   const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
   const [points, setPoints] = useState<RawTrackPoint[]>([]);
@@ -216,134 +205,29 @@ export default function WalkRecordScreen() {
   finishActionRef.current = finishAndSave;
 
   const stopGpsPreview = useCallback(() => {
-    if (previewPollRef.current) {
-      clearInterval(previewPollRef.current);
-      previewPollRef.current = null;
-    }
-    if (previewNativeSubRef.current) {
-      previewNativeSubRef.current.remove();
-      previewNativeSubRef.current = null;
-      WalkTracker.stopGpsPreview();
-    }
-    const listener = previewListenerRef.current;
-    if (listener) {
-      previewListenerRef.current = null;
-      try {
-        LocationManager.removeListener(listener);
-      } catch {
-        // Ignore if native location engine already stopped.
-      }
-    }
+    if (!previewSubRef.current) return;
+    previewSubRef.current.remove();
+    previewSubRef.current = null;
+    WalkTracker.stopGpsPreview();
   }, []);
 
-  const handleReadyLocation = useCallback(
-    (loc: MapLibreLocation | null | undefined, source: 'live' | 'poll' | 'baseline') => {
-      if (!loc?.coords) return;
+  const startGpsPreview = useCallback(() => {
+    if (!WalkTracker.available || !accountId || previewSubRef.current) return;
+    previewSubRef.current = WalkTracker.addGpsPreviewListener((fix) => {
       const now = Date.now();
       const candidate: ReadyFixCandidate = {
-        lat: loc.coords.latitude,
-        lng: loc.coords.longitude,
-        accuracyM: typeof loc.coords.accuracy === 'number' ? loc.coords.accuracy : null,
-        timestampMs: typeof loc.timestamp === 'number' ? loc.timestamp : null,
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracyM: typeof fix.accuracyM === 'number' ? fix.accuracyM : 0,
+        timestampMs: typeof fix.timestampMs === 'number' ? fix.timestampMs : now,
       };
-      if (source === 'baseline') {
-        baselineFixRef.current = candidate;
-        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
-          lastAcceptedFixRef.current = candidate;
-          readyFixAtRef.current = now;
-          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-        }
-        return;
-      }
-      if (!isAccurateReadyCoords(candidate)) return;
-
-      // Ignore synchronous cached replay inside LocationManager.addListener unless genuinely fresh.
-      if (source === 'live' && attachingPreviewRef.current) {
-        baselineFixRef.current = candidate;
-        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
-          lastAcceptedFixRef.current = candidate;
-          readyFixAtRef.current = now;
-          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-        }
-        return;
-      }
-
-      if (source === 'live') {
-        // Asynchronous live callback from the OS GPS provider: fresh right now.
-        lastAcceptedFixRef.current = candidate;
-        readyFixAtRef.current = now;
-        setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-        return;
-      }
-
-      // Polled getLastKnownLocation: accept if timestamp is fresh OR if the fix appeared/changed after screen open.
-      const freshByTime = isUsableReadyFix(candidate, openedAtRef.current, now);
-      const reference = lastAcceptedFixRef.current ?? baselineFixRef.current;
-      const changed = isDifferentReadyFix(reference, candidate);
-      if (freshByTime || (baselineSettledRef.current && changed)) {
-        lastAcceptedFixRef.current = candidate;
+      if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
         readyFixAtRef.current = now;
         setReadyFix({ lat: candidate.lat, lng: candidate.lng });
       }
-    },
-    [],
-  );
-
-  const startGpsPreview = useCallback(() => {
-    if (!WalkTracker.available || previewListenerRef.current || previewNativeSubRef.current) return;
-    if (WalkTracker.hasNativeGpsPreview) {
-      previewNativeSubRef.current = WalkTracker.addGpsPreviewListener((fix) => {
-        const now = Date.now();
-        const candidate: ReadyFixCandidate = {
-          lat: fix.lat,
-          lng: fix.lng,
-          accuracyM: typeof fix.accuracyM === 'number' ? fix.accuracyM : 0,
-          timestampMs: typeof fix.timestampMs === 'number' ? fix.timestampMs : now,
-        };
-        if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
-          lastAcceptedFixRef.current = candidate;
-          readyFixAtRef.current = now;
-          setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-        }
-      });
-      WalkTracker.startGpsPreview();
-      return;
-    }
-
-    const onLocation = (loc: MapLibreLocation) => handleReadyLocation(loc, 'live');
-    previewListenerRef.current = onLocation;
-    try {
-      LocationManager.start(0);
-      attachingPreviewRef.current = true;
-      LocationManager.addListener(onLocation);
-    } catch {
-      // If location preview fails to attach, "Start without GPS" becomes available after 15 s.
-    } finally {
-      attachingPreviewRef.current = false;
-    }
-    // Poll native getLastKnownLocation as a backup in case MapLibre's event emitter drops updates on Android.
-    const mlrnLoc = NativeModules.MLRNLocationModule as
-      | { getLastKnownLocation?: () => Promise<MapLibreLocation | null> }
-      | undefined;
-    if (mlrnLoc?.getLastKnownLocation) {
-      baselineSettledRef.current = false;
-      void mlrnLoc
-        .getLastKnownLocation()
-        .then((loc) => {
-          if (loc) handleReadyLocation(loc, 'baseline');
-        })
-        .catch(() => {})
-        .finally(() => {
-          baselineSettledRef.current = true;
-        });
-      previewPollRef.current = setInterval(() => {
-        void mlrnLoc
-          .getLastKnownLocation?.()
-          .then((loc) => handleReadyLocation(loc, 'poll'))
-          .catch(() => {});
-      }, 1_000);
-    }
-  }, [handleReadyLocation]);
+    });
+    WalkTracker.startGpsPreview(accountId);
+  }, [accountId]);
 
   // In ready phase, watch for a fresh usable GPS fix (<= 35 m), pause preview in background,
   // check permissions/location-on status, and drop back to "Finding GPS…" after 15 s without a fix.
@@ -351,9 +235,6 @@ export default function WalkRecordScreen() {
     if (phase !== 'ready' || !WalkTracker.available) return;
     openedAtRef.current = Date.now();
     readyFixAtRef.current = null;
-    baselineFixRef.current = null;
-    baselineSettledRef.current = false;
-    lastAcceptedFixRef.current = null;
     setReadyFix(null);
     setOfferNoGps(false);
 
