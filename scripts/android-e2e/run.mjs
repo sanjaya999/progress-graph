@@ -1824,13 +1824,31 @@ try {
         const lastLine = (await phone.root(`tail -n 1 ${pointsPath}`)).trim();
         const lastPointMs = lastLine ? JSON.parse(lastLine).timeMs : Date.now();
 
-        await phone.adb('reboot');
+        await phone.adbTimeout(15_000, 'reboot').catch(() => {});
         await sleep(5_000);
-        await phone.adb('wait-for-device');
-        for (let i = 0; i < 60; i++) {
-          const booted = (await shell('getprop sys.boot_completed')).trim();
-          if (booted === '1') break;
-          await sleep(2_000);
+        let booted = false;
+        for (let attempt = 0; attempt < 2 && !booted; attempt++) {
+          if (attempt > 0) {
+            await phone.adbTimeout(15_000, 'kill-server').catch(() => {});
+            await sleep(2_000);
+            await phone.adbTimeout(15_000, 'start-server').catch(() => {});
+          }
+          try {
+            await phone.adbTimeout(90_000, 'wait-for-device');
+            for (let i = 0; i < 45; i++) {
+              const prop = (await phone.adbTimeout(10_000, 'shell', 'getprop sys.boot_completed').catch(() => '')).trim();
+              if (prop === '1') {
+                booted = true;
+                break;
+              }
+              await sleep(2_000);
+            }
+          } catch {
+            // Retry once after restarting the adb server.
+          }
+        }
+        if (!booted) {
+          throw new Error('Emulator did not come back within 90 s after adb reboot (tried twice)');
         }
         await sleep(10_000);
         await phone.adb('forward', 'tcp:6790', 'tcp:6790');
@@ -1880,9 +1898,10 @@ try {
         await feedTrack(afterInit.lat, 12, 0.000065, afterInit.alt, 0.1);
 
         const powerDump = await shell('dumpsys power');
+        // Only fail on our own app wake lock (not GMS's brief GCoreFlp/NlpWakeLock delivery wakeups).
         const walkWakeLocks = powerDump
           .split('\n')
-          .filter((l) => /ProgressGraph:WalkRecording|PARTIAL_WAKE_LOCK.*com\.sanjaya/i.test(l))
+          .filter((l) => /ProgressGraph:WalkRecording/i.test(l))
           .map((l) => l.trim());
         const bstats = await shell(`dumpsys batterystats ${APP}`);
         const bLines = bstats.split('\n').map((l) => l.trim());
@@ -2130,7 +2149,162 @@ try {
             .map((l) => l.trim())
             .filter((l) => /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/.test(l));
 
+          // 3b) Compare scrolling gfxinfo against Analytics on the same 360dp emulator
+          await go('analytics');
+          await find('Analytics', { timeout: 15_000 });
+          await sleep(500);
+          await shell(`dumpsys gfxinfo ${APP} reset`);
+          for (let s = 0; s < 5; s++) {
+            await swipe(360, 1050, 360, 280);
+            await sleep(300);
+          }
+          const analyticsGfx = await shell(`dumpsys gfxinfo ${APP}`);
+          const analyticsGfxLines = analyticsGfx
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/.test(l));
+
+          // 3c) Seed a real 5 km curved hilly route (5+ splits, elevation + pace variation) for detail & share pictures (light & dark)
+          const encodeRouteV1 = (pts) => {
+            const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+            const buf = [1];
+            const writeU = (val) => {
+              let v = Math.floor(val);
+              while (v >= 0x80) { buf.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); }
+              buf.push(v & 0x7f);
+            };
+            const writeS = (val) => {
+              const v = Math.round(val);
+              writeU(v >= 0 ? v * 2 : -v * 2 - 1);
+            };
+            writeU(pts.length);
+            let prevLat = 0;
+            let prevLng = 0;
+            let prevTimeDs = Math.round(pts[0].timeMs / 100);
+            let prevAltDm = 0;
+            writeU(prevTimeDs);
+            for (let i = 0; i < pts.length; i++) {
+              const pt = pts[i];
+              const lat = Math.round(pt.lat * 1_000_000);
+              const lng = Math.round(pt.lng * 1_000_000);
+              const timeDs = Math.max(prevTimeDs, Math.round(pt.timeMs / 100));
+              const altDm = Math.round(pt.altitudeM * 10);
+              buf.push(0x02); // hasAlt, segment 0
+              writeS(lat - prevLat);
+              writeS(lng - prevLng);
+              writeU(i === 0 ? 0 : timeDs - prevTimeDs);
+              writeS(altDm - prevAltDm);
+              prevLat = lat;
+              prevLng = lng;
+              prevTimeDs = timeDs;
+              prevAltDm = altDm;
+            }
+            let out = '';
+            for (let i = 0; i < buf.length; i += 3) {
+              const a = buf[i];
+              const b = buf[i + 1] ?? 0;
+              const c = buf[i + 2] ?? 0;
+              const n = (a << 16) | (b << 8) | c;
+              out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+              if (i + 1 < buf.length) out += B64[(n >> 6) & 63];
+              if (i + 2 < buf.length) out += B64[n & 63];
+            }
+            return out;
+          };
+
+          const hillyId = '55555555-5555-4555-8555-555555555555';
+          const hillyStart = nowMs - 4_200_000;
+          const hillyPts = [];
+          let tAcc = hillyStart;
+          let latCur = 40.7685;
+          let lngCur = -73.9815;
+          for (let i = 0; i < 240; i++) {
+            const frac = i / 239;
+            // Curved 5.2 km scenic S-loop (~22 m per step) with 2 hills (+120 m gain) and varying pace
+            const heading = Math.PI * 0.25 + Math.sin(frac * Math.PI * 2.2) * 1.15 + frac * 0.6;
+            const stepM = 22.0;
+            const speedMps = 1.2 + 0.35 * Math.cos(frac * Math.PI * 4);
+            if (i > 0) {
+              latCur += (Math.cos(heading) * stepM) / 111_195;
+              lngCur += (Math.sin(heading) * stepM) / (111_195 * Math.cos((40.77 * Math.PI) / 180));
+              tAcc += Math.round((stepM / speedMps) * 1000);
+            }
+            const altM = 30 + Math.sin(frac * Math.PI * 2) * 45 + frac * 55;
+            hillyPts.push({ lat: latCur, lng: lngCur, timeMs: tAcc, altitudeM: altM });
+          }
+          const hillyEncoded = encodeRouteV1(hillyPts);
+          const hillyPreview = encodeRouteV1(hillyPts.filter((_, idx) => idx % 4 === 0 || idx === hillyPts.length - 1));
+          const hillyMovingMs = tAcc - hillyStart;
+          const hillyDate = new Date(hillyStart);
+          const hillyDateKey = `${hillyDate.getFullYear()}-${String(hillyDate.getMonth() + 1).padStart(2, '0')}-${String(hillyDate.getDate()).padStart(2, '0')}`;
+          const hillyWalk = {
+            ...(sampleWalk ?? {}),
+            id: hillyId,
+            title: 'Hill loop 5K',
+            startedAt: hillyStart,
+            endedAt: tAcc,
+            dateKey: hillyDateKey,
+            distanceM: 5260,
+            movingMs: hillyMovingMs,
+            elapsedMs: hillyMovingMs,
+            avgPaceSecPerKm: Math.round((hillyMovingMs / 1000) / 5.26),
+            elevationGainM: 122,
+            elevationLossM: 67,
+            steps: 6840,
+            caloriesKcal: 345,
+            routeEncoded: null,
+            hasRoute: true,
+            previewRoute: hillyPreview,
+            updatedAt: tAcc,
+            deletedAt: null,
+          };
+          const scopeName = walkKey.replace('pg.walkData:', '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'default';
+          const localRoute = '/tmp/hilly_5k.route';
+          fs.writeFileSync(localRoute, hillyEncoded);
+          await phone.adb('push', localRoute, '/data/local/tmp/hilly_5k.route');
+          const filesUid = (await phone.root(`stat -c %u:%g /data/data/${APP}/files`)).trim();
+          await phone.root(`mkdir -p /data/data/${APP}/files/walks/${scopeName} && cp /data/local/tmp/hilly_5k.route /data/data/${APP}/files/walks/${scopeName}/${hillyId}.route && chown -R ${filesUid} /data/data/${APP}/files/walks && rm -f /data/local/tmp/hilly_5k.route`);
+          await phone.kill();
+          await writeWalkData({ ...origData, walks: [hillyWalk, ...sixtyWalks.slice(1)] });
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          const setDark = async (dark) => {
+            await go('profile');
+            await find('Profile', { timeout: 15_000 });
+            await scrollProfileTo(button('Dark mode'));
+            const sw = await find(button('Dark mode'), { timeout: 10_000 });
+            if (Boolean(sw.checked) !== dark) {
+              await phone.tapAt(sw.x, sw.y);
+              await sleep(600);
+            }
+          };
+
+          // Capture 5 km hilly detail (top + splits/charts) and share sheet in LIGHT and DARK at 360dp font_scale 1.0
+          for (const dark of [false, true]) {
+            const tag = dark ? 'dark' : 'light';
+            await setDark(dark);
+            await go(`walk/${hillyId}`);
+            await find('Hill loop 5K', { timeout: 20_000 });
+            await find('Moving time', { timeout: 15_000 });
+            await shot(`polish_5km_detail_top_${tag}`, 1_000);
+            for (let s = 0; s < 3 && !(await has('Elevation', 300)); s++) {
+              await swipe(360, 1050, 360, 260);
+              await sleep(300);
+            }
+            await shot(`polish_5km_detail_charts_${tag}`, 500);
+            await tap('Share walk');
+            await find('Share image', { timeout: 15_000 });
+            await sleep(1_200);
+            await shot(`polish_5km_share_${tag}`, 400);
+            await tap('Close');
+            await sleep(300);
+            await phone.back();
+            await sleep(400);
+          }
+
           // Scroll to Settings / Health Connect at bottom of Walk tab at font_scale 1.3
+          await setDark(false);
           await shell('settings put system font_scale 1.3');
           await sleep(1_200);
           await go('walk');
@@ -2147,7 +2321,7 @@ try {
             await sleep(200);
           }
 
-          // 4) Record screen: waiting, running, paused at 360dp font_scale 1.3
+          // 4) Record screen: waiting (single waiting message, no overlap!), running, paused at 360dp font_scale 1.3
           await go('walk');
           await find('Start walk', { timeout: 20_000 });
           await tap('Start walk');
@@ -2163,26 +2337,7 @@ try {
           await tap(/^discard$/i, { last: true });
           await find('Start walk', { timeout: 15_000 });
 
-          // 5) Detail & Share screens at 360dp font_scale 1.3
-          const cardQuery = /Morning walk|Lunch walk|Evening walk|Park loop|River walk/;
-          for (let look = 0; look < 6 && !(await has(cardQuery, 300)); look++) {
-            await swipe(360, 1050, 360, 300);
-            await sleep(300);
-          }
-          const card = await find(cardQuery, { timeout: 10_000 });
-          await phone.tapAt(card.x, card.y);
-          await find('Moving time', { timeout: 20_000 });
-          await shot('polish_detail_13', 500);
-
-          await tap('Share walk');
-          await find('Share image', { timeout: 15_000 });
-          await sleep(1_000);
-          await shot('polish_share_13', 400);
-          await tap('Close');
-          await sleep(400);
-          await phone.back();
-
-          // 6) Goal picker (Walk auto-goal sources) at 360dp font_scale 1.3
+          // 5) Goal picker (Walk auto-goal sources) at 360dp font_scale 1.3
           await go('plans');
           await find('Plans', { timeout: 15_000 });
           const addGoal = await find(/^(Add goal|New goal|New)$/i, { timeout: 10_000 });
@@ -2202,7 +2357,7 @@ try {
           await shot('polish_goal_picker_13', 400);
           await phone.back();
 
-          note(`60 walks: openTab=${open60Ms}ms, gfx=[${gfxLines.join(' | ')}]`);
+          note(`60 walks: openTab=${open60Ms}ms, walk60Gfx=[${gfxLines.join(' | ')}], analyticsGfx=[${analyticsGfxLines.join(' | ')}]`);
         } finally {
           await shell('cmd uimode night no').catch(() => {});
           await shell('settings put system font_scale 1.0').catch(() => {});
