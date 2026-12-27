@@ -146,7 +146,7 @@ impl Engine {
         }
         self.entry(what)?.set_password(value).map_err(|_| STORE)
     }
-    fn store(&mut self, seed: Key) -> Result<()> {
+    pub(crate) fn store(&mut self, seed: Key) -> Result<()> {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
         self.save("seed", &B64.encode(seed))?;
         self.seed = Some(seed);

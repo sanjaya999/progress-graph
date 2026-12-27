@@ -32,7 +32,12 @@ pub fn overview() -> Snapshot {
 use super::{Desktop, Page};
 pub fn configure(s: &mut Desktop, screen: &str) {
     let route = screen.split('-').next().unwrap();
-    if matches!(route, "login" | "register") {
+    if matches!(route, "login" | "expired") {
+        s.qr.demo(route == "expired");
+        return;
+    }
+    if matches!(route, "email" | "register") {
+        s.qr.email=true;
         return;
     }
     s.data = Some(overview());

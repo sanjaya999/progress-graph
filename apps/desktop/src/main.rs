@@ -7,6 +7,7 @@ mod calls;
 mod chats;
 mod chrome;
 mod design;
+mod device;
 mod gif;
 mod live;
 mod media;
@@ -54,6 +55,7 @@ struct Inputs {
     password: Entity<InputState>,
 }
 struct Desktop {
+    qr: device::Login,
     inputs: Option<Inputs>,
     call: Option<calls::Call>,
     declined: HashMap<String, Instant>,
@@ -107,6 +109,7 @@ struct Desktop {
 impl Desktop {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut app = Self {
+            qr: device::Login::default(),
             call: None,
             declined: HashMap::new(),
             page: Page::Overview,
@@ -278,10 +281,12 @@ impl Desktop {
         self.sampling = None;
         self.cadence = None;
         if !self.visible {
+            self.qr.stop();
             self.idle = Duration::MAX;
             self.announce();
             return;
         }
+        self.start_code(cx);
         self.cadence = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -350,6 +355,7 @@ impl Desktop {
                     Ok(data) => {
                         let entering = this.data.is_none() && data.is_some();
                         this.expired = false;
+                        this.qr = device::Login::default();
                         this.data = data;
                         this.range = range;
                         if entering && !background::fixture() && this.startup {
@@ -370,6 +376,7 @@ impl Desktop {
                     Err(api::EXPIRED) => this.expire(cx),
                     Err(e) => this.error = Some(e),
                 }
+                this.start_code(cx);
                 cx.notify();
             });
         })
@@ -1203,7 +1210,7 @@ impl Render for Desktop {
                 body = body.child(self.social_page(narrow, cx))
             }
         } else if !self.loading {
-            body = body.child(self.form(cx))
+            body = if self.qr.email { body.child(self.form(cx)) } else { body.child(self.code_form(cx)) }
         }
         v_flex()
             .size_full()
