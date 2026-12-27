@@ -212,3 +212,13 @@ export const dismissNotice = (identifier: string): Promise<void> =>
   Notifications.dismissNotificationAsync(identifier).catch(() => {});
 
 export const clearSocialNotices = () => dismissWhere(isSocialNotice);
+
+export async function postLinkNotice() {
+  if (!(await hasNotificationPermission())) return;
+  await ensureSocialChannels();
+  await Notifications.scheduleNotificationAsync({
+    identifier: 'device-link',
+    content: { title: 'New device wants to open your messages', sound: true, data: { url: '/device-link' } },
+    trigger: Platform.OS === 'android' ? { channelId: 'messages' } : null,
+  });
+}

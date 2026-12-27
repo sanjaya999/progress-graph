@@ -8,6 +8,7 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 
 import { Loading } from '../src/components/ui';
 import { CallHost } from '../src/features/calls';
+import { LinkPrompt } from '../src/features/social/LinkPrompt';
 import { useDocumentShare } from '../src/features/documents/useDocumentShare';
 import { OfflineTransferOffer } from '../src/features/offline/OnlineImport';
 import { syncAutoGoals } from '../src/features/syncAutoGoals';
@@ -122,6 +123,7 @@ function Navigator() {
         </Stack>
       )}
       {status === 'signedIn' ? <CallHost /> : null}
+      {status === "signedIn" && account ? <LinkPrompt key={account.id} user={account.id} /> : null}
       {/* Data moved from offline mode is offered to the account signed in next. */}
       {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
     </View>
