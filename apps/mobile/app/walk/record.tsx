@@ -789,9 +789,9 @@ export default function WalkRecordScreen() {
           onPress={() => router.push('/walk/offline-maps')}
           style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
         >
-          <Download size={15} color={colors.ink2} />
-          {/* Android measures the balanced breaks as one line at large text, and cuts off the last word. */}
-          <T variant="caption" color={colors.ink2} textBreakStrategy="simple" style={{ flex: 1 }}>
+          {/* 16, not 15: a fraction of a pixel beside it makes Android measure one line and draw two, without "maps." */}
+          <Download size={16} color={colors.ink2} />
+          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
             Map offline. Tap to manage Offline maps.
           </T>
         </Pressable>
