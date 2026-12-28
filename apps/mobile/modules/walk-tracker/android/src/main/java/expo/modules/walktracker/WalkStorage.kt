@@ -158,6 +158,19 @@ object WalkStorage {
     }
   }
 
+  /** The walk that was being recorded when the app was closed, whoever's it is. */
+  @Synchronized
+  fun findInterrupted(context: Context): ActiveWalkMeta? =
+    context.noBackupFilesDir
+      .listFiles { file -> file.name.startsWith("walk_meta_") && file.name.endsWith(".json") }
+      .orEmpty()
+      .mapNotNull { file ->
+        try { ActiveWalkMeta.fromJson(JSONObject(file.readText())) } catch (_: Exception) { null }
+      }
+      // A search for GPS on the start page has no address, and is not a walk.
+      .filter { it.notificationUrl.isNotBlank() && it.status != "paused" }
+      .maxByOrNull { it.lastTickMs }
+
   @Synchronized
   fun appendPoint(context: Context, accountId: String, point: RawPoint): Boolean =
     appendPoints(context, accountId, listOf(point))

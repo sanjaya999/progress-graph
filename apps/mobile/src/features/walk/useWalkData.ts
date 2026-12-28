@@ -27,6 +27,10 @@ export interface WeekBar {
   isToday: boolean;
 }
 
+const LIVE_REFRESH_MS = 3_000;
+/** Past any walk's last point, so only its figures are answered. */
+const NO_POINTS = 1_000_000_000;
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const EMPTY_PERMS: WalkPermissionsStatus = {
@@ -132,6 +136,24 @@ export function useWalkData() {
         setActiveWalk(WalkTracker.getActiveWalk(accountId));
       }
     }, [accountId]),
+  );
+
+  // A walk being recorded goes on counting while this page is open.
+  const isLive = activeWalk?.live === true;
+  useFocusEffect(
+    useCallback(() => {
+      if (!isLive || !accountId) return;
+      const timer = setInterval(() => {
+        const now = WalkTracker.getActiveWalkDelta(accountId, NO_POINTS);
+        if (!now) {
+          setActiveWalk(WalkTracker.getActiveWalk(accountId));
+          return;
+        }
+        const { status, distanceM, movingMs, steps } = now;
+        setActiveWalk((held) => (held?.id === now.id ? { ...held, status, distanceM, movingMs, steps } : WalkTracker.getActiveWalk(accountId)));
+      }, LIVE_REFRESH_MS);
+      return () => clearInterval(timer);
+    }, [isLive, accountId]),
   );
 
   const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {

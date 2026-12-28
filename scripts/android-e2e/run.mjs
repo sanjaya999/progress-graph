@@ -1064,6 +1064,14 @@ try {
       nextAlt = afterFg.alt;
       await shot('walk_recording_light', 1_000);
 
+      // The Walk tab must not call a walk that still records unfinished.
+      await go('walk');
+      await find('Walking now', { timeout: 15_000 });
+      if (await has('Unfinished walk recovered', 500)) throw new Error('A running walk was shown as unfinished');
+      await shot('walk_running_light', 800);
+      await tap('Open');
+      await find(/Hold to finish/, { timeout: 20_000 });
+
       // Put app in background and turn screen off while walking another ~520 m.
       await phone.key('KEYCODE_HOME');
       await sleep(500);
@@ -1087,12 +1095,21 @@ try {
     });
 
     await step('11d. kill process mid-walk, recover it, survive a failed save, then finish and inspect detail + share', async () => {
-      await phone.kill();
+      await phone.key('KEYCODE_HOME');
+      await sleep(500);
+      // Not a force stop: this is how the system closes an app, and it starts a recorder again after it.
+      await phone.root(`kill -9 ${await phone.pid()}`);
+      // Android starts the recorder again, which says that the walk stopped.
+      await shell('cmd statusbar expand-notifications');
+      await find('Walk stopped recording', { timeout: 60_000 });
+      await shot('walk_stopped_notification', 800);
+      await shell('cmd statusbar collapse');
       await sleep(1_500);
       await phone.launch();
       await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
       await go('walk');
       await find('Unfinished walk recovered', { timeout: 20_000 });
+      await shot('walk_unfinished_light', 800);
       note('process death recovery banner shown');
 
       // Block route-file writes so saveFinishedWalk fails: the recovered walk must survive for retry.

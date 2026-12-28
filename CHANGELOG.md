@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Walks wait for you**: Start walk opens a page at 0. Start works once GPS is ready; after 15 seconds "Start without GPS" counts time and steps only. A route shows on a plain background when there is no map.
 - **Share walk** says that 200 m are hidden at each end, remembers the choice, and leaves the route out when too little of it is left.
 ### Fixed
+- **A walk that still records** shows as Walking now on the Walk tab, with its figures counting. It was called unfinished, with Discard beside it.
+- **When the phone closes the app during a walk**, a notification says so and a tap goes on with the walk; the Walk tab says what closed it. Needs the new APK.
 - **Split bars** follow the real pace, and Android's navigation bar follows the app's theme.
 
 ## [1.7.18] - 2026-12-27
