@@ -323,7 +323,8 @@ describe('a hidden chat', () => {
     await asha.engine.actions.send(id, { text: 'still there?' });
     await clock.pass(3_000);
     assert.equal(chatOf(again, id)?.preview, 'still there?');
-    assert.equal(chatOf(again, id)?.unread, 1);
+    // The first message was never read either.
+    assert.equal(chatOf(again, id)?.unread, 2);
   });
 
   test('comes back when it is opened again, here or on another device', async () => {
