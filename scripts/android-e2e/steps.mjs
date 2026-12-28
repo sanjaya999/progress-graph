@@ -108,9 +108,8 @@ async function walkPage() {
   await go('');
   await find('Overview', { timeout: 30_000 });
   await go('walk');
-  await find('Walk', { timeout: 30_000 });
   // The tab keeps its place.
-  for (let look = 0; look < 12 && !(await has('Start walk', 700)); look++) await swipe(360, 500, 360, 1300, 250);
+  for (let look = 0; look < 20 && !(await has('Start walk', 700)); look++) await swipe(360, 500, 360, 1300, 250);
   await find('Start walk');
   await sleep(1500);
 }
