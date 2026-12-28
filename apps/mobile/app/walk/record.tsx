@@ -790,7 +790,8 @@ export default function WalkRecordScreen() {
           style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
         >
           <Download size={15} color={colors.ink2} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
+          {/* Android measures the balanced breaks as one line at large text, and cuts off the last word. */}
+          <T variant="caption" color={colors.ink2} textBreakStrategy="simple" style={{ flex: 1 }}>
             Map offline. Tap to manage Offline maps.
           </T>
         </Pressable>
