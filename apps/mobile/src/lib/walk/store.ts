@@ -102,6 +102,10 @@ export function renameWalk(id: string, title: string): Promise<void> {
   return store.renameWalk(id, title);
 }
 
+export function confirmWalk(id: string): Promise<void> {
+  return store.confirmWalk(id);
+}
+
 export function deleteWalk(id: string): Promise<void> {
   return store.deleteWalk(id);
 }

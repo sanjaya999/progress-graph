@@ -46,6 +46,7 @@ import { WalkTracker } from '../../modules/walk-tracker';
 import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot, WalkPermissionsStatus } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
 import { finishWalk } from '../../src/features/walk/finishWalk';
+import { countedAtStart, noteCounting } from '../../src/features/walk/stepCounting';
 import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
@@ -106,6 +107,8 @@ export default function WalkRecordScreen() {
   const [startedWithoutGps, setStartedWithoutGps] = useState(false);
   const [starting, setStarting] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
+  /** Whether this walk's steps are counted, so a 0 is shown as one. Null while that is not known. */
+  const [countsSteps, setCountsSteps] = useState<boolean | null>(null);
   const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
   const readyFixAtRef = useRef<number | null>(null);
@@ -294,8 +297,9 @@ export default function WalkRecordScreen() {
       haptics.tap();
       setStarting(true);
       try {
+        const id = generateUuid();
         const started = await WalkTracker.startRecording({
-          id: generateUuid(),
+          id,
           accountId,
           autoPauseEnabled: settings.autoPauseEnabled,
           notificationUrl: Linking.createURL('walk/record'),
@@ -306,6 +310,7 @@ export default function WalkRecordScreen() {
           exitRecordScreen();
           return;
         }
+        await noteCounting(id);
         setStartedWithoutGps(withoutGps);
         setPhase('recording');
         applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
@@ -416,6 +421,18 @@ export default function WalkRecordScreen() {
       subAppState.remove();
     };
   }, [phase, accountId, applyFullSnapshot]);
+
+  const recordingId = meta?.id ?? null;
+  useEffect(() => {
+    if (!recordingId) return;
+    let active = true;
+    void countedAtStart(recordingId).then((counts) => {
+      if (active) setCountsSteps(counts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [recordingId]);
 
   // Handle a notification Finish deep link arriving while the record screen is already open.
   useEffect(() => {
@@ -888,7 +905,7 @@ export default function WalkRecordScreen() {
               {[
                 { label: 'Pace', value: formatPace(liveStats.currentPace) },
                 { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
+                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
               ].map((stat) => (
                 <View
@@ -929,7 +946,7 @@ export default function WalkRecordScreen() {
               </Row>
               <Row>
                 {[
-                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
+                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
                   { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
                 ].map((stat, idx) => (
                   <View
