@@ -276,6 +276,9 @@ export interface WidgetSummary {
 
 /** Something to do on one day, once. Never counts toward the score, streaks or charts. */
 export interface Task {
+  weight: number;
+  category: string;
+  description: string | null;
   id: string;
   title: string;
   /** The local day it is for (YYYY-MM-DD). Still open after it, the task carries over. */

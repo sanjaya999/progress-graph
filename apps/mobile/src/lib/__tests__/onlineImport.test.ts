@@ -281,8 +281,8 @@ test('a meal keeps the items it can rebuild and reports the ones it cannot', asy
 test('tasks keep their ids and take their one-off reminder along, also when tried again', async () => {
   const data = snapshot();
   data.data.tasks = [
-    { id: 't-open', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: CREATED, updatedAt: CREATED },
-    { id: 't-done', title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z', createdAt: CREATED, updatedAt: CREATED },
+    { id: 't-open', weight: 8, category: 'Work', description: 'Ask about fees', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: CREATED, updatedAt: CREATED },
+    { id: 't-done', weight: 5, category: 'General', description: null, title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z', createdAt: CREATED, updatedAt: CREATED },
   ];
   data.data.reminders.push({ ...data.data.reminders[0], id: 'r-task', goalId: 't-open', title: 'Call the bank', timeOfDay: '17:00', dateKey: '2026-12-09' });
 
@@ -297,7 +297,7 @@ test('tasks keep their ids and take their one-off reminder along, also when trie
   const retried = await importIntoAccount({ snapshot: data, accountId: 'user-1', client: up.client, ledger });
   assert.deepEqual(retried.failures, []);
   assert.deepEqual(up.calls.map((call) => [call.method, ...call.args]), [
-    ['tasks.create', { id: 't-open', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, remindAt: '17:00' }],
-    ['tasks.create', { id: 't-done', title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z' }],
+    ['tasks.create', { id: 't-open', weight: 8, category: 'Work', description: 'Ask about fees', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, remindAt: '17:00' }],
+    ['tasks.create', { id: 't-done', weight: 5, category: 'General', description: null, title: 'Buy a gift', dateKey: '2026-12-07', doneAt: '2026-12-07T11:00:00.000Z' }],
   ]);
 });

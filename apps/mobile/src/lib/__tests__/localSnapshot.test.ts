@@ -71,7 +71,7 @@ function backup(): OfflineSnapshot {
         id: 'r1', goalId: 'g1', title: 'Read', message: null, channel: 'goal', timeOfDay: '21:00', daysOfWeek: [],
         enabled: true, lastDismissedDate: null, email: false, dateKey: null, lastEmailedAt: null, createdAt: AT,
       }],
-      tasks: [{ id: 't1', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: AT, updatedAt: AT }],
+      tasks: [{ id: 't1', weight: 8, category: 'Work', description: 'Ask about fees', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: AT, updatedAt: AT }],
       nutritionTarget: { calories: 2200, protein: 160, carbs: 220, fat: 70, waterMl: 3000, updatedAt: AT } as OfflineSnapshot['data']['nutritionTarget'],
       preferences: {
         gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', timeZone: 'Asia/Kathmandu', documentsEnabled: false,
@@ -123,6 +123,21 @@ describe('offline backup file', () => {
     const file = asFile(backup()) as { data: { goals: Array<Record<string, unknown>> } };
     file.data.goals[0].userId = 'someone';
     assert.equal('userId' in parseSnapshot(file).data.goals[0], false);
+  });
+
+  test('opens old tasks with defaults and refuses invalid details', () => {
+    const file = damage(({ data }) => {
+      const row = data.tasks[0] as Partial<typeof data.tasks[number]>;
+      delete row.weight;
+      delete row.category;
+      delete row.description;
+    });
+    assert.deepEqual(toRecords(parseSnapshot(file)).tasks[0], {
+      ...backup().data.tasks[0], weight: 5, category: 'General', description: null,
+    });
+    for (const bad of [{ weight: 11 }, { category: '' }, { description: 'x'.repeat(2001) }]) {
+      assert.throws(() => parseSnapshot(damage(({ data }) => Object.assign(data.tasks[0], bad))));
+    }
   });
 
   test('opens a file from before tasks', () => {

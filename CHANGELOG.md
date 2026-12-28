@@ -5,6 +5,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Added
+- One-time tasks have priority, category and description. High priority comes first within each day.
 - **Offline walk maps**: save a small area from the Walk tab and see its streets without internet, light and dark. A download takes at most 50 MB, asks first and can be cancelled. No new APK (runtime 1.1.32).
 - **Hide map while walking**: switch the map off or on before and during a walk. The route is recorded all the same.
 ### Changed

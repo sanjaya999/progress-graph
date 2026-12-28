@@ -290,7 +290,10 @@ export const reminders: Table<ReminderRecord> = {
 
 export const tasks: Table<TaskRecord> = {
   name: 'tasks',
-  columns: { id: 'text', title: 'text', dateKey: 'text', doneAt: 'text', createdAt: 'text', updatedAt: 'text' },
+  columns: {
+    id: 'text', title: 'text', dateKey: 'text', doneAt: 'text', createdAt: 'text', updatedAt: 'text',
+    weight: 'int', category: 'text', description: 'text',
+  },
 };
 
 export const exercises: Table<ExerciseRecord> = {

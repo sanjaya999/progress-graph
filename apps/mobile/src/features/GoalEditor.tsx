@@ -1,9 +1,9 @@
-import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, repeatHint, weightForPriority } from '@progress-graph/core';
-import type { Cadence, Collection, GoalPriority, Repeat } from '@progress-graph/core';
+import { repeatHint, weightForPriority } from '@progress-graph/core';
+import type { Cadence, Collection, Repeat } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
-import { Button, Field, PillRow, Row, Segmented, Sheet, T, Toggle } from '../components/ui';
+import { Button, Field, PillRow, Row, Sheet, T, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
 import { parseRule, sourceDraft } from '../lib/autoGoals';
@@ -19,6 +19,7 @@ import { useTheme } from '../lib/theme';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { AutoGoalPicker, AutoGoalRow } from './AutoGoalPicker';
 import { collectionColor } from './collections/shared';
+import { PlanDetails, usePlanDetails } from './PlanDetails';
 import { ScheduleFields } from './ScheduleFields';
 import { syncAutoGoals } from './syncAutoGoals';
 import { TaskFields, useTaskForm } from './tasks/TaskFields';
@@ -30,8 +31,6 @@ const CADENCES = [
   { value: 'monthly', label: 'Monthly' },
 ] as const;
 const ONCE = { value: 'once', label: 'Once' } as const;
-
-const PRIORITIES = GOAL_PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }));
 
 /**
  * Create or edit a goal and its optional reminder. Mount it only while open so
@@ -64,15 +63,14 @@ export function GoalEditor({
   const [draft, setDraft] = useState<SourceDraft | null>(null);
   const selectedRule = selection === undefined ? linked ?? null : selection;
   const [title, setTitle] = useState(goal?.title ?? '');
-  const [category, setCategory] = useState(goal?.category ?? 'General');
-  const [description, setDescription] = useState(goal?.description ?? '');
+  const details = usePlanDetails(goal);
+  const { category, description, priority } = details;
   const [repeat, setRepeat] = useState<Repeat>(goal?.cadence ?? defaultCadence);
   /** "Once" is a task, not a goal: the form keeps its title and asks for a day instead. */
   const cadence = repeat === 'once' ? defaultCadence : repeat;
   const tasks = useTasks();
   const taskForm = useTaskForm({ defaultDay: 'tomorrow', openCount: tasks.openCount });
   const rule = selectedRule && cadence === 'daily' ? { ...selectedRule, days: 1 } : selectedRule;
-  const [priority, setPriority] = useState<GoalPriority>(goal ? priorityOfWeight(goal.weight) : 'medium');
   const [remind, setRemind] = useState(reminder?.enabled ?? false);
   const [time, setTime] = useState(reminder?.timeOfDay ?? '08:00');
   const [days, setDays] = useState<number[]>(reminder?.daysOfWeek ?? []);
@@ -112,7 +110,7 @@ export function GoalEditor({
 
   const saveTask = () =>
     run(async () => {
-      if (!(await taskForm.save(title))) return;
+      if (!(await taskForm.save(title, details))) return;
       haptics.success();
       toast(savedLabel('Task added'));
       onClose();
@@ -247,22 +245,10 @@ export function GoalEditor({
         ) : null}
       </View>
       {repeat === 'once' ? (
-        <TaskFields form={taskForm} />
+        <TaskFields form={taskForm} details={details} />
       ) : (
         <>
-          <Field label="Category" value={category} onChangeText={setCategory} maxLength={80} />
-          <Field
-            label="Description (optional)"
-            value={description}
-            onChangeText={setDescription}
-            maxLength={2000}
-            multiline
-          />
-          <View style={{ gap: 8 }}>
-            <T variant="label">Priority</T>
-            <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
-            <T variant="caption">High goals count more toward your score.</T>
-          </View>
+          <PlanDetails fields={details} goal />
           {collections.length > 0 ? (
             <View>
               <T variant="label">Collection</T>

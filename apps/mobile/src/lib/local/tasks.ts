@@ -1,5 +1,5 @@
 /** One-time tasks, as progress-graph-web's routes answer them. */
-import { DONE_TASKS_LISTED, MAX_OPEN_TASKS, createTaskSchema, updateTaskSchema } from '@progress-graph/core';
+import { DONE_TASKS_LISTED, MAX_OPEN_TASKS, TASK_DEFAULTS, createTaskSchema, updateTaskSchema } from '@progress-graph/core';
 import type { Task } from '@progress-graph/core';
 
 import { generateUuid } from '../uuid';
@@ -52,12 +52,12 @@ const listTasks: Handler = async ({ db }) => {
 /** The same id again answers with the saved task. */
 const createTask: Handler = async (context) => {
   const { db } = context;
-  const { id = generateUuid(), title, dateKey, doneAt = null, remindAt } = readBody(createTaskSchema, context);
+  const { id = generateUuid(), doneAt = null, remindAt, ...input } = readBody(createTaskSchema, context);
   let task = await byId(db, tasks, id);
   if (!task) {
     const open = await list(db, tasks, 'WHERE doneAt IS NULL');
     if (!doneAt && open.length >= MAX_OPEN_TASKS) fail(422, `You can have ${MAX_OPEN_TASKS} open tasks`);
-    task = { id, title, dateKey, doneAt, createdAt: now(), updatedAt: now() };
+    task = { ...TASK_DEFAULTS, ...input, id, doneAt, createdAt: now(), updatedAt: now() };
     await insert(db, tasks, task);
   }
   return { task: { ...task, remindAt: await saveReminder(db, task, remindAt ?? undefined) } };

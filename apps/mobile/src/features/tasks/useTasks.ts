@@ -1,6 +1,6 @@
 /** One-time tasks and their writes. Every screen shows the same list, also while changes wait for a connection. */
 import type { Task } from '@progress-graph/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { haptics, toast } from '../../lib/haptics';
@@ -8,7 +8,7 @@ import { useResource } from '../../lib/hooks';
 import type { Resource } from '../../lib/hooks';
 import { cancelTaskReminder } from '../../lib/notifications';
 import { outbox } from '../../lib/sync';
-import { applyTaskOp, freshest, restoreTask } from '../../lib/taskList';
+import { applyTaskOp, freshest, restoreTask, withTaskDefaults } from '../../lib/taskList';
 import type { TaskOp } from '../../lib/taskList';
 
 interface TaskList {
@@ -45,7 +45,8 @@ export function useTasks() {
       },
     ),
   );
-  const { mutate, data, lastSyncedAt } = resource;
+  const { mutate, data: stored, lastSyncedAt } = resource;
+  const data = useMemo(() => stored && { ...stored, tasks: stored.tasks.map(withTaskDefaults) }, [stored]);
   const screen = useRef<Mounted>({ data, lastSyncedAt, mutate }).current;
   useEffect(() => {
     Object.assign(screen, { data, lastSyncedAt, mutate });
@@ -58,6 +59,7 @@ export function useTasks() {
   }, [screen]);
   return {
     ...resource,
+    data,
     tasks: data?.tasks ?? [],
     openCount: data?.tasks.filter((task) => !task.doneAt).length ?? 0,
     /** Until the server has answered once, and when it has no tasks, everything about them stays hidden. */

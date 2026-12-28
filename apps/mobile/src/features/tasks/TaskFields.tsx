@@ -1,5 +1,5 @@
 /** A task's day and reminder, shared by the task sheet and the goal form's "Once". */
-import { MAX_OPEN_TASKS, addDays, taskDayLabel } from '@progress-graph/core';
+import { MAX_OPEN_TASKS, addDays, taskDayLabel, taskDetailChanges } from '@progress-graph/core';
 import type { Task } from '@progress-graph/core';
 import { CalendarDays } from 'lucide-react-native';
 import { useState } from 'react';
@@ -13,6 +13,8 @@ import { requestNotificationPermission } from '../../lib/notifications';
 import { parseTime } from '../../lib/reminderPlan';
 import { SPACE } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
+import { PlanDetails } from '../PlanDetails';
+import type { usePlanDetails } from '../PlanDetails';
 import { writeTask } from './useTasks';
 
 /** `openCount` is how many open tasks there are now; `task` is the one being edited. */
@@ -22,7 +24,7 @@ export function useTaskForm({ task, defaultDay, openCount }: { task?: Task; defa
   const [time, setTime] = useState(task?.remindAt ?? '09:00');
 
   /** Queues the task. False after saying what to fix. */
-  const save = async (title: string): Promise<boolean> => {
+  const save = async (title: string, fields: ReturnType<typeof usePlanDetails>): Promise<boolean> => {
     const today = todayKey();
     const moved = dateKey !== task?.dateKey;
     const refuse = (problem: string) => {
@@ -41,11 +43,12 @@ export function useTaskForm({ task, defaultDay, openCount }: { task?: Task; defa
       return refuse('That time has passed today');
     }
     const name = title.trim();
+    const details = taskDetailChanges(fields, task);
     const reminder = changesReminder ? { remindAt } : {};
     if (!task) {
-      await writeTask({ kind: 'task.create', id: generateUuid(), title: name, dateKey, ...reminder });
-    } else if (moved || changesReminder || name !== task.title) {
-      const changes = { ...(name !== task.title ? { title: name } : {}), ...(moved ? { dateKey } : {}), ...reminder };
+      await writeTask({ kind: 'task.create', id: generateUuid(), title: name, dateKey, ...details, ...reminder });
+    } else if (moved || changesReminder || name !== task.title || Object.keys(details).length) {
+      const changes = { ...details, ...(name !== task.title ? { title: name } : {}), ...(moved ? { dateKey } : {}), ...reminder };
       await writeTask({ kind: 'task.update', id: task.id, label: name, changes }, task);
     }
     if (changesReminder && remindAt && !(await requestNotificationPermission().catch(() => false))) {
@@ -59,7 +62,7 @@ export function useTaskForm({ task, defaultDay, openCount }: { task?: Task; defa
 
 export type TaskForm = ReturnType<typeof useTaskForm>;
 
-export function TaskFields({ form }: { form: TaskForm }) {
+export function TaskFields({ form, details }: { form: TaskForm; details: ReturnType<typeof usePlanDetails> }) {
   const { dateKey, setDateKey, remind, setRemind, time, setTime } = form;
   const [picking, setPicking] = useState(false);
   const today = todayKey();
@@ -80,6 +83,7 @@ export function TaskFields({ form }: { form: TaskForm }) {
           />
         </Row>
       </View>
+      <PlanDetails fields={details} />
       {dateKey >= today ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <T variant="strong" style={{ flex: 1 }}>

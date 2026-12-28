@@ -3,17 +3,27 @@ import { test } from 'node:test';
 
 import type { Task } from '@progress-graph/core';
 
-import { applyTaskOp, freshest, restoreTask } from '../taskList.ts';
+import { applyTaskOp, freshest, restoreTask, withTaskDefaults } from '../taskList.ts';
 
 const AT = '2026-12-07T10:00:00.000Z';
-const bank: Task = {
+const oldTask = {
   id: 't1', title: 'Call the bank', dateKey: '2026-12-07', doneAt: null, remindAt: '17:00', createdAt: AT, updatedAt: AT,
 };
+
+const bank: Task = { ...oldTask, weight: 5, category: 'General', description: null };
+
+test('old cached lists get medium priority, and edits retain their details', () => {
+  assert.deepEqual([oldTask].map(withTaskDefaults), [bank]);
+  const details = { weight: 8, category: 'Work', description: 'Ask about fees' };
+  const [edited] = applyTaskOp([bank], { kind: 'task.update', id: bank.id, label: bank.title, changes: details }, AT);
+  const [renamed] = applyTaskOp([edited], { kind: 'task.update', id: bank.id, label: bank.title, changes: { title: 'Call' } }, AT);
+  assert.deepEqual(renamed, { ...bank, ...details, title: 'Call' });
+});
 
 test('a new task shows at once, and a repeat of the same write keeps one', () => {
   const op = { kind: 'task.create', id: 't2', title: 'Buy a gift', dateKey: '2026-12-08' } as const;
   const once = applyTaskOp([bank], op, AT);
-  assert.deepEqual(once[1], { id: 't2', title: 'Buy a gift', dateKey: '2026-12-08', doneAt: null, remindAt: null, createdAt: AT, updatedAt: AT });
+  assert.deepEqual(once[1], { weight: 5, category: 'General', description: null, id: 't2', title: 'Buy a gift', dateKey: '2026-12-08', doneAt: null, remindAt: null, createdAt: AT, updatedAt: AT });
   assert.deepEqual(applyTaskOp(once, op, AT), once);
 });
 

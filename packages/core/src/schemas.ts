@@ -200,18 +200,16 @@ export const createTaskSchema = z.strictObject({
   id: z.uuid().optional(),
   title: nameSchema,
   dateKey: dateKeySchema,
+  weight: createGoalSchema.shape.weight.optional(),
+  category: categorySchema.optional(),
+  description: noteSchema.nullable().optional(),
   doneAt: doneAtSchema.optional(),
   /** Reminds once at this local time on `dateKey`. */
   remindAt: timeOfDaySchema.nullable().optional(),
 });
 
 /** Ticking a task removes its reminder, whatever `remindAt` says. */
-export const updateTaskSchema = z.strictObject({
-  title: nameSchema.optional(),
-  dateKey: dateKeySchema.optional(),
-  doneAt: doneAtSchema.optional(),
-  remindAt: timeOfDaySchema.nullable().optional(),
-}).refine((task) => Object.values(task).some((value) => value !== undefined), {
+export const updateTaskSchema = createTaskSchema.omit({ id: true }).partial().refine((task) => Object.values(task).some((value) => value !== undefined), {
   message: 'Provide at least one task field to update',
 });
 

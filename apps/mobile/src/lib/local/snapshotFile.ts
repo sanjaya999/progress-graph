@@ -219,6 +219,9 @@ const reminderSchema = z.object({
 
 const taskSchema = z.object({
   id,
+  weight: z.int().min(1).max(10).default(5),
+  category: z.string().trim().min(1).max(80).default('General'),
+  description: z.string().trim().max(2000).nullable().default(null),
   title: z.string().trim().min(1).max(120),
   dateKey,
   doneAt: at.nullable(),

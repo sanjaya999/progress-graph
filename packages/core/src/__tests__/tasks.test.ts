@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createTaskSchema, doneTasks, formatDateKey, lateLabel, openTaskGroups, repeatHint, taskDayLabel, tasksOnToday, updateTaskSchema,
+  createTaskSchema, doneTasks, formatDateKey, lateLabel, openTaskGroups, repeatHint, taskDayLabel, taskDetailChanges, tasksOnToday, updateTaskSchema,
 } from '@progress-graph/core';
 import type { Task } from '@progress-graph/core';
 
 const task = (id: string, dateKey: string, doneAt: string | null = null): Task => ({
-  id, title: id, dateKey, doneAt, remindAt: null, createdAt: `2026-12-01T00:00:0${id.length}.000Z`, updatedAt: '2026-12-01T00:00:00.000Z',
+  id, title: id, weight: 5, category: 'General', description: null, dateKey, doneAt, remindAt: null, createdAt: `2026-12-01T00:00:0${id.length}.000Z`, updatedAt: '2026-12-01T00:00:00.000Z',
 });
 const ids = (tasks: Task[]) => tasks.map(({ id }) => id);
 const at = (local: string) => new Date(local).toISOString();
@@ -28,6 +28,15 @@ describe('tasks by day', () => {
     ]);
     expect(ids(doneTasks(tasks))).toEqual(['ticked', 'past']);
     expect(openTaskGroups([], '2026-12-27')).toEqual([]);
+  });
+
+  it('orders each day by priority, keeping the order within a priority and after a tick', () => {
+    const day = '2026-12-27';
+    const rows = [task('low', day), task('mid', day), task('hi', day), task('high', day)].map((row, i) =>
+      ({ ...row, weight: [1, 5, 7, 10][i] }));
+    expect(ids(openTaskGroups(rows, day)[0].tasks)).toEqual(['hi', 'high', 'mid', 'low']);
+    rows[2].doneAt = at('2026-12-27T10:00:00');
+    expect(ids(tasksOnToday(rows, day))).toEqual(['hi', 'high', 'mid', 'low']);
   });
 
   it('labels only open tasks as late', () => {
@@ -93,6 +102,19 @@ describe('task input', () => {
       { title: 'x', dateKey: '2026-12-28', id: 'mine' }, { title: 'x', dateKey: '2026-12-28', remindAt: '9 AM' },
       { title: 'x', dateKey: '2026-12-28', userId: 'b' }, { title: 'x', dateKey: '2026-12-28', doneAt: 'yes' },
     ]) expect(createTaskSchema.safeParse(bad).success).toBe(false);
+  });
+  it('refuses invalid details on create and update', () => {
+    for (const bad of [{ weight: 0 }, { weight: 11 }, { weight: 4.5 }, { category: ' ' }, { category: 'x'.repeat(81) }, { description: 'x'.repeat(2001) }]) {
+      expect(createTaskSchema.safeParse({ title: 'Read', dateKey: '2026-12-28', ...bad }).success).toBe(false);
+      expect(updateTaskSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+  it('sends only changed details and preserves a nonstandard weight', () => {
+    const original = { category: 'Work', description: 'Call', weight: 9 };
+    const fields = { category: ' Work ', description: 'Call', priority: 'high' } as const;
+    expect(taskDetailChanges(fields, original)).toEqual({});
+    expect(taskDetailChanges({ ...fields, description: '', priority: 'low' }, original)).toEqual({ description: null, weight: 2 });
+    expect(taskDetailChanges({ category: '', description: '', priority: 'medium' })).toEqual({});
   });
   it('needs something to change', () => {
     expect(updateTaskSchema.safeParse({}).success).toBe(false);

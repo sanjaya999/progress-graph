@@ -1,4 +1,4 @@
-import { lateLabel } from '@progress-graph/core';
+import { PRIORITY_LABEL, lateLabel, priorityOfWeight } from '@progress-graph/core';
 import type { Task } from '@progress-graph/core';
 import { Bell, Check } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -7,6 +7,7 @@ import { Row, T } from '../../components/ui';
 import { timeLabel } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { CONTROL, GUTTER, RADIUS, SPACE } from '../../lib/tokens';
+import { PriorityBadge } from '../GoalCheckInRow';
 import { setTaskDone } from './useTasks';
 
 /** A task with its tick. A late one says which day it was for. */
@@ -14,6 +15,8 @@ export function TaskRow({ task, today, onEdit }: { task: Task; today: string; on
   const { colors, surfaces } = useTheme();
   const done = Boolean(task.doneAt);
   const late = lateLabel(task, today);
+  const category = task.category === 'General' ? null : task.category;
+  const priority = priorityOfWeight(task.weight);
   const time = task.remindAt ? timeLabel(task.remindAt) : null;
   return (
     <View style={styles.row}>
@@ -31,7 +34,7 @@ export function TaskRow({ task, today, onEdit }: { task: Task; today: string; on
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[`Edit ${task.title}`, late, time && `reminder at ${time}`].filter(Boolean).join(', ')}
+        accessibilityLabel={[`Edit ${task.title}`, `${PRIORITY_LABEL[priority]} priority`, category, late, time && `reminder at ${time}`].filter(Boolean).join(', ')}
         onPress={() => onEdit(task)}
         android_ripple={{ color: colors.hairline }}
         style={styles.body}
@@ -39,8 +42,10 @@ export function TaskRow({ task, today, onEdit }: { task: Task; today: string; on
         <T variant={done ? 'body' : 'strong'} muted={done} style={done ? styles.crossed : undefined}>
           {task.title}
         </T>
-        {late || time ? (
+        {priority !== 'medium' || category || late || time ? (
           <Row style={{ gap: SPACE.sm, flexWrap: 'wrap' }}>
+            <PriorityBadge weight={task.weight} />
+            {category ? <T variant="caption" style={{ flexShrink: 1 }}>{category}</T> : null}
             {late ? <T variant="caption">{late}</T> : null}
             {time ? (
               <Row style={{ gap: SPACE.xs }}>

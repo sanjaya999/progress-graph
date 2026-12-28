@@ -5,11 +5,19 @@ import type { OutboxOp } from './outbox';
 
 export type TaskOp = Extract<OutboxOp, { kind: `task.${string}` }>;
 
+type StoredTask = Omit<Task, 'weight' | 'category' | 'description'> & Partial<Pick<Task, 'weight' | 'category' | 'description'>>;
+
+/** Older cached lists, servers and queued creates have no details. */
+export function withTaskDefaults(task: StoredTask): Task {
+  return { weight: 5, category: 'General', description: null, ...task };
+}
+
 export function applyTaskOp(tasks: readonly Task[], op: TaskOp, at: string): Task[] {
   switch (op.kind) {
     case 'task.create': {
-      const { id, title, dateKey, doneAt = null, remindAt = null } = op;
-      return [...tasks.filter((task) => task.id !== id), { id, title, dateKey, doneAt, remindAt, createdAt: at, updatedAt: at }];
+      const { kind, doneAt = null, remindAt = null, ...input } = op;
+      const task = withTaskDefaults({ ...input, doneAt, remindAt, createdAt: at, updatedAt: at });
+      return [...tasks.filter((item) => item.id !== task.id), task];
     }
     case 'task.update':
       return tasks.map((task) => {

@@ -354,14 +354,14 @@ export async function importIntoAccount({
   }
 
   const oneTimeIds = new Set(data.tasks.map((task) => task.id));
-  for (const { id, title, dateKey, doneAt } of data.tasks) {
+  for (const { id, title, dateKey, doneAt, weight, category, description } of data.tasks) {
     tasks.push({
       key: `task:${id}`,
       item: `Task “${title}”`,
       run: async () => {
         // Tasks keep their ids, which the server treats as a replay guard, and bring their reminder along.
         const reminder = data.reminders.find((entry) => entry.goalId === id && entry.enabled);
-        await client.tasks.create({ id, title, dateKey, doneAt, ...(reminder && !doneAt ? { remindAt: reminder.timeOfDay } : {}) });
+        await client.tasks.create({ id, title, dateKey, doneAt, weight, category, description, ...(reminder && !doneAt ? { remindAt: reminder.timeOfDay } : {}) });
       },
     });
   }

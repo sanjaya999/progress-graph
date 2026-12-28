@@ -4,7 +4,7 @@ name: Tasks on a phone
 on:
   workflow_dispatch:
   push:
-    branches: [feat/tasks]
+    branches: [feat/tasks, feat/task-priority]
     paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/tasks/**', 'apps/mobile/src/features/GoalEditor.tsx', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
 permissions:
   contents: read
@@ -20,6 +20,19 @@ env:
   APP_ID: com.sanjaya.progressgraph.staging
 
 jobs:
+  routes:
+    name: Offline task routes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @progress-graph/core exec vitest run --root ../.. scripts/android-e2e/tasks.test.mjs
+
   apk:
     name: Release APK, x86_64
     runs-on: ubuntu-latest

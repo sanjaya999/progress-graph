@@ -293,6 +293,9 @@ export interface FoodInput extends Nutrients {
 }
 
 export interface TaskInput {
+  weight?: number;
+  category?: string;
+  description?: string | null;
   title: string;
   dateKey: string;
   doneAt?: string | null;

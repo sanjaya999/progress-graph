@@ -87,6 +87,17 @@ async function once() {
   await tap(/^Once · /);
   await find('One day only');
 }
+async function inSheet(query) {
+  for (let i = 0; i < 4; i++) {
+    const node = await has(query, 500);
+    if (node && node.y < 1330) return;
+    await swipe(350, 1190, 350, 720, 600);
+    await sleep(600);
+  }
+  await find(query);
+}
+const marked = (title, priority) => (node) => edit(title)(node) && node.desc.includes(`${priority} priority`);
+
 async function save(label) {
   await tap(label);
   await gone(label);
@@ -140,7 +151,18 @@ async function account() {
   await kill();
   await launch();
   await reveal(tick('Water the plants'));
+  await sleep(1000);
   await disconnect();
+  await kill();
+  await launch();
+  await reveal(marked('Water the plants', 'Medium'));
+  await shot('old-cache');
+  await tap(edit('Water the plants'));
+  await find('Edit task');
+  await inSheet('High');
+  await tap('High');
+  await save('Save changes');
+  await find(marked('Water the plants', 'High'));
   await tap(tick('Water the plants'));
   await find(ticked('Water the plants', true));
   await shot('offline-tick');
@@ -148,6 +170,7 @@ async function account() {
   await kill();
   await launch();
   await reveal(ticked('Water the plants', true));
+  await find(marked('Water the plants', 'High'));
   check(true, 'the offline tick is still there after a restart');
   await connect();
   await shell('input keyevent KEYCODE_HOME');
@@ -155,6 +178,7 @@ async function account() {
   await launch();
   for (let look = 0; look < 60 && writes.length === 0; look++) await sleep(1000);
   check(writes.length === 1 && writes[0][0] === 'PATCH' && Boolean(writes[0][2].doneAt), 'the tick reached the server once');
+  check(writes[0][2].weight === 8 && Object.keys(writes[0][2]).length === 2, 'only the new priority and tick reached the server');
 
 }
 
@@ -186,16 +210,32 @@ async function offline() {
   await phone.type('Call the bank');
   await phone.back();
   await sleep(500);
+  await field(1);
+  await shell('input keyevent KEYCODE_MOVE_END 67 67 67 67 67 67 67');
+  await phone.type('Finance');
+  await phone.back();
+  await sleep(500);
+  await inSheet('High');
+  await tap('High');
   await shot('task-form');
+  await inSheet(remindMe);
   await tap(remindMe);
-  await find('Time');
+  await inSheet('9:00 AM');
   await tap('9:00 AM');
   await sleep(700);
   await shot('task-form-reminder');
   await save('Add task');
   await find('Tomorrow');
+  await find(marked('Call the bank', 'High'));
+  await find('Finance');
   await find('9:00 AM');
   await shot('once-tomorrow');
+  await tap(edit('Call the bank'));
+  await find('Edit task');
+  await inSheet('Low');
+  await tap('Low');
+  await save('Save changes');
+  await find(marked('Call the bank', 'Low'));
   await today();
   await reveal('Tasks');
   await sleep(800);
@@ -206,6 +246,8 @@ async function offline() {
   await phone.type('Buy a birthday gift for the whole family');
   await phone.back();
   await sleep(400);
+  await inSheet('High');
+  await tap('High');
   await shot('task-form-from-today');
   await save('Add task');
   await find(tick('Buy a birthday gift for the whole family'));
@@ -224,6 +266,8 @@ async function offline() {
   await phone.type('Renew passport');
   await phone.back();
   await sleep(400);
+  await inSheet('High');
+  await tap('High');
   await shot('goal-form');
   await tap('Once');
   await find('Pick date');
@@ -235,6 +279,7 @@ async function offline() {
   await phone.back();
   await sleep(700);
   await save('Add task');
+  await find(marked('Renew passport', 'High'));
 
   // The reminder set yesterday fires with the app in the background. A force-stop would cancel it.
   await phone.key('KEYCODE_HOME');
@@ -247,11 +292,13 @@ async function offline() {
   }
   if (!rang) console.log((await shell(`dumpsys alarm | grep -A 6 ${APP} | head -n 60; date`)).slice(0, 4000));
   check(rang, 'the reminder rang on its day');
+  await kill();
   await launch();
+  await find('Collections', { timeout: 45_000 });
 
   // The next day: the two of tomorrow are due, the older one says Yesterday.
   await today();
-  await reveal(tick('Call the bank'));
+  await reveal(marked('Call the bank', 'Low'));
   await find('Yesterday');
   check(await has(tick('Renew passport')), 'tomorrow’s tasks are on Today the next day');
   await shot('today-next-day');
@@ -279,7 +326,9 @@ async function offline() {
   await phone.back();
   await once();
   await shot('once-list-dark');
-  await tap('New task');
+  await tap(edit('Renew passport'));
+  await find('Edit task');
+  await inSheet(remindMe);
   await tap(remindMe);
   await sleep(700);
   await shot('task-form-dark');
@@ -296,9 +345,11 @@ async function offline() {
   await shot('today-large');
   await once();
   await shot('once-large');
-  await tap('New task');
-  await sleep(1000);
+  await tap(edit('Renew passport'));
+  await find('Edit task');
   await shot('task-form-large');
+  await inSheet('High');
+  await shot('task-priority-large');
   await phone.back();
   await sleep(700);
   await tap(/^Weekly · /);
@@ -313,6 +364,7 @@ async function offline() {
   await once();
   await tap(edit('Renew passport'));
   await find('Edit task');
+  await inSheet('Delete');
   await tap('Delete');
   await find('Delete this task?');
   await shot('delete-question');

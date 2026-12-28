@@ -179,4 +179,9 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX IF NOT EXISTS tasks_date_idx ON tasks ("dateKey");
   `,
+  `
+  ALTER TABLE tasks ADD COLUMN "weight" INTEGER NOT NULL DEFAULT 5 CHECK ("weight" BETWEEN 1 AND 10);
+  ALTER TABLE tasks ADD COLUMN "category" TEXT NOT NULL DEFAULT 'General';
+  ALTER TABLE tasks ADD COLUMN "description" TEXT;
+  `,
 ];

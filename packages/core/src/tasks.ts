@@ -3,7 +3,26 @@
  * score, streaks or charts. Every day here is the person's local day, passed in by the device.
  */
 import { addDays, formatDateKey, formatPeriodLabel, parseDateKey } from './periods';
+import { PRIORITY_WEIGHT, priorityOfWeight, weightForPriority } from './priority';
+import type { GoalPriority } from './priority';
 import type { Cadence, Task } from './types';
+
+export const TASK_DEFAULTS = { weight: PRIORITY_WEIGHT.medium, category: 'General', description: null };
+
+/** Keep the original weight within a priority and omit unchanged fields, including defaults on create. */
+export function taskDetailChanges(
+  fields: { category: string; description: string; priority: GoalPriority },
+  previous: Pick<Task, 'weight' | 'category' | 'description'> = TASK_DEFAULTS,
+) {
+  const category = fields.category.trim() || TASK_DEFAULTS.category;
+  const description = fields.description.trim() || null;
+  const weight = weightForPriority(fields.priority, previous.weight);
+  return {
+    ...(category !== previous.category ? { category } : {}),
+    ...(description !== previous.description ? { description } : {}),
+    ...(weight !== previous.weight ? { weight } : {}),
+  };
+}
 
 /** Open tasks one person may have. */
 export const MAX_OPEN_TASKS = 200;
@@ -52,7 +71,9 @@ export function lateLabel(task: Pick<Task, 'dateKey' | 'doneAt'>, today: string)
   return !task.doneAt && task.dateKey < today ? taskDayLabel(task.dateKey, today) : null;
 }
 
-const byDay = (a: Task, b: Task) => a.dateKey.localeCompare(b.dateKey) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+const rank = (task: Task) => PRIORITY_WEIGHT[priorityOfWeight(task.weight)];
+const byDay = (a: Task, b: Task) =>
+  a.dateKey.localeCompare(b.dateKey) || rank(b) - rank(a) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
 /**
  * What Today shows: open tasks due today or earlier, and those ticked today. The local day of the
