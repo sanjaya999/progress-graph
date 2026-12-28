@@ -16,6 +16,7 @@ import {
   createLiveElevationGain,
   createLiveTrack,
   defaultWalkTitle,
+  evaluateShareRoute,
   fastestKmPace,
   formatCaloriesEstimate,
   formatWalkSteps,
@@ -32,6 +33,20 @@ import {
   walkEnd,
 } from '../walk/math.ts';
 import { WalkRefused, createWalkQueue } from '../walk/queue.ts';
+import {
+  OPENFREEMAP_DEFAULT_MAX_ZOOM,
+  OPENFREEMAP_MAX_BYTES,
+  OPENFREEMAP_MAX_TILES,
+  buildFallbackMapStyle,
+  collectStyleFontStacks,
+  countTilesForBounds,
+  estimateDownloadBytes,
+  formatBytesShort,
+  parseTileJsonMaxZoom,
+  pinTileJsonInStyle,
+  validateOfflineSelection,
+} from '../walk/offlineMath.ts';
+import { READY_OFFER_NO_GPS_MS, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
 import type { WalkStoreBackend } from '../walk/storeCore.ts';
@@ -1194,4 +1209,193 @@ test('live calories on a hilly 4h walk agree with saved calories with bounded O(
     liveMetrics.caloriesKcal !== null && savedMetrics.caloriesKcal !== null && Math.abs(liveMetrics.caloriesKcal - savedMetrics.caloriesKcal) <= 1,
     `live calories ${liveMetrics.caloriesKcal} != saved calories ${savedMetrics.caloriesKcal}`,
   );
+});
+
+test('start readiness: rejects stale or inaccurate fixes, accepts fresh <=35 m fix, offers Start without GPS after 15 s', () => {
+  const openedAt = 1_750_000_100_000;
+  // Stale cached fix from 2 minutes before screen opened -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 6, timestampMs: openedAt - 120_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Poor accuracy (> 35 m) -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 42, timestampMs: openedAt + 1_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Missing accuracy or timestamp -> rejected
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: null, timestampMs: openedAt + 1_000 }, openedAt, openedAt + 1_000),
+    false,
+  );
+  // Fresh usable fix (<= 35 m) -> accepted
+  assert.equal(
+    isUsableReadyFix({ lat: BASE_LAT, lng: BASE_LNG, accuracyM: 12, timestampMs: openedAt + 2_000 }, openedAt, openedAt + 2_500),
+    true,
+  );
+  // Start without GPS offered only after 15 s when no ready fix arrived
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + 14_999, false), false);
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, false), true);
+  assert.equal(shouldOfferStartWithoutGps(openedAt, openedAt + READY_OFFER_NO_GPS_MS, true), false);
+});
+
+test('offline maps math: tile count, 3000-tile & 50 MB limits, TileJSON maxzoom, fallback style, and showMapOnRecord default', async () => {
+  // Small neighborhood (~1 km x 1 km in Central Park) at z0..14 should be tiny and allowed.
+  const smallBounds = { north: 40.786, south: 40.776, east: -73.961, west: -73.972 };
+  const smallTiles = countTilesForBounds(smallBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.ok(smallTiles >= 15 && smallTiles <= 80, `unexpected small tile count: ${smallTiles}`);
+  const smallCheck = validateOfflineSelection(smallBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(smallCheck.ok, true);
+  assert.equal(smallCheck.tileCount, smallTiles);
+  assert.equal(smallCheck.estimatedBytes, estimateDownloadBytes(smallTiles));
+
+  // Measured on a phone: 28 tiles of a dense city took 22 MB with fonts. The estimate must not promise less.
+  assert.ok(estimateDownloadBytes(28) >= 21 * 1024 * 1024 && estimateDownloadBytes(28) <= 25 * 1024 * 1024);
+  // A town of about 10 km x 10 km still fits.
+  assert.equal(validateOfflineSelection({ north: 40.83, south: 40.74, east: -73.9, west: -74.02 }, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM).ok, true);
+
+  // Huge region (~2 deg x 2 deg) at z0..14 exceeds the 3,000-tile / 50 MB OpenFreeMap cap.
+  const hugeBounds = { north: 41.8, south: 39.8, east: -73.0, west: -75.0 };
+  const hugeCheck = validateOfflineSelection(hugeBounds, 0, OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(hugeCheck.ok, false);
+  assert.ok(hugeCheck.tileCount > OPENFREEMAP_MAX_TILES || hugeCheck.estimatedBytes > OPENFREEMAP_MAX_BYTES);
+  assert.equal(hugeCheck.reason, 'Zoom in to save a smaller area');
+
+  // TileJSON maxzoom parsing clamps to sensible bounds (<= 14) and falls back to 14.
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 14 }), 14);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 12 }), 12);
+  assert.equal(parseTileJsonMaxZoom({ maxzoom: 22 }), 14);
+  assert.equal(parseTileJsonMaxZoom({}), OPENFREEMAP_DEFAULT_MAX_ZOOM);
+  assert.equal(parseTileJsonMaxZoom(null), OPENFREEMAP_DEFAULT_MAX_ZOOM);
+
+  // Byte formatting stays concise.
+  assert.equal(formatBytesShort(512 * 1024), '512 KB');
+  assert.equal(formatBytesShort(2.5 * 1024 * 1024), '2.5 MB');
+  assert.equal(formatBytesShort(12.4 * 1024 * 1024), '12 MB');
+
+  // Fallback map style is valid MapLibre v8 JSON with no network sources, distinct light/dark backgrounds.
+  const lightStyle = JSON.parse(buildFallbackMapStyle(false));
+  const darkStyle = JSON.parse(buildFallbackMapStyle(true));
+  assert.equal(lightStyle.version, 8);
+  assert.deepEqual(lightStyle.sources, {});
+  assert.equal(lightStyle.layers[0].type, 'background');
+  assert.notEqual(lightStyle.layers[0].paint['background-color'], darkStyle.layers[0].paint['background-color']);
+
+  // showMapOnRecord and shareHideEnds default to true and persist per account in storeCore.
+  const mem = makeMemoryBackend();
+  const store = createWalkStore(mem.backend);
+  await store.attach('user-map-toggle');
+  assert.equal(store.getSnapshot().settings.showMapOnRecord, true);
+  assert.equal(store.getSnapshot().settings.shareHideEnds, true);
+  await store.updateSettings({ showMapOnRecord: false, shareHideEnds: false });
+  assert.equal(store.getSnapshot().settings.showMapOnRecord, false);
+  assert.equal(store.getSnapshot().settings.shareHideEnds, false);
+
+  // Weekly OpenFreeMap TileJSON version pinning: downloaded area stays pinned to version A
+  // in both light & dark styles even when server advances to version B, until Update re-pins.
+  const tileJsonV1 = {
+    tiles: ['https://tiles.openfreemap.org/planet/20261220_080001_pt/{z}/{x}/{y}.pbf'],
+    minzoom: 0,
+    maxzoom: 14,
+  };
+  const tileJsonV2 = {
+    tiles: ['https://tiles.openfreemap.org/planet/20261227_080001_pt/{z}/{x}/{y}.pbf'],
+    minzoom: 0,
+    maxzoom: 14,
+  };
+  const lightBase = {
+    version: 8,
+    sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+    layers: [
+      { id: 'road-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Regular'] } },
+      { id: 'place-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Bold'] } },
+      { id: 'water-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Italic'] } },
+    ],
+  };
+  const darkBase = {
+    version: 8,
+    sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+    layers: [{ id: 'road-label', type: 'symbol', layout: { 'text-font': ['Noto Sans Regular'] } }],
+  };
+  const pinnedLightV1 = pinTileJsonInStyle(lightBase, tileJsonV1);
+  const pinnedDarkV1 = pinTileJsonInStyle(darkBase, tileJsonV1);
+  const omtLightV1 = (pinnedLightV1.sources as Record<string, Record<string, unknown>>).openmaptiles;
+  const omtDarkV1 = (pinnedDarkV1.sources as Record<string, Record<string, unknown>>).openmaptiles;
+  assert.equal(omtLightV1.url, undefined);
+  assert.deepEqual(omtLightV1.tiles, tileJsonV1.tiles);
+  assert.deepEqual(omtDarkV1.tiles, tileJsonV1.tiles);
+  // Pinning again, for a first area saved later, takes version B.
+  const pinnedDarkV2 = pinTileJsonInStyle(darkBase, tileJsonV2);
+  assert.deepEqual(
+    (pinnedDarkV2.sources as Record<string, Record<string, unknown>>).openmaptiles.tiles,
+    tileJsonV2.tiles,
+  );
+  // Dark style fonts & sprites are a strict subset of light style (no extra download needed).
+  assert.equal(darkBase.sprite, lightBase.sprite);
+  assert.equal(darkBase.glyphs, lightBase.glyphs);
+  const lightFonts = new Set(collectStyleFontStacks(lightBase));
+  for (const stack of collectStyleFontStacks(darkBase)) {
+    assert.ok(lightFonts.has(stack), `dark font stack ${stack} missing from light style`);
+  }
+});
+
+test('share route evaluation: loop, out-and-back, short (<400m), and 2-segment paused walk with cut on/off', () => {
+  // 1) Closed loop (~1.8 km)
+  const loopPts: CleanPoint[] = [];
+  for (let i = 0; i <= 180; i++) {
+    const a = (i / 180) * Math.PI * 2;
+    loopPts.push({
+      lat: BASE_LAT + Math.sin(a) * 0.0026,
+      lng: BASE_LNG + Math.cos(a) * 0.0034,
+      timeMs: START_MS + i * 5_000,
+      altitudeM: 25,
+      segment: 0,
+    });
+  }
+  const loopCut = evaluateShareRoute(loopPts, true, 200);
+  const loopFull = evaluateShareRoute(loopPts, false, 200);
+  assert.equal(loopCut.hiddenBecauseShort, false);
+  assert.equal(loopCut.trimmed, true);
+  assert.ok(loopCut.points.length > 20 && loopCut.points.length < loopPts.length);
+  assert.equal(loopFull.points.length, loopPts.length);
+
+  // 2) There-and-back (~1.6 km)
+  const outBackPts: CleanPoint[] = [];
+  for (let i = 0; i <= 160; i++) {
+    const frac = i <= 80 ? i / 80 : (160 - i) / 80;
+    outBackPts.push({
+      lat: BASE_LAT + frac * 0.0072,
+      lng: BASE_LNG,
+      timeMs: START_MS + i * 5_000,
+      altitudeM: 25,
+      segment: 0,
+    });
+  }
+  const outBackCut = evaluateShareRoute(outBackPts, true, 200);
+  assert.equal(outBackCut.hiddenBecauseShort, false);
+  assert.ok(outBackCut.points.length > 20);
+
+  // 3) Short walk under 400 m (~320 m): cut ON hides route, cut OFF shows full route.
+  const shortPts = makeStraightTrack(230); // ~322 m
+  const shortCut = evaluateShareRoute(shortPts, true, 200);
+  const shortFull = evaluateShareRoute(shortPts, false, 200);
+  assert.equal(shortCut.hiddenBecauseShort, true);
+  assert.equal(shortCut.points.length, 0);
+  assert.equal(shortFull.hiddenBecauseShort, false);
+  assert.equal(shortFull.points.length, shortPts.length);
+
+  // 4) Paused walk with 2 segments (~1.5 km total): cut ON keeps both segments; short 2-segment (~600 m) hides (<50% left).
+  const pausedLong = makeStraightTrack(1070, { pauseAt: 535, pauseLen: 120 });
+  const pausedLongCut = evaluateShareRoute(pausedLong, true, 200);
+  assert.equal(pausedLongCut.hiddenBecauseShort, false);
+  assert.ok(new Set(pausedLongCut.points.map((p) => p.segment)).size === 2);
+
+  const pausedShort = makeStraightTrack(430, { pauseAt: 215, pauseLen: 120 }); // ~600 m -> ~200 m left (< 50%)
+  const pausedShortCut = evaluateShareRoute(pausedShort, true, 200);
+  assert.equal(pausedShortCut.hiddenBecauseShort, true);
+  assert.equal(pausedShortCut.points.length, 0);
 });

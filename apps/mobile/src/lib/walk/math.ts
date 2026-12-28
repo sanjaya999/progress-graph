@@ -625,6 +625,56 @@ export function trimRoutePrivacy(points: readonly CleanPoint[], trimM = 200): Cl
   return points.filter((_, i) => cum[i] >= startCutoff && cum[i] <= endCutoff);
 }
 
+export interface ShareRouteEvaluation {
+  points: CleanPoint[];
+  trimmed: boolean;
+  hiddenBecauseShort: boolean;
+}
+
+/**
+ * Prepares a walk's route for the share card.
+ * When `hideEnds` is true, trims `trimM` (default 200 m) from both ends and
+ * hides the route completely if less than half of the walk remains or if only
+ * tiny broken scraps survive (so a short or split walk never renders a misleading stub).
+ */
+export function evaluateShareRoute(
+  points: readonly CleanPoint[],
+  hideEnds: boolean,
+  trimM = 200,
+): ShareRouteEvaluation {
+  if (!hideEnds) {
+    return { points: [...points], trimmed: false, hiddenBecauseShort: false };
+  }
+  if (points.length < 2) {
+    return { points: [], trimmed: true, hiddenBecauseShort: true };
+  }
+  let totalM = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].segment === points[i - 1].segment) {
+      totalM += haversineM(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng);
+    }
+  }
+  const trimmed = trimRoutePrivacy(points, trimM);
+  if (trimmed.length < 2 || totalM <= 0) {
+    return { points: [], trimmed: true, hiddenBecauseShort: true };
+  }
+
+  let keptM = 0;
+  const segLengths = new Map<number, number>();
+  for (let i = 1; i < trimmed.length; i++) {
+    if (trimmed[i].segment === trimmed[i - 1].segment) {
+      const d = haversineM(trimmed[i - 1].lat, trimmed[i - 1].lng, trimmed[i].lat, trimmed[i].lng);
+      keptM += d;
+      segLengths.set(trimmed[i].segment, (segLengths.get(trimmed[i].segment) ?? 0) + d);
+    }
+  }
+  const maxSegM = Math.max(0, ...segLengths.values());
+  if (keptM < totalM * 0.5 || maxSegM < 120) {
+    return { points: [], trimmed: true, hiddenBecauseShort: true };
+  }
+  return { points: trimmed, trimmed: true, hiddenBecauseShort: false };
+}
+
 export interface BestEfforts {
   longestWalkM: number | null;
   fastestKmSec: number | null;
