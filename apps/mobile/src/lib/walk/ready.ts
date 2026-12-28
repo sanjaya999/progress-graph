@@ -42,6 +42,14 @@ export function isUsableReadyFix(
   return true;
 }
 
+/**
+ * True once someone really walked. Such a walk is always saved; only a start by mistake can be
+ * discarded. Steps count too, because indoors there may be no distance.
+ */
+export function hasWalked({ distanceM, steps }: { distanceM: number; steps: number }): boolean {
+  return distanceM >= 30 || steps >= 40;
+}
+
 /** Returns true once enough time has elapsed without a usable fix to offer "Start without GPS". */
 export function shouldOfferStartWithoutGps(
   openedAtMs: number,

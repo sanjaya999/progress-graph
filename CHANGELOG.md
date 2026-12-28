@@ -5,6 +5,22 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.20] - 2026-12-28
+### Added
+- **Friends’ steps**: a button beside Start walk opens a sheet where friends who joined see each other's steps for this week and last week, ranked. Also under Steps in Compare. Friends see one number a week, never a day or a time; "Share my steps" off deletes it. The phone's own step counter only, sent about every 15 minutes at most. Needs the web server with `0015_step_board.sql`; hidden on older ones. No new APK (runtime 1.1.32).
+### Changed
+- **Rides are not walks**: a recording with far more distance than its counted steps can cover, faster than walking, says "Looks like a ride" and stays out of goals, totals, calories and best efforts. "It was a walk" on its page brings it back. Older walks do not change.
+- **Offline maps** open from a map button beside Start walk.
+### Fixed
+- **0 steps means 0** when the step counter ran during the whole walk. The estimate stays for walks without it.
+- **Automatic step goals** see the steps the phone counts. They looked under another name and only knew Health Connect.
+- **A step reading that arrives late** no longer looks like a restart of the phone, which could add thousands of steps. Needs the new APK.
+- **"Map offline"** also shows while recording without internet when the map's style is on the phone but this place is not.
+- **A walk that still records** shows as Walking now on the Walk tab, with its figures counting. It was called unfinished, with Discard beside it.
+- **A walk you walked is always saved**: Discard is there only before 30 m or 40 steps, for a start by mistake. A saved walk can still be deleted on its own page.
+- **When the phone closes the app during a walk**, a notification says so and a tap goes on with the walk; the Walk tab says what closed it. Needs the new APK.
+- **Hide chat** keeps the chat away until the next message. It came straight back before.
+
 ## [1.7.19] - 2026-12-28
 ### Added
 - **Offline walk maps**: save a small area from the Walk tab and see its streets without internet, light and dark. A download takes at most 50 MB, asks first and can be cancelled. No new APK (runtime 1.1.32).

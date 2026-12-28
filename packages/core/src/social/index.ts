@@ -6,5 +6,6 @@ export * from './duel';
 export * from './emoji';
 export * from './gif';
 export * from './schemas';
+export * from './step-board';
 export * from './types';
 export * from './device';

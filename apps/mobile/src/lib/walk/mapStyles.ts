@@ -129,6 +129,23 @@ export async function fetchOpenFreeMapTileJson(timeoutMs = 4_500): Promise<TileJ
   }
 }
 
+/** Whether the map server answers now. Any answer counts, and a stored copy does not. */
+export async function isMapServerReachable(timeoutMs = 4_000): Promise<boolean> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    await fetch(OPENFREEMAP_PLANET_TILEJSON, {
+      signal: abort.signal,
+      headers: { 'User-Agent': OPENFREEMAP_USER_AGENT, 'Cache-Control': 'no-cache' },
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchStyleJson(
   mode: 'light' | 'dark',
   timeoutMs = 4_500,

@@ -331,4 +331,16 @@ class WalkTrackTest {
       assertTrue("${hours}h liveAvg ${msPerLiveCall}ms/fix too slow", msPerLiveCall < 15.0)
     }
   }
+
+  @Test
+  fun aLateStepReadingIsNotARestart() {
+    val readAt = 1_000_000L
+    assertTrue(isLateStepReading(current = 5_990, previous = 6_000, bootMs = 100_000, previousMs = readAt))
+    // Restarted after the last reading, also with nearly as many steps as before.
+    assertFalse(isLateStepReading(current = 20, previous = 6_000, bootMs = readAt + 30_000, previousMs = readAt))
+    assertFalse(isLateStepReading(current = 5_990, previous = 6_000, bootMs = readAt + 30_000, previousMs = readAt))
+    // The clock was set back after a restart.
+    assertFalse(isLateStepReading(current = 20, previous = 6_000, bootMs = 100_000, previousMs = readAt))
+    assertFalse(isLateStepReading(current = 6_000, previous = 6_000, bootMs = 100_000, previousMs = readAt))
+  }
 }

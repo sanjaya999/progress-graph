@@ -50,6 +50,10 @@ export interface ActiveWalkMetaSnapshot {
 
 export interface ActiveWalkSnapshot extends ActiveWalkMetaSnapshot {
   points: RawTrackPoint[];
+  /** The recorder runs right now. Otherwise this is what a stopped one left behind. */
+  live?: boolean;
+  /** What ended the app during this walk. Absent while it records, and in older APKs. */
+  closedBy?: 'phone' | 'person' | 'update' | 'crash' | null;
 }
 
 export interface ActiveWalkDelta extends ActiveWalkMetaSnapshot {
@@ -282,7 +286,9 @@ export const WalkTracker = {
       }
       return null;
     }
-    return walk && walk.id === discardedId ? null : walk;
+    if (!walk || walk.id === discardedId) return null;
+    // Only a running recorder answers this.
+    return { ...walk, live: native?.getActiveWalkDelta(accountId, walk.points.length)?.id === walk.id };
   },
   getActiveWalkDelta: (accountId: string, fromIndex: number): ActiveWalkDelta | null => {
     const delta = native?.getActiveWalkDelta(accountId, fromIndex) ?? null;

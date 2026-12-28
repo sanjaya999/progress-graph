@@ -7,7 +7,7 @@ import { todayKey } from '../lib/format';
 import { adoptLimit, goalLinks, hasLegacyLimit, keepResults } from '../lib/goalLinks';
 import { DISTRACTING_CATEGORIES, dateKeyOf, limitUsedMs } from '../lib/screenTime';
 import { outbox } from '../lib/sync';
-import { getWalkStoreSnapshot, readWalkGoalFacts } from '../lib/walk/store';
+import { readWalkGoalFacts } from '../lib/walk/store';
 import { ScreenTime } from '../../modules/screen-time';
 import { WalkTracker } from '../../modules/walk-tracker';
 import { phoneHistory } from './screenTime/phoneHistory';
@@ -44,9 +44,7 @@ async function readPhone(facts: Record<string, DayFacts>) {
 
 async function readWalk(facts: Record<string, DayFacts>, dateKeys: string[]) {
   if (!WalkTracker.available) return;
-  const scope = getWalkStoreSnapshot().scope;
-  if (!scope) return;
-  const walkFacts = await readWalkGoalFacts(dateKeys, scope);
+  const walkFacts = await readWalkGoalFacts(dateKeys);
   for (const [key, value] of Object.entries(walkFacts)) {
     if (facts[key]) facts[key].walk = value;
   }

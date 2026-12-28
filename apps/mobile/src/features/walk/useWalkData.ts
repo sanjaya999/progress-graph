@@ -16,6 +16,7 @@ import { useAuth } from '../../lib/auth';
 import { todayKey } from '../../lib/format';
 import { estimateStepCalories } from '../../lib/walk/calories';
 import { bestEfforts, walkStreak } from '../../lib/walk/math';
+import { realWalks } from '../../lib/walk/ride';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
@@ -26,6 +27,10 @@ export interface WeekBar {
   steps: number;
   isToday: boolean;
 }
+
+const LIVE_REFRESH_MS = 3_000;
+/** Past any walk's last point, so only its figures are answered. */
+const NO_POINTS = 1_000_000_000;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -134,6 +139,24 @@ export function useWalkData() {
     }, [accountId]),
   );
 
+  // A walk being recorded goes on counting while this page is open.
+  const isLive = activeWalk?.live === true;
+  useFocusEffect(
+    useCallback(() => {
+      if (!isLive || !accountId) return;
+      const timer = setInterval(() => {
+        const now = WalkTracker.getActiveWalkDelta(accountId, NO_POINTS);
+        if (!now) {
+          setActiveWalk(WalkTracker.getActiveWalk(accountId));
+          return;
+        }
+        const { status, distanceM, movingMs, steps } = now;
+        setActiveWalk((held) => (held?.id === now.id ? { ...held, status, distanceM, movingMs, steps } : WalkTracker.getActiveWalk(accountId)));
+      }, LIVE_REFRESH_MS);
+      return () => clearInterval(timer);
+    }, [isLive, accountId]),
+  );
+
   const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {
     if (Platform.OS !== 'android') return 'none';
     const result = await PermissionsAndroid.requestMultiple([
@@ -227,7 +250,7 @@ export function useWalkData() {
   }, [hcDays, ownWalks, permissions.healthConnectReadGranted, permissions.activityRecognition, sensorSteps, today]);
 
   const todaySummary = useMemo(() => {
-    const todayWalks = feed.filter((w) => w.dateKey === today);
+    const todayWalks = realWalks(feed).filter((w) => w.dateKey === today);
     const steps = dailyStepMap.steps[today] ?? 0;
     const distanceM = dailyStepMap.distanceM[today] ?? todayWalks.reduce((s, w) => s + w.distanceM, 0);
     const movingMs = todayWalks.reduce((s, w) => s + w.movingMs, 0);
