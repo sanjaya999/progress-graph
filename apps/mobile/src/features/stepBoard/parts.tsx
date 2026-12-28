@@ -8,7 +8,7 @@ import { WalkTracker } from '../../../modules/walk-tracker';
 import { Button, Row, T } from '../../components/ui';
 import { stepBoard } from '../../lib/stepBoard';
 import { useTheme } from '../../lib/theme';
-import { GUTTER, SPACE } from '../../lib/tokens';
+import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { ordinal } from '../social/compare/standing';
 import { Face } from '../social/Face';
 
@@ -56,7 +56,10 @@ export function StepRow({ row, isMe }: { row: StepBoardRow; isMe: boolean }) {
         <T variant="strong" color={row.rank === 1 ? colors.ink : colors.ink2} maxFontSizeMultiplier={1.4} style={{ minWidth: 20, fontSize: 17, textAlign: 'center' }}>
           {row.rank}
         </T>
-        <Face person={row.person} size={40} />
+        {/* A photo's circle has the reader's row color, so a ring keeps it a circle there. */}
+        <View style={{ margin: -2, borderWidth: 2, borderColor: isMe ? surfaces.canvas : 'transparent', borderRadius: RADIUS.pill }}>
+          <Face person={row.person} size={40} />
+        </View>
         <T variant="strong" numberOfLines={1} style={{ flex: 1, fontSize: 16 }}>
           {isMe ? 'You' : row.person.name}
         </T>
