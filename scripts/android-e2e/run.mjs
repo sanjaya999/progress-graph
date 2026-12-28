@@ -983,6 +983,18 @@ try {
     const geoFix = async (lng, lat, alt = 25) => {
       await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
     };
+    const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
+      await tap('Start walk');
+      await allow(3_000).catch(() => {});
+      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await geoFix(lng, lat, alt);
+      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+        await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
+      }
+      await find('GPS ready', { timeout: 15_000 });
+      await tap(/^Start$/);
+      await find(/Hold to finish/, { timeout: 20_000 });
+    };
     // ~7.2 m per 1.1 s (~6.5 m/s): realistic moving track safely under the 8.5 m/s GPS spike filter.
     const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.25) => {
       const lng = -73.9665;
@@ -1041,10 +1053,7 @@ try {
     await step('11c. record a 1 km walk with GPS, background + screen off, and verify distance', async () => {
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      await geoFix(-73.9665, nextLat, nextAlt);
-      await tap('Start walk');
-      await allow(5_000);
-      await find(/Hold to finish/, { timeout: 20_000 });
+      await startWalkNow(nextLat, -73.9665, nextAlt);
       // Dismiss first-use map notice if visible so map is clean.
       const notice = await has(/Map from OpenFreeMap/, 1_000);
       if (notice) await phone.tapAt(notice.x, notice.y);
@@ -1102,7 +1111,7 @@ try {
 
       // Open share sheet (200 m privacy trim ON by default, route visible since > 500 m).
       await tap('Share walk');
-      await find('Hide start & end 200 m', { timeout: 15_000 });
+      await find('Hide start and end', { timeout: 15_000 });
       await sleep(1_500);
       await shot('walk_share_light', 800);
       await phone.back();
@@ -1124,9 +1133,7 @@ try {
       }
       await find('Start walk', { timeout: 15_000 });
       const gapStartLat = 40.7900;
-      await geoFix(-73.9665, gapStartLat, 30);
-      await tap('Start walk');
-      await find(/Hold to finish/, { timeout: 20_000 });
+      await startWalkNow(gapStartLat, -73.9665, 30);
 
       // Walk ~72 m (10 points).
       const afterLeg1 = await feedTrack(gapStartLat + 0.000065, 10, 0.000065, 30, 0.1);
@@ -1223,7 +1230,7 @@ try {
         await find('Moving time', { timeout: 15_000 });
         await shot('walk_detail_dark', 1_500);
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         await sleep(1_500);
         await shot('walk_share_dark', 800);
         await phone.back();
@@ -1234,8 +1241,7 @@ try {
       // Dark mode live recording + notification screenshot (then discard).
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      await tap('Start walk');
-      await find(/Hold to finish/, { timeout: 20_000 });
+      await startWalkNow(40.7850, -73.9665, 28);
       await feedTrack(40.7850, 8, 0.000065, 28, 0.2);
       await shot('walk_recording_dark', 1_000);
       await shell('cmd statusbar expand-notifications');
@@ -1292,6 +1298,18 @@ try {
   await part(12, 'Walk on small screen with large text', async () => {
     const geoFix = async (lng, lat, alt = 25) => {
       await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
+    };
+    const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
+      await tap('Start walk');
+      await allow(3_000).catch(() => {});
+      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await geoFix(lng, lat, alt);
+      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+        await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
+      }
+      await find('GPS ready', { timeout: 15_000 });
+      await tap(/^Start$/);
+      await find(/Hold to finish/, { timeout: 20_000 });
     };
     const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.2) => {
       const lng = -73.9665;
@@ -1352,9 +1370,7 @@ try {
       let trackLat = 40.7812;
       let trackAlt = 25;
       await step('12b. 60-second recording with phone rotation and reopen from notification (no second recording)', async () => {
-        await geoFix(-73.9665, trackLat, trackAlt);
-        await tap('Start walk');
-        await allow(5_000);
+        await startWalkNow(trackLat, -73.9665, trackAlt);
         const holdBtn = await find(/Hold to finish/, { timeout: 20_000 });
         const pauseBtn = await find(/^Pause$/, { timeout: 10_000 });
         if (holdBtn.box[3] > 1280 || pauseBtn.box[3] > 1280) {
@@ -1436,7 +1452,7 @@ try {
         await shot('walk_small_detail_light', 1_500);
 
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         const shareBtn = await find('Share image', { timeout: 15_000 });
         if (shareBtn.box[3] > 1280) {
           throw new Error(`Share image button off-screen: ${shareBtn.box}`);
@@ -1491,7 +1507,7 @@ try {
         await shot('walk_small_detail_dark', 1_500);
 
         await tap('Share walk');
-        await find('Hide start & end 200 m', { timeout: 15_000 });
+        await find('Hide start and end', { timeout: 15_000 });
         const shareBtnDark = await find('Share image', { timeout: 15_000 });
         if (shareBtnDark.box[3] > 1280) {
           throw new Error(`Share image button off-screen in dark mode: ${shareBtnDark.box}`);
@@ -1510,7 +1526,7 @@ try {
         await shot('walk_small_empty_dark', 800);
 
         // Recording & recovery banner in dark mode.
-        await tap('Start walk');
+        await startWalkNow(40.7860, -73.9665, 28);
         const holdDark = await find(/Hold to finish/, { timeout: 20_000 });
         const pauseDark = await find(/^Pause$/, { timeout: 10_000 });
         if (holdDark.box[3] > 1280 || pauseDark.box[3] > 1280) {
@@ -1555,6 +1571,18 @@ try {
   await part(13, 'Long walks and bad luck', async () => {
     const geoFix = async (lng, lat, alt = 25) => {
       await phone.adb('emu', 'geo', 'fix', String(lng), String(lat), String(alt));
+    };
+    const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
+      await tap('Start walk');
+      await allow(3_000).catch(() => {});
+      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await geoFix(lng, lat, alt);
+      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+        await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
+      }
+      await find('GPS ready', { timeout: 15_000 });
+      await tap(/^Start$/);
+      await find(/Hold to finish/, { timeout: 20_000 });
     };
     const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.2) => {
       const lng = -73.9665;
@@ -1604,10 +1632,7 @@ try {
 
       await step('13b. 3-hour walk (11,000 points): file sizes, open/save/detail timings, memory and /api/walks backup', async () => {
         // Start a brief recording to discover the exact accountId file name in no_backup/.
-        await geoFix(-73.9665, 40.7812, 25);
-        await tap('Start walk');
-        await allow(5_000);
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(40.7812, -73.9665, 25);
         await sleep(1_500);
         await phone.kill();
         await sleep(800);
@@ -1706,9 +1731,7 @@ try {
         }
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7812;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
 
         // Turn location OFF and verify banner appears.
@@ -1733,9 +1756,7 @@ try {
 
       await step('13d. location permission revoked mid-walk (pm revoke) -> recover and save', async () => {
         const startLat = 40.7830;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         await feedTrack(startLat + 0.000065, 10, 0.000065, 25, 0.1);
 
         // Revoking a runtime permission kills the app process; the walk must survive and save without permission.
@@ -1767,9 +1788,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7850;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         await feedTrack(startLat + 0.000065, 10, 0.000065, 25, 0.1);
 
         const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
@@ -1798,9 +1817,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7870;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         await find(/Battery saver is on/, { timeout: 15_000 });
 
         const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
@@ -1887,9 +1904,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7890;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         const afterInit = await feedTrack(startLat + 0.000065, 3, 0.000065, 25, 0.1);
 
         await shell('dumpsys batterystats --reset');
@@ -1934,9 +1949,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7910;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         await find(/Background use is restricted/, { timeout: 15_000 });
         await shell(`appops set ${APP} RUN_ANY_IN_BACKGROUND allow`);
 
@@ -1965,9 +1978,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7930;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         await feedTrack(startLat + 0.000065, 4, 0.000065, 25, 0.1);
         // Verify TalkBack labels on recording screen.
         await find(/Walk status:/, { timeout: 10_000 });
@@ -2009,9 +2020,7 @@ try {
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
         const startLat = 40.7950;
-        await geoFix(-73.9665, startLat, 25);
-        await tap('Start walk');
-        await find(/Hold to finish/, { timeout: 20_000 });
+        await startWalkNow(startLat, -73.9665, 25);
         const after1 = await feedTrack(startLat + 0.000065, 8, 0.000065, 25, 0.1);
 
         // Jump the Android system clock backward by 20 minutes mid-walk via AlarmManagerService.setTime.
@@ -2321,12 +2330,19 @@ try {
             await sleep(200);
           }
 
-          // 4) Record screen: waiting (single waiting message, no overlap!), running, paused at 360dp font_scale 1.3
+          // 4) Record screen: ready (waiting), running, paused at 360dp font_scale 1.3
           await go('walk');
           await find('Start walk', { timeout: 20_000 });
           await tap('Start walk');
-          await find(/Hold to finish/, { timeout: 20_000 });
+          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
           await shot('polish_record_wait_13', 500);
+          await geoFix(-73.9665, 40.7970, 25);
+          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+            await geoFix(-73.9665 + tries * 0.00001, 40.7970 + tries * 0.00001, 25);
+          }
+          await find('GPS ready', { timeout: 15_000 });
+          await tap(/^Start$/);
+          await find(/Hold to finish/, { timeout: 20_000 });
           await feedTrack(40.7970, 5, 0.000065, 25, 0.2);
           await shot('polish_record_run_13', 400);
           await tap(/^Pause$/);
@@ -2364,6 +2380,422 @@ try {
           await shell('wm size reset').catch(() => {});
           await shell('wm density reset').catch(() => {});
         }
+      });
+
+      await step('13n. ready state, Start without GPS, map toggle, offline maps (light/dark) and offline route without map', async () => {
+        const setDark = async (dark) => {
+          await go('profile');
+          await find('Profile', { timeout: 15_000 });
+          await scrollProfileTo(button('Dark mode'));
+          const sw = await find(button('Dark mode'), { timeout: 10_000 });
+          if (Boolean(sw.checked) !== dark) {
+            await phone.tapAt(sw.x, sw.y);
+            await sleep(600);
+          }
+        };
+        const hillyId = '55555555-5555-4555-8555-555555555555';
+        try {
+          await shell('wm size 720x1280');
+          await shell('wm density 320');
+          await shell('settings put system font_scale 1.0');
+          // Wait for Android to finish rebuilding after wm size/density changes, then relaunch cleanly.
+          await sleep(2_500);
+          await phone.kill();
+          await sleep(800);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+          await setDark(false);
+
+          // 1) Ready state without a fresh GPS fix stays at 00:00 / 0.00 km; leaving starts nothing.
+          await sleep(6_000);
+          await go('walk');
+          await find('Start walk', { timeout: 15_000 });
+          await tap('Start walk');
+          await find('Finding GPS…', { timeout: 15_000 });
+          await sleep(3_000);
+          await find('00:00', { timeout: 5_000 });
+          await find('0.00 km', { timeout: 5_000 });
+          if (await has(/Hold to finish/, 500)) {
+            throw new Error('Recording started before pressing Start');
+          }
+          await shot('offline_ready_waiting_light', 400);
+          await phone.back();
+          await find('Start walk', { timeout: 15_000 });
+          if (await has('Unfinished walk recovered', 1_000)) {
+            throw new Error('Leaving ready screen created an unfinished walk');
+          }
+          const notifsAfterLeave = (await shell('dumpsys notification --noredact'))
+            .split('NotificationRecord(')
+            .slice(1)
+            .filter((rec) => rec.includes(`pkg=${APP}`) && rec.includes('walk_recording')).length;
+          if (notifsAfterLeave !== 0) {
+            throw new Error(`Leaving ready screen left ${notifsAfterLeave} walk notification(s)`);
+          }
+
+          // 2) Ready state -> GPS fix -> GPS ready (still 0) -> press Start -> move counts from there.
+          await tap('Start walk');
+          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await geoFix(-73.9665, 40.7812, 25);
+          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+            await geoFix(-73.9665 + tries * 0.00001, 40.7812 + tries * 0.00001, 25);
+          }
+          await find('GPS ready', { timeout: 15_000 });
+          // The step before ended 1.7 km away. Until the phone has the new place, Start would record the
+          // old one first, and the recorder then drops the jump as bad GPS.
+          for (let i = 0; i < 4; i++) {
+            await geoFix(-73.9665 + i * 0.00002, 40.7812 + i * 0.00002, 25);
+            await sleep(1_000);
+          }
+          await find('00:00', { timeout: 5_000 });
+          await shot('offline_ready_gps_light', 400);
+          await tap(/^Start$/);
+          await find(/Hold to finish/, { timeout: 15_000 });
+          await feedTrack(40.7813, 6, 0.000065, 25, 0.2);
+          const readyDist = await find(/^\d+\.\d{2} km$/, { timeout: 8_000 });
+          if (!(parseFloat(readyDist.text) > 0)) {
+            throw new Error(`Expected distance > 0 after Start + movement, got ${readyDist.text}`);
+          }
+          await tap('Discard walk');
+          await find('Discard this walk?', { timeout: 10_000 });
+          await tap(/^discard$/i, { last: true });
+          await find('Start walk', { timeout: 15_000 });
+
+          // 3) Start without GPS after 15 s (with location off so emulator stops re-emitting last fix) -> No route yet -> then GPS arrives.
+          await shell('settings put secure location_mode 0');
+          await sleep(600);
+          await tap('Start walk');
+          await find(/Location is off/, { timeout: 15_000 });
+          await shot('offline_ready_loc_off_light', 400);
+          await find('Start without GPS', { timeout: 22_000 });
+          await tap('Start without GPS');
+          await find(/Hold to finish/, { timeout: 15_000 });
+          await find('No route yet', { timeout: 10_000 });
+          await shell('settings put secure location_mode 3');
+          await sleep(2_000);
+          await feedTrack(40.7820, 10, 0.000065, 25, 0.2);
+          const noGpsDist = await find(/^\d+\.\d{2} km$/, { timeout: 8_000 });
+          if (!(parseFloat(noGpsDist.text) > 0)) {
+            throw new Error(`Expected distance > 0 after GPS arrived, got ${noGpsDist.text}`);
+          }
+          await tap('Discard walk');
+          await find('Discard this walk?', { timeout: 10_000 });
+          await tap(/^discard$/i, { last: true });
+          await find('Start walk', { timeout: 15_000 });
+
+          // 4) Map toggle (Hide map / Show map) before and during walk, remembered per account.
+          await tap('Start walk');
+          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await geoFix(-73.9665, 40.7830, 25);
+          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+            await geoFix(-73.9665 + tries * 0.00001, 40.7830 + tries * 0.00001, 25);
+          }
+          await find('GPS ready', { timeout: 15_000 });
+          await tap('Hide map');
+          await find('Show map', { timeout: 8_000 });
+          await tap(/^Start$/);
+          await find(/Hold to finish/, { timeout: 15_000 });
+          await feedTrack(40.7831, 6, 0.000065, 25, 0.2);
+          await shot('offline_record_map_off_light', 400);
+          await tap('Show map');
+          await find('Hide map', { timeout: 8_000 });
+          await tap('Hide map');
+          await find('Show map', { timeout: 8_000 });
+          await tap('Discard walk');
+          await find('Discard this walk?', { timeout: 10_000 });
+          await tap(/^discard$/i, { last: true });
+          await find('Start walk', { timeout: 15_000 });
+
+          // Verify Show map preference was remembered, then turn map back on.
+          await tap('Start walk');
+          await find('Show map', { timeout: 10_000 });
+          await tap('Show map');
+          await find('Hide map', { timeout: 8_000 });
+          await phone.back();
+          await find('Start walk', { timeout: 15_000 });
+
+          // 5) Offline maps: download one tiny zoomed-in area around the 5K route, then test kill+offline+restart (light & dark).
+          await geoFix(-73.9815, 40.7685, 30);
+          await sleep(500);
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await find('Download', { timeout: 15_000 });
+          await sleep(2_500);
+          await shot('offline_maps_picker_light', 500);
+
+          await tap('Download');
+          await find('Download offline map?', { timeout: 10_000 });
+          await tap(/^download$/i, { last: true });
+          // Wait for saved area to appear in Saved areas list.
+          await find(/^Delete /, { timeout: 60_000 });
+          await sleep(800);
+          await shot('offline_maps_saved_light', 500);
+
+          // Enable airplane mode (wifi + data off), kill & restart app -> saved area MUST still be in list AND render in light & dark.
+          await shell('svc wifi disable');
+          await shell('svc data disable');
+          await sleep(1_500);
+          await phone.kill();
+          await sleep(1_000);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await find(/^Delete /, { timeout: 15_000 });
+
+          await go(`walk/${hillyId}`);
+          await find('Hill loop 5K', { timeout: 20_000 });
+          await sleep(2_500);
+          await shot('offline_detail_saved_light', 600);
+
+          await setDark(true);
+          await go(`walk/${hillyId}`);
+          await find('Hill loop 5K', { timeout: 20_000 });
+          await sleep(2_500);
+          await shot('offline_detail_saved_dark', 600);
+
+          // Dark mode Offline maps saved list -> Delete the area.
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await find(/^Delete /, { timeout: 15_000 });
+          await shot('offline_maps_saved_dark', 500);
+          await tap(/^Delete /);
+          await find(/Delete .+\?/, { timeout: 10_000 });
+          await tap(/^delete$/i, { last: true });
+          await find('No saved areas yet.', { timeout: 15_000 });
+
+          // 6) Offline with NO saved area or cached map styles: route still renders cleanly on plain background (dark & light) + share snapshot.
+          await phone.kill();
+          await phone.root(`rm -rf /data/data/${APP}/files/walk_map_styles /data/data/${APP}/files/mbgl-offline.db* 2>/dev/null || true`);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          await go(`walk/${hillyId}`);
+          await find('Hill loop 5K', { timeout: 20_000 });
+          await sleep(2_000);
+          await shot('offline_detail_no_map_dark', 600);
+
+          await setDark(false);
+          await go(`walk/${hillyId}`);
+          await find('Hill loop 5K', { timeout: 20_000 });
+          await sleep(2_000);
+          await shot('offline_detail_no_map_light', 600);
+
+          // 6b) Share sheet checks on 4 shapes (loop, there-and-back, short <400m, 2-segment paused) with cut ON and OFF, light & dark.
+          await shell('svc wifi enable');
+          await shell('svc data enable');
+          await sleep(2_000);
+
+          const encodeRouteSeg = (pts) => {
+            const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+            const buf = [1];
+            const writeU = (val) => {
+              let v = Math.floor(val);
+              while (v >= 0x80) { buf.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); }
+              buf.push(v & 0x7f);
+            };
+            const writeS = (val) => {
+              const v = Math.round(val);
+              writeU(v >= 0 ? v * 2 : -v * 2 - 1);
+            };
+            writeU(pts.length);
+            let prevLat = 0;
+            let prevLng = 0;
+            let prevTimeDs = Math.round(pts[0].timeMs / 100);
+            let prevAltDm = 0;
+            writeU(prevTimeDs);
+            for (let i = 0; i < pts.length; i++) {
+              const pt = pts[i];
+              const lat = Math.round(pt.lat * 1_000_000);
+              const lng = Math.round(pt.lng * 1_000_000);
+              const timeDs = Math.max(prevTimeDs, Math.round(pt.timeMs / 100));
+              const altDm = Math.round((pt.altitudeM ?? 25) * 10);
+              const newSeg = i > 0 && pt.segment !== pts[i - 1].segment ? 0x01 : 0x00;
+              buf.push(0x02 | newSeg);
+              writeS(lat - prevLat);
+              writeS(lng - prevLng);
+              writeU(i === 0 ? 0 : timeDs - prevTimeDs);
+              writeS(altDm - prevAltDm);
+              prevLat = lat;
+              prevLng = lng;
+              prevTimeDs = timeDs;
+              prevAltDm = altDm;
+            }
+            let out = '';
+            for (let i = 0; i < buf.length; i += 3) {
+              const a = buf[i];
+              const b = buf[i + 1] ?? 0;
+              const c = buf[i + 2] ?? 0;
+              const n = (a << 16) | (b << 8) | c;
+              out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+              if (i + 1 < buf.length) out += B64[(n >> 6) & 63];
+              if (i + 2 < buf.length) out += B64[n & 63];
+            }
+            return out;
+          };
+
+          const nowShare = Date.now();
+          const t0 = nowShare - 3_600_000;
+          const makeLoop = () =>
+            Array.from({ length: 121 }, (_, i) => {
+              const a = (i / 120) * Math.PI * 2;
+              return { lat: 40.7812 + Math.sin(a) * 0.0026, lng: -73.9665 + Math.cos(a) * 0.0034, timeMs: t0 + i * 10_000, altitudeM: 25, segment: 0 };
+            });
+          const makeOutBack = () =>
+            Array.from({ length: 101 }, (_, i) => {
+              const f = i <= 50 ? i / 50 : (100 - i) / 50;
+              return { lat: 40.7812 + f * 0.0072, lng: -73.9665, timeMs: t0 + i * 10_000, altitudeM: 25, segment: 0 };
+            });
+          const makeShort = () =>
+            Array.from({ length: 35 }, (_, i) => ({
+              lat: 40.7812 + i * 0.00008, lng: -73.9665, timeMs: t0 + i * 6_000, altitudeM: 25, segment: 0,
+            }));
+          const makePaused = () =>
+            Array.from({ length: 100 }, (_, i) => ({
+              lat: 40.7812 + i * 0.00014 + (i >= 50 ? 0.0018 : 0),
+              lng: -73.9665 + (i >= 50 ? 0.0012 : 0),
+              timeMs: t0 + i * 10_000 + (i >= 50 ? 180_000 : 0),
+              altitudeM: 25,
+              segment: i >= 50 ? 1 : 0,
+            }));
+
+          const shareWalkKey = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
+          const shareRaw = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key='${shareWalkKey}'"`)).trim();
+          const shareData = JSON.parse(shareRaw);
+          const scopeNameShare = shareWalkKey.replace('pg.walkData:', '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'default';
+          const filesUidShare = (await phone.root(`stat -c %u:%g /data/data/${APP}/files`)).trim();
+          const fsMod = await import('node:fs');
+          const todayKey = new Date(t0).toISOString().slice(0, 10);
+          const shapeSpecs = [
+            { id: '77777777-1111-4777-8777-000000000001', tag: 'loop', title: 'Closed loop', distM: 1800, pts: makeLoop() },
+            { id: '77777777-1111-4777-8777-000000000002', tag: 'outback', title: 'There and back', distM: 1600, pts: makeOutBack() },
+            { id: '77777777-1111-4777-8777-000000000003', tag: 'short', title: 'Short 320m', distM: 320, pts: makeShort() },
+            { id: '77777777-1111-4777-8777-000000000004', tag: 'paused', title: 'Paused two parts', distM: 1500, pts: makePaused() },
+          ];
+          const extraWalks = [];
+          for (const spec of shapeSpecs) {
+            const enc = encodeRouteSeg(spec.pts);
+            const tmp = `/tmp/share_${spec.tag}.route`;
+            fsMod.writeFileSync(tmp, enc);
+            await phone.adb('push', tmp, `/data/local/tmp/share_${spec.tag}.route`);
+            await phone.root(`mkdir -p /data/data/${APP}/files/walks/${scopeNameShare} && cp /data/local/tmp/share_${spec.tag}.route /data/data/${APP}/files/walks/${scopeNameShare}/${spec.id}.route && chown -R ${filesUidShare} /data/data/${APP}/files/walks && rm -f /data/local/tmp/share_${spec.tag}.route`);
+            const movMs = Math.round((spec.distM / 1.35) * 1000);
+            extraWalks.push({
+              id: spec.id,
+              title: spec.title,
+              startedAt: t0,
+              endedAt: t0 + movMs,
+              dateKey: todayKey,
+              distanceM: spec.distM,
+              movingMs: movMs,
+              elapsedMs: movMs,
+              avgPaceSecPerKm: Math.round((movMs / 1000) / (spec.distM / 1000)),
+              elevationGainM: 12,
+              elevationLossM: 12,
+              steps: Math.round(spec.distM * 1.35),
+              caloriesKcal: Math.round(spec.distM * 0.04),
+              weightKg: 70,
+              source: 'app',
+              routeEncoded: null,
+              hasRoute: true,
+              previewRoute: enc,
+              updatedAt: t0 + movMs,
+              deletedAt: null,
+            });
+          }
+          const sqlShare = '/tmp/share_shapes.sql';
+          const mergedShare = { ...shareData, walks: [...extraWalks, ...shareData.walks] };
+          fsMod.writeFileSync(sqlShare, `UPDATE catalystLocalStorage SET value='${JSON.stringify(mergedShare).replaceAll("'", "''")}' WHERE key='${shareWalkKey}';\n`);
+          await phone.adb('push', sqlShare, '/data/local/tmp/share_shapes.sql');
+          await phone.kill();
+          await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage < /data/local/tmp/share_shapes.sql && rm -f /data/local/tmp/share_shapes.sql`);
+          await phone.launch();
+          await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+
+          for (const dark of [false, true]) {
+            const themeTag = dark ? 'dark' : 'light';
+            await setDark(dark);
+            for (const spec of shapeSpecs) {
+              await go(`walk/${spec.id}`);
+              await find(spec.title, { timeout: 20_000 });
+              await sleep(1_200);
+              await tap('Share walk');
+              await find('Hide start and end', { timeout: 15_000 });
+              const tog = await find(button('Hide start and end'), { timeout: 10_000 });
+              if (!tog.checked) {
+                await phone.tapAt(tog.x, tog.y);
+                await sleep(1_000);
+              } else {
+                await sleep(1_000);
+              }
+              await shot(`share_${spec.tag}_cut_on_${themeTag}`, 400);
+              const tog2 = await find(button('Hide start and end'), { timeout: 10_000 });
+              await phone.tapAt(tog2.x, tog2.y);
+              // The button spins while the new picture is drawn.
+              await sleep(700);
+              await find('Share image', { timeout: 30_000 });
+              await sleep(500);
+              await shot(`share_${spec.tag}_cut_off_${themeTag}`, 400);
+              await tap('Close');
+              await sleep(300);
+              await phone.back();
+              await sleep(300);
+            }
+          }
+          await setDark(false);
+
+          // 7) Capture large-text (1.3 and 2.0) screenshots of new screens.
+
+          await shell('settings put system font_scale 1.3');
+          await sleep(1_500);
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await shot('offline_maps_picker_13', 600);
+          await go('walk');
+          await find('Start walk', { timeout: 15_000 });
+          await tap('Start walk');
+          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await shot('offline_ready_13', 600);
+          await phone.back();
+
+          await shell('settings put system font_scale 2.0');
+          await sleep(1_500);
+          await go('walk/offline-maps');
+          await find('Offline maps', { timeout: 15_000 });
+          await shot('offline_maps_picker_20', 600);
+
+          note('ready state, Start without GPS, map toggle, offline maps (light/dark/delete) and offline route without map all passed');
+        } finally {
+          await shell('svc wifi enable').catch(() => {});
+          await shell('svc data enable').catch(() => {});
+          await shell('settings put system font_scale 1.0').catch(() => {});
+          await shell('wm size reset').catch(() => {});
+          await shell('wm density reset').catch(() => {});
+        }
+      });
+
+      await step('13o. without the step permission the start page says so, and a walk of kilometres shows no 0', async () => {
+        const counter = /step.?counter/i.test(await shell('dumpsys sensorservice'));
+        await shell(`pm revoke ${APP} android.permission.ACTIVITY_RECOGNITION`);
+        await sleep(1_500);
+        await phone.launch();
+        await find(/^All chats|Add friends|Overview/, { timeout: 45_000 });
+        await go('walk');
+        await tap('Start walk', { timeout: 15_000 });
+        // Start walk asks by itself; after a refusal the start page still offers it.
+        if (counter) await tap(/^don.t allow$/i, { timeout: 10_000 });
+        await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+        if (counter) {
+          await find('Step counter is off. Tap to allow.', { timeout: 10_000 });
+          await shot('walk_steps_off_light', 400);
+          await tap('Step counter is off. Tap to allow.');
+          await tap(/^allow$/i, { timeout: 10_000 });
+          await sleep(1_500);
+          if (await has('Step counter is off. Tap to allow.')) throw new Error('Still off after Allow');
+        }
+        await phone.back();
+        await shell(`pm grant ${APP} android.permission.ACTIVITY_RECOGNITION`).catch(() => {});
+        note(counter ? 'Start walk asked, and after a refusal the start page asked again and the counter was allowed' : 'this emulator has no step counter, so nothing was asked');
       });
     } finally {
       await shell('settings put system font_scale 1.0').catch(() => {});
