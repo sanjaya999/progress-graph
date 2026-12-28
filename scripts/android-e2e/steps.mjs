@@ -154,7 +154,7 @@ async function withFriends() {
   await field(1);
   await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
   await phone.key('KEYCODE_ENTER');
-  await find('Collections', { timeout: 45_000 });
+  await find('Overview', { timeout: 45_000 });
   await walkPage();
   check(!(await has(GROUP, 4000)), 'no group without the route');
   await shot('walk-old-server');
@@ -186,7 +186,7 @@ async function withFriends() {
   friends = [mira, tomas, ada, jon];
   await kill();
   await launch();
-  await find('Collections', { timeout: 45_000 });
+  await find('Overview', { timeout: 45_000 });
 
   // ---- Join ----
   await walkPage();
@@ -221,7 +221,7 @@ async function withFriends() {
   check((await find(toggle('Share my steps'), { timeout: 30_000 })).checked && joined, 'leaving needs a connection, and the switch says so');
   await kill();
   await launch();
-  await find('Collections', { timeout: 45_000 });
+  await find('Overview', { timeout: 45_000 });
   await walkPage();
   check(!(await has(GROUP, 5000)), 'opened without a connection, there is no group');
   await shot('walk-no-connection');
@@ -252,7 +252,7 @@ async function withFriends() {
   ];
   await kill();
   await launch();
-  await find('Collections', { timeout: 45_000 });
+  await find('Overview', { timeout: 45_000 });
   await walkPage();
   await find('2,900', { timeout: 60_000 });
   check(await has('2.10 km') && !(await has('10.50 km')), 'a ride adds no steps and no distance to today');
@@ -348,6 +348,13 @@ async function map() {
   for (const dark of [true, false]) {
     await setDark(dark);
     await ready(NEAR);
+    // A style that did not arrive in time is asked for again when the app comes back to the front.
+    for (let look = 0; look < 6 && (await line(NEAR, 25)); look++) {
+      console.log('no map yet:', (await shell('curl -sS -m 10 -o /dev/null -w "%{http_code} in %{time_total} s" https://tiles.openfreemap.org/styles/dark 2>&1 || true')).trim());
+      await phone.key('KEYCODE_HOME');
+      await sleep(3000);
+      await launch();
+    }
     check(!(await line(NEAR, 25)), `no line while the map shows (${dark ? 'dark' : 'light'})`);
     await shot(`map-online-${dark ? 'dark' : 'light'}`);
   }
