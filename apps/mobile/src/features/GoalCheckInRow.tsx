@@ -111,7 +111,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
 }) => ReactElement;
 
 const styles = StyleSheet.create({
-  badge: { width: 42, height: 28, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  badge: { minWidth: 42, minHeight: 28, paddingHorizontal: SPACE.xs, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: GUTTER, paddingVertical: SPACE.md },
   identity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
   choice: { width: CONTROL.iconButton },

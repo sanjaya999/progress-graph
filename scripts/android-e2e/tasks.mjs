@@ -185,7 +185,7 @@ async function account() {
 /** Everything on the phone, no server. */
 async function offline() {
   await disconnect();
-  // Morning, so a reminder at 5:00 PM is still ahead.
+  // Morning, before the 9:00 AM reminder.
   await setClock(0, '08:00:00');
   await launch();
   await tap('Continue offline', { timeout: 60_000 });
@@ -227,8 +227,8 @@ async function offline() {
   await save('Add task');
   await find('Tomorrow');
   await find(marked('Call the bank', 'High'));
-  await find('Finance');
-  await find('9:00 AM');
+  const bank = await find(edit('Call the bank'));
+  check(bank.desc.includes('Finance') && bank.desc.includes('9:00 AM'), 'category and reminder on the task');
   await shot('once-tomorrow');
   await tap(edit('Call the bank'));
   await find('Edit task');
@@ -268,6 +268,10 @@ async function offline() {
   await sleep(400);
   await inSheet('High');
   await tap('High');
+  if (!(await has('Once'))) {
+    await swipe(350, 620, 350, 1160, 600);
+    await sleep(500);
+  }
   await shot('goal-form');
   await tap('Once');
   await find('Pick date');
@@ -279,6 +283,7 @@ async function offline() {
   await phone.back();
   await sleep(700);
   await save('Add task');
+  await tap(/^Once · /);
   await find(marked('Renew passport', 'High'));
 
   // The reminder set yesterday fires with the app in the background. A force-stop would cancel it.
@@ -299,7 +304,7 @@ async function offline() {
   // The next day: the two of tomorrow are due, the older one says Yesterday.
   await today();
   await reveal(marked('Call the bank', 'Low'));
-  await find('Yesterday');
+  await find((node) => node.desc.includes('Yesterday') || node.text === 'Yesterday');
   check(await has(tick('Renew passport')), 'tomorrow’s tasks are on Today the next day');
   await shot('today-next-day');
   await tap(tick('Call the bank'));
@@ -315,6 +320,7 @@ async function offline() {
   await find('Overdue');
   await tap(/^Show done/);
   await find(ticked('Call the bank', true));
+  await find(marked('Call the bank', 'Low'));
   await shot('once-list');
 
   // Dark, then large text.

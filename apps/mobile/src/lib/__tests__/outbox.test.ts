@@ -437,6 +437,20 @@ const deleteTask: OutboxOp = { kind: 'task.delete', id: 't1', label: 'Call the b
 const TICKED = '2026-12-07T10:00:00.000Z';
 
 describe('outbox tasks', () => {
+  test('a create queued before task details still sends after a restart', async () => {
+    const storage = memoryStorage();
+    const first = setup(storage);
+    first.server.respond = () => 0;
+    await first.outbox.attach(ME);
+    await first.outbox.enqueue(addTask);
+    await first.outbox.drain();
+
+    const second = setup(storage);
+    await second.outbox.attach(ME);
+    await second.outbox.drain();
+    assert.deepEqual(second.server.received, [addTask]);
+  });
+
   test('a tick made offline survives a restart and is sent once', async () => {
     const storage = memoryStorage();
     const first = setup(storage);

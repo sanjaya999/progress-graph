@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/tasks, feat/task-priority]
-    paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/tasks/**', 'apps/mobile/src/features/GoalEditor.tsx', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
+    paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/tasks/**', 'apps/mobile/src/features/GoalEditor.tsx', 'apps/mobile/src/features/PlanDetails.tsx', 'apps/mobile/src/features/GoalCheckInRow.tsx', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
 permissions:
   contents: read
 concurrency:
