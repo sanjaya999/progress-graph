@@ -352,7 +352,7 @@ async function map() {
     await ready(NEAR);
     // A style that did not arrive in time is asked for again when the app comes back to the front.
     for (let look = 0; look < 6 && (await line(NEAR, 25)); look++) {
-      console.log('no map yet:', (await shell('curl -sS -m 10 -o /dev/null -w "%{http_code} in %{time_total} s" https://tiles.openfreemap.org/styles/dark 2>&1 || true')).trim());
+      console.log('no map yet');
       await phone.key('KEYCODE_HOME');
       await sleep(3000);
       await launch();
@@ -370,9 +370,7 @@ async function map() {
   await shot('map-offline-with-tiles');
 
   await ready(FAR);
-  const came = await line(FAR, 40);
-  console.log((await shell('logcat -d -s ReactNativeJS:V | grep MAPLOOK | tail -n 30')));
-  check(came, 'the line comes up where the tiles are not');
+  check(await line(FAR, 40), 'the line comes up where the tiles are not');
   await shot('map-offline-line');
   await tap(/^Start$/);
   await find(/Hold to finish/, { timeout: 20_000 });
