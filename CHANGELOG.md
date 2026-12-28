@@ -16,6 +16,9 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Fixed
 - **0 steps means 0** when the step counter ran during the whole walk. The estimate stays for walks without it.
 - **"Map offline"** also shows while recording without internet when the map's style is on the phone but this place is not.
+- **A walk that still records** shows as Walking now on the Walk tab, with its figures counting. It was called unfinished, with Discard beside it.
+- **A walk you walked is always saved**: Discard is there only before 30 m or 40 steps, for a start by mistake. A saved walk can still be deleted on its own page.
+- **When the phone closes the app during a walk**, a notification says so and a tap goes on with the walk; the Walk tab says what closed it. Needs the new APK.
 - **Hide chat** keeps the chat away until the next message. It came straight back before.
 - **Split bars** follow the real pace, and Android's navigation bar follows the app's theme.
 
