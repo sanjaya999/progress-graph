@@ -975,10 +975,26 @@ export function createEngine(deps: EngineDeps) {
     await Promise.all(Array.from({ length: PULLS_AT_ONCE }, worker));
   }
 
+  /** The newest message of each hidden direct chat when it was hidden. A later one brings the chat back. */
+  let hidden: Record<string, number> = {};
+
+  function setHidden(conversationId: string, lastSeq: number | null) {
+    if ((hidden[conversationId] ?? null) === lastSeq) return;
+    hidden = { ...hidden };
+    if (lastSeq === null) delete hidden[conversationId];
+    else hidden[conversationId] = lastSeq;
+    setMeta('hidden', hidden);
+  }
+
+  /** The server still hands out a hidden chat by its id. A running call shows it too, or it could not ring. */
+  const staysHidden = ({ id, lastSeq, call }: Conversation) => lastSeq <= (hidden[id] ?? -1) && !call;
+
   /** When each chat appeared here, so a list read before that does not remove it. */
   const addedAt = new Map<string, number>();
 
   function placeConversation(incoming: Conversation) {
+    if (staysHidden(incoming)) return;
+    setHidden(incoming.id, null);
     const held = rows.get(incoming.id);
     keyring.remember(incoming.members.map((member) => member.person));
     if (!held) addedAt.set(incoming.id, now());
@@ -1043,6 +1059,7 @@ export function createEngine(deps: EngineDeps) {
 
   async function refreshChats(): Promise<void> {
     const startedAt = now();
+    const hiddenBefore = new Set(Object.keys(hidden));
     try {
       const current = new Set<string>();
       let before: string | undefined;
@@ -1053,6 +1070,8 @@ export function createEngine(deps: EngineDeps) {
         pages++;
         for (const conversation of page.conversations) {
           current.add(conversation.id);
+          // The list leaves hidden chats out, so another device opened this one again.
+          if (hiddenBefore.has(conversation.id)) setHidden(conversation.id, null);
           placeConversation(conversation);
         }
         if (!page.hasMore || !page.next || page.next === before) break;
@@ -1763,6 +1782,7 @@ export function createEngine(deps: EngineDeps) {
     }
     // An existing DM comes back under its own id, with keys of its own.
     if (conversation.id === id) keyring.adopt(id, 1, key);
+    setHidden(conversation.id, null);
     placeConversation(conversation);
     keep(pull(conversation.id));
     return conversation.id;
@@ -2003,6 +2023,8 @@ export function createEngine(deps: EngineDeps) {
     },
     async leave(id) {
       await api.leaveConversation(id);
+      const row = rows.get(id);
+      if (row?.conversation.kind === 'dm') setHidden(id, row.conversation.lastSeq);
       await dropConversation(id);
     },
     async setMuted(id, muted) {
@@ -2255,6 +2277,7 @@ export function createEngine(deps: EngineDeps) {
       baselined = stored.meta.baseline !== undefined;
       me = parse<SocialMe>(stored.meta.me);
       drafts = parse<Record<string, string>>(stored.meta.drafts) ?? {};
+      hidden = parse<Record<string, number>>(stored.meta.hidden) ?? {};
       const friends = parse<FriendsList>(stored.meta.friends);
       if (friends) {
         people = friends;

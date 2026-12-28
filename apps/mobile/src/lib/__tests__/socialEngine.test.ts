@@ -307,6 +307,51 @@ describe('messages', () => {
   });
 });
 
+describe('a hidden chat', () => {
+  test('stays away until the next message, also after a restart', async () => {
+    const { asha, bo, id, clock } = await pair();
+    await bo.engine.actions.leave(id);
+    await clock.pass(3_000);
+    assert.equal(chatOf(bo, id), undefined);
+    const again = await bo.restart();
+    await clock.pass(3_000);
+    // A change to an old message names the chat again, but is not a new one.
+    await asha.engine.actions.edit(asha.engine.thread(id).messages[0].id, 'hello again');
+    await again.engine.refresh();
+    await clock.pass(3_000);
+    assert.equal(chatOf(again, id), undefined);
+    await asha.engine.actions.send(id, { text: 'still there?' });
+    await clock.pass(3_000);
+    assert.equal(chatOf(again, id)?.preview, 'still there?');
+    assert.equal(chatOf(again, id)?.unread, 1);
+  });
+
+  test('comes back when it is opened again, here or on another device', async () => {
+    const { bo, id, clock, server } = await pair();
+    await bo.engine.actions.leave(id);
+    await clock.pass(3_000);
+    assert.equal(await bo.engine.actions.openDirect('asha'), id);
+    await clock.pass(3_000);
+    assert.equal(chatOf(bo, id)?.preview, 'hello there');
+
+    await bo.engine.actions.leave(id);
+    await clock.pass(3_000);
+    delete server.rooms.get(id)!.members.get('bo')!.hiddenSeq;
+    await bo.engine.refresh();
+    await clock.pass(3_000);
+    assert.equal(chatOf(bo, id)?.preview, 'hello there');
+  });
+
+  test('comes back to ring', async () => {
+    const { asha, bo, id, clock } = await pair();
+    await bo.engine.actions.leave(id);
+    await clock.pass(3_000);
+    await asha.engine.callBridge.startCall(id, false);
+    await clock.pass(1_000);
+    assert.equal(chatOf(bo, id)?.call?.status, 'ringing');
+  });
+});
+
 describe('keys', () => {
   test('a new identity moves the epoch, and the change is visible until accepted', async () => {
     const { asha, bo, id, clock, server } = await pair();
