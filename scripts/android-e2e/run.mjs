@@ -54,6 +54,18 @@ async function step(name, task) {
     return false;
   }
 }
+/** Ends the walk on the screen: thrown away when nobody walked yet, saved otherwise. */
+const endWalk = async () => {
+  if (await has('Discard walk', 1_000)) {
+    await tap('Discard walk');
+    await find('Discard this walk?', { timeout: 10_000 });
+    await tap(/^discard$/i, { last: true });
+    return;
+  }
+  await go(`walk/record?finish=end-${Date.now()}`);
+  await find('Moving time', { timeout: 25_000 });
+  await go('walk');
+};
 const part = async (number, name, task) => {
   if (only.length && !only.includes(String(number)) && number > 2) return;
   console.log(`\n==== ${number}. ${name}`);
@@ -1266,9 +1278,7 @@ try {
       await shot('walk_notification_dark', 800);
       await shell('cmd statusbar collapse');
       await sleep(500);
-      await tap('Discard walk');
-      await find('Discard this walk?', { timeout: 10_000 });
-      await tap(/^discard$/i, { last: true });
+      await endWalk();
       await find('Start walk', { timeout: 15_000 });
 
       // Dark mode goal picker screenshot.
@@ -1559,9 +1569,12 @@ try {
         await go('walk');
         await find('Unfinished walk recovered', { timeout: 20_000 });
         await shot('walk_small_recovery_dark', 800);
-        await tap('Discard');
-        await find('Discard unfinished walk?', { timeout: 10_000 });
-        await tap(/^discard$/i, { last: true });
+        if (await has(/^Discard$/, 500)) throw new Error('A stopped walk could be discarded');
+        await tap('Finish');
+        const save = await has(/^save anyway$/i, 3_000);
+        if (save) await phone.tapAt(save.x, save.y);
+        await find('Moving time', { timeout: 20_000 });
+        await go('walk');
         await find('Start walk', { timeout: 15_000 });
 
         await go('plans');
@@ -1765,9 +1778,7 @@ try {
         if (distKm < 0.05 || distKm > 0.30) {
           throw new Error(`Unexpected distance after location off->on: ${distKm} km`);
         }
-        await tap('Discard walk');
-        await find('Discard this walk?', { timeout: 10_000 });
-        await tap(/^discard$/i, { last: true });
+        await endWalk();
         await find('Start walk', { timeout: 15_000 });
       });
 
@@ -1955,9 +1966,7 @@ try {
         if (distKm < 0.04) {
           throw new Error(`Screen-off batched fixes were lost: dist=${distKm} km`);
         }
-        await tap('Discard walk');
-        await find('Discard this walk?', { timeout: 10_000 });
-        await tap(/^discard$/i, { last: true });
+        await endWalk();
         await find('Start walk', { timeout: 15_000 });
       });
 
@@ -2002,9 +2011,7 @@ try {
         await find('Hold to finish walk', { timeout: 10_000 });
         await shot('walk_record_fs2');
 
-        await tap('Discard walk');
-        await find('Discard this walk?', { timeout: 10_000 });
-        await tap(/^discard$/i, { last: true });
+        await endWalk();
         await find('Start walk', { timeout: 15_000 });
 
         // Open a saved walk at font_scale 2.0.
@@ -2365,9 +2372,7 @@ try {
           await tap(/^Pause$/);
           await sleep(500);
           await shot('polish_record_paused_13', 400);
-          await tap('Discard walk');
-          await find('Discard this walk?', { timeout: 10_000 });
-          await tap(/^discard$/i, { last: true });
+          await endWalk();
           await find('Start walk', { timeout: 15_000 });
 
           // 5) Goal picker (Walk auto-goal sources) at 360dp font_scale 1.3
@@ -2472,9 +2477,7 @@ try {
           if (!(parseFloat(readyDist.text) > 0)) {
             throw new Error(`Expected distance > 0 after Start + movement, got ${readyDist.text}`);
           }
-          await tap('Discard walk');
-          await find('Discard this walk?', { timeout: 10_000 });
-          await tap(/^discard$/i, { last: true });
+          await endWalk();
           await find('Start walk', { timeout: 15_000 });
 
           // 3) Start without GPS after 15 s (with location off so emulator stops re-emitting last fix) -> No route yet -> then GPS arrives.
@@ -2494,9 +2497,7 @@ try {
           if (!(parseFloat(noGpsDist.text) > 0)) {
             throw new Error(`Expected distance > 0 after GPS arrived, got ${noGpsDist.text}`);
           }
-          await tap('Discard walk');
-          await find('Discard this walk?', { timeout: 10_000 });
-          await tap(/^discard$/i, { last: true });
+          await endWalk();
           await find('Start walk', { timeout: 15_000 });
 
           // 4) Map toggle (Hide map / Show map) before and during walk, remembered per account.
@@ -2517,9 +2518,7 @@ try {
           await find('Hide map', { timeout: 8_000 });
           await tap('Hide map');
           await find('Show map', { timeout: 8_000 });
-          await tap('Discard walk');
-          await find('Discard this walk?', { timeout: 10_000 });
-          await tap(/^discard$/i, { last: true });
+          await endWalk();
           await find('Start walk', { timeout: 15_000 });
 
           // Verify Show map preference was remembered, then turn map back on.

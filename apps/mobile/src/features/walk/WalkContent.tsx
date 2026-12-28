@@ -51,6 +51,7 @@ import {
   formatTime12h,
   formatWalkDurationShort,
 } from '../../lib/walk/math';
+import { hasWalked } from '../../lib/walk/ready';
 import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
 import { finishWalk } from './finishWalk';
@@ -264,10 +265,10 @@ export function WalkContent({ data }: { data: WalkData }) {
 
   const handleFinishRecovered = () => {
     if (!activeWalk || !account) return;
-    if (activeWalk.distanceM < 30 || activeWalk.movingMs < 60_000) {
+    if (!hasWalked(activeWalk)) {
       Alert.alert(
-        'Walk is very short',
-        'Less than a minute or 30 m was recorded. Discard it instead?',
+        'No walk yet',
+        'Discard it?',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Save anyway', onPress: () => void commitRecoveredWalk() },
@@ -284,21 +285,6 @@ export function WalkContent({ data }: { data: WalkData }) {
       return;
     }
     void commitRecoveredWalk();
-  };
-
-  const handleDiscardRecovered = () => {
-    if (!account) return;
-    Alert.alert('Discard unfinished walk?', 'Its recorded route and steps will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          WalkTracker.discardActiveWalk(account.id);
-          data.setActiveWalk(null);
-        },
-      },
-    ]);
   };
 
   const handleSaveTarget = async () => {
@@ -405,7 +391,6 @@ export function WalkContent({ data }: { data: WalkData }) {
               onPress={handleFinishRecovered}
               style={{ flex: 1, minWidth: 112 }}
             />
-            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} style={{ minWidth: 96 }} />
           </Row>
           {activeWalk.closedBy === 'phone' ? (
             <Button small variant="ghost" label="Allow in background" onPress={WalkTracker.openAppSettings} />

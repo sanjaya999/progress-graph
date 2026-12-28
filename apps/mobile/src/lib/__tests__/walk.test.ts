@@ -46,7 +46,7 @@ import {
   pinTileJsonInStyle,
   validateOfflineSelection,
 } from '../walk/offlineMath.ts';
-import { READY_OFFER_NO_GPS_MS, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
+import { READY_OFFER_NO_GPS_MS, hasWalked, isUsableReadyFix, shouldOfferStartWithoutGps } from '../walk/ready.ts';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
 import type { WalkStoreBackend } from '../walk/storeCore.ts';
@@ -1398,4 +1398,11 @@ test('share route evaluation: loop, out-and-back, short (<400m), and 2-segment p
   const pausedShortCut = evaluateShareRoute(pausedShort, true, 200);
   assert.equal(pausedShortCut.hiddenBecauseShort, true);
   assert.equal(pausedShortCut.points.length, 0);
+});
+
+test('only a start by mistake can be discarded', () => {
+  assert.equal(hasWalked({ distanceM: 0, steps: 0 }), false);
+  assert.equal(hasWalked({ distanceM: 12, steps: 15 }), false);
+  assert.equal(hasWalked({ distanceM: 30, steps: 0 }), true);
+  assert.equal(hasWalked({ distanceM: 0, steps: 40 }), true);
 });

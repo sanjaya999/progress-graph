@@ -3,7 +3,7 @@
  * - Live OpenFreeMap route + current position dot + visible attribution.
  * - Large moving time, distance, current & average pace, steps and est. calories.
  * - Pause, Resume, Auto-pause toggle, Hold-to-Finish (120Hz Animated.spring),
- *   and Discard with confirmation.
+ *   and Discard only while nobody has walked yet.
  * - Handles weak GPS, location off, approximate-only permission, mid-walk
  *   permission loss, and battery saver.
  * - Receives incremental point deltas while foregrounded (nothing in background),
@@ -67,6 +67,7 @@ import {
 import {
   READY_FRESH_WINDOW_MS,
   READY_OFFER_NO_GPS_MS,
+  hasWalked,
   isUsableReadyFix,
 } from '../../src/lib/walk/ready';
 import type { ReadyFixCandidate } from '../../src/lib/walk/ready';
@@ -179,11 +180,11 @@ export default function WalkRecordScreen() {
     const current =
       WalkTracker.getActiveWalk(accountId) ??
       (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
-    if (current && (current.distanceM < 30 || current.movingMs < 60_000)) {
+    if (current && !hasWalked(current)) {
       WalkTracker.pauseRecording();
       Alert.alert(
-        'Walk is very short',
-        'Less than a minute or 30 m was recorded. Discard it instead?',
+        'No walk yet',
+        'Discard it?',
         [
           { text: 'Keep walking', style: 'cancel', onPress: () => WalkTracker.resumeRecording() },
           { text: 'Save anyway', onPress: () => void commitFinish() },
@@ -502,7 +503,7 @@ export default function WalkRecordScreen() {
 
   const handleDiscard = () => {
     if (!accountId) return;
-    Alert.alert('Discard this walk?', 'All recorded GPS points and stats for this walk will be deleted.', [
+    Alert.alert('Discard this walk?', undefined, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Discard',
@@ -606,7 +607,7 @@ export default function WalkRecordScreen() {
             label={showMap ? 'Hide map' : 'Show map'}
             onPress={handleToggleMap}
           />
-          {!isReady ? (
+          {!isReady && meta && !hasWalked(meta) ? (
             <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
           ) : null}
         </Row>
