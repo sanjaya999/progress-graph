@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Walks wait for you**: Start walk opens a page at 0. Start works once GPS is ready; after 15 seconds "Start without GPS" counts time and steps only. A route shows on a plain background when there is no map.
 - **Share walk** says that 200 m are hidden at each end, remembers the choice, and leaves the route out when too little of it is left.
 ### Fixed
+- **Hide chat** keeps the chat away until the next message. It came straight back before.
 - **Split bars** follow the real pace, and Android's navigation bar follows the app's theme.
 
 ## [1.7.18] - 2026-12-27

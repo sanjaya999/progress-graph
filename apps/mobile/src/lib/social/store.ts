@@ -31,7 +31,7 @@ export interface StoredOutgoing {
   sealed: string;
 }
 
-export type MetaKey = 'me' | 'friends' | 'baseline' | 'drafts';
+export type MetaKey = 'me' | 'friends' | 'baseline' | 'drafts' | 'hidden';
 
 export interface StoredState {
   meta: Partial<Record<MetaKey, string>>;
