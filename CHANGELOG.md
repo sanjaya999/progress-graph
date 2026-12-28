@@ -16,6 +16,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Fixed
 - **0 steps means 0** when the step counter ran during the whole walk. The estimate stays for walks without it.
 - **"Map offline"** also shows while recording without internet when the map's style is on the phone but this place is not.
+- **Hide chat** keeps the chat away until the next message. It came straight back before.
 - **Split bars** follow the real pace, and Android's navigation bar follows the app's theme.
 
 ## [1.7.18] - 2026-12-27

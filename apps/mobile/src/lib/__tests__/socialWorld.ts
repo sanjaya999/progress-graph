@@ -89,7 +89,7 @@ interface Room {
   titleCiphertext: string | null;
   titleEpoch: number | null;
   rev: number;
-  members: Map<string, { deliveredSeq: number; seenSeq: number; joinedSeq: number; firstEpoch: number; role: 'admin' | 'member'; muted: boolean }>;
+  members: Map<string, { deliveredSeq: number; seenSeq: number; joinedSeq: number; firstEpoch: number; role: 'admin' | 'member'; muted: boolean; hiddenSeq?: number }>;
   messages: SocialMessage[];
   keys: Array<KeyEnvelope & { userId: string }>;
   call: CallSummary | null;
@@ -243,7 +243,7 @@ export function createServer(clock: Clock) {
       recovery: async () => ({ recovery: account().recovery, publicKey: account().publicKey!, version: account().keyVersion }),
       friends: async () => ({ friends: [...accounts.keys()].filter((id) => id !== userId).map(person), incoming: [], outgoing: [] }),
       conversations: async (before) => {
-        const mine = [...rooms.values()].filter((room) => room.members.has(userId));
+        const mine = [...rooms.values()].filter((room) => room.messages.length > (room.members.get(userId)?.hiddenSeq ?? -1) && room.members.has(userId));
         const from = before === undefined ? 0 : mine.findIndex((room) => room.id === before) + 1;
         const page = mine.slice(from, from + pageSize);
         const hasMore = mine.length > from + pageSize;
@@ -252,7 +252,10 @@ export function createServer(clock: Clock) {
       conversation: async (id) => view(roomFor(id, userId), userId),
       createConversation: async ({ id, kind, memberIds, keys }) => {
         const held = [...rooms.values()].find((room) => room.kind === 'dm' && kind === 'dm' && room.members.has(userId) && room.members.has(memberIds[0]));
-        if (held) return view(held, userId);
+        if (held) {
+          delete held.members.get(userId)!.hiddenSeq;
+          return view(held, userId);
+        }
         const everyone = [userId, ...memberIds];
         assertSealed(everyone, keys);
         const room: Room = {
@@ -354,7 +357,12 @@ export function createServer(clock: Clock) {
       live: async () => ({ url: `wss://live.test/${userId}`, iceUrl: `https://live.test/ice/${++tickets}` }),
       gifPage: async (url) => (url.includes('gone') ? null : 'https://media.tenor.com/HL_OJkbU77UAAAAC/hello.gif'),
       gifSize: async (url) => (url.includes('huge') ? 9_000_000 : url.includes('blocked') ? null : 40_000),
-      leaveConversation: async (id) => void roomFor(id, userId).members.delete(userId),
+      leaveConversation: async (id) => {
+        const room = roomFor(id, userId);
+        if (room.kind === 'dm') room.members.get(userId)!.hiddenSeq = room.messages.length;
+        else room.members.delete(userId);
+        emit([userId], { t: 'conversation', conversationId: id });
+      },
       startCall: async ({ id, conversationId, deviceId, video }) => {
         const room = roomFor(conversationId, userId);
         room.call = { id, conversationId, startedBy: userId, video, status: 'ringing', startedAt: new Date(clock.now()).toISOString(), answeredAt: null, participants: [{ userId, deviceId }] };
