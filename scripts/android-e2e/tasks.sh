@@ -17,4 +17,4 @@ adb shell input keyevent 82
 adb push local.crt /system/etc/security/cacerts/$(openssl x509 -in local.crt -subject_hash_old -noout).0
 adb shell restorecon -R /system/etc/security/cacerts
 adb reverse tcp:9443 tcp:9443
-node tasks.mjs
+node --experimental-strip-types "${SCRIPT:-tasks}.mjs"

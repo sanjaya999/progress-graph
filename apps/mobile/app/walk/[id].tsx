@@ -31,6 +31,7 @@ import {
 } from '../../src/components/ui';
 import { MAP_ATTRIBUTION, WalkMap } from '../../src/features/walk/WalkMap';
 import type { WalkMapHandle } from '../../src/features/walk/WalkMap';
+import { exportSavedWalk } from '../../src/features/walk/healthExport';
 import { useWalkData } from '../../src/features/walk/useWalkData';
 import { longDate } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
@@ -50,7 +51,8 @@ import {
   smoothElevation,
   summarizeTrack,
 } from '../../src/lib/walk/math';
-import { deleteWalk, readWalkRoute, renameWalk, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
+import { isRide } from '../../src/lib/walk/ride';
+import { confirmWalk, deleteWalk, readWalkRoute, renameWalk, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
 import type { CleanPoint } from '../../src/lib/walk/types';
 
 function MiniLineChart({
@@ -255,8 +257,8 @@ export default function WalkDetailScreen() {
           distanceLabel: formatDistanceKm(walk.distanceM),
           timeLabel: formatWalkClock(walk.movingMs),
           paceLabel: formatPace(walk.avgPaceSecPerKm),
-          stepsLabel: formatWalkSteps(walk.steps, walk.distanceM),
-          caloriesLabel: formatCaloriesEstimate(walk.caloriesKcal),
+          stepsLabel: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted),
+          caloriesLabel: formatCaloriesEstimate(isRide(walk) ? null : walk.caloriesKcal),
           dark: mode === 'dark',
           accentColor: colors.primary,
           points: drawn.map((pt) => ({ lat: pt.lat, lng: pt.lng, segment: pt.segment })),
@@ -288,6 +290,18 @@ export default function WalkDetailScreen() {
   }
 
   const isOwn = walk.source === 'app';
+  const ride = isRide(walk);
+
+  const handleConfirmWalk = async () => {
+    try {
+      await confirmWalk(walk.id);
+      haptics.success();
+    } catch {
+      toast('Could not save', { alert: true });
+      return;
+    }
+    await exportSavedWalk(walk.id).catch(() => {});
+  };
 
   const handleRename = async () => {
     const trimmed = titleInput.trim();
@@ -347,8 +361,8 @@ export default function WalkDetailScreen() {
   ];
   const secondaryMetrics = [
     { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
-    { label: 'Steps', value: formatWalkSteps(walk.steps, walk.distanceM) },
-    { label: 'Est. calories', value: formatCaloriesEstimate(walk.caloriesKcal) },
+    { label: 'Steps', value: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted) },
+    { label: 'Est. calories', value: formatCaloriesEstimate(ride ? null : walk.caloriesKcal) },
   ];
 
   return (
@@ -440,6 +454,14 @@ export default function WalkDetailScreen() {
               {formatDistanceKm(walk.distanceM)}
             </T>
           </View>
+
+          {/* Calories stay out until its owner says it was a walk. */}
+          {ride ? (
+            <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.sm }}>
+              <T variant="label">Looks like a ride</T>
+              <Button small variant="secondary" label="It was a walk" onPress={() => void handleConfirmWalk()} />
+            </Row>
+          ) : null}
 
           {isLargeText ? (
             <View style={{ gap: SPACE.sm }}>

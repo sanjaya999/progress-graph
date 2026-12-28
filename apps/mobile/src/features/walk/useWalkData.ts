@@ -16,6 +16,7 @@ import { useAuth } from '../../lib/auth';
 import { todayKey } from '../../lib/format';
 import { estimateStepCalories } from '../../lib/walk/calories';
 import { bestEfforts, walkStreak } from '../../lib/walk/math';
+import { realWalks } from '../../lib/walk/ride';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
@@ -249,7 +250,7 @@ export function useWalkData() {
   }, [hcDays, ownWalks, permissions.healthConnectReadGranted, permissions.activityRecognition, sensorSteps, today]);
 
   const todaySummary = useMemo(() => {
-    const todayWalks = feed.filter((w) => w.dateKey === today);
+    const todayWalks = realWalks(feed).filter((w) => w.dateKey === today);
     const steps = dailyStepMap.steps[today] ?? 0;
     const distanceM = dailyStepMap.distanceM[today] ?? todayWalks.reduce((s, w) => s + w.distanceM, 0);
     const movingMs = todayWalks.reduce((s, w) => s + w.movingMs, 0);

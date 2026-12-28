@@ -324,6 +324,8 @@ object WalkStorage {
     val hasPrev = prefs.contains("last_counter")
     val prev = prefs.getLong("last_counter", current)
     val prevMs = prefs.getLong("last_reading_ms", 0L)
+    val bootMs = (nowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    if (hasPrev && isLateStepReading(current, prev, bootMs, prevMs)) return readSensorDailySteps(context, accountId)
 
     val editor = prefs.edit()
       .putLong("last_counter", current)
@@ -335,7 +337,6 @@ object WalkStorage {
         (current - prev) to (if (prevMs > 0L) prevMs else nowMs)
       } else {
         // Device rebooted: counter reset to 0 at boot.
-        val bootMs = (nowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         current to bootMs
       }
 

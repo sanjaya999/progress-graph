@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import {
   Activity,
   ChevronRight,
-  Download,
+  Map as MapIcon,
   HeartPulse,
   MapPin,
   Play,
@@ -52,8 +52,10 @@ import {
   formatWalkDurationShort,
 } from '../../lib/walk/math';
 import { hasWalked } from '../../lib/walk/ready';
+import { isRide } from '../../lib/walk/ride';
 import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
+import { FriendsThisWeek } from '../stepBoard/FriendsThisWeek';
 import { finishWalk } from './finishWalk';
 import { RoutePreview } from './RoutePreview';
 import type { WeekBar } from './useWalkData';
@@ -144,11 +146,12 @@ const WalkCard = memo(function WalkCard({
 }) {
   const { colors } = useTheme();
   const dateText = `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`;
+  const ride = isRide(walk);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}`}
+      accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}${ride ? ', Looks like a ride' : ''}`}
       onPress={() => onSelect(walk.id)}
       style={({ pressed }) => ({
         paddingHorizontal: GUTTER,
@@ -173,6 +176,7 @@ const WalkCard = memo(function WalkCard({
             {dateText}
             {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
           </T>
+          {ride ? <T variant="caption">Looks like a ride</T> : null}
           <Row style={{ gap: SPACE.sm, paddingTop: 2 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
@@ -459,7 +463,10 @@ export function WalkContent({ data }: { data: WalkData }) {
         </Row>
 
         {/* Clear Start button above any quiet setup row */}
-        <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} />
+        <Row style={{ gap: SPACE.md }}>
+          <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} style={{ flex: 1 }} />
+          <IconButton icon={MapIcon} label="Offline maps" size={CONTROL.button} onPress={() => router.push('/walk/offline-maps')} />
+        </Row>
 
         {/* Single quiet setup row for the next pending item (Health Connect is offered once in its own section below) */}
         {(() => {
@@ -519,6 +526,8 @@ export function WalkContent({ data }: { data: WalkData }) {
           );
         })()}
       </View>
+
+      <FriendsThisWeek />
 
       {/* This week bars + streak */}
       <Divider />
@@ -598,18 +607,6 @@ export function WalkContent({ data }: { data: WalkData }) {
         )}
       </Section>
 
-      {/* Offline maps */}
-      <Divider />
-      <Section title="Maps">
-        <ListRow
-          icon={Download}
-          title="Offline maps"
-          detail="Save an area for walking offline"
-          onPress={() => router.push('/walk/offline-maps')}
-          right={<ChevronRight size={16} color={colors.ink3} />}
-        />
-      </Section>
-
       {/* Health Connect & privacy footer */}
       <Divider />
       <Section title="Health Connect">
@@ -650,7 +647,7 @@ export function WalkContent({ data }: { data: WalkData }) {
           </View>
         )}
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
-          Private to your account.
+          Walks stay private to your account.
         </T>
       </Section>
 

@@ -20,6 +20,7 @@ import { formatDateKey } from '../../../../../packages/core/src/periods.ts';
 import { estimateStepCalories, estimateWalkCalories } from './calories.ts';
 import { encodeRoute } from './codec.ts';
 import { buildPreviewRoute, fastestKmPace, summarizeTrack } from './math.ts';
+import { realWalks } from './ride.ts';
 import { WALK_FORMAT_VERSION } from './types.ts';
 import type { DailyStepRecord, ExternalWalk, WalkRecord } from './types.ts';
 
@@ -30,7 +31,7 @@ export interface MergeDayStepsInput {
   healthConnectDistanceM: number | null;
   /** Daily steps from the phone's hardware step counter, or null if unavailable/denied/no reading. */
   sensorSteps: number | null;
-  /** Our own active (non-deleted) recorded walks on this dateKey. */
+  /** Our own recorded walks on this dateKey. Deleted ones and rides are left out. */
   appWalks: readonly WalkRecord[];
 }
 
@@ -41,7 +42,7 @@ const WAKING_END_HOUR = 23;
 /** Merges step sources for one day without double-counting; returns null when data is unknown. */
 export function mergeDaySteps(input: MergeDayStepsInput): DailyStepRecord | null {
   const { dateKey, healthConnectSteps, healthConnectDistanceM, sensorSteps, appWalks } = input;
-  const activeWalks = appWalks.filter((w) => w.deletedAt === null && w.source === 'app');
+  const activeWalks = realWalks(appWalks).filter((w) => w.source === 'app');
   const walkSteps = activeWalks.reduce((sum, w) => sum + Math.max(0, w.steps), 0);
   const walkDistM = activeWalks.reduce((sum, w) => sum + Math.max(0, w.distanceM), 0);
 
@@ -276,11 +277,10 @@ export function mergeWalkFeed(params: {
 
 /**
  * Counts steps taken outside recorded walks for a day so step calories and
- * walk calories are never double-counted.
+ * walk calories are never double-counted. The few steps of a ride were real, so they stay.
  */
 export function nonWalkSteps(dayTotalSteps: number, dayWalks: readonly WalkRecord[]): number {
-  const walkSteps = dayWalks
-    .filter((w) => w.deletedAt === null)
+  const walkSteps = realWalks(dayWalks)
     .reduce((sum, w) => sum + Math.max(0, w.steps), 0);
   return Math.max(0, Math.round(dayTotalSteps - walkSteps));
 }

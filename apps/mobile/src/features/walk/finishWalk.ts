@@ -3,12 +3,14 @@ import { formatDateKey } from '@progress-graph/core';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
 import type { ActiveWalkSnapshot } from '../../../modules/walk-tracker';
-import { toast } from '../../lib/haptics';
 import { encodeRoute } from '../../lib/walk/codec';
 import { buildPreviewRoute, cleanTrack, computeWalkMetrics, defaultWalkTitle, fastestKmPace, walkEnd } from '../../lib/walk/math';
-import { getWalkStoreSnapshot, markWalkSavedToHealthConnect, saveFinishedWalk } from '../../lib/walk/store';
+import { countedDuringWalk } from '../../lib/walk/ride';
+import { saveFinishedWalk } from '../../lib/walk/store';
 import { WALK_FORMAT_VERSION } from '../../lib/walk/types';
 import type { WalkRecord } from '../../lib/walk/types';
+import { exportToHealthConnect } from './healthExport';
+import { canCountSteps, countedAtStart } from './stepCounting';
 
 /** Rejects when the walk could not be saved. The recording is then still there, with the same id. */
 export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | null, weightKg: number | null): Promise<WalkRecord | null> {
@@ -28,6 +30,7 @@ export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | 
     startedAt: stopped.startedAt,
     endedAt,
   });
+  const stepsCounted = countedDuringWalk(await countedAtStart(stopped.id), await canCountSteps(), metrics.steps);
   const walk: WalkRecord = {
     version: WALK_FORMAT_VERSION,
     id: stopped.id,
@@ -45,6 +48,7 @@ export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | 
     elevationGainM: metrics.elevationGainM,
     elevationLossM: metrics.elevationLossM,
     steps: metrics.steps,
+    ...(stepsCounted === undefined ? {} : { stepsCounted }),
     caloriesKcal: metrics.caloriesKcal,
     weightKg,
     routeEncoded: cleaned.length >= 2 ? encodeRoute(cleaned) : null,
@@ -56,24 +60,6 @@ export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | 
   };
   await saveFinishedWalk(walk);
   WalkTracker.discardActiveWalk(accountId);
-
-  // The walk is safe by now, so a problem here must not look like a failed save.
-  if (getWalkStoreSnapshot().settings.saveToHealthConnect) {
-    try {
-      const { healthConnectWriteGranted } = await WalkTracker.getPermissionsStatus();
-      const exported = healthConnectWriteGranted && await WalkTracker.writeWalkToHealthConnect({
-        id: walk.id,
-        title: walk.title,
-        startedAt: walk.startedAt,
-        endedAt: walk.endedAt,
-        distanceM: walk.distanceM,
-        steps: walk.steps,
-        route: cleaned.map((pt) => ({ lat: pt.lat, lng: pt.lng, timeMs: pt.timeMs, altitudeM: pt.altitudeM })),
-      });
-      if (exported) await markWalkSavedToHealthConnect(walk.id).catch(() => {});
-    } catch {
-      toast('Could not add the walk to Health Connect', { alert: true });
-    }
-  }
+  await exportToHealthConnect(walk, cleaned);
   return walk;
 }

@@ -13,6 +13,8 @@ import { social, useChat, useChats, useDuel, usePeople } from '../../../lib/soci
 import type { Chat } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
+import { reloadBoard } from '../../stepBoard/parts';
+import { StepBoardList } from '../../stepBoard/StepBoardList';
 import { ChatFace, Face, FacePile, firstName } from '../Face';
 import { Page, PageHeader, useAction } from '../kit';
 import { COMPARE_SHARES, compareDetail } from '../people/PersonProfile';
@@ -28,6 +30,12 @@ const RANGES: ReadonlyArray<{ value: DuelRange; label: string }> = [
   { value: DUEL_RANGES[2], label: '30 days' },
 ];
 
+export type CompareView = 'progress' | 'steps';
+const VIEWS: ReadonlyArray<{ value: CompareView; label: string }> = [
+  { value: 'progress', label: 'Progress' },
+  { value: 'steps', label: 'Steps' },
+];
+
 /** Told apart without color. After these the faces alone do it. */
 const DASHES = [undefined, '7 6', '1.5 6', '12 5 1.5 5'];
 /** More lines than this hide each other; the list below still has everyone. */
@@ -35,7 +43,42 @@ const MOST_LINES = 6;
 
 type Player = Duel['players'][number] & { rank: number; score: number };
 
-export function Compare({ me, chatId }: { me: SocialProfile; chatId?: string }) {
+/** With all friends there is a second choice, their steps this week. A chat compares progress only. */
+export function Compare({ me, chatId, view: first = 'progress' }: { me: SocialProfile; chatId?: string; view?: CompareView }) {
+  const [view, setView] = useState(first);
+  if (chatId) return <Progress me={me} chatId={chatId} />;
+  const choice = (
+    <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.md }}>
+      <Segmented options={VIEWS} value={view} onChange={setView} />
+    </View>
+  );
+  return view === 'steps' ? <Steps me={me} choice={choice} /> : <Progress me={me} choice={choice} />;
+}
+
+function Steps({ me, choice }: { me: SocialProfile; choice: ReactNode }) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
+  const pull = async () => {
+    setRefreshing(true);
+    await reloadBoard();
+    setRefreshing(false);
+  };
+  return (
+    <Page>
+      <PageHeader title="Compare" />
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
+      >
+        {choice}
+        <StepBoardList me={me} />
+      </ScrollView>
+    </Page>
+  );
+}
+
+function Progress({ me, chatId, choice }: { me: SocialProfile; chatId?: string; choice?: ReactNode }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const chat = useChat(chatId ?? '');
@@ -93,6 +136,7 @@ export function Compare({ me, chatId }: { me: SocialProfile; chatId?: string }) 
         contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
       >
+        {choice}
         {isOff ? null : (
           <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.md }}>
             <Segmented options={RANGES} value={range} onChange={setRange} />
