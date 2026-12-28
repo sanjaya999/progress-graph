@@ -1,11 +1,11 @@
 # Friends, messages, calls and compare
 
-People add friends by username, message them one to one or in groups, call them, and can compare one progress line each. Shared code: `packages/core/src/social` (types, schemas, encryption, duel scoring). The app repo holds an identical copy of that folder.
+People add friends by username, message them one to one or in groups, call them, can compare one progress line each, and can join a list of steps this week. Shared code: `packages/core/src/social` (types, schemas, encryption, duel scoring, step ranks). The app repo holds an identical copy of that folder.
 
 ## Rules that must hold
 
 1. **The server never sees content.** Message text, media, group names, reactions and call descriptions are sealed on the device. The server stores and forwards ciphertext and never logs request bodies.
-2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share.
+2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both joined the step list see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank.
 3. **Membership is checked in the database on every request.** A person who is not a current member gets `404`, the same as for an id that does not exist.
 4. **Blocking wins.** Either side's block hides both from lookup, ends the friendship, refuses DMs and calls between them and stops their DM compare. They stay in shared groups, where each still sees the other’s name, picture and messages.
 5. **No dedicated icon.** The feature's way in is people's faces.
@@ -86,6 +86,8 @@ Run `0010` before deploying the code that uses it, and deploy the Worker before 
 | `calls`, `call_participants` | the call and its `outcome`, one running per conversation; `call_id`, `user_id` pk, `device_id`, `joined_at` (null for someone who declined), `last_seen_at`, `left_at` |
 | `push_devices` | `token` pk, `user_id`, `device_id`, `platform`, `updated_at` |
 | `social_rate_limits` | `user_id`, `action` pk, `window_start`, `hits` |
+| `step_board_members` | `user_id` pk, `joined_day` (their local day), `created_at`. No row, no part in the step list |
+| `step_board_days` | `user_id`, `date_key` pk, `steps` 0 to 100,000. Belongs to the member's row, so leaving deletes it |
 
 - `seq` and `rev` come from one statement that updates `conversations` and inserts the message, so parallel sends cannot collide. The Neon HTTP driver has no interactive transactions: use one CTE statement or `db.batch`.
 - Sending the same id twice returns the first message. An id already used elsewhere is `409`, also when both arrive at the same moment.
@@ -126,6 +128,9 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 | `GET /media/{id}` | `{ url, expiresAt }` for a member of its conversation |
 | `GET /compare?range=&dateKey=` | `Duel` with the caller and every friend whose DM has Compare on for both (the 100 most recent). `dateKey` only says which week the caller is in, and is kept within a day of the server's date, so nobody can walk back through a friend's past |
 | `GET /conversations/{id}/compare` | The same for one conversation, with `record` in a DM |
+| `GET /step-board?dateKey=` | `StepBoard`: `{ joined, thisWeek, lastWeek }`, each list `{ person, steps, rank }` for the caller and accepted friends who joined. Both lists are empty until the caller joins |
+| `POST /step-board`, `DELETE /step-board` | Join with `{ dateKey }`, the caller's local day · leave, which deletes every stored total. `{ joined }` |
+| `PUT /step-board` | `{ days: { [dateKey]: steps } }`, 1 to 14 days → `{ joined }`. Without having joined nothing is stored |
 | `POST /calls` | Starts and rings, or returns the one already running → `{ call }` |
 | `POST /calls/{id}/join`, `/leave`, `/decline` | `{ deviceId }` → `{ call }`. The last one leaving ends it and writes the `call` system message |
 | `POST /calls/{id}/here` | `{ deviceId }`, every minute while in a call. `200 { call }` when this device is the one in it, `409 call_moved` when another of the person's devices is, `409 call_ended` when the call is over or the person is not in it any more. It never adds, moves or announces anyone |
@@ -135,19 +140,29 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 | `GET /gifs/page?url=` | A Tenor page or a `tenor.com` or `gph.is` short link → `{ url }` of the GIF's file, null when there is none. Asks only those two services, by id |
 | `GET /gifs?q=` | Search proxy → `{ gifs: { id, previewUrl, url, width, height }[] }`, trending without `q`, `404` unless `GIPHY_API_KEY` is set. The device sends the GIF's address as the message; see GIFs |
 | `GET /live-key` | Public. `{ publicKey }`, the value for the Worker's `LIVE_PUBLIC_KEYS` |
-| `GET /api/cron/social-cleanup` | Bearer `CRON_SECRET`. Unsent media past an hour, expired links, calls left ringing, empty or silent. Works in batches of 500 until nothing is left or 40 seconds have passed. Vercel runs it once a day; have an outside timer call it hourly too. Every upload also clears up to 20 old files, so space comes back without it |
+| `GET /api/cron/social-cleanup` | Bearer `CRON_SECRET`. Unsent media past an hour, expired links, step totals older than 35 days, calls left ringing, empty or silent. Works in batches of 500 until nothing is left or 40 seconds have passed. Vercel runs it once a day; have an outside timer call it hourly too. Every upload also clears up to 20 old files, so space comes back without it |
 
 **DMs need a friendship.** Once two people are no longer friends, sending, editing, reacting, uploading, calling and moving the key in their DM are `403 not_friends`, and Compare is switched off on both sides, so being friends again shares nothing until each turns it on. In that DM the other person is only `id` and the name they had when it ended: `username` is `''`, `bio`, `avatarUrl` and `publicKey` are null, `keyVersion` is 0 and both positions are 0. Neither receives the other's receipts, profile changes or presence. A client keeps what it knows of a person from a shared group and does not overwrite it with this. Friends again, everything is back.
 
 **Pages.** `GET /conversations` ends a page at 3 MB or 1,000 chats. While `hasMore`, ask again with `?before={next}`. A chat missing from one page is not gone: drop a local chat only after reading every page, or on a `404` for it. In the list, a `lastMessage` whose ciphertext is over 12,000 characters comes with `ciphertext: null` and `reactions: []` but no `deletedAt`; read it from `/messages` to show it. Leaving a chat needs only its id.
 
-**Limits** (`429`, per person): lookups 30 a minute; profile changes 60 an hour; adding or removing members 60 an hour; roles 60 an hour; 20,000,000 characters of sealed messages and edits a day; joining, checking, leaving or declining calls 60 a minute; Compare 30 a minute, both routes together; `/live` 60 a minute; `/ice` 30 in 10 minutes; `/push` 60 an hour. The rest are in `sql.ts`.
+**Limits** (`429`, per person): lookups 30 a minute; profile changes 60 an hour; adding or removing members 60 an hour; roles 60 an hour; 20,000,000 characters of sealed messages and edits a day; joining, checking, leaving or declining calls 60 a minute; Compare 30 a minute, both routes together; reading, joining and leaving the step list 30 a minute, sending steps 60 an hour; `/live` 60 a minute; `/ice` 30 in 10 minutes; `/push` 60 an hour. The rest are in `sql.ts`.
 
 **Compare** counts finished days only, the same days for everyone in the answer, the caller included. A day is finished once it is over in the time zone of every player (`user_preferences.time_zone`; without one, the last zone on earth), judged at the current time rounded down to 00:00, 06:00, 12:00 or 18:00 UTC. So a line never moves when someone checks in today, every player has the same number of points, and `endDateKey` is the last finished day. When none of a week's days is finished, `endDateKey` is the day before `startDateKey`, `points` is empty and everyone stands at 100. `points` and `percent` are whole numbers. Load goals (archived included) and check-ins for the range, each dated in its owner's own zone, pass them to `computeDuelLine`, and return only its result. The DM `record` covers up to eight finished weeks, and only weeks that began after both people had last turned Compare on (`compare_since`).
 
 What can still be learned: which six-hour step a day ends on, so a rough band of the zone furthest behind; and a check-in added or changed later for a finished day, which moves that day's point.
 
-**Google sign-in on an account someone else registered** (`takeover.ts`). Sign-up does not prove who owns an address. When Google first proves it, one transaction also clears what the earlier holder could read or be reached by: friends, their blocks, phones, link requests, identity, profile, and their place in every conversation. A group they leave gets an admin if it has none, asks for a new key and shows "left"; a group nobody else is in is deleted; files they sent stay with the message, others are cleaned up. A friend keeps the old DM to read, and a new friendship starts a new one. Then their sockets are closed and their passes taken back. Goals and check-ins stay. It happens once, when `google_id` is first set. The server cannot tell an impostor from an owner who registered with a password first, so that owner starts afresh in chats too.
+**Steps this week.** The app sends its phone's own step counter's total for each local day (never walks, distance, Health Connect or anything typed in), at most about every 15 minutes, and only once the person has joined.
+
+- The server keeps the highest total it was sent for a day. Sending again, late or from a second phone neither lowers a day nor counts it twice; two phones are not added up.
+- Weeks run from Monday to Sunday by the caller's date, which is kept within a day of the server's. Days count by each person's own calendar, so around midnight between Sunday and Monday friends in different zones can be in different weeks.
+- Left out when they arrive: days before the person joined, days before last week, and days that have begun nowhere on earth. Today counts whole, also the part before joining. Last week lists only people who had joined by its Sunday.
+- Membership, friendship and blocks are part of the query, so leaving, unfriending, blocking or deleting an account takes effect at once.
+- What can still be learned: a friend who looks often can see a total grow, so roughly when and how much someone walked. On a Monday the week's total is that day's.
+- What the phone knows: Android's counter runs while the app is closed but has no dates. When the app opens again, steps from a time that spans several days are spread over their waking hours, 7 AM to 11 PM. A restart sets the counter to 0, so steps between the last reading and the restart are lost, never guessed. The very first reading only marks the start. A day the app has nothing for is not sent, and counts as nothing rather than as 0 steps walked.
+- The app reports its own number. Someone who changes the app or shakes the phone can cheat.
+
+**Google sign-in on an account someone else registered** (`takeover.ts`). Sign-up does not prove who owns an address. When Google first proves it, one transaction also clears what the earlier holder could read or be reached by: friends, their blocks, phones, link requests, identity, profile, their steps, and their place in every conversation. A group they leave gets an admin if it has none, asks for a new key and shows "left"; a group nobody else is in is deleted; files they sent stay with the message, others are cleaned up. A friend keeps the old DM to read, and a new friendship starts a new one. Then their sockets are closed and their passes taken back. Goals and check-ins stay. It happens once, when `google_id` is first set. The server cannot tell an impostor from an owner who registered with a password first, so that owner starts afresh in chats too.
 
 **Push.** `FCM_SERVICE_ACCOUNT` (a service account JSON) turns on Firebase Cloud Messaging. Messages are data-only: `{ t: 'message' | 'call', conversationId, callId? }`, never a name or text. The phone fetches, decrypts and writes the notification itself. A `call` push also goes out when an unanswered call ends, and to the person's own phones when they answer: a phone that then finds no ringing call it could answer stops ringing. Muted chats get none; see Calls for who else a call leaves alone. Without it the app relies on the socket while open and a background check about every 15 minutes.
 

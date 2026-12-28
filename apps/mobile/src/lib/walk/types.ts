@@ -93,6 +93,10 @@ export interface WalkRecord {
   elevationGainM: number;
   elevationLossM: number;
   steps: number;
+  /** Whether the phone's step counter ran during the walk. Missing when that is not known. */
+  stepsCounted?: boolean;
+  /** Its owner said that what looked like a ride was a walk. */
+  confirmedWalk?: boolean;
   caloriesKcal: number | null;
   /** Body weight in kg used for the calorie estimate, or null if unknown. */
   weightKg: number | null;
@@ -132,6 +136,10 @@ export interface SerializedWalkV1 {
   elevationGainM: number;
   elevationLossM: number;
   steps: number;
+  /** Whether the phone's step counter ran during the walk. Missing when that is not known. */
+  stepsCounted?: boolean;
+  /** Its owner said that what looked like a ride was a walk. */
+  confirmedWalk?: boolean;
   caloriesKcal: number | null;
   weightKg: number | null;
   /** Compact delta-encoded route (codec.ts), or null when no GPS points exist. */

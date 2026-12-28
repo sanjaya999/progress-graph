@@ -8,19 +8,50 @@ import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/
 import type { CameraRef, MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 import { RADIUS, SPACE } from '../../lib/tokens';
-import { OPENFREEMAP_DARK, OPENFREEMAP_LIGHT, loadMapStyle } from '../../lib/walk/mapStyles';
+import { OPENFREEMAP_DARK, OPENFREEMAP_LIGHT, isMapServerReachable, loadMapStyle } from '../../lib/walk/mapStyles';
 import { simplifyForDrawing } from '../../lib/walk/math';
-import { buildFallbackMapStyle } from '../../lib/walk/offlineMath';
+import { buildFallbackMapStyle, tileLayerIds } from '../../lib/walk/offlineMath';
 import type { CleanPoint } from '../../lib/walk/types';
 
 export { OPENFREEMAP_LIGHT, OPENFREEMAP_DARK };
 export const MAP_ATTRIBUTION = 'OpenFreeMap · OpenStreetMap';
+
+/** The first look waits for tiles to be read and drawn. */
+const FIRST_LOOK_MS = 4_000;
+const NEXT_LOOK_MS = 10_000;
+const LOOK_TIMEOUT_MS = 2_500;
+
+/** Whether tiles are drawn on the map now, or null when it does not answer. */
+async function drawsTiles(map: MapViewRef | null, size: { width: number; height: number }, layerIds: string[]): Promise<boolean | null> {
+  if (!map || size.width <= 0 || size.height <= 0) return null;
+  const [width, height] = [PixelRatio.getPixelSizeForLayoutSize(size.width), PixelRatio.getPixelSizeForLayoutSize(size.height)];
+  /** `share` of the map around its middle, as top, right, bottom, left. */
+  const look = async (share: number): Promise<boolean> => {
+    const [x, y] = [(width * (1 - share)) / 2, (height * (1 - share)) / 2];
+    const { features } = await map.queryRenderedFeaturesInRect([y, width - x, height - y, x], undefined, layerIds);
+    return features.length > 0;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      // The middle often answers. The whole map of a city would be a long list.
+      look(0.25).then((found) => found || look(1)),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), LOOK_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface WalkMapHandle {
   takeSnapshot: () => Promise<string | null>;
@@ -36,7 +67,10 @@ export interface WalkMapProps {
   showEndpoints?: boolean;
   /** Show centered waiting label when no fix has arrived yet (set false when caller shows a banner). */
   showWaitingLabel?: boolean;
-  /** Called when the map style cannot load (e.g. offline with no saved area) and falls back to plain route canvas. */
+  /**
+   * Called with true when there is no map here without internet: the style cannot load and the route
+   * is drawn on a plain canvas, or the style is on the phone but the tiles of this place are not.
+   */
   onMapUnavailable?: (unavailable: boolean) => void;
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -139,6 +173,33 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     return () => sub.remove();
   }, [styleState.usingFallback, loadStyleForMode]);
 
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const tileLayers = useMemo(() => (styleState.style && !styleState.usingFallback ? tileLayerIds(styleState.style) : []), [styleState]);
+  const isMapShown = Boolean(current || points.length > 0);
+
+  // MapLibre does not say that tiles are missing, so look whether any are drawn. Only with nothing
+  // drawn and no answer from the map server is the map offline; else it is still loading.
+  useEffect(() => {
+    if (!onMapUnavailable || !appActive || !isMapShown || tileLayers.length === 0) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const draws = () => drawsTiles(mapRef.current, sizeRef.current, tileLayers);
+    const look = async () => {
+      let drawn = await draws();
+      const isOffline = drawn === false && !(await isMapServerReachable());
+      // Tiles may have arrived while the server was asked.
+      if (isOffline && alive) drawn = await draws();
+      if (!alive) return;
+      if (drawn !== null) onMapUnavailable(isOffline && !drawn);
+      timer = setTimeout(() => void look(), NEXT_LOOK_MS);
+    };
+    timer = setTimeout(() => void look(), FIRST_LOOK_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [onMapUnavailable, appActive, isMapShown, tileLayers]);
+
   const routeShape = useMemo(() => buildRouteGeoJson(points), [points]);
   const bounds = useMemo(() => boundsOf(points), [points]);
 
@@ -218,7 +279,14 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.sunken }, style]}>
+    <View
+      // Its own view: React would reuse the waiting one above, which has been laid out already and never says its size.
+      key="map"
+      style={[styles.container, { backgroundColor: colors.sunken }, style]}
+      onLayout={({ nativeEvent: { layout } }) => {
+        sizeRef.current = { width: layout.width, height: layout.height };
+      }}
+    >
       <MapView
         key={`${mode}-${styleState.usingFallback ? 'plain' : 'tiles'}-${styleState.epoch}`}
         ref={mapRef}

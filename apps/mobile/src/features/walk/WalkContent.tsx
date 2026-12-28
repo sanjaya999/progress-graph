@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import {
   Activity,
   ChevronRight,
-  Download,
+  Map as MapIcon,
   HeartPulse,
   MapPin,
   Play,
@@ -21,6 +21,7 @@ import { Alert, Pressable, View, useWindowDimensions } from 'react-native';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
+import type { ActiveWalkSnapshot } from '../../../modules/walk-tracker';
 import {
   Button,
   Divider,
@@ -50,8 +51,11 @@ import {
   formatTime12h,
   formatWalkDurationShort,
 } from '../../lib/walk/math';
+import { hasWalked } from '../../lib/walk/ready';
+import { isRide } from '../../lib/walk/ride';
 import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
+import { FriendsButton } from '../stepBoard/FriendsButton';
 import { finishWalk } from './finishWalk';
 import { RoutePreview } from './RoutePreview';
 import type { WeekBar } from './useWalkData';
@@ -117,6 +121,20 @@ function WeekStepBars({ bars, target }: { bars: readonly WeekBar[]; target: numb
 
 const WALK_PAGE_SIZE = 15;
 
+const LIVE_LABEL: Record<ActiveWalkSnapshot['status'], string> = {
+  recording: 'Walking now',
+  paused: 'Walk paused',
+  auto_paused: 'Auto-paused',
+  permission_lost: 'Location permission needed',
+};
+
+const CLOSED_LABEL: Record<NonNullable<ActiveWalkSnapshot['closedBy']>, string> = {
+  phone: 'The phone closed the app.',
+  person: 'The app was closed.',
+  update: 'The app was updated.',
+  crash: 'The app crashed.',
+};
+
 const WalkCard = memo(function WalkCard({
   walk,
   compact,
@@ -128,11 +146,12 @@ const WalkCard = memo(function WalkCard({
 }) {
   const { colors } = useTheme();
   const dateText = `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`;
+  const ride = isRide(walk);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}`}
+      accessibilityLabel={`${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkDurationShort(walk.movingMs)}${ride ? ', Looks like a ride' : ''}`}
       onPress={() => onSelect(walk.id)}
       style={({ pressed }) => ({
         paddingHorizontal: GUTTER,
@@ -157,6 +176,7 @@ const WalkCard = memo(function WalkCard({
             {dateText}
             {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
           </T>
+          {ride ? <T variant="caption">Looks like a ride</T> : null}
           <Row style={{ gap: SPACE.sm, paddingTop: 2 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
@@ -249,10 +269,10 @@ export function WalkContent({ data }: { data: WalkData }) {
 
   const handleFinishRecovered = () => {
     if (!activeWalk || !account) return;
-    if (activeWalk.distanceM < 30 || activeWalk.movingMs < 60_000) {
+    if (!hasWalked(activeWalk)) {
       Alert.alert(
-        'Walk is very short',
-        'Less than a minute or 30 m was recorded. Discard it instead?',
+        'No walk yet',
+        'Discard it?',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Save anyway', onPress: () => void commitRecoveredWalk() },
@@ -269,21 +289,6 @@ export function WalkContent({ data }: { data: WalkData }) {
       return;
     }
     void commitRecoveredWalk();
-  };
-
-  const handleDiscardRecovered = () => {
-    if (!account) return;
-    Alert.alert('Discard unfinished walk?', 'Its recorded route and steps will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          WalkTracker.discardActiveWalk(account.id);
-          data.setActiveWalk(null);
-        },
-      },
-    ]);
   };
 
   const handleSaveTarget = async () => {
@@ -328,8 +333,30 @@ export function WalkContent({ data }: { data: WalkData }) {
 
   return (
     <>
-      {/* Recovered unfinished walk after process death or background recording */}
-      {activeWalk ? (
+      {/* A walk being recorded right now, or what one left when the app was closed under it */}
+      {activeWalk?.live ? (
+        <Row
+          style={{
+            marginHorizontal: GUTTER,
+            marginTop: SPACE.md,
+            padding: SPACE.lg,
+            borderRadius: RADIUS.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.strong,
+            backgroundColor: surfaces.raised,
+            gap: SPACE.md,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="strong">{LIVE_LABEL[activeWalk.status]}</T>
+            <T variant="caption">
+              {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
+              {activeWalk.steps.toLocaleString()} steps
+            </T>
+          </View>
+          <Button small label="Open" onPress={() => router.push('/walk/record')} />
+        </Row>
+      ) : activeWalk ? (
         <View
           style={{
             marginHorizontal: GUTTER,
@@ -348,6 +375,10 @@ export function WalkContent({ data }: { data: WalkData }) {
               <T variant="caption" color={colors.semi}>
                 Phone restarted during your walk.
               </T>
+            ) : activeWalk.closedBy ? (
+              <T variant="caption" color={colors.semi}>
+                {CLOSED_LABEL[activeWalk.closedBy]}
+              </T>
             ) : null}
             <T variant="caption">
               {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
@@ -364,8 +395,10 @@ export function WalkContent({ data }: { data: WalkData }) {
               onPress={handleFinishRecovered}
               style={{ flex: 1, minWidth: 112 }}
             />
-            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} style={{ minWidth: 96 }} />
           </Row>
+          {activeWalk.closedBy === 'phone' ? (
+            <Button small variant="ghost" label="Allow in background" onPress={WalkTracker.openAppSettings} />
+          ) : null}
         </View>
       ) : null}
 
@@ -430,7 +463,11 @@ export function WalkContent({ data }: { data: WalkData }) {
         </Row>
 
         {/* Clear Start button above any quiet setup row */}
-        <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} />
+        <Row style={{ gap: SPACE.md }}>
+          <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} style={{ flex: 1 }} />
+          <FriendsButton />
+          <IconButton icon={MapIcon} label="Offline maps" size={CONTROL.button} onPress={() => router.push('/walk/offline-maps')} />
+        </Row>
 
         {/* Single quiet setup row for the next pending item (Health Connect is offered once in its own section below) */}
         {(() => {
@@ -569,18 +606,6 @@ export function WalkContent({ data }: { data: WalkData }) {
         )}
       </Section>
 
-      {/* Offline maps */}
-      <Divider />
-      <Section title="Maps">
-        <ListRow
-          icon={Download}
-          title="Offline maps"
-          detail="Save an area for walking offline"
-          onPress={() => router.push('/walk/offline-maps')}
-          right={<ChevronRight size={16} color={colors.ink3} />}
-        />
-      </Section>
-
       {/* Health Connect & privacy footer */}
       <Divider />
       <Section title="Health Connect">
@@ -621,7 +646,7 @@ export function WalkContent({ data }: { data: WalkData }) {
           </View>
         )}
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
-          Private to your account.
+          Walks stay private to your account.
         </T>
       </Section>
 

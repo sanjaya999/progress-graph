@@ -211,3 +211,13 @@ export function collectStyleFontStacks(styleObj: Record<string, unknown>): strin
   }
   return [...stacks].sort();
 }
+
+/** The layers of a style that draw map tiles: without the plain background and without our own route. */
+export function tileLayerIds(styleJson: string): string[] {
+  try {
+    const { layers } = JSON.parse(styleJson) as { layers?: Array<{ id?: unknown; source?: unknown }> };
+    return (layers ?? []).flatMap(({ id, source }) => (typeof id === 'string' && typeof source === 'string' ? [id] : []));
+  } catch {
+    return [];
+  }
+}

@@ -40,6 +40,14 @@ data class CleanTrackPoint(
   val segment: Int,
 )
 
+/**
+ * True for a reading of the step counter that arrives after a newer one. The counter also falls
+ * when the phone restarts, and then its whole value is new steps; that needs a start of the phone
+ * after the last reading. Only a small step back counts, because the clock may have been changed.
+ */
+internal fun isLateStepReading(current: Long, previous: Long, bootMs: Long, previousMs: Long): Boolean =
+  current < previous && previous - current <= 1_000L && bootMs <= previousMs
+
 object WalkTrackMath {
   const val EARTH_RADIUS_M = 6_371_000.0
   const val DEG_TO_RAD = Math.PI / 180.0

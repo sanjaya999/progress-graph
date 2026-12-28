@@ -14,10 +14,11 @@
  *   route or preview route.
  * - The sync queue stores IDs only and hydrates the walk + route file on drain.
  */
-import { decodeRoute, deserializeWalk, serializeWalk } from './codec.ts';
+import { decodeRoute, deserializeWalk, knownAboutSteps, serializeWalk } from './codec.ts';
 import { MAX_PREVIEW_POINTS, buildPreviewRoute, fastestKmPace, summarizeTrack } from './math.ts';
 import { WalkRefused, createWalkQueue } from './queue.ts';
 import type { WalkQueue, WalkSyncTransport } from './queue.ts';
+import { realWalks } from './ride.ts';
 import { mergeDaySteps } from './steps.ts';
 import type { WalkRecord } from './types.ts';
 
@@ -105,7 +106,7 @@ export function computeWalkGoalFacts(params: {
 }): Record<string, { steps: number | null; targetSteps: number; walkKm: number | null; walkMin: number | null }> {
   const out: Record<string, { steps: number | null; targetSteps: number; walkKm: number | null; walkMin: number | null }> = {};
   const hcMap = new Map(params.hcDays.map((d) => [d.dateKey, d]));
-  const activeWalks = params.walks.filter((w) => w.deletedAt === null);
+  const activeWalks = realWalks(params.walks);
 
   for (const dateKey of params.dateKeys) {
     const dayWalks = activeWalks.filter((w) => w.dateKey === dateKey);
@@ -273,6 +274,20 @@ export function createWalkStore(backend: WalkStoreBackend) {
     });
   }
 
+  /** Changes a walk of our own, here and in the backup. */
+  async function change(id: string, patch: Partial<WalkRecord>): Promise<void> {
+    const scope = assertWritable();
+    const target = walks.find((w) => w.id === id && w.deletedAt === null);
+    if (!target || target.source !== 'app') return;
+    const updated: WalkRecord = { ...target, ...patch, updatedAt: Date.now() };
+    const nextWalks = walks.map((w) => (w.id === id ? updated : w));
+    await persistIndex(scope, nextWalks, settings);
+    walks = nextWalks;
+    await walkQueue.enqueueUpsert(updated, target.backedUpAt !== undefined);
+    publish();
+    if (syncTransport) void walkQueue.drain(syncTransport);
+  }
+
   /** Takes over what other phones saved, renamed or deleted. The newer version of a walk stays. */
   async function merge(page: WalkChanges): Promise<void> {
     const scope = assertWritable();
@@ -292,6 +307,8 @@ export function createWalkStore(backend: WalkStoreBackend) {
       }
       if (walk.routeEncoded) await backend.writeRoute(scope, walk.id, walk.routeEncoded);
       byId.set(walk.id, {
+        // A server from before these fields sends the walk without them.
+        ...(mine ? knownAboutSteps(mine) : {}),
         ...buildIndexEntry(walk, walk.routeEncoded),
         backedUpAt: walk.updatedAt,
         ...(mine?.savedToHealthConnect ? { savedToHealthConnect: true } : {}),
@@ -460,18 +477,13 @@ export function createWalkStore(backend: WalkStoreBackend) {
     renameWalk(id: string, title: string): Promise<void> {
       return enqueueOp(async () => {
         const trimmed = title.trim();
-        if (!trimmed) return;
-        const scope = assertWritable();
-        const target = walks.find((w) => w.id === id && w.deletedAt === null);
-        if (!target || target.source !== 'app') return;
-        const updated: WalkRecord = { ...target, title: trimmed, updatedAt: Date.now() };
-        const nextWalks = walks.map((w) => (w.id === id ? updated : w));
-        await persistIndex(scope, nextWalks, settings);
-        walks = nextWalks;
-        await walkQueue.enqueueUpsert(updated, target.backedUpAt !== undefined);
-        publish();
-        if (syncTransport) void walkQueue.drain(syncTransport);
+        if (trimmed) await change(id, { title: trimmed });
       });
+    },
+
+    /** "It was a walk": it counts again, and is never taken for a ride any more. */
+    confirmWalk(id: string): Promise<void> {
+      return enqueueOp(() => change(id, { confirmedWalk: true }));
     },
 
     deleteWalk(id: string): Promise<void> {
