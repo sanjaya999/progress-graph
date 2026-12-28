@@ -3,6 +3,7 @@ package expo.modules.walktracker
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -63,6 +64,9 @@ import kotlin.math.sqrt
  * - Uses each location's own `elapsedRealtimeNanos` timestamp in order.
  * - Splits segments on gaps over 2 minutes without bridging distance.
  * - Emits only incremental point deltas to JS, and emits nothing in the background.
+ * - When Android closes the app during a walk, it starts this service again without an
+ *   intent. Android gives no location to a service started in the background, so the
+ *   walk waits in storage and a notification says that it stopped.
  */
 class WalkRecordingService : Service(), SensorEventListener {
   private enum class LocationMode { STOPPED, LIVE, SCREEN_OFF, AUTO_PAUSED }
@@ -317,6 +321,11 @@ class WalkRecordingService : Service(), SensorEventListener {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent == null && meta == null) {
+      WalkStorage.findInterrupted(this)?.let { notifyInterrupted(it) }
+      stopSelf()
+      return START_NOT_STICKY
+    }
     when (intent?.action) {
       ACTION_START -> {
         val id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
@@ -340,7 +349,7 @@ class WalkRecordingService : Service(), SensorEventListener {
         stopWalk(clear)
       }
     }
-    return START_NOT_STICKY
+    return if (meta != null) START_STICKY else START_NOT_STICKY
   }
 
   private fun startWalk(id: String, accountId: String, autoPause: Boolean, url: String) {
@@ -482,10 +491,34 @@ class WalkRecordingService : Service(), SensorEventListener {
       startForeground(NOTIFICATION_ID, notification)
     }
 
+    cancelInterrupted(this)
+
     configureLocationUpdates(desiredRecordingLocationMode())
     startStepSensor()
     scheduleTicker()
     emitDelta()
+  }
+
+  private fun notifyInterrupted(stored: ActiveWalkMeta) {
+    val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      mgr.createNotificationChannel(
+        NotificationChannel(STOPPED_CHANNEL_ID, "Walk stopped", NotificationManager.IMPORTANCE_HIGH).apply {
+          description = "Says when the phone stopped a walk"
+          setShowBadge(false)
+        },
+      )
+    }
+    val km = String.format(Locale.US, "%.2f km", stored.distanceM / 1000.0)
+    mgr.notify(
+      STOPPED_NOTIFICATION_ID,
+      notificationBase(STOPPED_CHANNEL_ID, stored)
+        .setContentTitle("Walk stopped recording")
+        .setContentText("$km saved · Tap to continue")
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .build(),
+    )
   }
 
   private fun setPaused(manual: Boolean, idleDeductionMs: Long = 0L) {
@@ -899,9 +932,10 @@ class WalkRecordingService : Service(), SensorEventListener {
       return
     }
     val prev = lastStepCounter ?: value
-    val delta = if (value >= prev) (value - prev).toInt() else value.toInt()
-    lastStepCounter = value
+    // Lower means late: this service does not outlive a restart of the phone, where the counter begins again.
+    val delta = (value - prev).toInt()
     if (delta <= 0) return
+    lastStepCounter = value
 
     if (current.status == "recording") {
       // Steps count as moving so weak GPS does not auto-pause someone who is walking.
@@ -929,6 +963,31 @@ class WalkRecordingService : Service(), SensorEventListener {
     mgr.createNotificationChannel(channel)
   }
 
+  private fun openIntent(walk: ActiveWalkMeta): Intent =
+    if (walk.notificationUrl.isNotBlank()) {
+      Intent(Intent.ACTION_VIEW, Uri.parse(walk.notificationUrl)).apply {
+        setPackage(packageName)
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    } else {
+      packageManager.getLaunchIntentForPackage(packageName) ?: Intent()
+    }
+
+  /** The app's icon and color, and a tap that opens the walk. */
+  private fun notificationBase(channelId: String, walk: ActiveWalkMeta): NotificationCompat.Builder {
+    // expo-notifications' config plugin writes these from the app config's icon and color.
+    val icon = resources.getIdentifier("notification_icon", "drawable", packageName)
+    val color = resources.getIdentifier("notification_icon_color", "color", packageName)
+    return NotificationCompat.Builder(this, channelId)
+      .setSmallIcon(if (icon != 0) icon else applicationInfo.icon)
+      .setColor(if (color != 0) getColor(color) else NotificationCompat.COLOR_DEFAULT)
+      .setContentIntent(
+        PendingIntent.getActivity(
+          this, 100, openIntent(walk), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        ),
+      )
+  }
+
   private fun buildNotification(current: ActiveWalkMeta): Notification {
     val km = String.format(Locale.US, "%.2f km", current.distanceM / 1000.0)
     val totalSec = (current.movingMs / 1000L).coerceAtLeast(0L)
@@ -943,18 +1002,6 @@ class WalkRecordingService : Service(), SensorEventListener {
       current.status == "permission_lost" -> "Location permission needed"
       else -> "Walking"
     }
-
-    val openIntent = if (current.notificationUrl.isNotBlank()) {
-      Intent(Intent.ACTION_VIEW, Uri.parse(current.notificationUrl)).apply {
-        setPackage(packageName)
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      }
-    } else {
-      packageManager.getLaunchIntentForPackage(packageName) ?: Intent()
-    }
-    val openPi = PendingIntent.getActivity(
-      this, 100, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
 
     val isPaused = current.status == "paused" || current.status == "auto_paused"
     val toggleAction = if (isPaused) WalkActionReceiver.ACTION_RESUME else WalkActionReceiver.ACTION_PAUSE
@@ -975,26 +1022,19 @@ class WalkRecordingService : Service(), SensorEventListener {
         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
       }
     } else {
-      openIntent
+      openIntent(current)
     }
     val finishPi = PendingIntent.getActivity(
       this, 102, finishIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    // expo-notifications' config plugin writes these from the app config's icon and color.
-    val icon = resources.getIdentifier("notification_icon", "drawable", packageName)
-    val color = resources.getIdentifier("notification_icon_color", "color", packageName)
-
-    return NotificationCompat.Builder(this, CHANNEL_ID)
-      .setSmallIcon(if (icon != 0) icon else applicationInfo.icon)
-      .setColor(if (color != 0) getColor(color) else NotificationCompat.COLOR_DEFAULT)
+    return notificationBase(CHANNEL_ID, current)
       .setContentTitle("$statusLabel · $km")
       .setContentText("$clock · ${current.steps} steps")
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-      .setContentIntent(openPi)
       .addAction(0, toggleLabel, togglePi)
       .addAction(0, "Finish", finishPi)
       .build()
@@ -1051,6 +1091,8 @@ class WalkRecordingService : Service(), SensorEventListener {
   companion object {
     private const val CHANNEL_ID = "walk_recording"
     private const val NOTIFICATION_ID = 4201
+    private const val STOPPED_CHANNEL_ID = "walk_stopped"
+    private const val STOPPED_NOTIFICATION_ID = 4202
     private const val AUTO_PAUSE_IDLE_MS = 20_000L
     private const val AUTO_RESUME_STEPS = 6
     private const val GAP_BREAK_MS = 120_000L
@@ -1076,6 +1118,9 @@ class WalkRecordingService : Service(), SensorEventListener {
     private const val EXTRA_AUTO_PAUSE = "autoPause"
     private const val EXTRA_URL = "url"
     private const val EXTRA_CLEAR = "clear"
+
+    /** `ApplicationExitInfo.REASON_PACKAGE_UPDATED`, which needs Android 14. */
+    private const val REASON_PACKAGE_UPDATED = 16
 
     @Volatile
     var instance: WalkRecordingService? = null
@@ -1123,6 +1168,33 @@ class WalkRecordingService : Service(), SensorEventListener {
         context.startService(intent)
       }
       return snapshot
+    }
+
+    fun cancelInterrupted(context: Context) {
+      (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(STOPPED_NOTIFICATION_ID)
+    }
+
+    /** What closed the app after `sinceMs`: "phone", "person", "update" or "crash". Null when Android does not say. */
+    private fun closedBy(context: Context, sinceMs: Long): String? {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+      val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+      val exits = try {
+        am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+      } catch (_: Exception) {
+        return null
+      }
+      // The first end of the app's main process after the walk's last sign of life.
+      val exit = exits
+        .filter { it.processName == context.packageName && it.timestamp >= sinceMs }
+        .minByOrNull { it.timestamp } ?: return null
+      return when (exit.reason) {
+        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE, ApplicationExitInfo.REASON_EXIT_SELF -> "crash"
+        ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "person"
+        REASON_PACKAGE_UPDATED -> "update"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> null
+        else -> "phone"
+      }
     }
 
     fun hasFineLocation(context: Context): Boolean =
@@ -1209,6 +1281,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     ): Map<String, Any?> {
       val map = baseMetaMap(context, meta, isLiveService)
       map["points"] = pts.map { it.toMap() }
+      if (!isLiveService) map["closedBy"] = closedBy(context, meta.lastTickMs)
       return map
     }
 

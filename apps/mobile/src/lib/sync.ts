@@ -13,6 +13,7 @@ import { attachGoalLinks, goalLinks } from './goalLinks';
 import { syncReminders } from './notifications';
 import { createOutbox, deliver } from './outbox';
 import type { OutboxOp, OutboxStatus } from './outbox';
+import { attachStepBoard, stepBoard } from './stepBoard';
 import { STORAGE_KEYS } from './storage';
 import { backUpWalks } from './walk/backup';
 import { attachWalkStore } from './walk/store';
@@ -92,11 +93,16 @@ onReachability((reachable) => {
   }
   // Any answer from the server is a cue to send what is waiting.
   if (reachable && snapshot.pending > 0) void outbox.drain();
-  if (reachable) void backUpWalks(wasOffline);
+  if (reachable) {
+    void backUpWalks(wasOffline);
+    void stepBoard.send();
+  }
 });
 
 AppState.addEventListener('change', (state) => {
-  if (state === 'active') void backUpWalks();
+  if (state !== 'active') return;
+  void backUpWalks();
+  void stepBoard.send();
 });
 
 export function getSyncStatus(): SyncStatus {
@@ -130,10 +136,11 @@ let scope: string | null = null;
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
   scope = cacheScope(userId, apiUrl);
-  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope), attachWalkStore(scope)]);
+  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope), attachWalkStore(scope, userId), attachStepBoard(userId)]);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
   void backUpWalks(true);
+  void stepBoard.send();
 }
 
 /** Stops syncing and forgets cached reads. Unsent changes wait for the same account. */
@@ -142,6 +149,7 @@ export async function detachSession(): Promise<void> {
   outbox.detach();
   await attachGoalLinks(null);
   await attachWalkStore(null);
+  await attachStepBoard(null);
   await readCache.setScope(null);
 }
 

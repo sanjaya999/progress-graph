@@ -158,6 +158,19 @@ object WalkStorage {
     }
   }
 
+  /** The walk that was being recorded when the app was closed, whoever's it is. */
+  @Synchronized
+  fun findInterrupted(context: Context): ActiveWalkMeta? =
+    context.noBackupFilesDir
+      .listFiles { file -> file.name.startsWith("walk_meta_") && file.name.endsWith(".json") }
+      .orEmpty()
+      .mapNotNull { file ->
+        try { ActiveWalkMeta.fromJson(JSONObject(file.readText())) } catch (_: Exception) { null }
+      }
+      // A search for GPS on the start page has no address, and is not a walk.
+      .filter { it.notificationUrl.isNotBlank() && it.status != "paused" }
+      .maxByOrNull { it.lastTickMs }
+
   @Synchronized
   fun appendPoint(context: Context, accountId: String, point: RawPoint): Boolean =
     appendPoints(context, accountId, listOf(point))
@@ -311,6 +324,8 @@ object WalkStorage {
     val hasPrev = prefs.contains("last_counter")
     val prev = prefs.getLong("last_counter", current)
     val prevMs = prefs.getLong("last_reading_ms", 0L)
+    val bootMs = (nowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    if (hasPrev && isLateStepReading(current, prev, bootMs, prevMs)) return readSensorDailySteps(context, accountId)
 
     val editor = prefs.edit()
       .putLong("last_counter", current)
@@ -322,7 +337,6 @@ object WalkStorage {
         (current - prev) to (if (prevMs > 0L) prevMs else nowMs)
       } else {
         // Device rebooted: counter reset to 0 at boot.
-        val bootMs = (nowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         current to bootMs
       }
 

@@ -43,6 +43,10 @@ export const STORAGE_KEYS = {
   walkData: 'pg.walkData',
   /** Account-scoped local queue of finished app walks pending backup. */
   walkQueue: 'pg.walkQueue',
+  /** The last walk begun, and whether the phone could count steps then. */
+  walkCounting: 'pg.walkCounting',
+  /** Account-scoped: whether this account shares its weekly steps with friends. */
+  stepBoard: 'pg.stepBoard',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {

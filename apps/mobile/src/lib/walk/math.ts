@@ -6,6 +6,7 @@
 import { addDays } from '../../../../../packages/core/src/periods.ts';
 import { estimateWalkCalories } from './calories.ts';
 import { encodeRoute } from './codec.ts';
+import { realWalks } from './ride.ts';
 import { smoothStretch } from './smooth.ts';
 import type { CleanPoint, KmSplit, RawTrackPoint, WalkRecord, WalkSummary } from './types.ts';
 
@@ -689,8 +690,7 @@ export function bestEfforts(
   let longestWalkM: number | null = null;
   let fastestKmSec: number | null = null;
 
-  for (const walk of walks) {
-    if (walk.deletedAt !== null) continue;
+  for (const walk of realWalks(walks)) {
     if (walk.distanceM > 0 && (longestWalkM === null || walk.distanceM > longestWalkM)) {
       longestWalkM = walk.distanceM;
     }
@@ -793,10 +793,11 @@ const ESTIMATED_STEP_M = 0.74;
 
 /**
  * Steps of a walk. Without a step counter, or without permission for it, they come from the
- * distance and carry a "~" like the calories, never a 0 after kilometres.
+ * distance and carry a "~" like the calories, never a 0 after kilometres. When the counter ran
+ * (`counted`), its 0 is the answer.
  */
-export function formatWalkSteps(steps: number, distanceM: number): string {
-  if (steps > 0 || distanceM < 100) return Math.max(0, Math.round(steps)).toLocaleString('en-US');
+export function formatWalkSteps(steps: number, distanceM: number, counted?: boolean): string {
+  if (steps > 0 || distanceM < 100 || counted === true) return Math.max(0, Math.round(steps)).toLocaleString('en-US');
   return `~${(Math.round(distanceM / ESTIMATED_STEP_M / 10) * 10).toLocaleString('en-US')}`;
 }
 

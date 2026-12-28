@@ -253,6 +253,7 @@ export function serializeWalk(walk: WalkRecord): SerializedWalkV1 {
     elevationGainM: Math.round(walk.elevationGainM * 10) / 10,
     elevationLossM: Math.round(walk.elevationLossM * 10) / 10,
     steps: Math.max(0, Math.round(walk.steps)),
+    ...knownAboutSteps(walk),
     caloriesKcal: walk.caloriesKcal !== null ? Math.round(walk.caloriesKcal) : null,
     weightKg: walk.weightKg !== null ? Math.round(walk.weightKg * 10) / 10 : null,
     route: walk.routeEncoded,
@@ -263,6 +264,14 @@ export function serializeWalk(walk: WalkRecord): SerializedWalkV1 {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** Only what is known, so a backup never says more than the phone did. */
+export function knownAboutSteps(walk: { stepsCounted?: unknown; confirmedWalk?: unknown }): Pick<WalkRecord, 'stepsCounted' | 'confirmedWalk'> {
+  return {
+    ...(typeof walk.stepsCounted === 'boolean' ? { stepsCounted: walk.stepsCounted } : {}),
+    ...(typeof walk.confirmedWalk === 'boolean' ? { confirmedWalk: walk.confirmedWalk } : {}),
+  };
 }
 
 /** Validates and converts a plain JSON object (SerializedWalkV1) back into a WalkRecord. */
@@ -301,6 +310,7 @@ export function deserializeWalk(raw: unknown): WalkRecord {
     elevationGainM: isFiniteNumber(d.elevationGainM) ? d.elevationGainM : 0,
     elevationLossM: isFiniteNumber(d.elevationLossM) ? d.elevationLossM : 0,
     steps: isFiniteNumber(d.steps) ? Math.max(0, Math.round(d.steps)) : 0,
+    ...knownAboutSteps(d),
     caloriesKcal: isFiniteNumber(d.caloriesKcal) ? Math.round(d.caloriesKcal) : null,
     weightKg: isFiniteNumber(d.weightKg) ? d.weightKg : null,
     routeEncoded: route,

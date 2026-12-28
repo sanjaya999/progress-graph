@@ -209,6 +209,7 @@ class WalkTrackerModule : Module() {
         WalkRecordingService.stop(context, true)
       }
       WalkStorage.clearActive(context, accountId)
+      WalkRecordingService.cancelInterrupted(context)
     }
 
     AsyncFunction("syncSensorSteps") { accountId: String, promise: Promise ->

@@ -3,7 +3,7 @@
  * - Live OpenFreeMap route + current position dot + visible attribution.
  * - Large moving time, distance, current & average pace, steps and est. calories.
  * - Pause, Resume, Auto-pause toggle, Hold-to-Finish (120Hz Animated.spring),
- *   and Discard with confirmation.
+ *   and Discard only while nobody has walked yet.
  * - Handles weak GPS, location off, approximate-only permission, mid-walk
  *   permission loss, and battery saver.
  * - Receives incremental point deltas while foregrounded (nothing in background),
@@ -46,6 +46,7 @@ import { WalkTracker } from '../../modules/walk-tracker';
 import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot, WalkPermissionsStatus } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
 import { finishWalk } from '../../src/features/walk/finishWalk';
+import { countedAtStart, noteCounting } from '../../src/features/walk/stepCounting';
 import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth';
@@ -67,6 +68,7 @@ import {
 import {
   READY_FRESH_WINDOW_MS,
   READY_OFFER_NO_GPS_MS,
+  hasWalked,
   isUsableReadyFix,
 } from '../../src/lib/walk/ready';
 import type { ReadyFixCandidate } from '../../src/lib/walk/ready';
@@ -106,6 +108,8 @@ export default function WalkRecordScreen() {
   const [startedWithoutGps, setStartedWithoutGps] = useState(false);
   const [starting, setStarting] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
+  /** Whether this walk's steps are counted, so a 0 is shown as one. Null while that is not known. */
+  const [countsSteps, setCountsSteps] = useState<boolean | null>(null);
   const showMap = settings.showMapOnRecord;
   const openedAtRef = useRef(Date.now());
   const readyFixAtRef = useRef<number | null>(null);
@@ -179,11 +183,11 @@ export default function WalkRecordScreen() {
     const current =
       WalkTracker.getActiveWalk(accountId) ??
       (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
-    if (current && (current.distanceM < 30 || current.movingMs < 60_000)) {
+    if (current && !hasWalked(current)) {
       WalkTracker.pauseRecording();
       Alert.alert(
-        'Walk is very short',
-        'Less than a minute or 30 m was recorded. Discard it instead?',
+        'No walk yet',
+        'Discard it?',
         [
           { text: 'Keep walking', style: 'cancel', onPress: () => WalkTracker.resumeRecording() },
           { text: 'Save anyway', onPress: () => void commitFinish() },
@@ -294,8 +298,9 @@ export default function WalkRecordScreen() {
       haptics.tap();
       setStarting(true);
       try {
+        const id = generateUuid();
         const started = await WalkTracker.startRecording({
-          id: generateUuid(),
+          id,
           accountId,
           autoPauseEnabled: settings.autoPauseEnabled,
           notificationUrl: Linking.createURL('walk/record'),
@@ -306,6 +311,7 @@ export default function WalkRecordScreen() {
           exitRecordScreen();
           return;
         }
+        await noteCounting(id);
         setStartedWithoutGps(withoutGps);
         setPhase('recording');
         applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
@@ -417,6 +423,18 @@ export default function WalkRecordScreen() {
     };
   }, [phase, accountId, applyFullSnapshot]);
 
+  const recordingId = meta?.id ?? null;
+  useEffect(() => {
+    if (!recordingId) return;
+    let active = true;
+    void countedAtStart(recordingId).then((counts) => {
+      if (active) setCountsSteps(counts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [recordingId]);
+
   // Handle a notification Finish deep link arriving while the record screen is already open.
   useEffect(() => {
     if (!accountId || typeof finishParam !== 'string' || !finishParam) return;
@@ -502,7 +520,7 @@ export default function WalkRecordScreen() {
 
   const handleDiscard = () => {
     if (!accountId) return;
-    Alert.alert('Discard this walk?', 'All recorded GPS points and stats for this walk will be deleted.', [
+    Alert.alert('Discard this walk?', undefined, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Discard',
@@ -606,7 +624,7 @@ export default function WalkRecordScreen() {
             label={showMap ? 'Hide map' : 'Show map'}
             onPress={handleToggleMap}
           />
-          {!isReady ? (
+          {!isReady && meta && !hasWalked(meta) ? (
             <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
           ) : null}
         </Row>
@@ -772,7 +790,8 @@ export default function WalkRecordScreen() {
           onPress={() => router.push('/walk/offline-maps')}
           style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
         >
-          <Download size={15} color={colors.ink2} />
+          {/* 16, not 15: a fraction of a pixel beside it makes Android measure one line and draw two, without "maps." */}
+          <Download size={16} color={colors.ink2} />
           <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
             Map offline. Tap to manage Offline maps.
           </T>
@@ -888,7 +907,7 @@ export default function WalkRecordScreen() {
               {[
                 { label: 'Pace', value: formatPace(liveStats.currentPace) },
                 { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
+                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
                 { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
               ].map((stat) => (
                 <View
@@ -929,7 +948,7 @@ export default function WalkRecordScreen() {
               </Row>
               <Row>
                 {[
-                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM) },
+                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
                   { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
                 ].map((stat, idx) => (
                   <View

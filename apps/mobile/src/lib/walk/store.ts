@@ -86,7 +86,11 @@ export function useWalkStore(): WalkStoreSnapshot {
   );
 }
 
-export function attachWalkStore(scope: string | null): Promise<void> {
+/** Whose steps the phone's counter keeps. It knows the account alone, while a scope names the server too. */
+let counterAccount: string | null = null;
+
+export function attachWalkStore(scope: string | null, accountId: string | null = null): Promise<void> {
+  counterAccount = accountId;
   return store.attach(scope);
 }
 
@@ -100,6 +104,10 @@ export function saveFinishedWalk(walk: WalkRecord): Promise<void> {
 
 export function renameWalk(id: string, title: string): Promise<void> {
   return store.renameWalk(id, title);
+}
+
+export function confirmWalk(id: string): Promise<void> {
+  return store.confirmWalk(id);
 }
 
 export function deleteWalk(id: string): Promise<void> {
@@ -125,8 +133,8 @@ export function getWalkQueue(): WalkQueue {
  */
 export async function readWalkGoalFacts(
   dateKeys: readonly string[],
-  accountId: string | null,
 ): Promise<Record<string, { steps: number | null; targetSteps: number; walkKm: number | null; walkMin: number | null }>> {
+  const accountId = counterAccount;
   if (!WalkTracker.available || !accountId) return {};
   await store.whenReady();
   const snap = store.getSnapshot();
