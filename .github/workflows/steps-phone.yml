@@ -4,7 +4,7 @@ name: Steps on a phone
 on:
   workflow_dispatch:
   push:
-    branches: [feat/leaderboard]
+    branches: [feat/leaderboard, feat/friends-sheet]
     paths: ['.github/workflows/steps-phone.yml', 'scripts/android-e2e/steps.mjs', 'scripts/android-e2e/tasks.sh', 'apps/mobile/src/features/stepBoard/**', 'apps/mobile/src/features/walk/**', 'apps/mobile/src/lib/stepBoard/**', 'apps/mobile/src/lib/walk/**', 'apps/mobile/app/walk/**']
 permissions:
   contents: read
