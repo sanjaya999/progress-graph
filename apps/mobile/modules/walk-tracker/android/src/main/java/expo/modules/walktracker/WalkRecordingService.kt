@@ -932,9 +932,10 @@ class WalkRecordingService : Service(), SensorEventListener {
       return
     }
     val prev = lastStepCounter ?: value
-    val delta = if (value >= prev) (value - prev).toInt() else value.toInt()
-    lastStepCounter = value
+    // Lower means late: this service does not outlive a restart of the phone, where the counter begins again.
+    val delta = (value - prev).toInt()
     if (delta <= 0) return
+    lastStepCounter = value
 
     if (current.status == "recording") {
       // Steps count as moving so weak GPS does not auto-pause someone who is walking.

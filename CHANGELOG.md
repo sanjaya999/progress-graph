@@ -15,6 +15,8 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Share walk** says that 200 m are hidden at each end, remembers the choice, and leaves the route out when too little of it is left.
 ### Fixed
 - **0 steps means 0** when the step counter ran during the whole walk. The estimate stays for walks without it.
+- **Automatic step goals** see the steps the phone counts. They looked under another name and only knew Health Connect.
+- **A step reading that arrives late** no longer looks like a restart of the phone, which could add thousands of steps. Needs the new APK.
 - **"Map offline"** also shows while recording without internet when the map's style is on the phone but this place is not.
 - **A walk that still records** shows as Walking now on the Walk tab, with its figures counting. It was called unfinished, with Discard beside it.
 - **A walk you walked is always saved**: Discard is there only before 30 m or 40 steps, for a start by mistake. A saved walk can still be deleted on its own page.

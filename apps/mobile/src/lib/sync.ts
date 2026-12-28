@@ -136,7 +136,7 @@ let scope: string | null = null;
 export async function attachSession(userId: string): Promise<void> {
   const apiUrl = await getApiUrl();
   scope = cacheScope(userId, apiUrl);
-  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope), attachWalkStore(scope), attachStepBoard(userId)]);
+  await Promise.all([readCache.setScope(scope), attachGoalLinks(scope), attachWalkStore(scope, userId), attachStepBoard(userId)]);
   // If the queue can't be read, each tap reports it rather than losing data.
   await outbox.attach({ userId, apiUrl }).catch(() => {});
   void backUpWalks(true);
