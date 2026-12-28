@@ -35,6 +35,7 @@ async function drawsTiles(map: MapViewRef | null, size: { width: number; height:
   const look = async (share: number): Promise<boolean> => {
     const [x, y] = [(width * (1 - share)) / 2, (height * (1 - share)) / 2];
     const { features } = await map.queryRenderedFeaturesInRect([y, width - x, height - y, x], undefined, layerIds);
+    console.warn('MAPLOOK', share, features.length, JSON.stringify(features.slice(0, 4)).slice(0, 900));
     return features.length > 0;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -46,7 +47,8 @@ async function drawsTiles(map: MapViewRef | null, size: { width: number; height:
         timer = setTimeout(() => resolve(null), LOOK_TIMEOUT_MS);
       }),
     ]);
-  } catch {
+  } catch (error) {
+    console.warn('MAPLOOK error', String(error));
     return null;
   } finally {
     clearTimeout(timer);
@@ -189,6 +191,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
       const isOffline = drawn === false && !(await isMapServerReachable());
       // Tiles may have arrived while the server was asked.
       if (isOffline && alive) drawn = await draws();
+      console.warn('MAPLOOK end', drawn, isOffline, alive, await isMapServerReachable());
       if (!alive) return;
       if (drawn !== null) onMapUnavailable(isOffline && !drawn);
       timer = setTimeout(() => void look(), NEXT_LOOK_MS);

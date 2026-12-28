@@ -108,7 +108,10 @@ async function walkPage() {
   await go('');
   await find('Overview', { timeout: 30_000 });
   await go('walk');
-  await find('Start walk', { timeout: 30_000 });
+  await find('Walk', { timeout: 30_000 });
+  // The tab keeps its place.
+  for (let look = 0; look < 12 && !(await has('Start walk', 700)); look++) await swipe(360, 500, 360, 1300, 250);
+  await find('Start walk');
   await sleep(1500);
 }
 async function setDark(on) {
@@ -368,7 +371,9 @@ async function map() {
   await shot('map-offline-with-tiles');
 
   await ready(FAR);
-  check(await line(FAR, 40), 'the line comes up where the tiles are not');
+  const came = await line(FAR, 40);
+  console.log((await shell('logcat -d -s ReactNativeJS:V | grep MAPLOOK | tail -n 30')));
+  check(came, 'the line comes up where the tiles are not');
   await shot('map-offline-line');
   await tap(/^Start$/);
   await find(/Hold to finish/, { timeout: 20_000 });
