@@ -21,6 +21,7 @@ import { Alert, Pressable, View, useWindowDimensions } from 'react-native';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
+import type { ActiveWalkSnapshot } from '../../../modules/walk-tracker';
 import {
   Button,
   Divider,
@@ -50,6 +51,7 @@ import {
   formatTime12h,
   formatWalkDurationShort,
 } from '../../lib/walk/math';
+import { hasWalked } from '../../lib/walk/ready';
 import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
 import { finishWalk } from './finishWalk';
@@ -116,6 +118,20 @@ function WeekStepBars({ bars, target }: { bars: readonly WeekBar[]; target: numb
 }
 
 const WALK_PAGE_SIZE = 15;
+
+const LIVE_LABEL: Record<ActiveWalkSnapshot['status'], string> = {
+  recording: 'Walking now',
+  paused: 'Walk paused',
+  auto_paused: 'Auto-paused',
+  permission_lost: 'Location permission needed',
+};
+
+const CLOSED_LABEL: Record<NonNullable<ActiveWalkSnapshot['closedBy']>, string> = {
+  phone: 'The phone closed the app.',
+  person: 'The app was closed.',
+  update: 'The app was updated.',
+  crash: 'The app crashed.',
+};
 
 const WalkCard = memo(function WalkCard({
   walk,
@@ -249,10 +265,10 @@ export function WalkContent({ data }: { data: WalkData }) {
 
   const handleFinishRecovered = () => {
     if (!activeWalk || !account) return;
-    if (activeWalk.distanceM < 30 || activeWalk.movingMs < 60_000) {
+    if (!hasWalked(activeWalk)) {
       Alert.alert(
-        'Walk is very short',
-        'Less than a minute or 30 m was recorded. Discard it instead?',
+        'No walk yet',
+        'Discard it?',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Save anyway', onPress: () => void commitRecoveredWalk() },
@@ -269,21 +285,6 @@ export function WalkContent({ data }: { data: WalkData }) {
       return;
     }
     void commitRecoveredWalk();
-  };
-
-  const handleDiscardRecovered = () => {
-    if (!account) return;
-    Alert.alert('Discard unfinished walk?', 'Its recorded route and steps will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          WalkTracker.discardActiveWalk(account.id);
-          data.setActiveWalk(null);
-        },
-      },
-    ]);
   };
 
   const handleSaveTarget = async () => {
@@ -328,8 +329,30 @@ export function WalkContent({ data }: { data: WalkData }) {
 
   return (
     <>
-      {/* Recovered unfinished walk after process death or background recording */}
-      {activeWalk ? (
+      {/* A walk being recorded right now, or what one left when the app was closed under it */}
+      {activeWalk?.live ? (
+        <Row
+          style={{
+            marginHorizontal: GUTTER,
+            marginTop: SPACE.md,
+            padding: SPACE.lg,
+            borderRadius: RADIUS.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.strong,
+            backgroundColor: surfaces.raised,
+            gap: SPACE.md,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="strong">{LIVE_LABEL[activeWalk.status]}</T>
+            <T variant="caption">
+              {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
+              {activeWalk.steps.toLocaleString()} steps
+            </T>
+          </View>
+          <Button small label="Open" onPress={() => router.push('/walk/record')} />
+        </Row>
+      ) : activeWalk ? (
         <View
           style={{
             marginHorizontal: GUTTER,
@@ -348,6 +371,10 @@ export function WalkContent({ data }: { data: WalkData }) {
               <T variant="caption" color={colors.semi}>
                 Phone restarted during your walk.
               </T>
+            ) : activeWalk.closedBy ? (
+              <T variant="caption" color={colors.semi}>
+                {CLOSED_LABEL[activeWalk.closedBy]}
+              </T>
             ) : null}
             <T variant="caption">
               {formatDistanceKm(activeWalk.distanceM)} · {formatWalkDurationShort(activeWalk.movingMs)} ·{' '}
@@ -364,8 +391,10 @@ export function WalkContent({ data }: { data: WalkData }) {
               onPress={handleFinishRecovered}
               style={{ flex: 1, minWidth: 112 }}
             />
-            <Button small variant="ghost" label="Discard" onPress={handleDiscardRecovered} style={{ minWidth: 96 }} />
           </Row>
+          {activeWalk.closedBy === 'phone' ? (
+            <Button small variant="ghost" label="Allow in background" onPress={WalkTracker.openAppSettings} />
+          ) : null}
         </View>
       ) : null}
 
