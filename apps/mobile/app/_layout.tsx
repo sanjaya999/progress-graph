@@ -78,7 +78,7 @@ function useForegroundSync(accountId: string | undefined) {
 
 function Navigator() {
   const { status, account } = useAuth();
-  const { surfaces, mode } = useTheme();
+  const { colors, surfaces, mode } = useTheme();
   const signedIn = inSession(status);
   useDocumentShare();
   useReminderLinks(signedIn);
@@ -93,7 +93,13 @@ function Navigator() {
           <Loading />
         </View>
       ) : (
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: surfaces.canvas } }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: surfaces.canvas },
+            navigationBarColor: colors.canvas,
+          }}
+        >
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
           <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
@@ -103,9 +109,13 @@ function Navigator() {
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
           <Stack.Screen name="walk/index" options={DRAWER_ROUTE} />
           <Stack.Screen name="walk/record" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="walk/offline-maps" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="walk/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="vault" options={DRAWER_ROUTE} />
-          <Stack.Screen name="vault-photo" options={{ animation: 'none', contentStyle: { backgroundColor: '#000000' } }} />
+          <Stack.Screen
+            name="vault-photo"
+            options={{ animation: 'none', contentStyle: { backgroundColor: '#000000' }, navigationBarColor: '#000000' }}
+          />
           <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
