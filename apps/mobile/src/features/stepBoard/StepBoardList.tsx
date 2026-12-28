@@ -1,5 +1,4 @@
-/** Everyone who joined, this week and last week. Compare shows it beside the progress lines. */
-import type { SocialProfile } from '@progress-graph/core';
+/** Everyone who joined, this week and last week: in the Walk page's sheet, and in Compare. */
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -18,7 +17,7 @@ const WEEKS: ReadonlyArray<{ value: Week; label: string }> = [
   { value: 'lastWeek', label: 'Last week' },
 ];
 
-export function StepBoardList({ me }: { me: SocialProfile }) {
+export function StepBoardList({ myId, onAddFriends }: { myId: string; onAddFriends: () => void }) {
   const { board, status } = useStepBoard();
   const { friends } = usePeople();
   const [week, setWeek] = useState<Week>('thisWeek');
@@ -45,11 +44,11 @@ export function StepBoardList({ me }: { me: SocialProfile }) {
       {rows.map((row, index) => (
         <View key={row.person.id}>
           {index ? <Divider inset={GUTTER} /> : null}
-          <StepRow row={row} isMe={row.person.id === me.id} />
+          <StepRow row={row} isMe={row.person.id === myId} />
         </View>
       ))}
       {rows.length === 0 ? <EmptyState text="Nobody took part last week" /> : null}
-      {week === 'thisWeek' && rows.length === 1 ? <NobodyElse hasFriends={friends.length > 0} /> : null}
+      {week === 'thisWeek' && rows.length === 1 ? <NobodyElse hasFriends={friends.length > 0} onAdd={onAddFriends} /> : null}
       <View style={{ marginTop: SPACE.xl }}>
         <Divider />
         <ListRow

@@ -1,6 +1,6 @@
 /** What the Walk page and Compare share of the friends' weekly steps. */
 import type { StepBoardRow } from '@progress-graph/core';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { AppState, PermissionsAndroid, Platform, View } from 'react-native';
 
@@ -72,11 +72,11 @@ export function StepRow({ row, isMe }: { row: StepBoardRow; isMe: boolean }) {
 }
 
 /** Joined, and nobody else to see yet. */
-export function NobodyElse({ hasFriends }: { hasFriends: boolean }) {
+export function NobodyElse({ hasFriends, onAdd }: { hasFriends: boolean; onAdd: () => void }) {
   return (
     <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
       <T variant="label">{hasFriends ? 'No friend has joined yet' : 'No friends yet'}</T>
-      {hasFriends ? null : <Button small variant="secondary" label="Add friends" onPress={() => router.push('/people')} />}
+      {hasFriends ? null : <Button small variant="secondary" label="Add friends" onPress={onAdd} />}
     </Row>
   );
 }

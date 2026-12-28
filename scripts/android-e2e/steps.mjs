@@ -144,7 +144,7 @@ try {
 }
 
 async function withFriends() {
-  const GROUP = 'Friends this week';
+  const GROUP = 'Friends’ steps';
   const JOIN = 'Friends see your steps this week.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
 
@@ -175,9 +175,14 @@ async function withFriends() {
   // ---- Nobody to compare with yet ----
   hasBoard = true;
   await walkPage();
-  await reveal('No friends yet');
-  check(await has('Add friends'), 'without friends there is only a way to add some');
-  await shot('walk-no-friends');
+  await shot('walk-with-button');
+  await tap(GROUP);
+  await find('No friends yet');
+  check((await has('Add friends')) && !(await has('Join')), 'without friends there is only a way to add some');
+  await shot('sheet-no-friends');
+  await tap('Add friends');
+  await gone('No friends yet');
+  check(true, 'adding friends closes the sheet');
   await go('social-setup');
   await find('Available', { timeout: 30_000 });
   if (!(await has('Continue'))) await phone.back();
@@ -192,23 +197,28 @@ async function withFriends() {
 
   // ---- Join ----
   await walkPage();
-  await reveal(JOIN);
+  check(!(await has(JOIN)) && !(await has(/Mira/)), 'the page itself shows no list');
+  await tap(GROUP);
+  await find(JOIN);
   check(!(await has(/Mira/)), 'nobody is shown before joining');
-  await shot('walk-join');
+  await shot('sheet-join');
   await tap('Join');
-  const top = await find(/^Friends this week\. /, { timeout: 30_000 });
+  await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
   check(boardCalls('POST') === 1, 'joined with one tap');
-  check(top.desc === `${GROUP}. ${place('1st', 'Mira Sen', '52,310')}. ${place('2nd', 'Tomas Lind', '48,204')}. ${place('2nd', 'Ada Cole', '48,204')}. ${place('4th', 'You', '31,906')}`, 'the first three, a tie, and the reader’s own place');
-  await reveal(/^Friends this week\. /);
-  await shot('walk-joined');
+  for (const row of [place('2nd', 'Tomas Lind', '48,204'), place('2nd', 'Ada Cole', '48,204'), place('4th', 'You', '31,906')]) await find(row);
+  check(true, 'a tie shares its place, and the reader has their own');
 
   // ---- Everyone ----
-  await tap(/^Friends this week\. /);
   await find(place('5th', jon.name, '12,045'));
   await shot('list-this-week');
   await tap('Last week');
   await find(place('1st', 'You', '74,950'));
   await shot('list-last-week');
+  await tap('Close', { last: true });
+  await gone('Last week');
+  await find('Start walk');
+  check(true, 'closing it leaves the Walk page as it was');
+  await go('compare?view=steps');
   await tap('Progress');
   await find(/^Compare with Mira Sen/);
   await shot('compare-progress');
@@ -231,7 +241,7 @@ async function withFriends() {
   await shell('input keyevent KEYCODE_HOME');
   await sleep(1500);
   await launch();
-  await find(/^Friends this week\. /, { timeout: 60_000 });
+  await find(GROUP, { timeout: 60_000 });
   check(true, 'it comes back with the connection');
 
   // ---- A ride ----
@@ -276,32 +286,32 @@ async function withFriends() {
   check(sent(), 'the account keeps the answer');
 
   // ---- Leave, then dark and large text ----
-  await reveal(/^Friends this week\. /);
-  await tap(/^Friends this week\. /);
-  await reveal(toggle('Share my steps'));
+  await walkPage();
+  await tap(GROUP);
   await tap(toggle('Share my steps'));
   await find(JOIN);
   check(boardCalls('DELETE') === 1 && !(await has(/Mira/)), 'the switch leaves at once and hides everyone');
   await shot('list-left');
+  await tap('Close', { last: true });
+  await gone(JOIN);
 
   for (const [name, scale, dark] of [['dark', 1, true], ['large', 1.45, false], ['large-dark', 1.45, true]]) {
     await setText(1);
     await setDark(dark);
     await setText(scale);
     await walkPage();
-    await reveal('Join');
-    await shot(`walk-join-${name}`);
+    await shot(`walk-with-button-${name}`);
+    await tap(GROUP);
+    await find(JOIN);
+    await shot(`sheet-join-${name}`);
     await tap('Join');
-    await find(/^Friends this week\. /, { timeout: 30_000 });
-    await reveal(/^Friends this week\. /);
-    await shot(`walk-joined-${name}`);
-    await tap(/^Friends this week\. /);
-    await find(place('1st', 'Mira Sen', '52,310'));
+    await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
     await shot(`list-${name}`);
-    await reveal(toggle('Share my steps'));
+    for (let look = 0; look < 4 && !(await has(toggle('Share my steps'), 500)); look++) await swipe(360, 1200, 360, 800, 400);
     await tap(toggle('Share my steps'));
     await find(JOIN);
-    await sleep(500);
+    await tap('Close', { last: true });
+    await gone(JOIN);
   }
   console.log(`steps sent: ${boardCalls('PUT')} (this phone counts none)`);
 }
@@ -343,7 +353,7 @@ async function map() {
   await tap('Continue offline', { last: true });
   await find('Collections', { timeout: 45_000 });
   await walkPage();
-  check(!(await has('Friends this week', 4000)), 'offline mode has no group');
+  check(!(await has('Friends’ steps', 4000)), 'offline mode has no group');
   await shot('walk-offline-mode');
 
   // Both styles land on the phone, with the tiles of one park.

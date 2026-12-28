@@ -76,10 +76,3 @@ export function rankSteps<Row extends { person: Pick<SocialPerson, 'id' | 'name'
     .sort((a, b) => b.steps - a.steps || a.person.name.localeCompare(b.person.name) || (a.person.id < b.person.id ? -1 : 1))
     .map((row, _, sorted) => ({ ...row, rank: 1 + sorted.filter((other) => other.steps > row.steps).length }));
 }
-
-/** The first `count` people, and the reader's own row when it is further down. */
-export function stepBoardTop(rows: readonly StepBoardRow[], myId: string, count = 3): StepBoardRow[] {
-  const top = rows.slice(0, count);
-  const mine = rows.find(({ person }) => person.id === myId);
-  return mine && !top.includes(mine) ? [...top, mine] : top;
-}

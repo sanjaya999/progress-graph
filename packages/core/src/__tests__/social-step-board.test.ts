@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  rankSteps, stepBoardDays, stepBoardDaysSchema, stepBoardTop, stepBoardWeeks, STEP_BOARD_LIMITS,
+  rankSteps, stepBoardDays, stepBoardDaysSchema, stepBoardWeeks, STEP_BOARD_LIMITS,
 } from '../social/step-board';
-import type { StepBoardRow } from '../social/step-board';
 
 const person = (id: string, name = id) => ({
   id, name, username: id, avatarUrl: null, bio: null, publicKey: null, keyVersion: 0,
@@ -66,16 +65,5 @@ describe('rankSteps', () => {
   it('puts the same name in the same order every time', () => {
     const [a, b] = [{ person: person('a', 'Sam'), steps: 1 }, { person: person('b', 'Sam'), steps: 1 }];
     expect(rankSteps([b, a])).toEqual(rankSteps([a, b]));
-  });
-});
-
-describe('stepBoardTop', () => {
-  const rows: StepBoardRow[] = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({ person: person(id), steps: 50 - i, rank: i + 1 }));
-
-  it('shows the first three and the reader, once', () => {
-    const ids = (myId: string) => stepBoardTop(rows, myId).map((row) => row.person.id);
-    expect(ids('b')).toEqual(['a', 'b', 'c']);
-    expect(ids('e')).toEqual(['a', 'b', 'c', 'e']);
-    expect(ids('nobody')).toEqual(['a', 'b', 'c']);
   });
 });

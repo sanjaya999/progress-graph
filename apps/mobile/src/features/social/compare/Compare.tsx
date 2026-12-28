@@ -72,7 +72,7 @@ function Steps({ me, choice }: { me: SocialProfile; choice: ReactNode }) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
       >
         {choice}
-        <StepBoardList me={me} />
+        <StepBoardList myId={me.id} onAddFriends={() => router.push('/people')} />
       </ScrollView>
     </Page>
   );

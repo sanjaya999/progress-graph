@@ -55,7 +55,7 @@ import { hasWalked } from '../../lib/walk/ready';
 import { isRide } from '../../lib/walk/ride';
 import { updateWalkSettings } from '../../lib/walk/store';
 import type { WalkRecord } from '../../lib/walk/types';
-import { FriendsThisWeek } from '../stepBoard/FriendsThisWeek';
+import { FriendsButton } from '../stepBoard/FriendsButton';
 import { finishWalk } from './finishWalk';
 import { RoutePreview } from './RoutePreview';
 import type { WeekBar } from './useWalkData';
@@ -465,6 +465,7 @@ export function WalkContent({ data }: { data: WalkData }) {
         {/* Clear Start button above any quiet setup row */}
         <Row style={{ gap: SPACE.md }}>
           <Button icon={Play} label={activeWalk ? 'Return to walk' : 'Start walk'} onPress={handleStartWalk} style={{ flex: 1 }} />
+          <FriendsButton />
           <IconButton icon={MapIcon} label="Offline maps" size={CONTROL.button} onPress={() => router.push('/walk/offline-maps')} />
         </Row>
 
@@ -526,8 +527,6 @@ export function WalkContent({ data }: { data: WalkData }) {
           );
         })()}
       </View>
-
-      <FriendsThisWeek />
 
       {/* This week bars + streak */}
       <Divider />
