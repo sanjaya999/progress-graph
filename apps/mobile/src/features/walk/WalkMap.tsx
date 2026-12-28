@@ -283,6 +283,8 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   return (
     <View
+      // Its own view: React would reuse the waiting one above, which has been laid out already and never says its size.
+      key="map"
       style={[styles.container, { backgroundColor: colors.sunken }, style]}
       onLayout={({ nativeEvent: { layout } }) => {
         sizeRef.current = { width: layout.width, height: layout.height };
