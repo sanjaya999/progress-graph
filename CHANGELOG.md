@@ -5,7 +5,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Added
-- **Friends this week**: a button beside Start walk opens a sheet where friends who joined see each other's steps for this week and last week, ranked. Also under Steps in Compare. Friends see one number a week, never a day or a time; "Share my steps" off deletes it. The phone's own step counter only, sent about every 15 minutes at most. Needs the web server with `0015_step_board.sql`; hidden on older ones. No new APK (runtime 1.1.32).
+- **Friends’ steps**: a button beside Start walk opens a sheet where friends who joined see each other's steps for this week and last week, ranked. Also under Steps in Compare. Friends see one number a week, never a day or a time; "Share my steps" off deletes it. The phone's own step counter only, sent about every 15 minutes at most. Needs the web server with `0015_step_board.sql`; hidden on older ones. No new APK (runtime 1.1.32).
 - **Offline walk maps**: save a small area from the Walk tab and see its streets without internet, light and dark. A download takes at most 50 MB, asks first and can be cancelled. No new APK (runtime 1.1.32).
 - **Hide map while walking**: switch the map off or on before and during a walk. The route is recorded all the same.
 ### Changed

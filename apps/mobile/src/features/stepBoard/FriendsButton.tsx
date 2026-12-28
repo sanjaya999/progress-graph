@@ -12,7 +12,7 @@ import { CONTROL, GUTTER, SPACE } from '../../lib/tokens';
 import { NobodyElse, useFreshBoard } from './parts';
 import { StepBoardList } from './StepBoardList';
 
-const TITLE = 'Friends this week';
+const TITLE = 'Friends’ steps';
 
 export function FriendsButton() {
   const { account, status: auth } = useAuth();

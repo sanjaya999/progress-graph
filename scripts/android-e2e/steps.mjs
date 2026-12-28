@@ -144,7 +144,7 @@ try {
 }
 
 async function withFriends() {
-  const GROUP = 'Friends this week';
+  const GROUP = 'Friends’ steps';
   const JOIN = 'Friends see your steps this week.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
 
@@ -214,7 +214,7 @@ async function withFriends() {
   await tap('Last week');
   await find(place('1st', 'You', '74,950'));
   await shot('list-last-week');
-  await tap('Close');
+  await tap('Close', { last: true });
   await gone('Last week');
   await find('Start walk');
   check(true, 'closing it leaves the Walk page as it was');
@@ -292,7 +292,7 @@ async function withFriends() {
   await find(JOIN);
   check(boardCalls('DELETE') === 1 && !(await has(/Mira/)), 'the switch leaves at once and hides everyone');
   await shot('list-left');
-  await tap('Close');
+  await tap('Close', { last: true });
   await gone(JOIN);
 
   for (const [name, scale, dark] of [['dark', 1, true], ['large', 1.45, false], ['large-dark', 1.45, true]]) {
@@ -310,7 +310,7 @@ async function withFriends() {
     for (let look = 0; look < 4 && !(await has(toggle('Share my steps'), 500)); look++) await swipe(360, 1200, 360, 800, 400);
     await tap(toggle('Share my steps'));
     await find(JOIN);
-    await tap('Close');
+    await tap('Close', { last: true });
     await gone(JOIN);
   }
   console.log(`steps sent: ${boardCalls('PUT')} (this phone counts none)`);
@@ -353,7 +353,7 @@ async function map() {
   await tap('Continue offline', { last: true });
   await find('Collections', { timeout: 45_000 });
   await walkPage();
-  check(!(await has('Friends this week', 4000)), 'offline mode has no group');
+  check(!(await has('Friends’ steps', 4000)), 'offline mode has no group');
   await shot('walk-offline-mode');
 
   // Both styles land on the phone, with the tiles of one park.
