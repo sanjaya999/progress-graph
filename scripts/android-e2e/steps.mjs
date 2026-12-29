@@ -162,6 +162,12 @@ async function withFriends() {
   const GROUP = 'Leaderboard';
   const JOIN = 'Everyone sees your first name, last initial and weekly steps.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
+  /** One of the two dropdowns, from what it says to something else. */
+  const choose = async (menu, from, to) => {
+    await tap(`${menu}, ${from}`);
+    await tap(to);
+    await find(`${menu}, ${to}`);
+  };
 
   // ---- A server from before the list ----
   await launch();
@@ -193,10 +199,9 @@ async function withFriends() {
   await shot('walk-with-button');
   await tap(GROUP);
   await find('Choose your name first');
-  await shot('sheet-no-profile');
+  await shot('board-no-profile');
   await tap('Set up profile');
   await gone('Choose your name first');
-  check(true, 'setting up a profile closes the sheet');
   await go('social-setup');
   await find('Available', { timeout: 30_000 });
   if (!(await has('Continue'))) await phone.back();
@@ -215,14 +220,20 @@ async function withFriends() {
   await tap(GROUP);
   await find(JOIN);
   check(!(await has(/Mira/)), 'nobody is shown before joining');
-  await shot('sheet-join');
+  await shot('board-join');
   await tap('Join');
   await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
   check(boardCalls('POST') === 1, 'joined with one tap');
   await find(place('124th', 'You', '31,906'));
   check(await has(place('3rd', 'Mira Sen', '52,310')), 'everyone, with the reader’s own place');
   await shot('global-this-week');
-  await tap('Friends');
+  await tap('Who, Global');
+  await find('Friends');
+  await shot('dropdown');
+  await phone.back();
+  await gone('Friends');
+  check(await has('Who, Global'), 'back closes the menu and changes nothing');
+  await choose('Who', 'Global', 'Friends');
   await find(place('1st', 'Mira Sen', '52,310'));
   for (const row of [place('2nd', 'Tomas Lind', '48,204'), place('2nd', 'Ada Cole', '48,204'), place('4th', 'You', '31,906')]) await find(row);
   check(true, 'a tie shares its place, and the reader has their own');
@@ -230,11 +241,11 @@ async function withFriends() {
   // ---- Everyone ----
   await find(place('5th', jon.name, '12,045'));
   await shot('list-this-week');
-  await tap('Last week');
+  await choose('When', 'This week', 'Last week');
   await find(place('1st', 'You', '74,950'));
   await shot('list-last-week');
-  await tap('Close', { last: true });
-  await gone('Last week');
+  await phone.back();
+  await gone('When, Last week');
   await find('Start walk');
   check(true, 'closing it leaves the Walk page as it was');
   await go('compare?view=steps');
@@ -315,12 +326,12 @@ async function withFriends() {
   await find(place('1st', 'Noor A.', '88,120'));
 
   // ---- Leave, then dark and large text ----
-  await tap('Friends');
+  await choose('Who', 'Global', 'Friends');
   await tap(toggle('Share my steps'));
   await find(JOIN);
   check(boardCalls('DELETE') === 1 && !(await has(/Mira/)), 'the switch leaves at once and hides everyone');
   await shot('list-left');
-  await tap('Close', { last: true });
+  await phone.back();
   await gone(JOIN);
 
   for (const [name, scale, dark] of [['dark', 1, true], ['large', 1.45, false], ['large-dark', 1.45, true]]) {
@@ -331,17 +342,17 @@ async function withFriends() {
     await shot(`walk-with-button-${name}`);
     await tap(GROUP);
     await find(JOIN);
-    await shot(`sheet-join-${name}`);
+    await shot(`board-join-${name}`);
     await tap('Join');
     await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
     await shot(`global-${name}`);
-    await tap('Friends');
+    await choose('Who', 'Global', 'Friends');
     await find(place('1st', 'Mira Sen', '52,310'));
     await shot(`list-${name}`);
     for (let look = 0; look < 4 && !(await has(toggle('Share my steps'), 500)); look++) await swipe(360, 1200, 360, 800, 400);
     await tap(toggle('Share my steps'));
     await find(JOIN);
-    await tap('Close', { last: true });
+    await phone.back();
     await gone(JOIN);
   }
   console.log(`steps sent: ${boardCalls('PUT')} (this phone counts none)`);
