@@ -2,7 +2,9 @@
 import { createContext, useContext, useMemo } from 'react';
 import { Platform } from 'react-native';
 
+import { ScreenTime } from '../../modules/screen-time';
 import { useAuth } from './auth';
+import { isPlayStoreBuild } from './distribution';
 import { barTabs } from './navTabs';
 import type { TabName } from './navTabs';
 import { usePreferences } from './preferences';
@@ -15,7 +17,7 @@ export function useBarTabs(): TabName[] {
   const gym = preferences.gymEnabled;
   const nutrition = preferences.nutritionEnabled;
   const walk = Platform.OS === 'android' && deviceModules.walkEnabled;
-  const screenTime = Platform.OS === 'android' && deviceModules.screenTimeEnabled;
+  const screenTime = Platform.OS === 'android' && ScreenTime.available && !isPlayStoreBuild && deviceModules.screenTimeEnabled;
   const vault = deviceModules.vaultEnabled;
   const documents = online && preferences.documentsEnabled === true;
   const assistant = online && deviceModules.assistantEnabled;

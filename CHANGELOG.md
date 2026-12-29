@@ -4,6 +4,8 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Play Store build switch (`APP_DISTRIBUTION=play`)**: builds a signed-ready Android `.aab` without APK self-update (`REQUEST_INSTALL_PACKAGES`), Screen Time / Focus Shield (`PACKAGE_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_SPECIAL_USE`), exact alarms (`USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`), unused Health Connect route reads, or broad storage permissions. Disables self-hosted OTA (`runtimeVersion: 1.1.32-play`) in the Play build, adds a merged-manifest permission allowlist CI check and 16 KB page-size audit, adds in-app location and step-counter disclosures, and documents remaining Play Console and server requirements in `docs/play-store.md`. Sideload APK and OTA builds stay unchanged.
 ### Changed
 - **Friends’ steps start by themselves** on a phone that may count steps, for people with a profile. "Share my steps" turns it off, and it stays off, also on a new phone. Join is left for phones that may not count steps yet. Needs the web server with `0016_step_board_left.sql`. No new APK (runtime 1.1.32).
 

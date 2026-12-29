@@ -21,6 +21,7 @@ import {
 import { useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
 
+import { ScreenTime } from '../modules/screen-time';
 import { ModalScreen } from '../src/components/ModalScreen';
 import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T, Toggle } from '../src/components/ui';
 import { AppUpdateSection } from '../src/features/AppUpdate';
@@ -30,6 +31,7 @@ import { ServerUrlForm } from '../src/features/ServerUrlForm';
 import { SocialProfileSection } from '../src/features/social/ProfileSection';
 import { api } from '../src/lib/api';
 import { inSession, useAuth } from '../src/lib/auth';
+import { isPlayStoreBuild } from '../src/lib/distribution';
 import { useSocialStatus } from '../src/lib/social';
 import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
@@ -52,6 +54,7 @@ export default function Profile() {
   const summary = useResource(`profile:${today}`, () => api.widgetSummary(today));
 
   if (!inSession(auth.status)) return <Redirect href="/login" />;
+  const showScreenTime = Platform.OS === 'android' && ScreenTime.available && !isPlayStoreBuild;
   const offline = auth.status === 'offline' ? auth.profile : null;
 
   return (
@@ -143,19 +146,23 @@ export default function Profile() {
                 />
               }
             />
-            <Divider inset={GUTTER} />
-            <ListRow
-              icon={Smartphone}
-              title="Screen Time"
-              detail="Usage, habits and a daily limit"
-              right={
-                <Toggle
-                  label="Screen Time"
-                  value={deviceModules.screenTimeEnabled}
-                  onChange={(screenTimeEnabled) => updateDeviceModules({ screenTimeEnabled })}
+            {showScreenTime ? (
+              <>
+                <Divider inset={GUTTER} />
+                <ListRow
+                  icon={Smartphone}
+                  title="Screen Time"
+                  detail="Usage, habits and a daily limit"
+                  right={
+                    <Toggle
+                      label="Screen Time"
+                      value={deviceModules.screenTimeEnabled}
+                      onChange={(screenTimeEnabled) => updateDeviceModules({ screenTimeEnabled })}
+                    />
+                  }
                 />
-              }
-            />
+              </>
+            ) : null}
           </>
         ) : null}
         <Divider inset={GUTTER} />
@@ -297,13 +304,17 @@ export default function Profile() {
             detail="Routes, daily steps and Health Connect"
             onPress={() => router.push('/walk')}
           />
-          <Divider inset={GUTTER} />
-          <ListRow
-            icon={Smartphone}
-            title="Screen Time"
-            detail="Time in each app, unlocks and a daily limit"
-            onPress={() => router.push('/screen-time')}
-          />
+          {showScreenTime ? (
+            <>
+              <Divider inset={GUTTER} />
+              <ListRow
+                icon={Smartphone}
+                title="Screen Time"
+                detail="Time in each app, unlocks and a daily limit"
+                onPress={() => router.push('/screen-time')}
+              />
+            </>
+          ) : null}
           <Divider inset={GUTTER} />
           <ListRow
             icon={LayoutGrid}

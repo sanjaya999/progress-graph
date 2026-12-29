@@ -46,6 +46,7 @@ import { WalkTracker } from '../../modules/walk-tracker';
 import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot, WalkPermissionsStatus } from '../../modules/walk-tracker';
 import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
 import { finishWalk } from '../../src/features/walk/finishWalk';
+import { confirmActivityDisclosure, confirmLocationDisclosure } from '../../src/features/walk/permissionDisclosure';
 import { countedAtStart, noteCounting } from '../../src/features/walk/stepCounting';
 import { WalkMap } from '../../src/features/walk/WalkMap';
 import { api } from '../../src/lib/api';
@@ -555,6 +556,7 @@ export default function WalkRecordScreen() {
 
   const handleRegrantLocation = async () => {
     if (Platform.OS !== 'android') return;
+    if (!(await confirmLocationDisclosure())) return;
     const res = await PermissionsAndroid.requestMultiple([
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
@@ -567,6 +569,7 @@ export default function WalkRecordScreen() {
   };
 
   const handleAllowSteps = async () => {
+    if (!(await confirmActivityDisclosure())) return;
     const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
     // Android no longer asks after two refusals; only the settings page helps then.
     if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) WalkTracker.openAppSettings();

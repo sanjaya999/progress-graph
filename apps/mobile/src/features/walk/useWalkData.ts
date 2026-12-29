@@ -20,6 +20,7 @@ import { realWalks } from '../../lib/walk/ride';
 import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
+import { confirmActivityDisclosure, confirmLocationDisclosure } from './permissionDisclosure';
 
 export interface WeekBar {
   dateKey: string;
@@ -159,6 +160,7 @@ export function useWalkData() {
 
   const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {
     if (Platform.OS !== 'android') return 'none';
+    if (!(await confirmLocationDisclosure())) return 'none';
     const result = await PermissionsAndroid.requestMultiple([
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
@@ -180,6 +182,7 @@ export function useWalkData() {
       await load(false);
       return true;
     }
+    if (!(await confirmActivityDisclosure())) return false;
     const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
     if (openSettings && res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) WalkTracker.openAppSettings();
     await load(false);

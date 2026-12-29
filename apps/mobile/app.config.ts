@@ -27,12 +27,24 @@ function prebuiltIosVersion(projectRoot: string): string | undefined {
   return /<key>CFBundleShortVersionString<\/key>\s*<string>(\d[^<]*)<\/string>/.exec(readFileSync(plist, 'utf8'))?.[1];
 }
 
+/** Read a Gradle property written by prebuild so Gradle re-evaluating this file keeps the same mode. */
+function prebuiltGradleProp(projectRoot: string, key: string): string | undefined {
+  const props = join(projectRoot, 'android/gradle.properties');
+  if (!existsSync(props)) return undefined;
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}=([^\\r\\n]+)$`, 'm').exec(readFileSync(props, 'utf8'))?.[1]?.trim();
+}
+
+const BASE_RUNTIME_VERSION = '1.1.32';
 const MICROPHONE_USE = 'Progress Graph uses the microphone for calls and voice messages.';
 
 export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const isStaging =
     process.env.APP_VARIANT === 'staging' ||
     prebuilt(projectRoot, /applicationId "([^"]+)"/)?.endsWith('.staging') === true;
+  const isPlayStore =
+    process.env.APP_DISTRIBUTION === 'play' ||
+    prebuiltGradleProp(projectRoot, 'progressGraphDistribution') === 'play';
   // Written by CI from a secret. Without it the app is built without Firebase and checks for messages itself.
   const googleServices = process.env.GOOGLE_SERVICES_JSON;
   const googleServicesFile = googleServices && existsSync(googleServices) ? googleServices : undefined;
@@ -53,19 +65,23 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     // The in-app theme toggle drives the native appearance; light is the default.
     userInterfaceStyle: 'automatic',
     jsEngine: 'hermes',
-    runtimeVersion: '1.1.32',
-    updates: {
-      enabled: true,
-      url: `${apiBaseUrl}/api/updates/manifest`,
-      checkAutomatically: 'ON_LOAD',
-      fallbackToCacheTimeout: 0,
-      requestHeaders: { 'expo-channel-name': isStaging ? 'staging' : 'production' },
-    },
+    // Play builds use a separate runtime version and disable self-hosted OTA so they never load sideload bundles.
+    runtimeVersion: isPlayStore ? `${BASE_RUNTIME_VERSION}-play` : BASE_RUNTIME_VERSION,
+    updates: isPlayStore
+      ? { enabled: false }
+      : {
+          enabled: true,
+          url: `${apiBaseUrl}/api/updates/manifest`,
+          checkAutomatically: 'ON_LOAD',
+          fallbackToCacheTimeout: 0,
+          requestHeaders: { 'expo-channel-name': isStaging ? 'staging' : 'production' },
+        },
     newArchEnabled: false,
     platforms: ['android', 'ios'],
     extra: {
       ...config.extra,
       appVariant: isStaging ? 'staging' : 'production',
+      distribution: isPlayStore ? 'play' : 'sideload',
     },
     ios: {
       bundleIdentifier: isStaging ? 'com.sanjaya.progressgraph.staging' : 'com.sanjaya.progressgraph',
@@ -82,8 +98,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       versionCode: Number(
         process.env.ANDROID_VERSION_CODE || prebuilt(projectRoot, /versionCode (\d+)/) || 1,
       ),
-      // Lets the in-app updater hand a downloaded APK to Android's installer.
-      permissions: ['android.permission.REQUEST_INSTALL_PACKAGES'],
+      // Lets the in-app updater hand a downloaded APK to Android's installer (sideload builds only).
+      permissions: isPlayStore ? [] : ['android.permission.REQUEST_INSTALL_PACKAGES'],
       ...(googleServicesFile ? { googleServicesFile } : {}),
       // "Open in app" in reminder emails links to the site's /open, which Android
       // hands to this app once it checks the site's assetlinks.json. Only /open:
@@ -169,6 +185,21 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       '@maplibre/maplibre-react-native',
       './plugins/withHealthConnect',
       './plugins/withHighRefreshRate',
+      ...(isPlayStore
+        ? [
+            [
+              'expo-build-properties',
+              {
+                android: {
+                  compileSdkVersion: 36,
+                  targetSdkVersion: 36,
+                  buildToolsVersion: '36.0.0',
+                },
+              },
+            ],
+            './plugins/withPlayStore',
+          ]
+        : []),
     ],
   };
 };

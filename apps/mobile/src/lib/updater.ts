@@ -5,6 +5,7 @@ import * as FileSystem from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 
+import { appDistribution, isSelfUpdateAllowed } from './distribution';
 import { hasUpdateFor, isChannelApkUrl, PACKAGE_NAMES } from './updateChannel';
 import type { AppChannel, LatestRelease } from './updateChannel';
 
@@ -18,8 +19,8 @@ export const isStagingBuild = installedPackage
 /** Each build only ever installs updates from its own release channel. */
 export const appChannel: AppChannel = isStagingBuild ? 'staging' : 'production';
 
-/** iOS can't install an APK. */
-export const canSelfUpdate = Platform.OS === 'android';
+/** Play Store builds and iOS never self-update with an APK. */
+export const canSelfUpdate = isSelfUpdateAllowed(Platform.OS, appDistribution);
 
 export interface UpdateCheck {
   hasUpdate: boolean;
