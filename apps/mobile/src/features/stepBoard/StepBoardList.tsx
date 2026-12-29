@@ -53,7 +53,7 @@ export function StepBoardList({ myId, onAddFriends }: { myId: string; onAddFrien
         <Divider />
         <ListRow
           title="Share my steps"
-          detail="Off deletes them for everyone"
+          detail="Friends see your weekly total. Off deletes it."
           right={<Toggle label="Share my steps" value onChange={() => void run('leave', stepBoard.leave)} />}
         />
       </View>

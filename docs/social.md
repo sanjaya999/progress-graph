@@ -5,7 +5,7 @@ People add friends by username, message them one to one or in groups, call them,
 ## Rules that must hold
 
 1. **The server never sees content.** Message text, media, group names, reactions and call descriptions are sealed on the device. The server stores and forwards ciphertext and never logs request bodies.
-2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both joined the step list see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank.
+2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both take part in the step list (on by itself, off with one switch) see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank.
 3. **Membership is checked in the database on every request.** A person who is not a current member gets `404`, the same as for an id that does not exist.
 4. **Blocking wins.** Either side's block hides both from lookup, ends the friendship, refuses DMs and calls between them and stops their DM compare. They stay in shared groups, where each still sees the other’s name, picture and messages.
 5. **No dedicated icon.** The feature's way in is people's faces.
@@ -87,6 +87,7 @@ Run `0010` before deploying the code that uses it, and deploy the Worker before 
 | `push_devices` | `token` pk, `user_id`, `device_id`, `platform`, `updated_at` |
 | `social_rate_limits` | `user_id`, `action` pk, `window_start`, `hits` |
 | `step_board_members` | `user_id` pk, `joined_day` (their local day), `created_at`. No row, no part in the step list |
+| `step_board_left` | `user_id` pk, `created_at`. Turned it off, so the app does not start it by itself again |
 | `step_board_days` | `user_id`, `date_key` pk, `steps` 0 to 100,000. Belongs to the member's row, so leaving deletes it |
 
 - `seq` and `rev` come from one statement that updates `conversations` and inserts the message, so parallel sends cannot collide. The Neon HTTP driver has no interactive transactions: use one CTE statement or `db.batch`.
@@ -129,7 +130,7 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 | `GET /compare?range=&dateKey=` | `Duel` with the caller and every friend whose DM has Compare on for both (the 100 most recent). `dateKey` only says which week the caller is in, and is kept within a day of the server's date, so nobody can walk back through a friend's past |
 | `GET /conversations/{id}/compare` | The same for one conversation, with `record` in a DM |
 | `GET /step-board?dateKey=` | `StepBoard`: `{ joined, thisWeek, lastWeek }`, each list `{ person, steps, rank }` for the caller and accepted friends who joined. Both lists are empty until the caller joins |
-| `POST /step-board`, `DELETE /step-board` | Join with `{ dateKey }`, the caller's local day · leave, which deletes every stored total. `{ joined }` |
+| `POST /step-board`, `DELETE /step-board` | Join with `{ dateKey, auto? }`, the caller's local day · leave, which deletes every stored total. `{ joined }`. The app joins by itself with `auto`, once the phone may count steps; `joined: false` then means the person turned it off |
 | `PUT /step-board` | `{ days: { [dateKey]: steps } }`, 1 to 14 days → `{ joined }`. Without having joined nothing is stored |
 | `POST /calls` | Starts and rings, or returns the one already running → `{ call }` |
 | `POST /calls/{id}/join`, `/leave`, `/decline` | `{ deviceId }` → `{ call }`. The last one leaving ends it and writes the `call` system message |
@@ -152,7 +153,7 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 
 What can still be learned: which six-hour step a day ends on, so a rough band of the zone furthest behind; and a check-in added or changed later for a finished day, which moves that day's point.
 
-**Steps this week.** The app sends its phone's own step counter's total for each local day (never walks, distance, Health Connect or anything typed in), at most about every 15 minutes, and only once the person has joined.
+**Steps this week.** The app sends its phone's own step counter's total for each local day (never walks, distance, Health Connect or anything typed in), at most about every 15 minutes, and only from people who take part. The app starts that by itself on a phone that may count steps, for a person with a profile; "Share my steps" turns it off, and the server remembers that.
 
 - The server keeps the highest total it was sent for a day. Sending again, late or from a second phone neither lowers a day nor counts it twice; two phones are not added up.
 - Weeks run from Monday to Sunday by the caller's date, which is kept within a day of the server's. Days count by each person's own calendar, so around midnight between Sunday and Monday friends in different zones can be in different weeks.
