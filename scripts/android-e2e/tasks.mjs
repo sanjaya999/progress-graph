@@ -83,7 +83,7 @@ async function mark(title, word) {
 async function inForm(query) {
   for (let look = 0; look < 16; look++) {
     const node = await has(query, look ? 0 : 1500);
-    if (node && node.y > 330 && node.y < 1280) return node;
+    if (node && node.y > 330 && node.y < 1405) return node;
     const up = look > 8;
     await swipe(360, up ? 600 : 1100, 360, up ? 1100 : 600, 700);
     await sleep(600);
