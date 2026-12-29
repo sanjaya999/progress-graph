@@ -69,6 +69,8 @@ data class ActiveWalkMeta(
   val lastTickMs: Long,
   val lastAccuracyM: Float?,
   val lastTickElapsedMs: Long? = null,
+  /** The step counter when `steps` was last right, so steps taken while Android had closed the app still count. */
+  val stepCounter: Float? = null,
 ) {
   fun toJson(): JSONObject = JSONObject().apply {
     put("id", id)
@@ -83,6 +85,7 @@ data class ActiveWalkMeta(
     put("lastTickMs", lastTickMs)
     if (lastAccuracyM != null) put("lastAccuracyM", lastAccuracyM.toDouble())
     if (lastTickElapsedMs != null) put("lastTickElapsedMs", lastTickElapsedMs)
+    if (stepCounter != null) put("stepCounter", stepCounter.toDouble())
   }
 
   companion object {
@@ -99,6 +102,7 @@ data class ActiveWalkMeta(
       lastTickMs = obj.optLong("lastTickMs", obj.getLong("startedAt")),
       lastAccuracyM = if (obj.has("lastAccuracyM") && !obj.isNull("lastAccuracyM")) obj.getDouble("lastAccuracyM").toFloat() else null,
       lastTickElapsedMs = if (obj.has("lastTickElapsedMs") && !obj.isNull("lastTickElapsedMs")) obj.getLong("lastTickElapsedMs") else null,
+      stepCounter = if (obj.has("stepCounter") && !obj.isNull("stepCounter")) obj.getDouble("stepCounter").toFloat() else null,
     )
   }
 }

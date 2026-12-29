@@ -23,8 +23,8 @@ export interface RawTrackPoint {
 }
 
 /**
- * A cleaned route point. `segment` increments across every pause break so
- * polylines, distance, pace and splits never bridge a pause.
+ * A cleaned route point. `segment` increments at every pause by hand, so distance, pace and splits
+ * never bridge one. Walks saved before runtime 1.1.33 also have breaks at auto-pauses and lost GPS.
  */
 export interface CleanPoint {
   lat: number;

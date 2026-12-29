@@ -1,11 +1,11 @@
-name: Tasks on a phone
+name: One-day goals on a phone
 
 # The app against a local server on the runner, then in offline mode: no account, no live server.
 on:
   workflow_dispatch:
   push:
-    branches: [feat/tasks]
-    paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/tasks/**', 'apps/mobile/src/features/GoalEditor.tsx', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
+    branches: [feat/one-goal-list]
+    paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/**', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
 permissions:
   contents: read
 concurrency:

@@ -179,4 +179,14 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX IF NOT EXISTS tasks_date_idx ON tasks ("dateKey");
   `,
+  // One-day goals replace the separate tasks. Each task moves into goals under its own id, so its
+  // reminder keeps pointing at it, and its tick becomes a check-in. See `oneDaySpan` for the dates.
+  `
+  ALTER TABLE goals ADD COLUMN "onDate" TEXT;
+  INSERT OR IGNORE INTO goals ("id", "collectionId", "title", "category", "description", "cadence", "weight", "sortOrder", "createdAt", "archivedAt", "onDate")
+    SELECT "id", NULL, "title", 'General', NULL, 'daily', 5, 0, "dateKey" || 'T12:00:00.000Z', "dateKey" || 'T12:00:00.000Z', "dateKey" FROM tasks;
+  INSERT OR IGNORE INTO check_ins ("id", "goalId", "periodKey", "status", "note", "createdAt", "updatedAt")
+    SELECT "id", "id", "dateKey", 'done', NULL, "doneAt", "doneAt" FROM tasks WHERE "doneAt" IS NOT NULL;
+  DROP TABLE tasks;
+  `,
 ];

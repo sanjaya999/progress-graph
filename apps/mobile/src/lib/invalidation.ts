@@ -13,8 +13,8 @@ const WEIGHT = ['weight:', 'overview-weight:', ...NUTRITION];
 
 const GYM = ['gym:', 'gym-workouts', 'gym-progress:', 'gym-compare:'];
 
-// A task's reminder is listed with the others.
-const TASK = ['tasks', 'reminders'];
+// Queued by an older app: a one-day goal with its check-in and its reminder.
+const TASK = [...CHECK_IN, 'reminders'];
 
 export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'checkin.upsert': CHECK_IN,

@@ -268,10 +268,14 @@ export interface GoalInput {
   description?: string;
   weight: number;
   collectionId?: string | null;
+  /** The only day of a one-day goal, with the daily cadence. */
+  onDate?: string;
 }
 
-export type GoalPatch = Partial<Omit<GoalInput, 'description'>> & {
+export type GoalPatch = Partial<Omit<GoalInput, 'description' | 'onDate'>> & {
   description?: string | null;
+  /** Moves a one-day goal; null makes it repeat. */
+  onDate?: string | null;
   archivedAt?: string | null;
 };
 
@@ -786,8 +790,8 @@ export const api = {
       }),
   },
 
+  /** One-day goals as apps from before `onDate` wrote them, for what the outbox still holds. */
   tasks: {
-    list: () => request<{ tasks: Task[] }>('/api/tasks'),
     /** `id` makes a retry safe: the server keeps one task. */
     create: (body: TaskInput & { id: string }) => request<{ task: Task }>('/api/tasks', { method: 'POST', body }),
     update: (taskId: string, body: Partial<TaskInput>) =>

@@ -33,10 +33,10 @@ test('a batch reloads what any of its ops touch', () => {
   assert.equal(invalidates([], 'goals:2026-12-03'), false);
 });
 
-test('a task reloads the task list and reminders, never goals, scores or streaks', () => {
+test('a task queued by an older app reloads goals, scores and reminders', () => {
   const tick: OutboxOp = { kind: 'task.update', id: 't', label: 'Call the bank', changes: { doneAt: '2026-12-03T10:00:00.000Z' } };
-  for (const key of ['tasks', 'reminders']) assert.equal(invalidates([tick], key), true, key);
-  for (const key of ['goals:2026-12-03', 'plans', 'chart:2026-12-03:30d:all:all', 'streak:2026-12-03', 'collections:2026-12-03']) {
-    assert.equal(invalidates([tick], key), false, key);
+  for (const key of ['reminders', 'goals:2026-12-03', 'plans', 'chart:2026-12-03:30d:all:all', 'streak:2026-12-03', 'collections:2026-12-03']) {
+    assert.equal(invalidates([tick], key), true, key);
   }
+  assert.equal(invalidates([tick], 'water:2026-12-03'), false);
 });

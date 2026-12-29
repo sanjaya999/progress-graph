@@ -22,6 +22,8 @@ export interface Goal {
   cadence: Cadence;
   weight: number;
   collectionId?: string | null;
+  /** Set on a one-day goal ("Once"): the only local day it counts, `YYYY-MM-DD`. Its cadence is `daily`. */
+  onDate?: string | null;
   createdAt: string;
   archivedAt?: string | null;
 }
@@ -274,11 +276,14 @@ export interface WidgetSummary {
   latestWeight: WeightPoint | null;
 }
 
-/** Something to do on one day, once. Never counts toward the score, streaks or charts. */
+/** A one-day goal the way apps from before `Goal.onDate` know it. */
 export interface Task {
+  weight: number;
+  category: string;
+  description: string | null;
   id: string;
   title: string;
-  /** The local day it is for (YYYY-MM-DD). Still open after it, the task carries over. */
+  /** The local day it is for (YYYY-MM-DD). */
   dateKey: string;
   /** When it was ticked; null while open. */
   doneAt: string | null;

@@ -671,25 +671,27 @@ test('A4: per-walk route files, ID-only queue, tombstone route deletion, and 300
   assert.equal(deleted.hasRoute, false);
 });
 
-test('B5: cleanTrack starts a new segment after a > 2 minute gap and adds no distance across it', () => {
+test('B5: cleanTrack goes on in a straight line that counts after a > 2 minute gap', () => {
   const raw: RawTrackPoint[] = [
     { lat: BASE_LAT, lng: BASE_LNG, timeMs: START_MS, accuracyM: 6 },
     { lat: BASE_LAT + 20 / 111_111, lng: BASE_LNG, timeMs: START_MS + 15_000, accuracyM: 6 },
-    // 130-second gap + 500 m jump (bus/killed app/tunnel) -> must start a new segment!
+    // No GPS for 130 seconds and 500 m (tunnel, sleeping phone).
     { lat: BASE_LAT + 520 / 111_111, lng: BASE_LNG, timeMs: START_MS + 145_000, accuracyM: 6 },
     { lat: BASE_LAT + 540 / 111_111, lng: BASE_LNG, timeMs: START_MS + 160_000, accuracyM: 6 },
   ];
   const cleaned = cleanTrack(raw);
   assert.equal(cleaned.length, 4);
-  assert.equal(cleaned[0].segment, 0);
-  assert.equal(cleaned[1].segment, 0);
-  assert.equal(cleaned[2].segment, 1);
-  assert.equal(cleaned[3].segment, 1);
+  assert.ok(cleaned.every((p) => p.segment === 0));
 
   const summary = summarizeTrack(cleaned, { steps: 60, weightKg: 70 });
-  // Only the two 20 m walking legs count (~40 m), NEVER the 500 m gap.
-  assert.ok(Math.abs(summary.distanceM - 40) < 3, `expected ~40 m, got ${summary.distanceM}`);
-  assert.equal(summary.movingMs, 30_000);
+  assert.ok(Math.abs(summary.distanceM - 540) < 3, `expected ~540 m, got ${summary.distanceM}`);
+  assert.equal(summary.movingMs, 160_000);
+
+  // Ten minutes in a café, with a fix a few metres off, is a stop.
+  const cafe = [...northward(0, 100, 0), ...northward(105, 100, 700_000)];
+  const stop = summarizeTrack(cleanTrack(cafe), { steps: 0, weightKg: null });
+  assert.ok(Math.abs(stop.distanceM - 205) < 12, `${stop.distanceM} m`);
+  assert.ok(stop.movingMs < 190_000, `${stop.movingMs} ms`);
 });
 
 test('C1: computeWalkMetrics uses cleaned track distance, service moving time, and consistent pace/calories', () => {

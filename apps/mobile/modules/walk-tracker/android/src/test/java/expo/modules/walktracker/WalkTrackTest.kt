@@ -332,6 +332,125 @@ class WalkTrackTest {
     }
   }
 
+  /** Streets of 450 and 300 m with right-angled corners, and a red light at every third one. */
+  private fun cityRide(topMps: Double, reportsSpeed: Boolean, lightSec: Int): Pair<List<TrackFix>, Double> {
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val eastM = northM * kotlin.math.cos(40.7812 * WalkTrackMath.DEG_TO_RAD)
+    val out = ArrayList<TrackFix>()
+    var x = 0.0
+    var y = 0.0
+    var heading = 0.0
+    var mps = 0.0
+    var sec = 0
+    var truthM = 0.0
+    for (street in 0 until 24) {
+      val length = if (street % 4 < 2) 450.0 else 300.0
+      val stops = street % 3 == 2
+      var along = 0.0
+      while (along < length) {
+        val left = length - along
+        mps = minOf(mps + 1.5, topMps, kotlin.math.sqrt(4.0 * left) + if (stops) 0.0 else 4.0).coerceAtLeast(0.5)
+        val step = minOf(mps, left)
+        along += step
+        truthM += step
+        x += kotlin.math.cos(heading) * step
+        y += kotlin.math.sin(heading) * step
+        sec++
+        out.add(
+          TrackFix(
+            lat = 40.7812 + (y + 3.0 * kotlin.math.sin(sec / 23.0)) / northM,
+            lng = -73.9665 + (x + 3.0 * kotlin.math.cos(sec / 31.0)) / eastM,
+            timeMs = 1_750_000_000_000L + sec * 1000L,
+            accuracyM = 6.0,
+            speedMps = if (reportsSpeed) mps else null,
+          ),
+        )
+      }
+      if (stops) {
+        mps = 0.0
+        sec += lightSec
+      }
+      heading += (if (street % 4 < 2) 1 else -1) * Math.PI / 2.0
+    }
+    return out to truthM
+  }
+
+  @Test
+  fun aRideIsOneWholeRouteAndNeverLooksIdle() {
+    for (kmh in listOf(25, 40, 60, 90)) {
+      for (reportsSpeed in listOf(true, false)) {
+        for (lightSec in listOf(40, 150)) {
+          val name = "$kmh km/h, speed $reportsSpeed, lights of $lightSec s"
+          val (raw, truthM) = cityRide(kmh / 3.6, reportsSpeed, lightSec)
+          val cleaned = WalkTrackMath.cleanTrack(raw)
+          assertEquals("$name: pieces", 0, cleaned.last().segment)
+          val dist = WalkTrackMath.trackDistanceM(cleaned)
+          assertTrue("$name: $dist of $truthM m", abs(dist - truthM) < truthM * 0.06)
+
+          val live = LiveTrackSmoother()
+          val stream = ArrayList<TrackFix>()
+          val motion = ForwardMotionFilter()
+          var lastMovingMs = raw.first().timeMs
+          var prevMs = lastMovingMs
+          for (fix in raw) {
+            stream.add(fix)
+            if (stream.size % 10 == 0) live.distanceM(stream)
+            // The light itself may auto-pause; the ride after it must not.
+            if (fix.timeMs - prevMs > 5_000L) lastMovingMs = fix.timeMs
+            prevMs = fix.timeMs
+            if (motion.step(fix).moving) lastMovingMs = fix.timeMs
+            assertTrue("$name: idle for ${fix.timeMs - lastMovingMs} ms", fix.timeMs - lastMovingMs < 15_000L)
+          }
+          assertTrue("$name: live", abs(live.distanceM(stream) - dist) < dist * 0.01)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun aFastRideResumesFromAutoPause() {
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    for (speed in listOf(16.0, null)) {
+      val motion = ForwardMotionFilter()
+      val t0 = 1_750_000_000_000L
+      for (s in 0 until 30) motion.step(TrackFix(40.7812, -73.9665, t0 + s * 1000L, accuracyM = 8.0, speedMps = if (speed == null) null else 0.0))
+      val (lat, lng) = motion.smoothedPosition()!!
+      // Already at 58 km/h when the first fix arrives.
+      val resumedAfter = (1..30).first { s ->
+        val step = motion.step(TrackFix(40.7812 + s * 16.0 / northM, -73.9665, t0 + (29 + s) * 1000L, accuracyM = 8.0, speedMps = speed))
+        step.accepted && motion.shouldResumeFromAutoPause(step, speed, 8.0, lat, lng)
+      }
+      assertTrue("speed $speed: resumed after $resumedAfter s", resumedAfter <= if (speed == null) 14 else 1)
+    }
+  }
+
+  @Test
+  fun lostGpsIsAStraightLineAndOnlyAPauseByHandBreaksTheRoute() {
+    val northM = WalkTrackMath.DEG_TO_RAD * WalkTrackMath.EARTH_RADIUS_M
+    val t0 = 1_750_000_000_000L
+    fun walk(fromM: Double, fromSec: Int) = (0 until 60).map { s ->
+      TrackFix(40.7812 + (fromM + s * 1.4) / northM, -73.9665, t0 + (fromSec + s) * 1000L, accuracyM = 6.0, speedMps = 1.4)
+    }
+    val lost = WalkTrackMath.cleanTrack(walk(0.0, 0) + walk(500.0, 400))
+    assertEquals(0, lost.last().segment)
+    assertTrue(abs(WalkTrackMath.trackDistanceM(lost) - 582.0) < 10.0)
+
+    val first = walk(0.0, 0)
+    val paused = WalkTrackMath.cleanTrack(first + first.last().copy(paused = true) + walk(500.0, 400))
+    assertEquals(1, paused.last().segment)
+    assertTrue(abs(WalkTrackMath.trackDistanceM(paused) - 164.0) < 10.0)
+
+    // Most of a long auto-pause was a stop, and all of a tunnel was not.
+    assertEquals(12_000L, WalkTrackMath.movingMsFor(12.0, 60_000L))
+    assertEquals(90_000L, WalkTrackMath.movingMsFor(1_800.0, 90_000L))
+  }
+
+  @Test
+  fun theStepCounterSurvivesACloseOfTheApp() {
+    val meta = ActiveWalkMeta("w", "a", 1L, "recording", true, "", 1_200, 900.0, 600_000L, 2L, 5f, 3L, 48_210f)
+    assertEquals(meta, ActiveWalkMeta.fromJson(JSONObject(meta.toJson().toString())))
+  }
+
   @Test
   fun aLateStepReadingIsNotARestart() {
     val readAt = 1_000_000L

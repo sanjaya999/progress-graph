@@ -21,7 +21,6 @@ export interface ImportClient {
   nutrition: Pick<ApiClient['nutrition'], 'createFood' | 'createMeal' | 'log' | 'logWater' | 'saveTarget'>;
   weight: Pick<ApiClient['weight'], 'save'>;
   reminders: Pick<ApiClient['reminders'], 'create'>;
-  tasks: Pick<ApiClient['tasks'], 'create'>;
   preferences: Pick<ApiClient['preferences'], 'update'>;
 }
 
@@ -151,10 +150,12 @@ export async function importIntoAccount({
             weight: goal.weight,
             // A collection that failed to import leaves the goal ungrouped rather than lost.
             collectionId: goal.collectionId ? (ledger.ids[`collection:${goal.collectionId}`] ?? null) : null,
+            ...(goal.onDate ? { onDate: goal.onDate } : {}),
           })
         ).goal.id,
     });
-    if (goal.archivedAt) {
+    // A one-day goal ends by itself.
+    if (goal.archivedAt && !goal.onDate) {
       tasks.push({
         key: `goal-archive:${goal.id}`,
         item: `Goal “${goal.title}”`,
@@ -353,21 +354,7 @@ export async function importIntoAccount({
     });
   }
 
-  const oneTimeIds = new Set(data.tasks.map((task) => task.id));
-  for (const { id, title, dateKey, doneAt } of data.tasks) {
-    tasks.push({
-      key: `task:${id}`,
-      item: `Task “${title}”`,
-      run: async () => {
-        // Tasks keep their ids, which the server treats as a replay guard, and bring their reminder along.
-        const reminder = data.reminders.find((entry) => entry.goalId === id && entry.enabled);
-        await client.tasks.create({ id, title, dateKey, doneAt, ...(reminder && !doneAt ? { remindAt: reminder.timeOfDay } : {}) });
-      },
-    });
-  }
-
   for (const reminder of data.reminders) {
-    if (reminder.goalId && oneTimeIds.has(reminder.goalId)) continue;
     tasks.push({
       key: `reminder:${reminder.id}`,
       item: `Reminder “${reminder.title}”`,
