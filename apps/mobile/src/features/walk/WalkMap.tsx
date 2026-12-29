@@ -1,7 +1,7 @@
 /**
  * OpenFreeMap vector map via MapLibre React Native v10 (old architecture).
  * Supports light (`positron`) and dark (`dark`) styles, draws multi-segment
- * polylines (never bridging pauses), start/end/current markers, and keeps
+ * polylines with dashes across pauses, start/end/current markers, and keeps
  * OpenFreeMap / OpenStreetMap attribution visible at all times.
  */
 import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
@@ -15,7 +15,7 @@ import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 import { RADIUS, SPACE } from '../../lib/tokens';
 import { OPENFREEMAP_DARK, OPENFREEMAP_LIGHT, isMapServerReachable, loadMapStyle } from '../../lib/walk/mapStyles';
-import { simplifyForDrawing } from '../../lib/walk/math';
+import { segmentBreaks, simplifyForDrawing } from '../../lib/walk/math';
 import { buildFallbackMapStyle, tileLayerIds } from '../../lib/walk/offlineMath';
 import type { CleanPoint } from '../../lib/walk/types';
 
@@ -104,6 +104,17 @@ function buildRouteGeoJson(points: readonly CleanPoint[]): GeoJSON.FeatureCollec
         },
       },
     ],
+  };
+}
+
+function buildBreaksGeoJson(points: readonly CleanPoint[]): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: segmentBreaks(points).map(([a, b]) => ({
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [b.lng, b.lat]] },
+    })),
   };
 }
 
@@ -201,6 +212,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
   }, [onMapUnavailable, appActive, isMapShown, tileLayers]);
 
   const routeShape = useMemo(() => buildRouteGeoJson(points), [points]);
+  const breaksShape = useMemo(() => buildBreaksGeoJson(points), [points]);
   const bounds = useMemo(() => boundsOf(points), [points]);
 
   useImperativeHandle(
@@ -338,6 +350,12 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
             )
           ) : null}
 
+          <ShapeSource id="walk-breaks" shape={breaksShape}>
+            <LineLayer
+              id="walk-breaks-line"
+              style={{ lineColor, lineWidth: 3.5, lineOpacity: 0.7, lineCap: 'round', lineDasharray: [0.2, 2] }}
+            />
+          </ShapeSource>
           <ShapeSource id="walk-route" shape={routeShape}>
             <LineLayer
               id="walk-route-casing"

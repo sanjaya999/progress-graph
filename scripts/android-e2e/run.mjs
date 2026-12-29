@@ -1007,7 +1007,7 @@ try {
       await tap(/^Start$/);
       await find(/Hold to finish/, { timeout: 20_000 });
     };
-    // ~7.2 m per 1.1 s (~6.5 m/s): realistic moving track safely under the 8.5 m/s GPS spike filter.
+    // ~7.2 m per 1.1 s (~6.5 m/s): realistic moving track under the 8.5 m/s at which a phone without a speed must prove a ride.
     const feedTrack = async (startLat, steps, stepLat = 0.000065, baseAlt = 25, altStep = 0.25) => {
       const lng = -73.9665;
       for (let i = 0; i < steps; i++) {
@@ -1209,8 +1209,8 @@ try {
 
       const gapDistNode = await has(/^\d+\.\d{2} km$/, 8_000);
       note(`saved distance across 130s + 500m gap: ${gapDistNode?.text ?? 'not found'}`);
-      if (!gapDistNode || parseFloat(gapDistNode.text) >= 0.40 || parseFloat(gapDistNode.text) < 0.08) {
-        throw new Error(`Expected 0.08 to 0.40 km (two walks of 65 m, nothing across the 130s/500m gap), got ${gapDistNode?.text ?? 'none'}`);
+      if (!gapDistNode || parseFloat(gapDistNode.text) > 0.80 || parseFloat(gapDistNode.text) < 0.55) {
+        throw new Error(`Expected 0.55 to 0.80 km (two walks of 65 m and the 500 m between them), got ${gapDistNode?.text ?? 'none'}`);
       }
       await sleep(1_500);
       await phone.back();

@@ -10,7 +10,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { useTheme } from '../../lib/theme';
 import { RADIUS } from '../../lib/tokens';
 import { decodeRoute } from '../../lib/walk/codec';
-import { simplifyForDrawing } from '../../lib/walk/math';
+import { segmentBreaks, simplifyForDrawing } from '../../lib/walk/math';
 
 interface RoutePreviewProps {
   routeEncoded: string | null;
@@ -74,7 +74,10 @@ export const RoutePreview = memo(function RoutePreview({ routeEncoded, width = 8
 
     const start = { x: toX(pts[0].lng), y: toY(pts[0].lat) };
     const end = { x: toX(pts[pts.length - 1].lng), y: toY(pts[pts.length - 1].lat) };
-    return { d, start, end };
+    const breaks = segmentBreaks(pts)
+      .map(([a, b]) => `M${toX(a.lng).toFixed(1)} ${toY(a.lat).toFixed(1)}L${toX(b.lng).toFixed(1)} ${toY(b.lat).toFixed(1)}`)
+      .join('');
+    return { d, breaks, start, end };
   }, [routeEncoded, width, height]);
 
   return (
@@ -91,6 +94,9 @@ export const RoutePreview = memo(function RoutePreview({ routeEncoded, width = 8
     >
       {geometry ? (
         <Svg width={width} height={height}>
+          {geometry.breaks ? (
+            <Path d={geometry.breaks} fill="none" stroke={colors.ink2} strokeWidth={1.6} strokeDasharray="1 4" strokeLinecap="round" />
+          ) : null}
           <Path d={geometry.d} fill="none" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
           <Circle cx={geometry.start.x} cy={geometry.start.y} r={3} fill={colors.done} />
           <Circle cx={geometry.end.x} cy={geometry.end.y} r={3} fill={colors.ink} />

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -247,17 +248,28 @@ object WalkShareCard {
     }
 
     val path = Path()
-    var prevSeg = -1
-    for ((lat, lng, seg) in pts) {
-      val x = toX(lng)
-      val y = toY(lat)
-      if (seg != prevSeg) {
-        path.moveTo(x, y)
-        prevSeg = seg
-      } else {
+    // Dashes where the walk was paused, so the route stays in one piece.
+    val breaks = Path()
+    for ((i, pt) in pts.withIndex()) {
+      val x = toX(pt.second)
+      val y = toY(pt.first)
+      val prev = pts.getOrNull(i - 1)
+      if (prev != null && prev.third == pt.third) {
         path.lineTo(x, y)
+        continue
       }
+      if (prev != null) {
+        breaks.moveTo(toX(prev.second), toY(prev.first))
+        breaks.lineTo(x, y)
+      }
+      path.moveTo(x, y)
     }
+    val breakPaint = Paint(linePaint).apply {
+      strokeWidth = 6f
+      alpha = 150
+      pathEffect = DashPathEffect(floatArrayOf(4f, 18f), 0f)
+    }
+    canvas.drawPath(breaks, breakPaint)
     canvas.drawPath(path, linePaint)
 
     // Only draw start & end markers on an untrimmed route; cut ends must not look like start/finish.
