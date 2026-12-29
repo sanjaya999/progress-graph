@@ -1,10 +1,12 @@
-/** This week's and last week's steps: everyone or friends in the Walk page's sheet, friends in Compare. */
+/** This week's and last week's steps: everyone or friends on the leaderboard, friends in Compare. */
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
-import { Button, Divider, EmptyState, ListRow, Loading, Segmented, Toggle } from '../../components/ui';
+import { Dropdown } from '../../components/Dropdown';
+import { Button, Divider, EmptyState, ListRow, Loading, Row, Toggle } from '../../components/ui';
 import { haptics } from '../../lib/haptics';
 import { usePeople, useSocialStatus } from '../../lib/social';
 import { stepBoard, useStepBoard } from '../../lib/stepBoard';
@@ -24,16 +26,7 @@ const WEEKS: ReadonlyArray<{ value: Week; label: string }> = [
   { value: 'lastWeek', label: 'Last week' },
 ];
 
-export function StepBoardList({
-  myId,
-  withEveryone = false,
-  onLeave,
-}: {
-  myId: string;
-  withEveryone?: boolean;
-  /** Opens another page, so a sheet can close first. */
-  onLeave: (path: '/people' | '/social-setup') => void;
-}) {
+export function StepBoardList({ myId, withEveryone = false }: { myId: string; withEveryone?: boolean }) {
   const { board, status, everyone, everyoneStatus } = useStepBoard();
   const { state: social } = useSocialStatus();
   const { friends } = usePeople();
@@ -53,7 +46,7 @@ export function StepBoardList({
     return <CannotLoad onRetry={reloadBoard} />;
   }
   if (!joined) {
-    if (social === 'setup') return <EmptyState text="Choose your name first" action={<Button label="Set up profile" onPress={() => onLeave('/social-setup')} />} />;
+    if (social === 'setup') return <EmptyState text="Choose your name first" action={<Button label="Set up profile" onPress={() => router.push('/social-setup')} />} />;
     // An iPhone counts nothing here, so joining from it would only show a 0.
     if (!WalkTracker.available) return <EmptyState text="Join on your Android phone" />;
     return <EmptyState text={SHARES_STEPS} action={<Button label="Join" loading={busy === 'join'} onPress={() => void run('join', () => joinBoard().then(haptics.success))} />} />;
@@ -70,7 +63,7 @@ export function StepBoardList({
     list = (
       <>
         <Rows rows={rows} />
-        {week === 'thisWeek' && rows.length === 1 ? <NobodyElse hasFriends={friends.length > 0} onAdd={() => onLeave('/people')} /> : null}
+        {week === 'thisWeek' && rows.length === 1 ? <NobodyElse hasFriends={friends.length > 0} onAdd={() => router.push('/people')} /> : null}
         <Switch label="Share my steps" detail="Friends see your weekly total. Off deletes it everywhere." onChange={() => void run('leave', stepBoard.leave)} />
       </>
     );
@@ -89,10 +82,10 @@ export function StepBoardList({
 
   return (
     <View>
-      <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.md, paddingBottom: SPACE.lg, gap: SPACE.md }}>
-        {hasScopes ? <Segmented options={SCOPES} value={scope} onChange={setChoice} /> : null}
-        <Segmented options={WEEKS} value={week} onChange={setWeek} />
-      </View>
+      <Row style={{ flexWrap: 'wrap', gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.lg }}>
+        {hasScopes ? <Dropdown label="Who" options={SCOPES} value={scope} onChange={setChoice} /> : null}
+        <Dropdown label="When" options={WEEKS} value={week} onChange={setWeek} />
+      </Row>
       {list}
     </View>
   );

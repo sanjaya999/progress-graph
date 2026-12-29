@@ -4,6 +4,10 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **Leaderboard is its own page**, no longer a sheet. Two small dropdowns choose Global or Friends, and this week or last week. Steps in Compare has the same week dropdown. No new APK (runtime 1.1.32).
+
+## [1.7.22] - 2026-12-29
 ### Added
 - **Leaderboard**: the button beside Start walk opens everyone's weekly steps, with a switch between Global and Friends. Strangers see a first name, one letter, a number and a rank, never a photo or a profile. It starts by itself and says so once; "Show me in Global" turns it off and keeps Friends. Needs the web server with `0017_step_board_global.sql`; an older one shows friends only. No new APK (runtime 1.1.32).
 ### Changed
