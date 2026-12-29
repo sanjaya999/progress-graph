@@ -65,7 +65,7 @@ export function Dropdown<Value extends string>({
           <Pressable accessibilityLabel="Close menu" onPress={close} style={StyleSheet.absoluteFill} />
           <View
             accessibilityRole="menu"
-            style={[styles.menu, { backgroundColor: colors.sheet, borderColor: colors.hairline, opacity: at ? 1 : 0 }, at]}
+            style={[styles.menu, { backgroundColor: colors.sheet, borderColor: colors.strong, opacity: at ? 1 : 0 }, at]}
           >
             {options.map((option) => {
               const selected = option.value === value;
@@ -111,7 +111,6 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.sm,
     borderRadius: RADIUS.lg,
     borderWidth: HAIRLINE,
-    elevation: 6,
   },
   item: { minHeight: 48, paddingHorizontal: SPACE.lg, flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
 });
