@@ -133,7 +133,7 @@ async function once() {
 }
 async function save(label) {
   await tap(label);
-  await gone((node) => node.desc === label || node.desc === 'busy' || node.text === 'New goal' && node.y < 330 || node.text === 'Edit goal', 60_000);
+  await gone((node) => node.desc === label || node.desc === 'busy' || node.text === 'New goal' && node.y < 330 || node.text === 'Edit goal', 15_000);
   await sleep(700);
 }
 
@@ -281,6 +281,9 @@ async function offline() {
   await choice(gift, 'Semi', false);
 
   // The reminder set yesterday fires with the app in the background. A force-stop would cancel it.
+  // Android sets it in its own time after a restart.
+  const alarms = () => shell('dumpsys alarm | grep -c expo.modules.notifications || true').then(Number);
+  for (let look = 0; look < 60 && !(await alarms()); look++) await sleep(2000);
   await phone.key('KEYCODE_HOME');
   await sleep(1500);
   await setClock(1, '08:59:30');

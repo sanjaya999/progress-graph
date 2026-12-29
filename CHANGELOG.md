@@ -6,6 +6,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ## [Unreleased]
 ### Changed
 - **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).
+- **Saving a goal closes the form at once**. It waited for Android to set the reminders, up to a minute on a phone that had just started.
 
 ## [1.7.24] - 2026-12-29
 ### Fixed

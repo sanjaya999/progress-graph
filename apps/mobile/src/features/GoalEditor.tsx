@@ -171,14 +171,21 @@ export function GoalEditor({
           // Moving a one-day goal turns its reminder on again.
           await api.reminders.update(reminder.id, { enabled: false });
         }
-        const result = await syncReminders({ prompt: remind });
-        if (remind && !result.permitted) {
-          Alert.alert('Notifications are off', 'Allow notifications for Progress Graph in your phone’s settings to be reminded.');
-        }
       } catch (error) {
         Alert.alert('Goal saved, reminder not set', errorMessage(error));
       }
       finish(goal ? 'Goal updated' : 'Goal added');
+      // Android can take a minute over its schedule, for example after a restart; the goal is saved without it.
+      syncReminders({ prompt: remind }).then(
+        ({ permitted }) => {
+          if (remind && !permitted) {
+            Alert.alert('Notifications are off', 'Allow notifications for Progress Graph in your phone’s settings to be reminded.');
+          }
+        },
+        (error) => {
+          if (remind) Alert.alert('Goal saved, reminder not set', errorMessage(error));
+        },
+      );
     });
   };
 
