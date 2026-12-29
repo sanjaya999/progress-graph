@@ -23,7 +23,7 @@ function world() {
     today: () => phone.today,
     load: async (account) => kept.get(account) ?? null,
     save: async (account, value) => { kept.set(account, value); },
-    countedSteps: async () => phone.counted,
+    countedSteps: async (account) => (account === 'me' ? phone.counted : null),
     server: {
       read: async () => { reach(); return { ...EMPTY, joined: server.joined }; },
       join: async (_day, auto) => {
@@ -191,6 +191,7 @@ describe('sending', () => {
     const late = board.send();
     board.attach('someone-else');
     await late;
+    await board.send(true);
     assert.equal(w.server.sends.length, 1);
     assert.equal(board.getState().board, null);
   });
