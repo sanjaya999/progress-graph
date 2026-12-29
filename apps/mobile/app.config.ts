@@ -50,6 +50,22 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const googleServicesFile = googleServices && existsSync(googleServices) ? googleServices : undefined;
   const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://progress-graph.vercel.app').replace(/\/+$/, '');
 
+  const playPlugins: NonNullable<ExpoConfig['plugins']> = isPlayStore
+    ? [
+        [
+          'expo-build-properties',
+          {
+            android: {
+              compileSdkVersion: 36,
+              targetSdkVersion: 36,
+              buildToolsVersion: '36.0.0',
+            },
+          },
+        ],
+        './plugins/withPlayStore',
+      ]
+    : [];
+
   return {
     ...config,
     name: isStaging ? 'Progress Graph Staging' : 'Progress Graph',
@@ -185,21 +201,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
       '@maplibre/maplibre-react-native',
       './plugins/withHealthConnect',
       './plugins/withHighRefreshRate',
-      ...(isPlayStore
-        ? [
-            [
-              'expo-build-properties',
-              {
-                android: {
-                  compileSdkVersion: 36,
-                  targetSdkVersion: 36,
-                  buildToolsVersion: '36.0.0',
-                },
-              },
-            ],
-            './plugins/withPlayStore',
-          ]
-        : []),
+      ...playPlugins,
     ],
   };
 };
