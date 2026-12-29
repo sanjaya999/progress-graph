@@ -18,6 +18,8 @@ const writes = [];
 
 const server = createServer({ key: readFileSync('local.key'), cert: readFileSync('local.crt') }, async (req, res) => {
   const path = req.url.split('?')[0].slice(4);
+  console.log('  >', req.method, path);
+  res.on('close', () => console.log('  <', req.method, path, res.writableFinished ? res.statusCode : 'cut off'));
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
@@ -131,7 +133,7 @@ async function once() {
 }
 async function save(label) {
   await tap(label);
-  await gone(label);
+  await gone((node) => node.desc === label || node.desc === 'busy' || node.text === 'New goal' && node.y < 330 || node.text === 'Edit goal', 60_000);
   await sleep(700);
 }
 
@@ -142,7 +144,7 @@ try {
   phone.installApp(process.env.APK);
   await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
 
-  await (process.env.PART === 'account' ? account() : offline());
+  await (process.env.PART.startsWith('account') ? account() : offline());
 } catch (error) {
   await shot('failure').catch(() => {});
   console.log(await phone.outline().catch(() => ''));
@@ -229,7 +231,10 @@ async function offline() {
   check(!(await has(/task/i)), 'the form speaks of goals only');
   await tap('High');
   await inForm(remindMe);
-  await tap(remindMe);
+  const { y: row } = await tap(remindMe);
+  await sleep(700);
+  // From the row itself: on the time wheel a swipe turns the wheel.
+  await swipe(150, row, 150, 420, 700);
   await inForm('9:00 AM');
   await tap('9:00 AM');
   await sleep(700);
