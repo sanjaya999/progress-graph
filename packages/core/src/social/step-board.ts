@@ -1,5 +1,5 @@
 /**
- * Steps this week, among friends who joined. A phone sends its own step counter's total for each
+ * Steps this week, among friends and among everyone. A phone sends its own step counter's total for each
  * local day. What others receive is one number for the whole week, never a day or a time.
  */
 import { z } from 'zod';
@@ -11,6 +11,8 @@ export const STEP_BOARD_LIMITS = {
   daySteps: 100_000,
   /** This week and last week. */
   days: 14,
+  /** How many of everyone are listed. */
+  global: 50,
   /** Older totals are deleted. */
   keepDays: 35,
 } as const;
@@ -30,10 +32,40 @@ export interface StepBoard {
   lastWeek: StepBoardRow[];
 }
 
+/**
+ * A row of everyone's list. `person` is there for the caller and their friends only. Of anyone else
+ * it has `publicStepName` and nothing to find them by. Do not add fields.
+ */
+export interface GlobalStepRow {
+  name: string;
+  person: SocialPerson | null;
+  isMe: boolean;
+  steps: number;
+  rank: number;
+}
+
+export interface GlobalStepBoard {
+  /** Whether the caller is on it. Without that both lists are empty. */
+  isShown: boolean;
+  /** The first `STEP_BOARD_LIMITS.global` people, and the caller when they are further down. */
+  thisWeek: GlobalStepRow[];
+  lastWeek: GlobalStepRow[];
+}
+
+/** What strangers see of a name: "Mira S." */
+export function publicStepName(name: string): string {
+  const [first = '', ...rest] = name.trim().split(/\s+/);
+  const initial = [...(rest.at(-1) ?? '')][0];
+  return initial ? `${first} ${initial.toUpperCase()}.` : first;
+}
+
 /** `dateKey` is the caller's local day. */
-export const stepBoardQuerySchema = z.strictObject({ dateKey: z.iso.date() });
-/** `auto`: the app takes part by itself, which the server refuses for someone who turned it off. */
-export const stepBoardJoinSchema = z.strictObject({ dateKey: z.iso.date(), auto: z.boolean().optional() });
+export const stepBoardQuerySchema = z.strictObject({ dateKey: z.iso.date(), scope: z.enum(['friends', 'global']).optional() });
+/**
+ * `global`: on or off the list of everyone. `auto`: the app takes part by itself, which changes
+ * nothing for someone who turned that, or the whole thing, off.
+ */
+export const stepBoardJoinSchema = z.strictObject({ dateKey: z.iso.date(), auto: z.boolean().optional(), global: z.boolean().optional() });
 /** Steps by local day. A day whose steps are not known is left out, not sent as 0. */
 export const stepBoardDaysSchema = z.strictObject({
   days: z.record(z.iso.date(), z.number().int().min(0).max(STEP_BOARD_LIMITS.daySteps))

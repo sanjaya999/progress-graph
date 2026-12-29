@@ -1,10 +1,11 @@
-/** Steps this week, among friends who take part. Server side: docs/social.md. */
-import type { StepBoard } from '@progress-graph/core';
+/** Steps this week, among friends and among everyone who takes part. Server side: docs/social.md. */
+import type { GlobalStepBoard, StepBoard } from '@progress-graph/core';
 import { useSyncExternalStore } from 'react';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
 import { request } from '../api';
 import { todayKey } from '../format';
+import { toast } from '../haptics';
 import { appMode, loadAppMode } from '../offline';
 import { readJson, STORAGE_KEYS, writeJson } from '../storage';
 import { createStepBoard } from './core';
@@ -23,9 +24,11 @@ export const stepBoard = createStepBoard({
     // The phone's own counter only. Never Health Connect, which people and other apps can write to.
     return hasStepSensor && activityRecognition ? WalkTracker.syncSensorSteps(account) : null;
   },
+  onShown: () => toast('You’re on the step leaderboard. Hide yourself in Walk.'),
   server: {
     read: (dateKey) => request<StepBoard>(PATH, { query: { dateKey } }),
-    join: (dateKey, auto) => request<{ joined: boolean }>(PATH, { method: 'POST', body: { dateKey, ...(auto ? { auto } : {}) } }),
+    readEveryone: (dateKey) => request<GlobalStepBoard>(PATH, { query: { dateKey, scope: 'global' } }),
+    join: (dateKey, options) => request<{ joined: boolean; isShown?: boolean }>(PATH, { method: 'POST', body: { dateKey, ...options } }),
     leave: () => request(PATH, { method: 'DELETE' }),
     send: (days) => request<{ joined: boolean }>(PATH, { method: 'PUT', body: { days } }),
   },

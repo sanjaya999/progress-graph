@@ -4,6 +4,12 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Leaderboard**: the button beside Start walk opens everyone's weekly steps, with a switch between Global and Friends. Strangers see a first name, one letter, a number and a rank, never a photo or a profile. It starts by itself and says so once; "Show me in Global" turns it off and keeps Friends. Needs the web server with `0017_step_board_global.sql`; an older one shows friends only. No new APK (runtime 1.1.32).
+### Changed
+- **Steps from before joining count**, back to last week's Monday, as far as the phone counted.
+
+## [1.7.21] - 2026-12-29
 ### Changed
 - **Friends’ steps start by themselves** on a phone that may count steps, for people with a profile. "Share my steps" turns it off, and it stays off, also on a new phone. Join is left for phones that may not count steps yet. Needs the web server with `0016_step_board_left.sql`. No new APK (runtime 1.1.32).
 
