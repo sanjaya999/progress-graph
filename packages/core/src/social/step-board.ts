@@ -32,7 +32,8 @@ export interface StepBoard {
 
 /** `dateKey` is the caller's local day. */
 export const stepBoardQuerySchema = z.strictObject({ dateKey: z.iso.date() });
-export const stepBoardJoinSchema = stepBoardQuerySchema;
+/** `auto`: the app takes part by itself, which the server refuses for someone who turned it off. */
+export const stepBoardJoinSchema = z.strictObject({ dateKey: z.iso.date(), auto: z.boolean().optional() });
 /** Steps by local day. A day whose steps are not known is left out, not sent as 0. */
 export const stepBoardDaysSchema = z.strictObject({
   days: z.record(z.iso.date(), z.number().int().min(0).max(STEP_BOARD_LIMITS.daySteps))
