@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  rankSteps, stepBoardDays, stepBoardDaysSchema, stepBoardWeeks, STEP_BOARD_LIMITS,
+  publicStepName, rankSteps, stepBoardDays, stepBoardDaysSchema, stepBoardWeeks, STEP_BOARD_LIMITS,
 } from '../social/step-board';
 
 const person = (id: string, name = id) => ({
@@ -65,5 +65,11 @@ describe('rankSteps', () => {
   it('puts the same name in the same order every time', () => {
     const [a, b] = [{ person: person('a', 'Sam'), steps: 1 }, { person: person('b', 'Sam'), steps: 1 }];
     expect(rankSteps([b, a])).toEqual(rankSteps([a, b]));
+  });
+});
+
+describe('publicStepName', () => {
+  it('keeps the first name and one letter of the last', () => {
+    expect(['Mira Sen', ' Cy  van dyk ', 'Ana', '李 小龙', ''].map(publicStepName)).toEqual(['Mira S.', 'Cy D.', 'Ana', '李 小.', '']);
   });
 });
