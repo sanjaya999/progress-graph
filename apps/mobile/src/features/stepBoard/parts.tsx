@@ -1,5 +1,4 @@
-/** What the Walk page and Compare share of the friends' weekly steps. */
-import type { StepBoardRow } from '@progress-graph/core';
+/** What the Walk page and Compare share of the weekly steps. */
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { AppState, PermissionsAndroid, Platform, View } from 'react-native';
@@ -13,7 +12,15 @@ import { ordinal } from '../social/compare/standing';
 import { Face } from '../social/Face';
 import { confirmActivityDisclosure } from '../walk/permissionDisclosure';
 
-export const SHARES_STEPS = 'Friends see your steps this week.';
+export const SHARES_STEPS = 'Everyone sees your first name, last initial and weekly steps.';
+
+export interface Placed {
+  name: string;
+  avatarUrl: string | null;
+  steps: number;
+  rank: number;
+  isMe: boolean;
+}
 
 const steps = (count: number) => count.toLocaleString('en-US');
 
@@ -47,24 +54,24 @@ export async function joinBoard(): Promise<void> {
   await stepBoard.join();
 }
 
-export const placeLabel = ({ person, steps: count, rank }: StepBoardRow, isMe: boolean) =>
-  `${ordinal(rank)}, ${isMe ? 'You' : person.name}, ${steps(count)} steps`;
+export const placeLabel = ({ name, steps: count, rank, isMe }: Placed) => `${ordinal(rank)}, ${isMe ? 'You' : name}, ${steps(count)} steps`;
 
-export function StepRow({ row, isMe }: { row: StepBoardRow; isMe: boolean }) {
+export function StepRow({ row }: { row: Placed }) {
   const { colors, surfaces } = useTheme();
+  const { isMe } = row;
   const background = isMe ? surfaces.sunken : 'transparent';
   return (
-    <View accessible accessibilityLabel={placeLabel(row, isMe)} style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm + 2, backgroundColor: background }}>
+    <View accessible accessibilityLabel={placeLabel(row)} style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm + 2, backgroundColor: background }}>
       <Row style={{ gap: SPACE.md }}>
         <T variant="strong" color={row.rank === 1 ? colors.ink : colors.ink2} maxFontSizeMultiplier={1.4} style={{ minWidth: 20, fontSize: 17, textAlign: 'center' }}>
           {row.rank}
         </T>
         {/* A photo's circle has the reader's row color, so a ring keeps it a circle there. */}
         <View style={{ margin: -2, borderWidth: 2, borderColor: isMe ? surfaces.canvas : 'transparent', borderRadius: RADIUS.pill }}>
-          <Face person={row.person} size={40} />
+          <Face person={row} size={40} />
         </View>
         <T variant="strong" numberOfLines={1} style={{ flex: 1, fontSize: 16 }}>
-          {isMe ? 'You' : row.person.name}
+          {isMe ? 'You' : row.name}
         </T>
         <T variant="strong" style={{ fontSize: 17 }}>
           {steps(row.steps)}

@@ -71,9 +71,9 @@ Before submitting to Google Play, the web/API repository (`progress-graph-web`) 
      - On-device encrypted Vault data and on-device OCR/Gemma processing vs optional user-configured external AI assistant providers.
      - Data retention, deletion (linking to `/delete-account`), and developer contact address.
    - **Health Connect rationale handler:** Point Android's `ACTION_SHOW_PERMISSIONS_RATIONALE` / `VIEW_PERMISSION_USAGE` handler in the mobile app to open `/privacy` (or an in-app Health Connect privacy screen) instead of landing on the main tab.
-3. **Global Step Leaderboard Moderation (for PR #89 `feat/global-steps`)** ([User-Generated Content policy](https://support.google.com/googleplay/android-developer/answer/9876821)):
+3. **Global Step Leaderboard Moderation** ([User-Generated Content policy](https://support.google.com/googleplay/android-developer/answer/9876821)):
    - Friends and chat already have in-app **Block** and **Report** (`PersonProfile.tsx` -> `/api/social/blocks`, `/api/social/reports`) plus a community guidelines notice in `Setup.tsx`.
-   - In PR #89's Global step leaderboard, strangers' rows omit `userId` (`first name, last initial, avatarUrl`). Because display names and profile photos are UGC visible to strangers, the server should support reporting/hiding a global leaderboard entry (for example via an opaque report token) if the global board is enabled in the Play release.
+   - On the Global step leaderboard, strangers' rows omit `userId` and photos (showing only first name and last initial). Because user-chosen display names are still UGC visible to strangers, the server should add a way to report or hide an offensive global leaderboard entry (for example via an opaque report token).
 
 ## 6. Owner Manual Checklist (Google Play Console)
 
