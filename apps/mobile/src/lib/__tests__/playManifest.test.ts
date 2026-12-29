@@ -57,6 +57,8 @@ test('Play manifest checker accepts allowlisted permissions and rejects unexpect
       android:compileSdkVersion="36">
       <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
       <uses-permission android:name="android.permission.INTERNET" />
+      <!--<uses-permission android:name="com.android.launcher.permission.READ_SETTINGS"/>
+      <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT"/>-->
       <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
       <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
       <uses-permission android:name="android.permission.health.READ_STEPS" />

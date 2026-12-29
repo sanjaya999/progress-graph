@@ -44,7 +44,9 @@ function readAttr(tag: string, name: string): string | null {
 }
 
 /** Parses permissions, metadata, query actions, components, and SDK versions from a merged AndroidManifest.xml. */
-export function parseMergedManifestXml(xml: string): ParsedMergedManifest {
+export function parseMergedManifestXml(source: string): ParsedMergedManifest {
+  // Gradle's copy keeps the comments of every library, some with permissions switched off that way.
+  const xml = source.replace(/<!--[\s\S]*?-->/g, '');
   const manifestTag = /<manifest\b[^>]*>/.exec(xml)?.[0] ?? '';
   const packageName = readAttr(manifestTag, 'package');
   const versionCode = readAttr(manifestTag, 'android:versionCode');
