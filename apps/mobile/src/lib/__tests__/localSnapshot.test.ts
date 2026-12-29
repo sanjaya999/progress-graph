@@ -17,7 +17,7 @@ function backup(): OfflineSnapshot {
     data: {
       goals: [{
         id: 'g1', collectionId: 'c1', title: 'Read', category: 'Mind', description: null, cadence: 'daily',
-        weight: 5, sortOrder: 0, createdAt: AT, archivedAt: null,
+        weight: 5, sortOrder: 0, createdAt: AT, archivedAt: null, onDate: null,
       }],
       checkIns: [{
         id: 'k1', goalId: 'g1', periodKey: '2026-12-08', status: 'done', note: null, createdAt: AT, updatedAt: AT,
@@ -71,7 +71,6 @@ function backup(): OfflineSnapshot {
         id: 'r1', goalId: 'g1', title: 'Read', message: null, channel: 'goal', timeOfDay: '21:00', daysOfWeek: [],
         enabled: true, lastDismissedDate: null, email: false, dateKey: null, lastEmailedAt: null, createdAt: AT,
       }],
-      tasks: [{ id: 't1', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: AT, updatedAt: AT }],
       nutritionTarget: { calories: 2200, protein: 160, carbs: 220, fat: 70, waterMl: 3000, updatedAt: AT } as OfflineSnapshot['data']['nutritionTarget'],
       preferences: {
         gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', timeZone: 'Asia/Kathmandu', documentsEnabled: false,
@@ -104,7 +103,6 @@ describe('offline backup file', () => {
     assert.deepEqual(records.goals, source.data.goals);
     assert.deepEqual(records.calorieLogs, source.data.calorieLogs);
     assert.deepEqual(records.reminders, source.data.reminders);
-    assert.deepEqual(records.tasks, source.data.tasks);
     assert.deepEqual(records.target, source.data.nutritionTarget);
     assert.deepEqual(records.preferences, source.data.preferences);
     const { isCustom, ...food } = source.data.foods[0];
@@ -125,12 +123,22 @@ describe('offline backup file', () => {
     assert.equal('userId' in parseSnapshot(file).data.goals[0], false);
   });
 
-  test('opens a file from before tasks', () => {
-    const file = damage((snapshot) => { delete (snapshot.data as Partial<OfflineSnapshot['data']>).tasks; });
-    const opened = parseSnapshot(file);
-    assert.deepEqual(opened.data.tasks, []);
-    assert.deepEqual(toRecords(opened).tasks, []);
-    assert.deepEqual(opened.data.goals, backup().data.goals);
+  test('opens a file from before one-day goals, and turns its tasks into them', () => {
+    const file = asFile(backup()) as { data: Record<string, unknown> & { goals: Array<Record<string, unknown>> } };
+    for (const goal of file.data.goals) delete goal.onDate;
+    assert.deepEqual(parseSnapshot(file).data, backup().data);
+
+    file.data.tasks = [
+      { id: 't1', title: 'Call the bank', dateKey: '2026-12-09', doneAt: null, createdAt: AT, updatedAt: AT },
+      { id: 't2', title: 'Buy a gift', dateKey: '2026-12-07', doneAt: AT, createdAt: AT, updatedAt: AT },
+    ];
+    const { goals, checkIns, ...rest } = toRecords(parseSnapshot(file));
+    assert.equal('tasks' in rest, false);
+    assert.deepEqual(goals.slice(-2).map((goal) => [goal.id, goal.cadence, goal.weight, goal.onDate, goal.createdAt, goal.archivedAt]), [
+      ['t1', 'daily', 5, '2026-12-09', '2026-12-09T12:00:00.000Z', '2026-12-09T12:00:00.000Z'],
+      ['t2', 'daily', 5, '2026-12-07', '2026-12-07T12:00:00.000Z', '2026-12-07T12:00:00.000Z'],
+    ]);
+    assert.deepEqual(checkIns.filter((row) => row.goalId.startsWith('t')).map((row) => [row.goalId, row.periodKey, row.status]), [['t2', '2026-12-07', 'done']]);
   });
 
   test('refuses a file that is not a backup', () => {
@@ -177,8 +185,8 @@ describe('offline backup file', () => {
       /data\.weightLogs\[1\]: another record has the same date/,
     );
     assert.throws(
-      () => parseSnapshot(damage((snapshot) => { snapshot.data.tasks.push(snapshot.data.tasks[0]); })),
-      /data\.tasks\[1\]: another record has the same id/,
+      () => parseSnapshot(damage((snapshot) => { snapshot.data.goals.push(snapshot.data.goals[0]); })),
+      /data\.goals\[\d\]: another record has the same id/,
     );
     assert.throws(
       () => parseSnapshot(damage((snapshot) => { snapshot.data.workouts[0].sets[0].sessionId = 'w9'; })),

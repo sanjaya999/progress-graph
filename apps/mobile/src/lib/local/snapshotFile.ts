@@ -29,7 +29,6 @@ import type {
   SessionRecord,
   SetRecord,
   TargetRecord,
-  TaskRecord,
   VariationRecord,
   WaterLogRecord,
   WeightLogRecord,
@@ -81,6 +80,8 @@ const goalSchema = z.object({
   sortOrder: z.int(),
   createdAt: at,
   archivedAt: at.nullable(),
+  // Missing from files made before one-day goals.
+  onDate: dateKey.nullable().default(null),
 });
 
 const checkInSchema = z.object({
@@ -217,6 +218,7 @@ const reminderSchema = z.object({
   createdAt: at,
 });
 
+/** A one-day goal in files from before they were goals. */
 const taskSchema = z.object({
   id,
   title: z.string().trim().min(1).max(120),
@@ -256,11 +258,20 @@ const snapshotSchema = z.object({
     waterLogs: z.array(waterLogSchema),
     weightLogs: z.array(weightLogSchema),
     reminders: z.array(reminderSchema),
-    // Files from before tasks have none.
     tasks: z.array(taskSchema).default([]),
     nutritionTarget: targetSchema.nullable(),
     preferences: preferencesSchema.nullable(),
-  }),
+  }).transform(({ tasks, ...data }) => ({
+    ...data,
+    goals: [...data.goals, ...tasks.map((task) => ({
+      id: task.id, collectionId: null, title: task.title, category: 'General', description: null, cadence: 'daily' as const,
+      weight: 5, sortOrder: 0, onDate: task.dateKey,
+      createdAt: `${task.dateKey}T12:00:00.000Z`, archivedAt: `${task.dateKey}T12:00:00.000Z`,
+    }))],
+    checkIns: [...data.checkIns, ...tasks.flatMap(({ id: goalId, dateKey: periodKey, doneAt }) => (doneAt
+      ? [{ id: goalId, goalId, periodKey, status: 'done' as const, note: null, createdAt: doneAt, updatedAt: doneAt }]
+      : []))],
+  })),
 });
 
 export type ParsedSnapshot = z.output<typeof snapshotSchema>;
@@ -315,7 +326,6 @@ function referenceProblem(data: SnapshotData): string | null {
     ?? duplicate(data.weightLogs, (log) => log.id, 'weightLogs', 'id')
     ?? duplicate(data.weightLogs, (log) => log.dateKey, 'weightLogs', 'date')
     ?? duplicate(data.reminders, (reminder) => reminder.id, 'reminders', 'id')
-    ?? duplicate(data.tasks, (task) => task.id, 'tasks', 'id')
     ?? missing(data.goals, (goal) => goal.collectionId, ids(data.collections), 'goals', 'collectionId')
     ?? missing(data.checkIns, (checkIn) => checkIn.goalId, ids(data.goals), 'checkIns', 'goalId')
     ?? missing(data.workouts, (workout) => workout.variationId, ids(data.variations), 'workouts', 'variationId')
@@ -363,7 +373,6 @@ export interface LocalRecords {
   waterLogs: WaterLogRecord[];
   weightLogs: WeightLogRecord[];
   reminders: ReminderRecord[];
-  tasks: TaskRecord[];
   target: TargetRecord | null;
   preferences: PreferencesRecord | null;
 }

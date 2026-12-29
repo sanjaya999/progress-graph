@@ -63,10 +63,9 @@ export type OutboxOp =
   | ({ kind: 'workout.update' } & OutboxWorkout)
   /** Deletes a workout, as when every set of today's is unticked. Drops its own unsent `workout.create`. */
   | { kind: 'workout.delete'; id: string; title: string; dateKey: string }
+  /** Queued by apps from before one-day goals were goals. Nothing adds these any more; they are only still sent. */
   | ({ kind: 'task.create'; id: string } & TaskInput)
-  /** Sends only what changed. `label` names the task in the sync notice. */
   | { kind: 'task.update'; id: string; label: string; changes: Partial<TaskInput> }
-  /** Drops its own unsent `task.create`. */
   | { kind: 'task.delete'; id: string; label: string };
 
 export interface OutboxEntry {
@@ -178,9 +177,6 @@ export function coalesceKey(op: OutboxOp): string | null {
     case 'workout.update':
     case 'workout.delete':
       return `workout:${op.id}`;
-    case 'task.update':
-    case 'task.delete':
-      return `task:${op.id}`;
     default:
       return null;
   }
@@ -191,8 +187,7 @@ export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
   return (
     ((op.kind === 'water.remove' && queued.kind === 'water.add') ||
       (op.kind === 'nutrition.remove' && queued.kind === 'nutrition.add') ||
-      (op.kind === 'workout.delete' && queued.kind === 'workout.create') ||
-      (op.kind === 'task.delete' && queued.kind === 'task.create')) &&
+      (op.kind === 'workout.delete' && queued.kind === 'workout.create')) &&
     queued.id === op.id
   );
 }
@@ -203,16 +198,9 @@ export function undoes(op: OutboxOp, queued: OutboxOp): boolean {
  * still waiting is created with its latest sets instead of patched after.
  */
 export function foldInto(op: OutboxOp, queued: OutboxOp): OutboxOp | null {
-  if (op.kind === 'task.update' && queued.kind === 'task.create' && queued.id === op.id) return { ...queued, ...op.changes };
   if (op.kind !== 'workout.update' || queued.kind !== 'workout.create' || queued.id !== op.id) return null;
   const { kind, ...workout } = op;
   return { ...queued, ...workout };
-}
-
-/** `op` with the changes of the queued op it takes the place of, so a tick never drops an unsent rename. */
-export function carryOver(op: OutboxOp, replaced: OutboxOp): OutboxOp {
-  if (op.kind !== 'task.update' || replaced.kind !== 'task.update') return op;
-  return { ...op, changes: { ...replaced.changes, ...op.changes } };
 }
 
 export type FailureAction = 'retry' | 'pause' | 'block';
@@ -492,11 +480,10 @@ export function createOutbox(deps: OutboxDeps) {
           const undone = stored.entries.find((entry) => entry.seq !== sendingSeq && undoes(op, entry.op));
           const replaces = (entry: OutboxEntry) => Boolean(key) && coalesceKey(entry.op) === key;
           const kept = stored.entries.filter((entry) => entry !== undone && !replaces(entry));
-          const latest = stored.entries.filter(replaces).reduceRight((next, entry) => carryOver(next, entry.op), op);
           if (undone && unsent.has(undone.seq)) return { ...stored, entries: kept };
           // Marked before the entry is visible to `pass`. A failed write leaves the seq to be reused.
           unsent.add(stored.nextSeq);
-          const entry: OutboxEntry = { seq: stored.nextSeq, op: latest, queuedAt: now(), blocked: null };
+          const entry: OutboxEntry = { seq: stored.nextSeq, op, queuedAt: now(), blocked: null };
           return { ...stored, nextSeq: stored.nextSeq + 1, entries: [...kept, entry] };
         });
       } finally {

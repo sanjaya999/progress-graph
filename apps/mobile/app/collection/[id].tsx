@@ -78,7 +78,7 @@ export default function CollectionScreen() {
   if (!inSession(status)) return <Redirect href="/login" />;
 
   const collection = data?.collection;
-  const goals = (data?.goals ?? []).filter((goal) => !goal.archivedAt);
+  const goals = (data?.goals ?? []).filter((goal) => (goal.onDate ? goal.onDate === today : !goal.archivedAt));
   const statuses = currentStatuses(goals, data?.checkIns ?? [], today);
   const summary = data?.summary;
   const trend = trendOf(summary?.netDelta ?? 0);
@@ -198,7 +198,7 @@ export default function CollectionScreen() {
         <GoalEditor
           goal={goalEditor.goal}
           reminders={(reminders.data?.reminders ?? []).filter((r) => r.goalId && r.goalId === goalEditor.goal?.id)}
-          defaultCadence="daily"
+          defaultRepeat="daily"
           defaultCollectionId={id}
           onClose={() => setGoalEditor(null)}
           onSaved={changed}
