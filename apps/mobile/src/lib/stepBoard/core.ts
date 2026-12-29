@@ -6,7 +6,7 @@
  * has to be remembered about what arrived: after days offline the next send has all of them.
  */
 import { stepBoardDays } from '@progress-graph/core';
-import type { StepBoard } from '@progress-graph/core';
+import type { GlobalStepBoard, StepBoard } from '@progress-graph/core';
 
 /** How often steps are sent at most. */
 export const SEND_EVERY_MS = 15 * 60_000;
@@ -17,6 +17,8 @@ interface Kept {
   joined: boolean;
   /** This person turned it off, so it must not start by itself again. */
   left: boolean;
+  /** The app put this person on the list of everyone, or found that they do not want it. Asked once. */
+  asked: boolean;
   /** When steps were last sent, so opening the app often does not send often. */
   sentAt: number;
 }
@@ -26,6 +28,14 @@ export interface StepBoardState {
   board: StepBoard | null;
   /** `missing`: this server is older than the list. */
   status: 'loading' | 'ready' | 'failed' | 'missing';
+  everyone: GlobalStepBoard | null;
+  everyoneStatus: StepBoardState['status'];
+}
+
+interface Joined {
+  joined: boolean;
+  /** On the list of everyone. An older server does not say. */
+  isShown?: boolean;
 }
 
 export interface StepBoardDeps {
@@ -36,16 +46,20 @@ export interface StepBoardDeps {
   save: (account: string, kept: Kept) => Promise<void>;
   /** The step counter's totals by local day, or null on a phone that counts none. */
   countedSteps: (account: string) => Promise<Record<string, number> | null>;
+  /** Strangers can see this person's steps from now on, and nobody tapped anything. */
+  onShown: () => void;
   server: {
     read: (dateKey: string) => Promise<StepBoard>;
-    /** `auto` is refused for someone who turned it off, also on another phone. */
-    join: (dateKey: string, auto: boolean) => Promise<{ joined: boolean }>;
+    readEveryone: (dateKey: string) => Promise<GlobalStepBoard>;
+    /** `auto` changes nothing for someone who turned it off, also on another phone. */
+    join: (dateKey: string, options: { auto?: true; global: boolean }) => Promise<Joined>;
     leave: () => Promise<unknown>;
     send: (days: Record<string, number>) => Promise<{ joined: boolean }>;
   };
 }
 
-const LOADING: StepBoardState = { board: null, status: 'loading' };
+const LOADING: StepBoardState = { board: null, status: 'loading', everyone: null, everyoneStatus: 'loading' };
+const EMPTY = { thisWeek: [], lastWeek: [] };
 const statusOf = (error: unknown) => (error as { status?: unknown } | null)?.status;
 
 export function createStepBoard(deps: StepBoardDeps) {
@@ -56,14 +70,14 @@ export function createStepBoard(deps: StepBoardDeps) {
   let retryAt = 0;
   let sending: Promise<void> | null = null;
 
-  function show(next: StepBoardState) {
-    state = next;
+  function show(next: Partial<StepBoardState>) {
+    state = { ...state, ...next };
     listeners.forEach((listener) => listener());
   }
 
   async function keep(id: string, patch: Partial<Kept>) {
     if (account !== id) return;
-    kept = { joined: false, left: false, sentAt: 0, ...kept, ...patch };
+    kept = { joined: false, left: false, asked: false, sentAt: 0, ...kept, ...patch };
     await deps.save(id, kept);
   }
 
@@ -71,7 +85,7 @@ export function createStepBoard(deps: StepBoardDeps) {
     if (!kept) {
       const loaded = await deps.load(id);
       // Before `left` was kept, only someone who had left was noted as not joined.
-      if (account === id && loaded) kept ??= { joined: false, left: !loaded.joined, sentAt: 0, ...loaded };
+      if (account === id && loaded) kept ??= { joined: false, left: !loaded.joined, asked: false, sentAt: 0, ...loaded };
     }
     return account === id ? kept : null;
   }
@@ -82,16 +96,17 @@ export function createStepBoard(deps: StepBoardDeps) {
     const mine = await known(id);
     if (account !== id || mine?.left) return;
     const time = deps.now();
-    // A clock set back must not stop it for good.
-    if (!now && (Math.abs(time - (mine?.sentAt ?? 0)) < SEND_EVERY_MS || time < retryAt)) return;
+    // A clock set back must not stop it for good. Being asked about both lists does not wait.
+    if (!now && ((mine?.asked && Math.abs(time - mine.sentAt) < SEND_EVERY_MS) || time < retryAt)) return;
     const counted = await deps.countedSteps(id);
     if (!counted || account !== id) return;
     const days = stepBoardDays(counted, deps.today());
     try {
-      if (!mine?.joined) {
-        const { joined } = await deps.server.join(deps.today(), true);
-        await keep(id, { joined, left: !joined });
+      if (!mine?.joined || !mine.asked) {
+        const { joined, isShown } = await deps.server.join(deps.today(), { auto: true, global: true });
+        await keep(id, { joined, left: !joined, asked: true });
         if (!joined || account !== id) return;
+        if (isShown) deps.onShown();
       }
       if (Object.keys(days).length === 0) return;
       const { joined } = await deps.server.send(days);
@@ -99,7 +114,10 @@ export function createStepBoard(deps: StepBoardDeps) {
     } catch (error) {
       // 409: no profile yet, which can change any minute.
       if (statusOf(error) === 0 || statusOf(error) === 409) retryAt = time + SEND_RETRY_MS;
-      else await keep(id, { sentAt: time });
+      else {
+        retryAt = time + SEND_EVERY_MS;
+        await keep(id, { sentAt: time });
+      }
     }
   }
 
@@ -142,18 +160,41 @@ export function createStepBoard(deps: StepBoardDeps) {
         // Joined or left on another phone.
         if ((mine?.joined ?? false) !== next.joined) await keep(id, { joined: next.joined, ...(next.joined ? { left: false } : {}) });
       } catch (error) {
-        if (account === id) show({ board: state.board, status: statusOf(error) === 404 ? 'missing' : 'failed' });
+        if (account === id) show({ status: statusOf(error) === 404 ? 'missing' : 'failed' });
       }
+    },
+
+    async refreshEveryone(): Promise<void> {
+      const id = account;
+      if (!id) return;
+      try {
+        const everyone = await deps.server.readEveryone(deps.today());
+        if (account === id) show({ everyone, everyoneStatus: 'ready' });
+      } catch (error) {
+        // An older server does not know this list, and says so with 400.
+        const isOlder = statusOf(error) === 400 || statusOf(error) === 404;
+        if (account === id) show({ everyoneStatus: isOlder ? 'missing' : 'failed' });
+      }
+    },
+
+    /** On or off the list of everyone. Friends still see the steps. */
+    async setShown(isShown: boolean): Promise<void> {
+      const id = account;
+      if (!id) return;
+      await deps.server.join(deps.today(), { global: isShown });
+      await keep(id, { joined: true, left: false, asked: true });
+      if (!isShown && account === id) show({ everyone: { isShown, ...EMPTY } });
+      await board.refreshEveryone();
     },
 
     /** Rejects when the server refuses or cannot be reached. */
     async join(): Promise<void> {
       const id = account;
       if (!id) return;
-      await deps.server.join(deps.today(), false);
-      await keep(id, { joined: true, left: false });
+      await deps.server.join(deps.today(), { global: true });
+      await keep(id, { joined: true, left: false, asked: true });
       await board.send(true);
-      await board.refresh();
+      await Promise.all([board.refresh(), board.refreshEveryone()]);
     },
 
     async leave(): Promise<void> {
@@ -161,7 +202,7 @@ export function createStepBoard(deps: StepBoardDeps) {
       if (!id) return;
       await deps.server.leave();
       await keep(id, { joined: false, left: true, sentAt: 0 });
-      if (account === id) show({ board: { joined: false, thisWeek: [], lastWeek: [] }, status: 'ready' });
+      if (account === id) show({ board: { joined: false, ...EMPTY }, status: 'ready', everyone: { isShown: false, ...EMPTY } });
     },
   };
   return board;

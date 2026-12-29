@@ -20,6 +20,7 @@ const [mira, tomas, ada, jon] = [person('mira', 'Mira Sen'), person('tomas', 'To
 
 let hasBoard = false;
 let joined = false;
+let shown = false;
 let friends = [];
 let profile = null;
 let recovery = null;
@@ -33,6 +34,16 @@ function board() {
   const mine = (steps) => [[profile, steps]];
   const theirs = (...steps) => friends.map((friend, index) => [friend, steps[index]]);
   return { joined, thisWeek: ranked([...theirs(52_310, 48_204, 48_204, 12_045), ...mine(31_906)]), lastWeek: ranked([...theirs(60_112, 71_480, 39_006, 0), ...mine(74_950)]) };
+}
+
+/** Everyone: friends with their faces, strangers as a short name. The reader is far down. */
+function everyone() {
+  if (!joined || !shown) return { isShown: false, thisWeek: [], lastWeek: [] };
+  const known = (who, name = who.name) => ({ name, person: who, isMe: who === profile });
+  const stranger = (name) => ({ name, person: null, isMe: false });
+  const rows = [[stranger('Noor A.'), 88_120], [stranger('Li'), 71_004], [known(mira), 52_310], [stranger('Oskar V.'), 50_900], [known(tomas), 48_204], [known(ada), 48_204]]
+    .map(([who, steps], index, all) => ({ ...who, steps, rank: 1 + all.filter(([, more]) => more > steps).length }));
+  return { isShown: true, thisWeek: [...rows, { ...known(profile), steps: 31_906, rank: 124 }], lastWeek: rows.slice(0, 3) };
 }
 
 const server = createServer({ key: readFileSync('local.key'), cert: readFileSync('local.crt') }, async (req, res) => {
@@ -68,9 +79,13 @@ const server = createServer({ key: readFileSync('local.key'), cert: readFileSync
   if (path === '/social/conversations') return reply({ conversations: [], hasMore: false, next: null });
   if (path === '/social/compare') return reply({ range: 'week', startDateKey: await today(), endDateKey: await today(), players: [], record: null });
   if (path === '/social/step-board' && hasBoard) {
-    if (req.method === 'POST') joined = true;
-    if (req.method === 'DELETE') joined = false;
-    return reply(req.method === 'GET' ? board() : { ok: true, joined });
+    if (req.method === 'POST') {
+      joined = true;
+      shown = input.global ?? shown;
+    }
+    if (req.method === 'DELETE') joined = shown = false;
+    if (req.method === 'GET') return reply(query.includes('scope=global') ? everyone() : board());
+    return reply({ joined, isShown: shown });
   }
   return reply({ error: 'Unavailable' }, 404);
 });
@@ -144,9 +159,15 @@ try {
 }
 
 async function withFriends() {
-  const GROUP = 'Friends’ steps';
-  const JOIN = 'Friends see your steps this week.';
+  const GROUP = 'Leaderboard';
+  const JOIN = 'Everyone sees your first name, last initial and weekly steps.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
+  /** One of the two dropdowns, from what it says to something else. */
+  const choose = async (menu, from, to) => {
+    await tap(`${menu}, ${from}`);
+    await tap(to);
+    await find(`${menu}, ${to}`);
+  };
 
   // ---- A server from before the list ----
   await launch();
@@ -177,13 +198,9 @@ async function withFriends() {
   await walkPage();
   await shot('walk-with-button');
   await tap(GROUP);
-  await find('No friends yet');
-  check((await has('Add friends')) && !(await has('Join')), 'without friends there is only a way to add some');
-  await shot('sheet-no-friends');
-  await tap('Add friends');
-  await gone('No friends yet');
-  check(true, 'adding friends closes the sheet');
-  await go('social-setup');
+  await find('Choose your name first');
+  await shot('board-no-profile');
+  await tap('Set up profile');
   await find('Available', { timeout: 30_000 });
   if (!(await has('Continue'))) await phone.back();
   await tap('Continue');
@@ -201,21 +218,32 @@ async function withFriends() {
   await tap(GROUP);
   await find(JOIN);
   check(!(await has(/Mira/)), 'nobody is shown before joining');
-  await shot('sheet-join');
+  await shot('board-join');
   await tap('Join');
-  await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
+  await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
   check(boardCalls('POST') === 1, 'joined with one tap');
+  await find(place('124th', 'You', '31,906'));
+  check(await has(place('3rd', 'Mira Sen', '52,310')), 'everyone, with the reader’s own place');
+  await shot('global-this-week');
+  await tap('Who, Global');
+  await find('Friends');
+  await shot('dropdown');
+  await phone.back();
+  await gone('Friends');
+  check(await has('Who, Global'), 'back closes the menu and changes nothing');
+  await choose('Who', 'Global', 'Friends');
+  await find(place('1st', 'Mira Sen', '52,310'));
   for (const row of [place('2nd', 'Tomas Lind', '48,204'), place('2nd', 'Ada Cole', '48,204'), place('4th', 'You', '31,906')]) await find(row);
   check(true, 'a tie shares its place, and the reader has their own');
 
   // ---- Everyone ----
   await find(place('5th', jon.name, '12,045'));
   await shot('list-this-week');
-  await tap('Last week');
+  await choose('When', 'This week', 'Last week');
   await find(place('1st', 'You', '74,950'));
   await shot('list-last-week');
-  await tap('Close', { last: true });
-  await gone('Last week');
+  await phone.back();
+  await gone('When, Last week');
   await find('Start walk');
   check(true, 'closing it leaves the Walk page as it was');
   await go('compare?view=steps');
@@ -285,14 +313,23 @@ async function withFriends() {
   for (let look = 0; look < 60 && !sent(); look++) await sleep(1000);
   check(sent(), 'the account keeps the answer');
 
-  // ---- Leave, then dark and large text ----
+  // ---- Off the list of everyone, and back ----
   await walkPage();
   await tap(GROUP);
+  await tap(toggle('Show me in Global'));
+  await find('Show me');
+  check(joined && !shown && !(await has(/Noor/)), 'the switch hides the reader and the list, and keeps friends');
+  await shot('global-off');
+  await tap('Show me');
+  await find(place('1st', 'Noor A.', '88,120'));
+
+  // ---- Leave, then dark and large text ----
+  await choose('Who', 'Global', 'Friends');
   await tap(toggle('Share my steps'));
   await find(JOIN);
   check(boardCalls('DELETE') === 1 && !(await has(/Mira/)), 'the switch leaves at once and hides everyone');
   await shot('list-left');
-  await tap('Close', { last: true });
+  await phone.back();
   await gone(JOIN);
 
   for (const [name, scale, dark] of [['dark', 1, true], ['large', 1.45, false], ['large-dark', 1.45, true]]) {
@@ -303,14 +340,22 @@ async function withFriends() {
     await shot(`walk-with-button-${name}`);
     await tap(GROUP);
     await find(JOIN);
-    await shot(`sheet-join-${name}`);
+    await shot(`board-join-${name}`);
     await tap('Join');
-    await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
+    await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
+    await shot(`global-${name}`);
+    await tap('When, This week');
+    await find('Last week');
+    await shot(`dropdown-${name}`);
+    await phone.back();
+    await gone('Last week');
+    await choose('Who', 'Global', 'Friends');
+    await find(place('1st', 'Mira Sen', '52,310'));
     await shot(`list-${name}`);
     for (let look = 0; look < 4 && !(await has(toggle('Share my steps'), 500)); look++) await swipe(360, 1200, 360, 800, 400);
     await tap(toggle('Share my steps'));
     await find(JOIN);
-    await tap('Close', { last: true });
+    await phone.back();
     await gone(JOIN);
   }
   console.log(`steps sent: ${boardCalls('PUT')} (this phone counts none)`);
@@ -353,7 +398,7 @@ async function map() {
   await tap('Continue offline', { last: true });
   await find('Collections', { timeout: 45_000 });
   await walkPage();
-  check(!(await has('Friends’ steps', 4000)), 'offline mode has no group');
+  check(!(await has('Leaderboard', 4000)), 'offline mode has no group');
   await shot('walk-offline-mode');
 
   // Both styles land on the phone, with the tiles of one park.
