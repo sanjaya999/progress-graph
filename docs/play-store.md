@@ -84,7 +84,7 @@ Before submitting to Google Play, the web/API repository (`progress-graph-web`) 
 
 ## 6. Owner Manual Checklist (Google Play Console)
 
-1. **Signing & Play App Signing:** Enroll the app in Google Play App Signing. Decide whether to reuse the existing release keystore as the upload key (via Play Console key import / PEPK) or generate a new Play upload key separately and store it in GitHub Actions secrets. Do not commit keystores.
+1. **Signing & Play App Signing:** At the first upload, choose to use your own **app signing key** and give Play the existing GitHub release key (Play Console shows the PEPK export steps). This cannot be changed freely later. With a key made by Google, people with the GitHub app must uninstall it first. A separate upload key is optional; store it only in GitHub Actions secrets. Do not commit keystores.
 2. **Store Listing & Privacy Policy URL:** Publish `https://progress-graph.vercel.app/privacy` and enter it in Play Console (*App content → Privacy policy*).
 3. **Account Deletion URL:** Ship `DELETE /api/auth/me` + `https://progress-graph.vercel.app/delete-account` + in-app Delete Account button, and enter the URL in *App content → Data safety*.
 4. **Data Safety Form:** Accurately declare account info, health/fitness data, approximate/precise location (walks), photos/audio (chat/assistant/vault), messages (E2EE), device/push tokens, encryption in transit, and account deletion.
