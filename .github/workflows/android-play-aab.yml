@@ -94,6 +94,10 @@ jobs:
           jq -e '.client | length > 0' "$RUNNER_TEMP/google-services.json" > /dev/null
           echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
 
+      # Without this file autolinking does not see the module. `exclude` does nothing for our own modules.
+      - name: Leave the screen time module out
+        run: rm apps/mobile/modules/screen-time/expo-module.config.json
+
       - name: Expo Prebuild (Android Play Store)
         working-directory: apps/mobile
         env:

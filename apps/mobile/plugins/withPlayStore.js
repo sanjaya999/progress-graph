@@ -2,11 +2,13 @@
  * Configures the Android native project for Google Play distribution:
  * - Writes `progressGraphDistribution=play` to gradle.properties so Gradle re-evaluating
  *   `app.config.ts` stays in Play mode even without APP_DISTRIBUTION set in the environment.
- * - Excludes the local `screen-time` native module from Expo autolinking so its code,
+ * - Refuses to build while the local `screen-time` native module would be linked, so its code,
  *   restricted permissions (PACKAGE_USAGE_STATS, SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE_SPECIAL_USE),
  *   FocusService/FocusReceiver, and broad `<queries>` ACTION_MAIN intent are absent from the AAB.
  * - Strips blocked permissions from the merged manifest via `tools:node="remove"` as defense in depth.
  */
+const fs = require('node:fs');
+const path = require('node:path');
 const { withAndroidManifest, withGradleProperties, withSettingsGradle } = require('expo/config-plugins');
 
 const EXCLUDED_MODULES = ['screen-time'];
@@ -25,19 +27,16 @@ const PLAY_BLOCKED_PERMISSIONS = [
   'android.permission.READ_MEDIA_VIDEO',
 ];
 
-function excludeInSettingsGradle(contents, excluded) {
-  const list = excluded.map((name) => `'${name}'`).join(', ');
-  if (contents.includes('expoAutolinking.useExpoModules()')) {
-    if (contents.includes('expoAutolinking.exclude')) return contents;
-    return contents.replace(
-      'expoAutolinking.useExpoModules()',
-      `expoAutolinking.exclude = [${list}]\nexpoAutolinking.useExpoModules()`,
-    );
+/**
+ * Autolinking takes every module in `modules/` that has this file and ignores `exclude` for them
+ * (expo-modules-autolinking, findModules.js). So a Play build deletes the file first, and this
+ * stops a build that forgot to.
+ */
+function assertModulesLeftOut(projectRoot, excluded = EXCLUDED_MODULES) {
+  for (const name of excluded) {
+    const config = path.join(projectRoot, 'modules', name, 'expo-module.config.json');
+    if (fs.existsSync(config)) throw new Error(`withPlayStore: delete ${config} before a Play build, or ${name} is built in.`);
   }
-  if (/useExpoModules\(\s*\)/.test(contents)) {
-    return contents.replace(/useExpoModules\(\s*\)/, `useExpoModules([exclude: [${list}]])`);
-  }
-  throw new Error('withPlayStore: could not find useExpoModules() in android/settings.gradle');
 }
 
 function withPlayStore(config) {
@@ -54,7 +53,7 @@ function withPlayStore(config) {
   });
 
   config = withSettingsGradle(config, (mod) => {
-    mod.modResults.contents = excludeInSettingsGradle(mod.modResults.contents, EXCLUDED_MODULES);
+    assertModulesLeftOut(mod.modRequest.projectRoot);
     return mod;
   });
 
@@ -86,6 +85,6 @@ function withPlayStore(config) {
 
 withPlayStore.PLAY_BLOCKED_PERMISSIONS = PLAY_BLOCKED_PERMISSIONS;
 withPlayStore.EXCLUDED_MODULES = EXCLUDED_MODULES;
-withPlayStore.excludeInSettingsGradle = excludeInSettingsGradle;
+withPlayStore.assertModulesLeftOut = assertModulesLeftOut;
 
 module.exports = withPlayStore;

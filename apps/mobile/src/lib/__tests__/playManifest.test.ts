@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -12,7 +14,7 @@ import type { PlayManifestAllowlist } from '../../../scripts/check-play-manifest
 import { isSelfUpdateAllowed, resolveDistribution } from '../distributionCore.ts';
 
 interface PlayStorePlugin {
-  excludeInSettingsGradle: (contents: string, excluded: string[]) => string;
+  assertModulesLeftOut: (projectRoot: string) => void;
 }
 
 const require = createRequire(import.meta.url);
@@ -35,17 +37,15 @@ test('self-update is allowed only on Android sideload builds', () => {
   assert.equal(isSelfUpdateAllowed('ios', 'play'), false);
 });
 
-test('withPlayStore patches both SDK 52 and SDK 53 settings.gradle styles', () => {
-  const sdk52 = "rootProject.name = 'app'\nuseExpoModules()\n";
-  assert.match(withPlayStore.excludeInSettingsGradle(sdk52, ['screen-time']), /useExpoModules\(\[exclude: \['screen-time'\]\]\)/);
-
-  const sdk53 = "rootProject.name = 'app'\nexpoAutolinking.useExpoModules()\n";
-  assert.match(
-    withPlayStore.excludeInSettingsGradle(sdk53, ['screen-time']),
-    /expoAutolinking\.exclude = \['screen-time'\]\nexpoAutolinking\.useExpoModules\(\)/,
-  );
-
-  assert.throws(() => withPlayStore.excludeInSettingsGradle("rootProject.name = 'app'\n", ['screen-time']));
+test('a Play build stops while the screen time module would still be linked', () => {
+  const project = mkdtempSync(join(tmpdir(), 'play-'));
+  const config = join(project, 'modules', 'screen-time', 'expo-module.config.json');
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, '{}');
+  assert.throws(() => withPlayStore.assertModulesLeftOut(project), /screen-time/);
+  rmSync(config);
+  withPlayStore.assertModulesLeftOut(project);
+  rmSync(project, { recursive: true });
 });
 
 test('Play manifest checker accepts allowlisted permissions and rejects unexpected ones', () => {
