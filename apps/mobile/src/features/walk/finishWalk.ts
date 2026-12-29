@@ -5,7 +5,7 @@ import { WalkTracker } from '../../../modules/walk-tracker';
 import type { ActiveWalkSnapshot } from '../../../modules/walk-tracker';
 import { encodeRoute } from '../../lib/walk/codec';
 import { buildPreviewRoute, cleanTrack, computeWalkMetrics, defaultWalkTitle, fastestKmPace, walkEnd } from '../../lib/walk/math';
-import { countedDuringWalk } from '../../lib/walk/ride';
+import { countedDuringWalk, isRide } from '../../lib/walk/ride';
 import { saveFinishedWalk } from '../../lib/walk/store';
 import { WALK_FORMAT_VERSION } from '../../lib/walk/types';
 import type { WalkRecord } from '../../lib/walk/types';
@@ -58,6 +58,7 @@ export async function finishWalk(accountId: string, shown: ActiveWalkSnapshot | 
     updatedAt: Date.now(),
     deletedAt: null,
   };
+  if (isRide(walk)) walk.title = defaultWalkTitle(walk.startedAt, 'ride');
   await saveFinishedWalk(walk);
   WalkTracker.discardActiveWalk(accountId);
   await exportToHealthConnect(walk, cleaned);

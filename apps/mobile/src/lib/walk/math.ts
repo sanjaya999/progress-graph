@@ -15,15 +15,25 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /** Drop points with worse horizontal accuracy than this (metres). */
 export const MAX_ACCURACY_M = 35;
-/** Drop GPS spikes implying faster speed than this (m/s, ~30.6 km/h). */
+/** A faster jump (m/s, ~30.6 km/h) is a GPS spike, unless the phone's speed or the fixes after it say it was a ride. */
 export const MAX_PLAUSIBLE_SPEED_MPS = 8.5;
+/** Nothing on roads or rails is faster (m/s, ~250 km/h). */
+export const MAX_RIDE_SPEED_MPS = 70;
+/** A phone without a speed is riding when this many fixes move on together for this long, at least this fast. */
+const RIDE_FIXES = 4;
+const RIDE_MS = 10_000;
+const RIDE_MPS = 5;
 /** Slower than this along the smoothed track is standing still. */
 export const DRIFT_SPEED_MPS = 0.35;
 export const MIN_MOVE_METRES = 3;
 /** Minimum smoothed vertical delta (m) before accumulating climb or descent. */
 export const ELEVATION_HYSTERESIS_M = 3;
-/** Any time gap over 2 minutes starts a new segment (no straight line or distance across it). */
+/** Fixes further apart than this are smoothed on their own. The route still joins them with a straight line. */
 export const MAX_SEGMENT_GAP_SEC = 120;
+/** Someone who got less far than this during such a gap was standing still. */
+const GAP_MOVE_METRES = 20;
+/** After this long without a point, only the time it takes to walk the distance at 1 m/s was moving. */
+const LONG_STEP_MS = 20_000;
 /** Maximum number of points kept in the index preview route for the walk list. */
 export const MAX_PREVIEW_POINTS = 60;
 
@@ -37,17 +47,42 @@ export function haversineM(lat1: number, lng1: number, lat2: number, lng2: numbe
   return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const speedBetween = (a: RawTrackPoint, b: RawTrackPoint): number =>
+  haversineM(a.lat, a.lng, b.lat, b.lng) / ((b.timeMs - a.timeMs) / 1000);
+
+/** The phone's own speed comes from the satellites' Doppler shift, so a wrong position does not change it. */
+function maxSpeedBetween(a: RawTrackPoint, b: RawTrackPoint): number {
+  const reported = Math.max(a.speedMps || 0, b.speedMps || 0);
+  return Math.min(MAX_RIDE_SPEED_MPS, Math.max(MAX_PLAUSIBLE_SPEED_MPS, reported * 1.5 + 5));
+}
+
+/** Whether fixes that looked like spikes keep moving on, as a ride does and a wrong position does not. */
+function isRiding(fixes: readonly RawTrackPoint[]): boolean {
+  const [first, last] = [fixes[0], fixes[fixes.length - 1]];
+  return fixes.length >= RIDE_FIXES && last.timeMs - first.timeMs >= RIDE_MS && speedBetween(first, last) > RIDE_MPS;
+}
+
+/**
+ * Moving time between two points of a segment. Standing still leaves no points, so a long time with
+ * little distance was mostly a stop.
+ */
+export function movingMsBetween(distanceM: number, ms: number): number {
+  return ms <= LONG_STEP_MS ? Math.max(0, ms) : Math.min(ms, distanceM * 1000);
+}
+
 /**
  * Cleans raw GPS samples:
- * - Drops invalid coordinates, poor accuracy (> MAX_ACCURACY_M) and impossible jumps
- *   (> MAX_PLAUSIBLE_SPEED_MPS).
- * - Starts a new segment at a pause and at a gap over MAX_SEGMENT_GAP_SEC, so no distance or line
- *   ever bridges one.
- * - Smooths each segment and drops the points where nobody was moving, so standing still adds nothing.
+ * - Drops invalid coordinates, poor accuracy (> MAX_ACCURACY_M) and impossible jumps.
+ * - Starts a new segment only where its owner paused. GPS that was away for a while leaves a straight
+ *   line that counts, so the route has no holes.
+ * - Smooths the fixes and drops the points where nobody was moving, so standing still adds nothing.
  */
 export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
-  const stretches: RawTrackPoint[][] = [];
+  const stretches: Array<{ segment: number; fixes: RawTrackPoint[] }> = [];
+  let segment = -1;
   let paused = true;
+  /** Too far away to follow the last fix. A spike, or the start of a ride. */
+  let far: RawTrackPoint[] = [];
   for (const pt of raw) {
     if (pt.paused) {
       paused = true;
@@ -57,32 +92,47 @@ export function cleanTrack(raw: readonly RawTrackPoint[]): CleanPoint[] {
     if (Math.abs(pt.lat) > 90 || Math.abs(pt.lng) > 180) continue;
     if (pt.accuracyM != null && Number.isFinite(pt.accuracyM) && pt.accuracyM > MAX_ACCURACY_M) continue;
 
-    const stretch = stretches.at(-1);
-    const prev = stretch?.at(-1);
+    const fixes = stretches.at(-1)?.fixes;
+    const prev = fixes?.at(-1);
     if (prev && pt.timeMs < prev.timeMs) continue;
-    if (!stretch || !prev || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_SEC * 1000) {
-      stretches.push([pt]);
+    if (!fixes || !prev || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_SEC * 1000) {
+      if (!prev || paused || speedBetween(prev, pt) > MAX_RIDE_SPEED_MPS) segment++;
+      stretches.push({ segment, fixes: [pt] });
       paused = false;
+      far = [];
       continue;
     }
-    const dtSec = (pt.timeMs - prev.timeMs) / 1000;
-    if (dtSec <= 0) continue;
-    if (haversineM(prev.lat, prev.lng, pt.lat, pt.lng) / dtSec > MAX_PLAUSIBLE_SPEED_MPS) continue;
-    stretch.push(pt);
+    if (pt.timeMs === prev.timeMs) continue;
+    if (speedBetween(prev, pt) <= maxSpeedBetween(prev, pt)) {
+      fixes.push(pt);
+      far = [];
+      continue;
+    }
+    const lastFar = far.at(-1);
+    if (lastFar && pt.timeMs <= lastFar.timeMs) continue;
+    if (lastFar && speedBetween(lastFar, pt) > MAX_RIDE_SPEED_MPS) far = [];
+    far.push(pt);
+    if (isRiding(far)) {
+      fixes.push(...far);
+      far = [];
+    }
   }
 
-  return stretches.flatMap((stretch, segment) => {
-    const smooth = smoothStretch(stretch);
-    const kept: CleanPoint[] = [];
-    for (let i = 0; i < stretch.length; i++) {
+  const kept: CleanPoint[] = [];
+  for (const { segment, fixes } of stretches) {
+    const smooth = smoothStretch(fixes);
+    for (let i = 0; i < fixes.length; i++) {
       const { lat, lng, speedMps } = smooth[i];
       const last = kept.at(-1);
-      if (last && (speedMps < DRIFT_SPEED_MPS || haversineM(last.lat, last.lng, lat, lng) < MIN_MOVE_METRES)) continue;
-      const { timeMs, altitudeM } = stretch[i];
+      if (last?.segment === segment) {
+        const moved = haversineM(last.lat, last.lng, lat, lng);
+        if (i === 0 ? moved < GAP_MOVE_METRES : speedMps < DRIFT_SPEED_MPS || moved < MIN_MOVE_METRES) continue;
+      }
+      const { timeMs, altitudeM } = fixes[i];
       kept.push({ lat, lng, timeMs, altitudeM: altitudeM != null && Number.isFinite(altitudeM) ? altitudeM : null, segment });
     }
-    return kept;
-  });
+  }
+  return kept;
 }
 
 /** Fixes the live track still smooths, once there are too many to redo at every update. */
@@ -323,7 +373,7 @@ export function summarizeTrack(
     if (curr.segment !== prev.segment) continue;
 
     const segDist = haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
-    const segMs = Math.max(0, curr.timeMs - prev.timeMs);
+    const segMs = movingMsBetween(segDist, curr.timeMs - prev.timeMs);
 
     distanceM += segDist;
     movingMs += segMs;
@@ -605,6 +655,11 @@ export function simplifyForDrawing(
   return simplified;
 }
 
+/** The straight lines between the segments, drawn as dashes so the route stays in one piece. */
+export function segmentBreaks(points: readonly CleanPoint[]): Array<[CleanPoint, CleanPoint]> {
+  return points.flatMap((pt, i) => (i > 0 && points[i - 1].segment !== pt.segment ? [[points[i - 1], pt] as [CleanPoint, CleanPoint]] : []));
+}
+
 /**
  * Hides the first and last `trimM` metres of a route (default 200 m) for
  * privacy when sharing so a home address is not exposed.
@@ -771,6 +826,12 @@ export function formatPace(secPerKm: number | null): string {
   return `${m}:${String(s).padStart(2, '0')} /km`;
 }
 
+/** A ride reads in km/h: minutes per km say nothing on wheels. */
+export function formatSpeed(secPerKm: number | null): string {
+  if (secPerKm === null || !Number.isFinite(secPerKm) || secPerKm <= 0) return '— km/h';
+  return `${(3600 / secPerKm).toFixed(1)} km/h`;
+}
+
 export function formatTime12h(epochMs: number): string {
   const d = new Date(epochMs);
   const h24 = d.getHours();
@@ -780,12 +841,10 @@ export function formatTime12h(epochMs: number): string {
   return `${h12}:${m} ${period}`;
 }
 
-export function defaultWalkTitle(startedAt: number): string {
+export function defaultWalkTitle(startedAt: number, kind: 'walk' | 'ride' = 'walk'): string {
   const h = new Date(startedAt).getHours();
-  if (h < 12) return 'Morning walk';
-  if (h < 17) return 'Afternoon walk';
-  if (h < 21) return 'Evening walk';
-  return 'Night walk';
+  const time = h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
+  return `${time} ${kind}`;
 }
 
 /** Metres of one adult walking step, for a walk the phone could not count. */

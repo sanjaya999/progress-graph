@@ -48,6 +48,7 @@ import {
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
+  formatSpeed,
   formatTime12h,
   formatWalkDurationShort,
 } from '../../lib/walk/math';
@@ -196,10 +197,10 @@ const WalkCard = memo(function WalkCard({
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                {formatPace(walk.avgPaceSecPerKm)}
+                {ride ? formatSpeed(walk.avgPaceSecPerKm) : formatPace(walk.avgPaceSecPerKm)}
               </T>
               <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                Pace
+                {ride ? 'Speed' : 'Pace'}
               </T>
             </View>
           </Row>

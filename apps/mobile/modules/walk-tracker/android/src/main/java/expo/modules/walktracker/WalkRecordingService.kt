@@ -56,13 +56,14 @@ import kotlin.math.sqrt
  * - Batches GPS fixes up to 5 s while the screen is off (`maxUpdateDelayMillis`),
  *   slows location requests to 5 s while auto-paused, and stops GPS + step sensor
  *   completely while manually paused.
- * - Relies on `FOREGROUND_SERVICE_TYPE_LOCATION` (no continuous PARTIAL_WAKE_LOCK)
- *   so the CPU can sleep between location and hardware step-counter batches.
+ * - Holds a partial wake lock while someone moves. Without it some phones sleep
+ *   with the screen off and hold GPS and steps back for minutes.
  * - Batches step sensor events (`maxReportLatencyUs = 5 s`) and disk writes
  *   (every 5 s or 5 points, flushed immediately on pause/stop/destroy), and skips
  *   periodic notification updates while the screen is off.
  * - Uses each location's own `elapsedRealtimeNanos` timestamp in order.
- * - Splits segments on gaps over 2 minutes without bridging distance.
+ * - Only a pause by hand breaks the route. Auto-pause stops the moving clock, and a stretch without
+ *   GPS becomes a straight line that counts.
  * - Emits only incremental point deltas to JS, and emits nothing in the background.
  * - When Android closes the app during a walk, it starts this service again without an
  *   intent. Android gives no location to a service started in the background, so the
@@ -109,6 +110,10 @@ class WalkRecordingService : Service(), SensorEventListener {
   private var lastEmittedPointCount: Int = 0
   private var tickDueElapsedMs: Long = 0L
   private var stepFetchLock: PowerManager.WakeLock? = null
+  private var recordingLock: PowerManager.WakeLock? = null
+  /** Where the walk was when Android closed the app, and for how long, until the next fix says how far it got. */
+  private var closedAt: Pair<Double, Double>? = null
+  private var closedForMs: Long = 0L
 
   private val ticker = object : Runnable {
     override fun run() {
@@ -167,6 +172,7 @@ class WalkRecordingService : Service(), SensorEventListener {
   override fun onDestroy() {
     handler.removeCallbacks(ticker)
     releaseStepFetchLock()
+    releaseRecordingLock()
     flushPendingPoints(force = true)
     meta?.let { saveMetaThrottled(it, force = true) }
     stopLocationUpdates()
@@ -184,6 +190,27 @@ class WalkRecordingService : Service(), SensorEventListener {
       if (stepFetchLock?.isHeld == true) {
         stepFetchLock?.release()
       }
+    } catch (_: Exception) {
+      // Already released or timed out.
+    }
+  }
+
+  /** Renewed at every fix and tick. After ten minutes standing still, or when the recorder hangs, the phone may sleep. */
+  private fun holdRecordingLock() {
+    try {
+      val lock = recordingLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ProgressGraph:Walk")
+        .apply { setReferenceCounted(false) }
+        .also { recordingLock = it }
+      lock.acquire(RECORDING_LOCK_MS)
+    } catch (_: Exception) {
+      // Recording goes on as well as the phone lets it.
+    }
+  }
+
+  private fun releaseRecordingLock() {
+    try {
+      if (recordingLock?.isHeld == true) recordingLock?.release()
     } catch (_: Exception) {
       // Already released or timed out.
     }
@@ -373,6 +400,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     lastMetaSaveElapsedMs = 0L
     lastNotifyElapsedMs = 0L
     tickDueElapsedMs = 0L
+    closedAt = null
+    var recoveredStepCounter: Float? = null
     if (existing != null && existing.id == id) {
       // Resuming a recovered walk after process death or reboot.
       points.addAll(WalkStorage.readPoints(this, accountId))
@@ -414,8 +443,15 @@ class WalkRecordingService : Service(), SensorEventListener {
           time = pt.timeMs
         }
       }
-      // If the recovery gap exceeded 2 minutes, mark a segment break so no straight line is bridged.
-      if (gapMs > GAP_BREAK_MS && points.isNotEmpty() && !points.last().paused) {
+      val last = points.lastOrNull()
+      if (gapMs in (GAP_BREAK_MS + 1)..CLOSED_BREAK_MS && last != null && !last.paused) {
+        closedAt = last.lat to last.lng
+        closedForMs = gapMs
+      }
+      val counter = existing.stepCounter
+      if (sameBoot && gapMs <= CLOSED_BREAK_MS && counter != null) recoveredStepCounter = counter
+      // Closed for this long, the walk may have ended somewhere else, so the route breaks here.
+      if (gapMs > CLOSED_BREAK_MS && points.isNotEmpty() && !points.last().paused) {
         val prev = points.last()
         val breakPt = RawPoint(
           lat = prev.lat,
@@ -480,9 +516,11 @@ class WalkRecordingService : Service(), SensorEventListener {
     }
     markMoving(elapsedNow)
     pauseAnchorLatLng = null
-    initialStepCounter = null
+    initialStepCounter = recoveredStepCounter
+    lastStepCounter = recoveredStepCounter
     stepsWhileAutoPaused = 0
     saveMetaThrottled(meta!!, force = true)
+    holdRecordingLock()
 
     val notification = buildNotification(meta!!)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -532,11 +570,19 @@ class WalkRecordingService : Service(), SensorEventListener {
     val adjustedMovingMs = (current.movingMs - idleDeductionMs).coerceAtLeast(0L)
     lastTickElapsedMs = elapsedNow
     tickDueElapsedMs = 0L
-    meta = current.copy(status = nextStatus, movingMs = adjustedMovingMs, lastTickMs = now, lastTickElapsedMs = elapsedNow)
+    closedAt = null
+    meta = current.copy(
+      status = nextStatus,
+      movingMs = adjustedMovingMs,
+      lastTickMs = now,
+      lastTickElapsedMs = elapsedNow,
+      stepCounter = if (manual) null else current.stepCounter,
+    )
     stepsWhileAutoPaused = 0
     pauseAnchorLatLng = motionFilter.smoothedPosition() ?: lastAcceptedLoc?.let { it.latitude to it.longitude }
     if (manual) {
       releaseStepFetchLock()
+      releaseRecordingLock()
       stopLocationUpdates()
       stopStepSensor()
       initialStepCounter = null
@@ -545,8 +591,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     } else {
       configureLocationUpdates(LocationMode.AUTO_PAUSED)
     }
-    // Mark pause break in the persisted point log so distance never bridges it.
-    lastAcceptedLoc?.let { loc ->
+    // Mark a pause by hand in the persisted point log so distance never bridges it.
+    if (manual) lastAcceptedLoc?.let { loc ->
       if (points.lastOrNull()?.paused != true) {
         val pausePt = RawPoint(
           lat = loc.latitude,
@@ -579,7 +625,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     emitDelta()
   }
 
-  private fun setResumed(extraSteps: Int = 0) {
+  /** `at` is where the person was seen moving again after an auto-pause. */
+  private fun setResumed(extraSteps: Int = 0, at: Location? = null) {
     val current = meta ?: return
     if (!hasLocationPermission(this)) {
       stopLocationUpdates()
@@ -596,12 +643,25 @@ class WalkRecordingService : Service(), SensorEventListener {
       if (walkStartElapsedMs > 0L) walkStartWallMs + (elapsedNow - walkStartElapsedMs).coerceAtLeast(0L)
       else System.currentTimeMillis()
     lastTickElapsedMs = elapsedNow
+    // Who got further during an auto-pause was moving for a part of it.
+    val anchor = pauseAnchorLatLng
+    val movedMs = if (current.status == "auto_paused" && at != null && anchor != null) {
+      WalkTrackMath.movingMsFor(
+        WalkTrackMath.haversineM(anchor.first, anchor.second, at.latitude, at.longitude),
+        elapsedNow - lastMovingElapsedMs,
+      )
+    } else {
+      0L
+    }
     meta = current.copy(
       status = "recording",
       steps = current.steps + extraSteps.coerceAtLeast(0),
+      movingMs = current.movingMs + movedMs,
       lastTickMs = now,
       lastTickElapsedMs = elapsedNow,
+      stepCounter = lastStepCounter,
     )
+    holdRecordingLock()
     markMoving(elapsedNow)
     pauseAnchorLatLng = null
     stepsWhileAutoPaused = 0
@@ -619,6 +679,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     handler.removeCallbacks(ticker)
     tickDueElapsedMs = 0L
     releaseStepFetchLock()
+    releaseRecordingLock()
     stopLocationUpdates()
     stopStepSensor()
     val current = meta
@@ -664,6 +725,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     }
 
     if (current.status == "recording") {
+      holdRecordingLock()
       val next = advanceMovingClock(elapsedNow, now) ?: return true
 
       // Auto-pause if standing still for >= 20 seconds after walk has started moving.
@@ -836,8 +898,13 @@ class WalkRecordingService : Service(), SensorEventListener {
       return
     }
 
-    // Drop poor accuracy samples (> 35 m).
-    if (acc != null && acc > 35f) {
+    holdRecordingLock()
+
+    // A poor position is dropped, but its speed still says that someone moves, so nobody gets paused.
+    if (acc != null && acc > WalkTrackMath.MAX_ACCURACY_M) {
+      if (speed != null && speed >= SURELY_MOVING_MPS) {
+        if (current.status == "auto_paused") setResumed(extraSteps = stepsWhileAutoPaused) else markMoving(elapsedNow)
+      }
       emitDelta()
       return
     }
@@ -853,7 +920,8 @@ class WalkRecordingService : Service(), SensorEventListener {
     )
     // Keep the forward filter running on every valid fix, including while auto-paused.
     val step = motionFilter.step(fix)
-    if (!step.accepted) {
+    // Kept while recording, also when it looks like a spike: the fixes after it may show that it was a ride.
+    if (!step.accepted && current.status == "auto_paused") {
       emitDelta()
       return
     }
@@ -866,7 +934,7 @@ class WalkRecordingService : Service(), SensorEventListener {
         step.moving
       }
       if (shouldResume) {
-        setResumed(extraSteps = stepsWhileAutoPaused)
+        setResumed(extraSteps = stepsWhileAutoPaused, at = loc)
       } else {
         emitDelta()
         return
@@ -886,7 +954,14 @@ class WalkRecordingService : Service(), SensorEventListener {
     pendingDiskPoints.add(pt)
     trackFixes.add(fix)
     flushPendingPoints(force = false)
-    lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
+    if (step.accepted) {
+      lastAcceptedLoc = Location(loc).apply { time = locTimeMs }
+      closedAt?.let { (lat, lng) ->
+        val movedMs = WalkTrackMath.movingMsFor(WalkTrackMath.haversineM(lat, lng, loc.latitude, loc.longitude), closedForMs)
+        meta = meta?.let { it.copy(movingMs = it.movingMs + movedMs) }
+        closedAt = null
+      }
+    }
     if (step.moving) {
       markMoving(elapsedNow)
     }
@@ -929,6 +1004,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (initialStepCounter == null) {
       initialStepCounter = value
       lastStepCounter = value
+      meta = current.copy(stepCounter = value)
       return
     }
     val prev = lastStepCounter ?: value
@@ -940,7 +1016,7 @@ class WalkRecordingService : Service(), SensorEventListener {
     if (current.status == "recording") {
       // Steps count as moving so weak GPS does not auto-pause someone who is walking.
       markMoving(SystemClock.elapsedRealtime())
-      val updated = current.copy(steps = current.steps + delta)
+      val updated = current.copy(steps = current.steps + delta, stepCounter = value)
       meta = updated
       saveMetaThrottled(updated, force = false)
     } else if (current.status == "auto_paused") {
@@ -1096,6 +1172,10 @@ class WalkRecordingService : Service(), SensorEventListener {
     private const val AUTO_PAUSE_IDLE_MS = 20_000L
     private const val AUTO_RESUME_STEPS = 6
     private const val GAP_BREAK_MS = 120_000L
+    /** A walk that Android closed for less than this goes on in a straight line. */
+    private const val CLOSED_BREAK_MS = 30 * 60_000L
+    private const val SURELY_MOVING_MPS = 1.5f
+    private const val RECORDING_LOCK_MS = 10 * 60_000L
     private const val META_SAVE_INTERVAL_MS = 15_000L
     private const val POINT_FLUSH_INTERVAL_MS = 5_000L
     private const val POINT_FLUSH_BATCH_SIZE = 5

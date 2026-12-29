@@ -16,9 +16,9 @@ export const RIDE_MIN_DISTANCE_M = 1_000;
 export const RIDE_MIN_SPEED_MPS = 2;
 /**
  * The longest believable distance per counted step. The fastest 100 m ever run took about 41 steps,
- * 2.44 m each. Twice that also covers a counter that missed half of a sprint.
+ * 2.44 m each, and a runner takes about 1.3 m. This also covers a counter that missed two of three steps.
  */
-export const RIDE_MIN_M_PER_STEP = 5;
+export const RIDE_MIN_M_PER_STEP = 4;
 
 /**
  * True when the counter ran for the whole walk, false when it never did, undefined when that is not
