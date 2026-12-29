@@ -28,7 +28,6 @@ export function backupContents(snapshot: OfflineSnapshot): string {
   const parts = [
     data.goals.length && plural(data.goals.length, 'goal', 'goals'),
     data.checkIns.length && plural(data.checkIns.length, 'check-in', 'check-ins'),
-    data.tasks.length && plural(data.tasks.length, 'task', 'tasks'),
     data.workouts.length && plural(data.workouts.length, 'workout', 'workouts'),
     data.calorieLogs.length && plural(data.calorieLogs.length, 'food log', 'food logs'),
     data.weightLogs.length && plural(data.weightLogs.length, 'weigh-in', 'weigh-ins'),

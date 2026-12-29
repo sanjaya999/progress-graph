@@ -7,11 +7,11 @@
  * Messages and calls post here as well, at once and on channels of their own. They are never part
  * of the schedule, so rebuilding or cancelling it leaves them alone.
  */
-import { getPeriodEndDateKey, getPeriodKeyForCadence } from '@progress-graph/core';
+import { getPeriodEndDateKey, goalPeriodKey } from '@progress-graph/core';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { ApiError, api, getSessionKey } from './api';
+import { api, getSessionKey } from './api';
 import { todayKey } from './format';
 import { planReminders } from './reminderPlan';
 import type { AndroidChannelId, GoalState } from './reminderPlan';
@@ -110,15 +110,6 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return result;
 }
 
-/** Open tasks that a one-off reminder may name. A server from before tasks has none. */
-async function openTaskIds(): Promise<ReadonlySet<string>> {
-  const { tasks } = await api.tasks.list().catch((error: unknown) => {
-    if (error instanceof ApiError && error.status === 404) return { tasks: [] };
-    throw error;
-  });
-  return new Set(tasks.filter((task) => !task.doneAt).map((task) => task.id));
-}
-
 export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncResult> {
   const startedAt = generation;
   return enqueue(async () => {
@@ -127,11 +118,10 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
     const today = todayKey();
     const [{ reminders }, { goals, checkIns = [] }] = await Promise.all([
       api.reminders.list(),
-      api.goals.list({ dateKey: today }),
+      // With the one-day goals of later days, whose reminders are set now.
+      api.goals.list({ dateKey: today, includeArchived: true }),
     ]);
     const enabled = reminders.filter((reminder) => reminder.enabled);
-    const ofTask = enabled.some(({ goalId, dateKey }) => goalId && dateKey && !goals.some((goal) => goal.id === goalId));
-    const taskIds = ofTask ? await openTaskIds() : undefined;
     if (startedAt !== generation) return { permitted: false, scheduled: 0 };
 
     await ensureChannels();
@@ -145,17 +135,18 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
     await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID);
     if (!permitted) return { permitted, scheduled: 0 };
 
-    const goalStates: GoalState[] = goals.map((goal) => {
-      const periodKey = getPeriodKeyForCadence(today, goal.cadence);
+    const goalStates: GoalState[] = goals.filter((goal) => goal.onDate || !goal.archivedAt).map((goal) => {
+      const periodKey = goalPeriodKey(goal, today);
       return {
         id: goal.id,
         title: goal.title,
         cadence: goal.cadence,
         status: checkIns.find((row) => row.goalId === goal.id && row.periodKey === periodKey)?.status,
-        periodEnd: getPeriodEndDateKey(today, goal.cadence),
+        periodEnd: goal.onDate ?? getPeriodEndDateKey(today, goal.cadence),
+        onDate: goal.onDate,
       };
     });
-    const planned = planReminders({ reminders: enabled, goals: goalStates, taskIds, now: new Date() });
+    const planned = planReminders({ reminders: enabled, goals: goalStates, now: new Date() });
     for (const { identifier, date, channelId, data, ...content } of planned) {
       await Notifications.scheduleNotificationAsync({
         identifier,
@@ -164,16 +155,6 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
       });
     }
     return { permitted, scheduled: planned.length };
-  });
-}
-
-/** Silences a task that was just ticked, moved or deleted, before the server hears of it. */
-export function cancelTaskReminder(taskId: string): Promise<void> {
-  return enqueue(async () => {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    await Promise.all(scheduled
-      .filter(({ content }) => content.data?.taskId === taskId)
-      .map(({ identifier }) => Notifications.cancelScheduledNotificationAsync(identifier)));
   });
 }
 

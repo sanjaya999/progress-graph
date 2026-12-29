@@ -1,5 +1,5 @@
 /** Done / Semi / Miss taps, shared by Overview and collection screens. Work offline. */
-import { getPeriodKeyForCadence } from '@progress-graph/core';
+import { goalPeriodKey } from '@progress-graph/core';
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
 import { useCallback, useRef } from 'react';
 
@@ -20,13 +20,13 @@ export function withCheckIn(
   return next ? [...others, next] : others;
 }
 
-/** Status of each goal's period that contains `today`. */
+/** Status of each goal's period that contains `today`, and of a one-day goal's day. */
 export function currentStatuses(
   goals: readonly Goal[],
   rows: readonly ServerCheckIn[],
   today: string,
 ): Map<string, RecordedCheckInStatus> {
-  const periods = new Map(goals.map((goal) => [goal.id, getPeriodKeyForCadence(today, goal.cadence)]));
+  const periods = new Map(goals.map((goal) => [goal.id, goalPeriodKey(goal, today)]));
   return new Map(
     rows.filter((row) => periods.get(row.goalId) === row.periodKey).map((row) => [row.goalId, row.status]),
   );
@@ -46,7 +46,7 @@ export function useCheckInWriter(options: {
 
   return useCallback((goal: Goal, tapped: RecordedCheckInStatus) => {
     const { today, rows, apply } = latest.current;
-    const periodKey = getPeriodKeyForCadence(today, goal.cadence);
+    const periodKey = goalPeriodKey(goal, today);
     const current = rows.find((row) => row.goalId === goal.id && row.periodKey === periodKey);
     const next = current?.status === tapped ? undefined : tapped;
     haptics.tap();

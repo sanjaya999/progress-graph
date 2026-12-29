@@ -92,9 +92,10 @@ async function sync() {
   const links = goalLinks();
   const needed = new Map<string, Set<Kind>>();
   const plans = links.map((link) => {
-    const goal = goals.find((row) => row.id === link.goalId && !row.archivedAt);
+    const goal = goals.find((row) => row.id === link.goalId && (row.onDate || !row.archivedAt));
     if (!goal) return null;
-    const periods = openPeriods(link, goal.cadence, today, checkIns);
+    const periods = openPeriods(link, goal.cadence, today, checkIns)
+      .filter((period) => !goal.onDate || period.dates.includes(goal.onDate));
     for (const period of periods) {
       for (const date of period.dates) {
         if (date < from) continue;

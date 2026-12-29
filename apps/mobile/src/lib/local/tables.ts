@@ -10,7 +10,6 @@ import type {
   MuscleGroup,
   RecordedCheckInStatus,
   ReminderChannel,
-  Task,
   VariationExercise,
   WeeklyWorkoutSchedule,
   WeightUnit,
@@ -41,6 +40,8 @@ export interface GoalRecord {
   sortOrder: number;
   createdAt: string;
   archivedAt: string | null;
+  /** The day of a one-day goal; `createdAt` and `archivedAt` are then pinned to it. */
+  onDate: string | null;
 }
 
 export interface CheckInRecord {
@@ -155,9 +156,6 @@ export interface ReminderRecord {
   createdAt: string;
 }
 
-/** `remindAt` is the time of the one-off reminder that points at the task, so it has no column. */
-export type TaskRecord = Omit<Task, 'remindAt'>;
-
 export interface ExerciseRecord {
   id: string;
   name: string;
@@ -209,7 +207,7 @@ export const goals: Table<GoalRecord> = {
   name: 'goals',
   columns: {
     id: 'text', collectionId: 'text', title: 'text', category: 'text', description: 'text', cadence: 'text',
-    weight: 'int', sortOrder: 'int', createdAt: 'text', archivedAt: 'text',
+    weight: 'int', sortOrder: 'int', createdAt: 'text', archivedAt: 'text', onDate: 'text',
   },
 };
 
@@ -288,11 +286,6 @@ export const reminders: Table<ReminderRecord> = {
   },
 };
 
-export const tasks: Table<TaskRecord> = {
-  name: 'tasks',
-  columns: { id: 'text', title: 'text', dateKey: 'text', doneAt: 'text', createdAt: 'text', updatedAt: 'text' },
-};
-
 export const exercises: Table<ExerciseRecord> = {
   name: 'custom_exercises',
   columns: { id: 'text', name: 'text', muscleGroup: 'text', equipment: 'text', notes: 'text', createdAt: 'text' },
@@ -330,7 +323,7 @@ export interface TableInfo {
 
 export const TABLES: readonly TableInfo[] = [
   goals, checkIns, notes, collections, preferences, targets, foods, meals, calorieLogs, waterLogs, weightLogs,
-  reminders, tasks, exercises, variations, sessions, sets,
+  reminders, exercises, variations, sessions, sets,
 ];
 
 export function columnsOf<T>(table: Table<T>): Array<keyof T & string> {
