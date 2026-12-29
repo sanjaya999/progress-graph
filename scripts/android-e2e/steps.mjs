@@ -1,6 +1,7 @@
 // Steps among friends, a ride, and the Walk page's map line on the emulator, against a made-up local
 // server (PART=friends) and in offline mode with the internet cut (PART=map). The emulator has no
 // step counter: the totals on screen are the server's own, and none are sent.
+// PART=account reports a name and deletes the account.
 // Each part has its own emulator. Pictures land in $OUT.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -25,6 +26,9 @@ let friends = [];
 let profile = null;
 let recovery = null;
 let walks = [];
+const reported = [];
+let isDeleted = false;
+const PASSWORD = randomBytes(12).toString('hex');
 const calls = [];
 
 const ranked = (rows) => rows.map(([who, steps]) => ({ person: who, steps, rank: 1 + rows.filter(([, more]) => more > steps).length }))
@@ -40,8 +44,9 @@ function board() {
 function everyone() {
   if (!joined || !shown) return { isShown: false, thisWeek: [], lastWeek: [] };
   const known = (who, name = who.name) => ({ name, person: who, isMe: who === profile });
-  const stranger = (name) => ({ name, person: null, isMe: false });
-  const rows = [[stranger('Noor A.'), 88_120], [stranger('Li'), 71_004], [known(mira), 52_310], [stranger('Oskar V.'), 50_900], [known(tomas), 48_204], [known(ada), 48_204]]
+  const stranger = (name) => ({ name, person: null, isMe: false, report: `row-${name}` });
+  const everyoneElse = [[stranger('Noor A.'), 88_120], [stranger('Li'), 71_004], [known(mira), 52_310], [stranger('Oskar V.'), 50_900], [known(tomas), 48_204], [known(ada), 48_204]];
+  const rows = everyoneElse.filter(([who]) => !reported.includes(who.report))
     .map(([who, steps], index, all) => ({ ...who, steps, rank: 1 + all.filter(([, more]) => more > steps).length }));
   return { isShown: true, thisWeek: [...rows, { ...known(profile), steps: 31_906, rank: 124 }], lastWeek: rows.slice(0, 3) };
 }
@@ -55,7 +60,16 @@ const server = createServer({ key: readFileSync('local.key'), cert: readFileSync
   const reply = (data, status = 200) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
   if (req.method !== 'GET') calls.push([req.method, path, input]);
   if (path === '/auth/login') return reply({ token, user });
-  if (path === '/auth/me') return reply({ user });
+  if (path === '/auth/me') return isDeleted ? reply({ error: 'Gone' }, 401) : reply({ user, hasPassword: true });
+  if (path === '/auth/delete-account') {
+    if (input.confirm !== 'DELETE' || input.password !== PASSWORD) return reply({ error: 'Wrong password' }, 403);
+    isDeleted = true;
+    return reply({ ok: true });
+  }
+  if (path === '/social/reports') {
+    reported.push(input.row);
+    return reply({ ok: true });
+  }
   if (path === '/auth/providers') return reply({ googleEnabled: false });
   if (path === '/goals') return reply({ goals: [], checkIns: [] });
   if (path === '/reminders') return reply({ reminders: [] });
@@ -140,6 +154,18 @@ async function setText(scale) {
   await sleep(3000);
 }
 
+const phoneTime = async () => Number((await shell('date +%s')).trim()) * 1000;
+const recorded = (now, id, title, minutes, meters, steps) => {
+  const startedAt = now - 60 * 60_000;
+  const movingMs = minutes * 60_000;
+  const points = Array.from({ length: 60 }, (_, index) => ({ lat: 40.7712 + (index * meters) / 60 / 111_320, lng: -73.9742 + Math.sin(index / 9) * 0.0006, timeMs: startedAt + (index * movingMs) / 60, altitudeM: 25, segment: 0 }));
+  return {
+    version: 1, id, title, startedAt, endedAt: startedAt + movingMs, dateKey: '', distanceM: meters, movingMs, elapsedMs: movingMs,
+    avgPaceSecPerKm: Math.round((minutes * 60_000) / meters), elevationGainM: 0, elevationLossM: 0, steps, stepsCounted: true,
+    caloriesKcal: 100, weightKg: 70, route: encodeRoute(points), updatedAt: now, deletedAt: null,
+  };
+};
+
 try {
   server.listen(9443, '127.0.0.1');
   await shell('wm size 720x1600; wm density 280; settings put secure autofill_service null; cmd uimode night no');
@@ -147,7 +173,7 @@ try {
   phone.installApp(process.env.APK);
   for (const name of ['POST_NOTIFICATIONS', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACTIVITY_RECOGNITION']) await shell(`pm grant ${APP} android.permission.${name}`);
 
-  await (process.env.PART === 'friends' ? withFriends() : map());
+  await { friends: withFriends, map, account }[process.env.PART]();
 } catch (error) {
   await shot('failure').catch(() => {});
   console.log(await phone.outline().catch(() => ''));
@@ -276,21 +302,11 @@ async function withFriends() {
 
   // ---- A ride ----
   // Central Park, a public place. One slow walk, and one route no legs cover in 140 steps.
-  const now = Number((await shell('date +%s')).trim()) * 1000;
-  const recorded = (id, title, minutes, meters, steps) => {
-    const startedAt = now - 60 * 60_000;
-    const movingMs = minutes * 60_000;
-    const points = Array.from({ length: 60 }, (_, index) => ({ lat: 40.7712 + (index * meters) / 60 / 111_320, lng: -73.9742 + Math.sin(index / 9) * 0.0006, timeMs: startedAt + (index * movingMs) / 60, altitudeM: 25, segment: 0 }));
-    return {
-      version: 1, id, title, startedAt, endedAt: startedAt + movingMs, dateKey: '', distanceM: meters, movingMs, elapsedMs: movingMs,
-      avgPaceSecPerKm: Math.round((minutes * 60_000) / meters), elevationGainM: 0, elevationLossM: 0, steps, stepsCounted: true,
-      caloriesKcal: 100, weightKg: 70, route: encodeRoute(points), updatedAt: now, deletedAt: null,
-    };
-  };
+  const now = await phoneTime();
   const dateKey = await today();
   walks = [
-    { ...recorded('11111111-1111-4111-8111-111111111111', 'Park walk', 26, 2_100, 2_900), dateKey },
-    { ...recorded('22222222-2222-4222-8222-222222222222', 'Across town', 22, 8_400, 140), dateKey },
+    { ...recorded(now, '11111111-1111-4111-8111-111111111111', 'Park walk', 26, 2_100, 2_900), dateKey },
+    { ...recorded(now, '22222222-2222-4222-8222-222222222222', 'Across town', 22, 8_400, 140), dateKey },
   ];
   await kill();
   await launch();
@@ -356,6 +372,82 @@ async function withFriends() {
     await gone(JOIN);
   }
   console.log(`steps sent: ${boardCalls('PUT')} (this phone counts none)`);
+}
+
+/** Reporting a stranger's name, then deleting the account, on the server and on the phone. */
+async function account() {
+  hasBoard = joined = shown = true;
+  profile = person(user.id, user.name);
+  friends = [mira, tomas, ada, jon];
+  walks = [{ ...recorded(await phoneTime(), '11111111-1111-4111-8111-111111111111', 'Park walk', 26, 2_100, 2_900), dateKey: await today() }];
+  await launch();
+  await find('Continue offline', { timeout: 60_000 });
+  await field(0);
+  await phone.type(user.email);
+  await field(1);
+  await phone.type(PASSWORD).catch(() => { throw new Error('Could not fill password'); });
+  await phone.key('KEYCODE_ENTER');
+  await find('Overview', { timeout: 45_000 });
+
+  // ---- A name ----
+  await walkPage();
+  await find('2,900', { timeout: 60_000 });
+  await tap('Leaderboard');
+  const noor = '1st, Noor A., 88,120 steps';
+  await tap(noor);
+  await find('Report Noor');
+  await shot('report-name');
+  await tap('Inappropriate');
+  await tap('Send report');
+  await gone('Report Noor');
+  await gone(noor);
+  check(reported.join() === 'row-Noor A.', 'the report names the row, and the stranger is gone from the list');
+  await tap('2nd, Mira Sen, 52,310 steps');
+  check(!(await has(/^Report /, 1500)), 'a friend is not reported from here');
+  await shot('report-sent');
+
+  // ---- The account ----
+  for (const [name, dark] of [['light', false], ['dark', true]]) {
+    await setDark(dark);
+    await reveal('Delete account');
+    await shot(`profile-end-${name}`);
+    await tap('Delete account');
+    await find('Type DELETE to confirm', { timeout: 30_000 });
+    await shot(`delete-${name}`);
+    await tap('Keep it');
+    await gone('Type DELETE to confirm');
+  }
+  await tap('Delete account');
+  await find('Type DELETE to confirm', { timeout: 30_000 });
+  await field(0);
+  await phone.type('wrong-one');
+  await field(1);
+  await phone.type('DELETE');
+  await shot('delete-typing');
+  await tap('Delete my account');
+  await find('Wrong password');
+  check(!isDeleted, 'a wrong password deletes nothing');
+  await shot('delete-wrong-password');
+  await tap('Keep it');
+  await gone('Type DELETE to confirm');
+  await tap('Delete account');
+  await find('Type DELETE to confirm', { timeout: 30_000 });
+  await field(0);
+  await phone.type(PASSWORD);
+  await field(1);
+  await phone.type('DELETE');
+  await tap('Delete my account');
+  await find('Continue offline', { timeout: 60_000 });
+  check(isDeleted, 'the right one deletes it and shows the way in');
+  await shot('deleted');
+
+  // ---- What the phone keeps ----
+  await kill();
+  const keys = await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage 'select key from catalystLocalStorage'`);
+  console.log(keys);
+  check(keys.includes('pg.') && !keys.includes(user.id) && !keys.includes('pg.outbox') && !keys.includes('pg.user'), 'nothing stored under this account');
+  const files = await phone.root(`ls /data/data/${APP}/files/walks`);
+  check(!files.includes(user.id), 'and none of its walks');
 }
 
 /** The Walk page in offline mode, and the line for a map without its tiles. */

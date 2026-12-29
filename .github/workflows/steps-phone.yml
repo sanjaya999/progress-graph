@@ -4,8 +4,8 @@ name: Steps on a phone
 on:
   workflow_dispatch:
   push:
-    branches: [feat/leaderboard, feat/friends-sheet, feat/global-steps, feat/leaderboard-page]
-    paths: ['.github/workflows/steps-phone.yml', 'scripts/android-e2e/steps.mjs', 'scripts/android-e2e/tasks.sh', 'apps/mobile/src/features/stepBoard/**', 'apps/mobile/src/features/walk/**', 'apps/mobile/src/lib/stepBoard/**', 'apps/mobile/src/lib/walk/**', 'apps/mobile/app/walk/**']
+    branches: [feat/leaderboard, feat/friends-sheet, feat/global-steps, feat/leaderboard-page, feat/account-privacy]
+    paths: ['.github/workflows/steps-phone.yml', 'scripts/android-e2e/steps.mjs', 'scripts/android-e2e/tasks.sh', 'apps/mobile/src/features/stepBoard/**', 'apps/mobile/src/features/walk/**', 'apps/mobile/src/lib/stepBoard/**', 'apps/mobile/src/lib/walk/**', 'apps/mobile/app/walk/**', 'apps/mobile/app/leaderboard.tsx', 'apps/mobile/src/features/account/**', 'apps/mobile/src/components/Dropdown.tsx']
 permissions:
   contents: read
 concurrency:
@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [friends, map]
+        part: [friends, map, account]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
