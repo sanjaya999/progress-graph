@@ -43,10 +43,12 @@ import {
   formatCaloriesEstimate,
   formatDistanceKm,
   formatPace,
+  formatSpeed,
   formatTime12h,
   formatWalkClock,
   formatWalkSteps,
   haversineM,
+  movingMsBetween,
   simplifyForDrawing,
   smoothElevation,
   summarizeTrack,
@@ -143,6 +145,7 @@ export default function WalkDetailScreen() {
   const mapRef = useRef<WalkMapHandle>(null);
 
   const walk = useMemo(() => data.feed.find((w) => w.id === id) ?? null, [data.feed, id]);
+  const ride = walk !== null && isRide(walk);
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [titleInput, setTitleInput] = useState('');
@@ -215,7 +218,7 @@ export default function WalkDetailScreen() {
   const { paceSeries, elevationSeries } = useMemo(() => {
     if (routePoints.length < 4) return { paceSeries: [] as number[], elevationSeries: [] as number[] };
     const elev = smoothElevation(routePoints).filter((v): v is number => v !== null);
-    // Compute windowed pace samples (every ~30 m) for the pace chart.
+    // Compute windowed samples (every ~30 m) for the chart: pace, or km/h of a ride.
     const paces: number[] = [];
     let accDist = 0;
     let accMs = 0;
@@ -227,17 +230,19 @@ export default function WalkDetailScreen() {
         accMs = 0;
         continue;
       }
-      accDist += haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
-      accMs += Math.max(0, curr.timeMs - prev.timeMs);
+      const step = haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
+      accDist += step;
+      accMs += movingMsBetween(step, curr.timeMs - prev.timeMs);
       if (accDist >= 30 && accMs > 0) {
         const pace = (accMs / 1000) / (accDist / 1000);
-        if (pace >= 180 && pace <= 1800) paces.push(pace);
+        if (ride) paces.push(3600 / pace);
+        else if (pace >= 180 && pace <= 1800) paces.push(pace);
         accDist = 0;
         accMs = 0;
       }
     }
     return { paceSeries: paces, elevationSeries: elev };
-  }, [routePoints]);
+  }, [routePoints, ride]);
 
   const shareEval = useMemo(() => evaluateShareRoute(routePoints, hideEnds, 200), [routePoints, hideEnds]);
 
@@ -256,9 +261,9 @@ export default function WalkDetailScreen() {
           dateLabel: `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`,
           distanceLabel: formatDistanceKm(walk.distanceM),
           timeLabel: formatWalkClock(walk.movingMs),
-          paceLabel: formatPace(walk.avgPaceSecPerKm),
+          paceLabel: ride ? formatSpeed(walk.avgPaceSecPerKm) : formatPace(walk.avgPaceSecPerKm),
           stepsLabel: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted),
-          caloriesLabel: formatCaloriesEstimate(isRide(walk) ? null : walk.caloriesKcal),
+          caloriesLabel: formatCaloriesEstimate(ride ? null : walk.caloriesKcal),
           dark: mode === 'dark',
           accentColor: colors.primary,
           points: drawn.map((pt) => ({ lat: pt.lat, lng: pt.lng, segment: pt.segment })),
@@ -276,7 +281,7 @@ export default function WalkDetailScreen() {
     return () => {
       active = false;
     };
-  }, [shareOpen, hideEnds, shareEval.points, walk, mode, colors.primary]);
+  }, [shareOpen, hideEnds, shareEval.points, walk, ride, mode, colors.primary]);
 
   if (!walk || !summary) {
     return (
@@ -290,7 +295,7 @@ export default function WalkDetailScreen() {
   }
 
   const isOwn = walk.source === 'app';
-  const ride = isRide(walk);
+  const formatRate = ride ? formatSpeed : formatPace;
 
   const handleConfirmWalk = async () => {
     try {
@@ -357,7 +362,7 @@ export default function WalkDetailScreen() {
   const primaryMetrics = [
     { label: 'Moving time', value: formatWalkClock(walk.movingMs) },
     { label: 'Elapsed time', value: formatWalkClock(walk.elapsedMs) },
-    { label: 'Avg pace', value: formatPace(walk.avgPaceSecPerKm) },
+    { label: ride ? 'Avg speed' : 'Avg pace', value: formatRate(walk.avgPaceSecPerKm) },
   ];
   const secondaryMetrics = [
     { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
@@ -557,12 +562,12 @@ export default function WalkDetailScreen() {
                     (fullSplits.length === 0 || split.distanceM >= 990) &&
                     split.paceSecPerKm === fastestSplit;
                   const kmText = split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)} km`;
-                  const paceText = formatPace(split.paceSecPerKm).replace(' /km', '');
+                  const paceText = formatRate(split.paceSecPerKm).replace(' /km', '');
                   const elevText =
                     split.elevationDeltaM >= 0
                       ? `+${Math.round(split.elevationDeltaM)}m`
                       : `${Math.round(split.elevationDeltaM)}m`;
-                  const splitA11y = `${kmText}, pace ${formatPace(split.paceSecPerKm)}, elevation ${elevText}`;
+                  const splitA11y = `${kmText}, ${ride ? 'speed' : 'pace'} ${formatRate(split.paceSecPerKm)}, elevation ${elevText}`;
                   return isLargeText ? (
                     <View key={split.index} accessible accessibilityLabel={splitA11y} style={{ gap: SPACE.xs }}>
                       <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}>
@@ -634,13 +639,13 @@ export default function WalkDetailScreen() {
         {paceSeries.length >= 2 ? (
           <>
             <Divider />
-            <Section title="Pace">
+            <Section title={ride ? 'Speed' : 'Pace'}>
               <MiniLineChart
-                label="Pace chart"
+                label={ride ? 'Speed chart' : 'Pace chart'}
                 values={paceSeries}
-                unit=""
-                invertY
-                formatValue={(v) => formatPace(v)}
+                unit={ride ? 'km/h' : ''}
+                invertY={!ride}
+                formatValue={(v) => (ride ? String(Math.round(v)) : formatPace(v))}
               />
             </Section>
           </>

@@ -15,7 +15,7 @@
  * - The sync queue stores IDs only and hydrates the walk + route file on drain.
  */
 import { decodeRoute, deserializeWalk, knownAboutSteps, serializeWalk } from './codec.ts';
-import { MAX_PREVIEW_POINTS, buildPreviewRoute, fastestKmPace, summarizeTrack } from './math.ts';
+import { MAX_PREVIEW_POINTS, buildPreviewRoute, defaultWalkTitle, fastestKmPace, summarizeTrack } from './math.ts';
 import { WalkRefused, createWalkQueue } from './queue.ts';
 import type { WalkQueue, WalkSyncTransport } from './queue.ts';
 import { realWalks } from './ride.ts';
@@ -483,7 +483,11 @@ export function createWalkStore(backend: WalkStoreBackend) {
 
     /** "It was a walk": it counts again, and is never taken for a ride any more. */
     confirmWalk(id: string): Promise<void> {
-      return enqueueOp(() => change(id, { confirmedWalk: true }));
+      return enqueueOp(async () => {
+        const walk = walks.find((w) => w.id === id);
+        const isNamedRide = walk !== undefined && walk.title === defaultWalkTitle(walk.startedAt, 'ride');
+        await change(id, { confirmedWalk: true, ...(isNamedRide ? { title: defaultWalkTitle(walk.startedAt) } : {}) });
+      });
     },
 
     deleteWalk(id: string): Promise<void> {

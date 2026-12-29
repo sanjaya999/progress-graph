@@ -13,6 +13,8 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /** How quickly a walker changes speed or direction, as acceleration noise (m²/s³). */
 const AGILITY = 0.06;
+/** Above this speed (m/s) someone rides, and brakes and turns harder the faster it goes. */
+const RIDE_AGILITY_MPS = 4;
 /** One fix after the other shares most of its error, so each counts for less than its accuracy says. */
 const SHARED_ERROR = 5;
 /** Accuracy is the radius that holds 68% of the fixes, which is 1.5 standard deviations per axis. */
@@ -60,11 +62,11 @@ class Axis {
     this.pxx = variance;
     this.keep(this.after, 0);
   }
-  predict(i: number, dt: number): void {
+  predict(i: number, dt: number, agility: number): void {
     this.x += this.v * dt;
-    this.pxx += dt * (2 * this.pxv + dt * this.pvv) + (AGILITY * dt ** 3) / 3;
-    this.pxv += dt * this.pvv + (AGILITY * dt * dt) / 2;
-    this.pvv += AGILITY * dt;
+    this.pxx += dt * (2 * this.pxv + dt * this.pvv) + (agility * dt ** 3) / 3;
+    this.pxv += dt * this.pvv + (agility * dt * dt) / 2;
+    this.pvv += agility * dt;
     this.keep(this.before, i);
   }
   seePosition(position: number, variance: number): void {
@@ -145,8 +147,9 @@ export function smoothStretch(fixes: readonly RawTrackPoint[]): SmoothPoint[] {
       north.begin(y, variance);
     } else {
       const dt = times[i] - times[i - 1];
-      east.predict(i, dt);
-      north.predict(i, dt);
+      const agility = AGILITY * Math.max(1, Math.hypot(east.v, north.v) / RIDE_AGILITY_MPS) ** 2;
+      east.predict(i, dt, agility);
+      north.predict(i, dt, agility);
       east.seePosition(x, variance);
       north.seePosition(y, variance);
     }
