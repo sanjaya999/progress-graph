@@ -12,9 +12,9 @@ const START = Date.UTC(2026, 11, 30, 12);
 
 /** One phone and a server that keeps the highest total of a day, like the real one. */
 function world() {
-  const phone = { now: START, today: '2026-12-30', counted: {} as Record<string, number> | null };
-  const server = { joined: false, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, error: null as number | null };
-  const kept = new Map<string, { joined: boolean; sentAt: number }>();
+  const phone = { now: START, today: '2026-12-30', counted: null as Record<string, number> | null };
+  const server = { joined: false, left: false, autos: 0, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, error: null as number | null };
+  const kept = new Map<string, { joined: boolean; left?: boolean; sentAt: number }>();
   const reach = () => {
     if (server.error !== null) throw Object.assign(new Error('no'), { status: server.error });
   };
@@ -23,11 +23,17 @@ function world() {
     today: () => phone.today,
     load: async (account) => kept.get(account) ?? null,
     save: async (account, value) => { kept.set(account, value); },
-    countedSteps: async () => phone.counted,
+    countedSteps: async (account) => (account === 'me' ? phone.counted : null),
     server: {
       read: async () => { reach(); return { ...EMPTY, joined: server.joined }; },
-      join: async () => { reach(); server.joined = true; },
-      leave: async () => { reach(); server.joined = false; server.days = {}; },
+      join: async (_day, auto) => {
+        if (auto) server.autos += 1;
+        reach();
+        if (!auto) server.left = false;
+        server.joined ||= !server.left;
+        return { joined: server.joined };
+      },
+      leave: async () => { reach(); server.joined = false; server.left = true; server.days = {}; },
       send: async (days) => {
         reach();
         server.sends.push(days);
@@ -48,16 +54,61 @@ beforeEach(() => {
 });
 
 describe('sending', () => {
-  test('never happens before joining', async () => {
+  test('starts by itself once the phone may count steps', async () => {
+    await board.send();
+    assert.deepEqual([w.server.joined, w.server.autos], [false, 0]);
     w.phone.counted = { '2026-12-30': 4_000 };
     await board.send();
-    await board.send(true);
+    assert.deepEqual([w.server.joined, w.server.days], [true, { '2026-12-30': 4_000 }]);
     await board.refresh();
-    await board.send(true);
-    assert.deepEqual(w.server.sends, []);
+    w.phone.now += SEND_EVERY_MS;
+    await board.send();
+    assert.deepEqual([w.server.autos, w.server.sends.length], [1, 2]);
   });
 
-  test('starts with joining, then at most every 15 minutes, also after the app was closed', async () => {
+  test('does not start again after it was turned off here, on another phone, or before an update', async () => {
+    w.phone.counted = { '2026-12-30': 4_000 };
+    await board.join();
+    await board.leave();
+    const reopened = w.open();
+    reopened.attach('me');
+    for (const phone of [board, reopened]) await phone.send(true);
+    assert.deepEqual([w.server.joined, w.server.autos], [false, 0]);
+
+    // Another phone asks once, and the server says no.
+    w.kept.clear();
+    const other = w.open();
+    other.attach('me');
+    for (let i = 0; i < 3; i++) {
+      await other.send(true);
+      await other.refresh();
+    }
+    assert.deepEqual([w.server.joined, w.server.autos, w.server.sends.length], [false, 1, 1]);
+
+    w.kept.set('me', { joined: false, sentAt: 0 });
+    const updated = w.open();
+    updated.attach('me');
+    await updated.send(true);
+    assert.equal(w.server.autos, 1);
+
+    // The person's own tap brings it back.
+    await updated.join();
+    assert.deepEqual([w.server.joined, w.kept.get('me')?.left], [true, false]);
+  });
+
+  test('waits for a profile, and asks again after a minute', async () => {
+    w.phone.counted = { '2026-12-30': 10 };
+    w.server.error = 409;
+    await board.send();
+    await board.send();
+    assert.equal(w.server.autos, 1);
+    w.server.error = null;
+    w.phone.now += SEND_RETRY_MS;
+    await board.send();
+    assert.deepEqual([w.server.joined, w.server.days], [true, { '2026-12-30': 10 }]);
+  });
+
+  test('starts at once with joining, then goes at most every 15 minutes, also after the app was closed', async () => {
     w.phone.counted = { '2026-12-30': 4_000 };
     await board.join();
     assert.deepEqual(w.server.days, { '2026-12-30': 4_000 });
@@ -113,15 +164,16 @@ describe('sending', () => {
     assert.equal(w.server.sends.length, 2);
   });
 
-  test('stops when the server says this person left on another phone', async () => {
+  test('stops when this person turned it off on another phone', async () => {
     w.phone.counted = { '2026-12-30': 10 };
     await board.join();
     w.server.joined = false;
-    w.phone.now += SEND_EVERY_MS;
-    await board.send();
-    w.phone.now += SEND_EVERY_MS;
-    await board.send();
-    assert.equal(w.server.sends.length, 2);
+    w.server.left = true;
+    for (let i = 0; i < 4; i++) {
+      w.phone.now += SEND_EVERY_MS;
+      await board.send();
+    }
+    assert.deepEqual([w.server.sends.length, w.server.autos, w.server.joined], [2, 1, false]);
   });
 
   test('sends nothing without a counter or before its first step', async () => {
