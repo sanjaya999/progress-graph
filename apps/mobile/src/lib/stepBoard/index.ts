@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
 import { request } from '../api';
+import { isPlayStoreBuild } from '../distribution';
 import { todayKey } from '../format';
 import { toast } from '../haptics';
 import { appMode, loadAppMode } from '../offline';
@@ -24,6 +25,7 @@ export const stepBoard = createStepBoard({
     // The phone's own counter only. Never Health Connect, which people and other apps can write to.
     return hasStepSensor && activityRecognition ? WalkTracker.syncSensorSteps(account) : null;
   },
+  startsByItself: !isPlayStoreBuild,
   onShown: () => toast('You’re on the step leaderboard. Hide yourself in Walk.'),
   server: {
     read: (dateKey) => request<StepBoard>(PATH, { query: { dateKey } }),

@@ -76,7 +76,7 @@ function NewProfile({ suggested, onWorking }: StepProps & { suggested: Extract<S
         Messages are end-to-end encrypted. Goals stay private.
       </T>
       <T variant="caption" style={{ textAlign: 'center' }}>
-        By continuing, you agree not to send spam, harassment, or harmful content. You can block or report anyone from their profile.
+        No spam or harassment. You can block or report anyone.
       </T>
     </View>
   );

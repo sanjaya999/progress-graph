@@ -14,7 +14,7 @@ on:
         required: false
         default: ''
       version_code:
-        description: 'Optional Android versionCode override. Empty uses github.run_number.'
+        description: 'Optional Android versionCode override. Empty uses 100000 + github.run_number.'
         required: false
         default: ''
 
@@ -75,8 +75,9 @@ jobs:
         id: ver
         run: |
           CODE="${{ inputs.version_code }}"
-          if [ -z "$CODE" ]; then CODE="${GITHUB_RUN_NUMBER}"; fi
-          APP_VER="1.1.${CODE}"
+          # Above every GitHub APK, so someone who has that one can move to the Play version in place.
+          if [ -z "$CODE" ]; then CODE=$((100000 + GITHUB_RUN_NUMBER)); fi
+          APP_VER="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n 1)"
           echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
 

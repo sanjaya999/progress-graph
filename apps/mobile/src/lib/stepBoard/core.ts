@@ -46,6 +46,8 @@ export interface StepBoardDeps {
   save: (account: string, kept: Kept) => Promise<void>;
   /** The step counter's totals by local day, or null on a phone that counts none. */
   countedSteps: (account: string) => Promise<Record<string, number> | null>;
+  /** False where the store wants a tap on Join before anyone else sees steps (Google Play). */
+  startsByItself: boolean;
   /** Strangers can see this person's steps from now on, and nobody tapped anything. */
   onShown: () => void;
   server: {
@@ -94,15 +96,15 @@ export function createStepBoard(deps: StepBoardDeps) {
     const id = account;
     if (!id) return;
     const mine = await known(id);
-    if (account !== id || mine?.left) return;
+    if (account !== id || mine?.left || (!deps.startsByItself && !mine?.joined)) return;
     const time = deps.now();
     // A clock set back must not stop it for good. Being asked about both lists does not wait.
-    if (!now && ((mine?.asked && Math.abs(time - mine.sentAt) < SEND_EVERY_MS) || time < retryAt)) return;
+    if (!now && (((mine?.asked || !deps.startsByItself) && Math.abs(time - (mine?.sentAt ?? 0)) < SEND_EVERY_MS) || time < retryAt)) return;
     const counted = await deps.countedSteps(id);
     if (!counted || account !== id) return;
     const days = stepBoardDays(counted, deps.today());
     try {
-      if (!mine?.joined || !mine.asked) {
+      if (deps.startsByItself && (!mine?.joined || !mine.asked)) {
         const { joined, isShown } = await deps.server.join(deps.today(), { auto: true, global: true });
         await keep(id, { joined, left: !joined, asked: true });
         if (!joined || account !== id) return;
