@@ -13,8 +13,7 @@ import { social, useChat, useChats, useDuel, usePeople } from '../../../lib/soci
 import type { Chat } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../../lib/tokens';
-import { reloadBoard } from '../../stepBoard/parts';
-import { StepBoardList } from '../../stepBoard/StepBoardList';
+import { StepBoardPage } from '../../stepBoard/StepBoardPage';
 import { ChatFace, Face, FacePile, firstName } from '../Face';
 import { Page, PageHeader, useAction } from '../kit';
 import { COMPARE_SHARES, compareDetail } from '../people/PersonProfile';
@@ -52,30 +51,7 @@ export function Compare({ me, chatId, view: first = 'progress' }: { me: SocialPr
       <Segmented options={VIEWS} value={view} onChange={setView} />
     </View>
   );
-  return view === 'steps' ? <Steps me={me} choice={choice} /> : <Progress me={me} choice={choice} />;
-}
-
-function Steps({ me, choice }: { me: SocialProfile; choice: ReactNode }) {
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const [refreshing, setRefreshing] = useState(false);
-  const pull = async () => {
-    setRefreshing(true);
-    await reloadBoard();
-    setRefreshing(false);
-  };
-  return (
-    <Page>
-      <PageHeader title="Compare" />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
-      >
-        {choice}
-        <StepBoardList myId={me.id} onLeave={(path) => router.push(path)} />
-      </ScrollView>
-    </Page>
-  );
+  return view === 'steps' ? <StepBoardPage title="Compare" myId={me.id} above={choice} /> : <Progress me={me} choice={choice} />;
 }
 
 function Progress({ me, chatId, choice }: { me: SocialProfile; chatId?: string; choice?: ReactNode }) {

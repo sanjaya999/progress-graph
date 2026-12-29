@@ -131,6 +131,7 @@ function Navigator() {
           <Stack.Screen name="chat/[id]/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="chat/[id]/info" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="compare" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="leaderboard" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
         </Stack>
       )}
