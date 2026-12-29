@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.21] - 2026-12-29
+### Changed
+- **Friends’ steps start by themselves** on a phone that may count steps, for people with a profile. "Share my steps" turns it off, and it stays off, also on a new phone. Join is left for phones that may not count steps yet. Needs the web server with `0016_step_board_left.sql`. No new APK (runtime 1.1.32).
+
 ## [1.7.20] - 2026-12-28
 ### Added
 - **Friends’ steps**: a button beside Start walk opens a sheet where friends who joined see each other's steps for this week and last week, ranked. Also under Steps in Compare. Friends see one number a week, never a day or a time; "Share my steps" off deletes it. The phone's own step counter only, sent about every 15 minutes at most. Needs the web server with `0015_step_board.sql`; hidden on older ones. No new APK (runtime 1.1.32).

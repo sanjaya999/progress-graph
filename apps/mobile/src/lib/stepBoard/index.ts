@@ -1,4 +1,4 @@
-/** Steps this week, among friends who joined. Server side: docs/social.md. */
+/** Steps this week, among friends who take part. Server side: docs/social.md. */
 import type { StepBoard } from '@progress-graph/core';
 import { useSyncExternalStore } from 'react';
 
@@ -25,7 +25,7 @@ export const stepBoard = createStepBoard({
   },
   server: {
     read: (dateKey) => request<StepBoard>(PATH, { query: { dateKey } }),
-    join: (dateKey) => request(PATH, { method: 'POST', body: { dateKey } }),
+    join: (dateKey, auto) => request<{ joined: boolean }>(PATH, { method: 'POST', body: { dateKey, ...(auto ? { auto } : {}) } }),
     leave: () => request(PATH, { method: 'DELETE' }),
     send: (days) => request<{ joined: boolean }>(PATH, { method: 'PUT', body: { days } }),
   },

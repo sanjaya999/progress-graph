@@ -1,6 +1,6 @@
 /**
- * Sends the phone's daily step totals for someone who joined, and holds what friends sent. No React
- * Native in here, so it is tested as it runs.
+ * Sends the phone's daily step totals, and holds what friends sent. It starts by itself on a phone
+ * that counts steps, until the person turns it off. No React Native in here, so it is tested as it runs.
  *
  * It sends whole days again and again, and the server keeps the highest total of each. So nothing
  * has to be remembered about what arrived: after days offline the next send has all of them.
@@ -15,6 +15,8 @@ export const SEND_RETRY_MS = 60_000;
 
 interface Kept {
   joined: boolean;
+  /** This person turned it off, so it must not start by itself again. */
+  left: boolean;
   /** When steps were last sent, so opening the app often does not send often. */
   sentAt: number;
 }
@@ -30,13 +32,14 @@ export interface StepBoardDeps {
   now: () => number;
   /** The phone's local day. */
   today: () => string;
-  load: (account: string) => Promise<Kept | null>;
+  load: (account: string) => Promise<Partial<Kept> | null>;
   save: (account: string, kept: Kept) => Promise<void>;
   /** The step counter's totals by local day, or null on a phone that counts none. */
   countedSteps: (account: string) => Promise<Record<string, number> | null>;
   server: {
     read: (dateKey: string) => Promise<StepBoard>;
-    join: (dateKey: string) => Promise<unknown>;
+    /** `auto` is refused for someone who turned it off, also on another phone. */
+    join: (dateKey: string, auto: boolean) => Promise<{ joined: boolean }>;
     leave: () => Promise<unknown>;
     send: (days: Record<string, number>) => Promise<{ joined: boolean }>;
   };
@@ -60,14 +63,15 @@ export function createStepBoard(deps: StepBoardDeps) {
 
   async function keep(id: string, patch: Partial<Kept>) {
     if (account !== id) return;
-    kept = { joined: false, sentAt: 0, ...kept, ...patch };
+    kept = { joined: false, left: false, sentAt: 0, ...kept, ...patch };
     await deps.save(id, kept);
   }
 
   async function known(id: string): Promise<Kept | null> {
     if (!kept) {
       const loaded = await deps.load(id);
-      if (account === id) kept ??= loaded;
+      // Before `left` was kept, only someone who had left was noted as not joined.
+      if (account === id && loaded) kept ??= { joined: false, left: !loaded.joined, sentAt: 0, ...loaded };
     }
     return account === id ? kept : null;
   }
@@ -76,19 +80,25 @@ export function createStepBoard(deps: StepBoardDeps) {
     const id = account;
     if (!id) return;
     const mine = await known(id);
-    if (!mine?.joined) return;
+    if (account !== id || mine?.left) return;
     const time = deps.now();
     // A clock set back must not stop it for good.
-    if (!now && (Math.abs(time - mine.sentAt) < SEND_EVERY_MS || time < retryAt)) return;
+    if (!now && (Math.abs(time - (mine?.sentAt ?? 0)) < SEND_EVERY_MS || time < retryAt)) return;
     const counted = await deps.countedSteps(id);
     if (!counted || account !== id) return;
     const days = stepBoardDays(counted, deps.today());
-    if (Object.keys(days).length === 0) return;
     try {
+      if (!mine?.joined) {
+        const { joined } = await deps.server.join(deps.today(), true);
+        await keep(id, { joined, left: !joined });
+        if (!joined || account !== id) return;
+      }
+      if (Object.keys(days).length === 0) return;
       const { joined } = await deps.server.send(days);
       await keep(id, { joined, sentAt: time });
     } catch (error) {
-      if (statusOf(error) === 0) retryAt = time + SEND_RETRY_MS;
+      // 409: no profile yet, which can change any minute.
+      if (statusOf(error) === 0 || statusOf(error) === 409) retryAt = time + SEND_RETRY_MS;
       else await keep(id, { sentAt: time });
     }
   }
@@ -130,7 +140,7 @@ export function createStepBoard(deps: StepBoardDeps) {
         show({ board: next, status: 'ready' });
         const mine = await known(id);
         // Joined or left on another phone.
-        if ((mine?.joined ?? false) !== next.joined) await keep(id, { joined: next.joined });
+        if ((mine?.joined ?? false) !== next.joined) await keep(id, { joined: next.joined, ...(next.joined ? { left: false } : {}) });
       } catch (error) {
         if (account === id) show({ board: state.board, status: statusOf(error) === 404 ? 'missing' : 'failed' });
       }
@@ -140,8 +150,8 @@ export function createStepBoard(deps: StepBoardDeps) {
     async join(): Promise<void> {
       const id = account;
       if (!id) return;
-      await deps.server.join(deps.today());
-      await keep(id, { joined: true });
+      await deps.server.join(deps.today(), false);
+      await keep(id, { joined: true, left: false });
       await board.send(true);
       await board.refresh();
     },
@@ -150,7 +160,7 @@ export function createStepBoard(deps: StepBoardDeps) {
       const id = account;
       if (!id) return;
       await deps.server.leave();
-      await keep(id, { joined: false, sentAt: 0 });
+      await keep(id, { joined: false, left: true, sentAt: 0 });
       if (account === id) show({ board: { joined: false, thisWeek: [], lastWeek: [] }, status: 'ready' });
     },
   };
