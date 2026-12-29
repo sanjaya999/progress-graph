@@ -5,7 +5,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
-## [1.7.21] - 2026-12-29
+## [1.7.23] - 2026-12-29
 ### Changed
 - **Leaderboard is its own page**, no longer a sheet. Two small dropdowns choose Global or Friends, and this week or last week. Steps in Compare has the same week dropdown. No new APK (runtime 1.1.32).
 
