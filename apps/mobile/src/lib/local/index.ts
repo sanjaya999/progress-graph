@@ -17,7 +17,6 @@ import type { OfflineData, OfflineSnapshot } from './snapshot';
 import { OFFLINE_SNAPSHOT_FORMAT, OFFLINE_SNAPSHOT_VERSION } from './snapshot';
 import { parseSnapshot as parseSnapshotFile, toRecords } from './snapshotFile';
 import { first, insert, insertAll, list, remove } from './store';
-import { taskRoutes } from './tasks';
 import {
   TABLES,
   calorieLogs,
@@ -33,7 +32,6 @@ import {
   sessions,
   sets,
   targets,
-  tasks,
   variations,
   waterLogs,
   weightLogs,
@@ -51,7 +49,7 @@ export interface LocalRequest {
   body?: unknown;
 }
 
-const matchRoute = createRouter<Handler>([...progressRoutes, ...gymRoutes, ...nutritionRoutes, ...settingsRoutes, ...taskRoutes]);
+const matchRoute = createRouter<Handler>([...progressRoutes, ...gymRoutes, ...nutritionRoutes, ...settingsRoutes]);
 
 /** Answers like the server would. Throws `ApiError` with the server's status for 400/403/404. */
 export async function localRequest<T>(request: LocalRequest): Promise<T> {
@@ -95,7 +93,6 @@ export async function exportSnapshot(): Promise<OfflineSnapshot> {
     waterLogs: await list(db, waterLogs, 'ORDER BY dateKey, createdAt, id'),
     weightLogs: await list(db, weightLogs, 'ORDER BY dateKey'),
     reminders: await list(db, reminders, 'ORDER BY createdAt, id'),
-    tasks: await list(db, tasks, 'ORDER BY createdAt, id'),
     nutritionTarget: await first(db, targets),
     preferences: await first(db, preferences),
   }));
@@ -138,7 +135,6 @@ export async function importSnapshot(snapshot: OfflineSnapshot): Promise<void> {
     await insertAll(db, waterLogs, records.waterLogs);
     await insertAll(db, weightLogs, records.weightLogs);
     await insertAll(db, reminders, records.reminders);
-    await insertAll(db, tasks, records.tasks);
     if (records.target) await insert(db, targets, records.target);
     if (records.preferences) await insert(db, preferences, records.preferences);
   });

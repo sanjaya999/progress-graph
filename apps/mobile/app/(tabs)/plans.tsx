@@ -1,8 +1,8 @@
-import { repeatHint } from '@progress-graph/core';
-import type { Cadence, Repeat, Task } from '@progress-graph/core';
+import { isOpenGoal, oneDayGroups, repeatHint, repeatOf } from '@progress-graph/core';
+import type { OneDayGroup, Repeat } from '@progress-graph/core';
 import { router } from 'expo-router';
 import { Bell, ChevronRight, Pencil, Plus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Screen } from '../../src/components/Screen';
@@ -22,26 +22,21 @@ import { CollectionFilter } from '../../src/features/collections/CollectionFilte
 import { CollectionDot, SprintProgress } from '../../src/features/collections/shared';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalEditor } from '../../src/features/GoalEditor';
-import { PriorityBadge } from '../../src/features/GoalCheckInRow';
-import { OnceList } from '../../src/features/tasks/OnceList';
-import { TaskEditor } from '../../src/features/tasks/TaskEditor';
-import { useTasks } from '../../src/features/tasks/useTasks';
+import { GoalCheckInRow, PriorityBadge } from '../../src/features/GoalCheckInRow';
+import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
+import { timeLabel } from '../../src/lib/format';
 import { useGoalLinks } from '../../src/lib/goalLinks';
 import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
-import { GUTTER } from '../../src/lib/tokens';
+import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 export default function Plans() {
   const { colors } = useTheme();
-  const tasks = useTasks();
-  const [picked, setPicked] = useState<Repeat>('daily');
-  const repeat = tasks.available || picked !== 'once' ? picked : 'daily';
-  /** Under "Once" the page lists tasks, not goals. */
-  const cadence = repeat === 'once' ? null : repeat;
-  const [editingTask, setEditingTask] = useState<{ task?: Task } | null>(null);
+  const [repeat, setRepeat] = useState<Repeat>('daily');
+  const [showPast, setShowPast] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<{ goal?: ServerGoal } | null>(null);
   const [selected, setSelected] = useState<string | undefined>();
@@ -52,24 +47,37 @@ export default function Plans() {
   const collection = groups?.find((c) => c.id === selected);
 
   const goals = useResource('plans', async () => {
-    const [{ goals: list }, { reminders }] = await Promise.all([
-      api.goals.list({ includeArchived: true }),
+    const [{ goals: list, checkIns = [] }, { reminders }] = await Promise.all([
+      // The date brings the check-ins of one-day goals along.
+      api.goals.list({ dateKey: today, includeArchived: true }),
       api.reminders.list().catch(() => ({ reminders: [] })),
     ]);
-    return { list, reminders };
+    return { list, checkIns, reminders };
   });
+
+  const setStatus = useCheckInWriter({
+    today,
+    rows: goals.data?.checkIns ?? [],
+    apply: (goalId, periodKey, next) =>
+      goals.mutate((current) => ({ ...current, checkIns: withCheckIn(current.checkIns ?? [], goalId, periodKey, next) })),
+  });
+  const edit = useCallback((goal: ServerGoal) => setEditing({ goal }), []);
 
   const links = useGoalLinks();
   const auto = new Set(links.map((link) => link.goalId));
   const all = goals.data?.list ?? [];
   const reminders = goals.data?.reminders ?? [];
   const scoped = selected ? all.filter((goal) => goal.collectionId === selected) : all;
-  const active = scoped.filter((goal) => !goal.archivedAt);
-  const visible = active.filter((goal) => goal.cadence === cadence);
-  const archived = scoped.filter((goal) => goal.archivedAt && goal.cadence === cadence);
+  const active = scoped.filter((goal) => isOpenGoal(goal, today));
+  const visible = active.filter((goal) => repeatOf(goal) === repeat);
+  // A one-day goal ends by itself. It is not archived.
+  const archived = scoped.filter((goal) => goal.archivedAt && repeatOf(goal) === repeat && !goal.onDate);
+  const oneDay = oneDayGroups(repeat === 'once' ? scoped : [], today);
+  const pastCount = oneDay.past.reduce((sum, group) => sum + group.goals.length, 0);
+  const statuses = currentStatuses(scoped, goals.data?.checkIns ?? [], today);
   // An automatic goal may ask for several days a period; then "Once a week" would not hold for the list.
   const severalDays = links.some((link) => link.days > 1 && visible.some((goal) => goal.id === link.goalId));
-  const count = (value: Cadence) => active.filter((goal) => goal.cadence === value).length;
+  const count = (value: Repeat) => active.filter((goal) => repeatOf(goal) === value).length;
 
   const row = (goal: ServerGoal) => {
     const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
@@ -95,12 +103,36 @@ export default function Plans() {
         {reminder ? (
           <Row style={{ gap: 4 }}>
             <Bell size={13} color={colors.ink2} />
-            <T variant="caption">{reminder.timeOfDay}</T>
+            <T variant="caption">{timeLabel(reminder.timeOfDay)}</T>
           </Row>
         ) : null}
       </Pressable>
     );
   };
+
+  /** One-day goals under their day, with the same ticks as on Today. */
+  const dayGroup = (group: OneDayGroup<ServerGoal>) => (
+    <View key={group.dateKey} style={{ paddingTop: SPACE.lg }}>
+      <T variant="label" accessibilityRole="header" style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xs }}>
+        {group.label}
+      </T>
+      {group.goals.map((goal, index) => {
+        const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
+        return (
+          <View key={goal.id}>
+            {index > 0 ? <Divider inset={GUTTER} /> : null}
+            <GoalCheckInRow
+              goal={goal}
+              status={statuses.get(goal.id)}
+              onSelect={setStatus}
+              onEdit={edit}
+              detail={reminder && goal.onDate! >= today ? timeLabel(reminder.timeOfDay) : undefined}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
 
   return (
     <>
@@ -109,7 +141,6 @@ export default function Plans() {
         refreshing={goals.refreshing}
         onRefresh={() => {
           goals.refresh();
-          tasks.reload();
           collections.reload();
         }}
       >
@@ -151,32 +182,28 @@ export default function Plans() {
             { value: 'daily', label: `Daily · ${count('daily')}` },
             { value: 'weekly', label: `Weekly · ${count('weekly')}` },
             { value: 'monthly', label: `Monthly · ${count('monthly')}` },
-            ...(tasks.available ? [{ value: 'once' as const, label: `Once · ${tasks.openCount}` }] : []),
+            { value: 'once', label: `Once · ${count('once')}` },
           ]}
           value={repeat}
-          onChange={setPicked}
+          onChange={setRepeat}
         />
         <T variant="caption" style={{ paddingHorizontal: GUTTER }}>
           {repeatHint(repeat, severalDays ? null : 1)}
         </T>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
-          <T variant="label">{cadence ? `${visible.length} active` : `${tasks.openCount} open`}</T>
-          {cadence ? (
-            <Button small icon={Plus} label="New goal" onPress={() => setEditing({})} disabled={!goals.data} />
-          ) : (
-            <Button small icon={Plus} label="New task" onPress={() => setEditingTask({})} />
-          )}
+          <T variant="label">{`${visible.length} active`}</T>
+          <Button small icon={Plus} label="New goal" onPress={() => setEditing({})} disabled={!goals.data} />
         </Row>
         <ErrorBanner message={goals.error} onRetry={goals.reload} />
         <Divider />
-        {!cadence ? (
-          <OnceList tasks={tasks.tasks} today={today} onEdit={(task) => setEditingTask({ task })} />
-        ) : !goals.data ? (
+        {!goals.data ? (
           goals.error ? null : (
             <Loading />
           )
         ) : visible.length === 0 ? (
-          <EmptyState text={`No ${cadence} goals yet.`} />
+          <EmptyState text={repeat === 'once' ? 'No one-day goals.' : `No ${repeat} goals yet.`} />
+        ) : repeat === 'once' ? (
+          oneDay.upcoming.map(dayGroup)
         ) : (
           visible.map((goal) => (
             <View key={goal.id}>
@@ -185,6 +212,16 @@ export default function Plans() {
             </View>
           ))
         )}
+        {pastCount > 0 ? (
+          <View style={{ paddingTop: SPACE.md }}>
+            <Button
+              variant="ghost"
+              label={showPast ? 'Hide past' : `Show past (${pastCount})`}
+              onPress={() => setShowPast((value) => !value)}
+            />
+            {showPast ? oneDay.past.map(dayGroup) : null}
+          </View>
+        ) : null}
         {archived.length > 0 ? (
           <View style={{ paddingTop: 12 }}>
             <Button
@@ -207,7 +244,7 @@ export default function Plans() {
         <GoalEditor
           goal={editing.goal}
           reminders={editing.goal ? reminders.filter((r) => r.goalId === editing.goal!.id) : []}
-          defaultCadence={cadence ?? 'daily'}
+          defaultRepeat={repeat}
           defaultCollectionId={selected}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -222,14 +259,6 @@ export default function Plans() {
             });
             return () => goals.mutate((current) => (before ? { ...current, list: before } : current));
           }}
-        />
-      ) : null}
-      {editingTask ? (
-        <TaskEditor
-          task={editingTask.task}
-          openCount={tasks.openCount}
-          defaultDay="tomorrow"
-          onClose={() => setEditingTask(null)}
         />
       ) : null}
       {collectionEditor ? (

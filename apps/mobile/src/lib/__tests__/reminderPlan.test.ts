@@ -105,14 +105,20 @@ describe('planReminders', () => {
     assert.deepEqual(planReminders({ reminders: [reminder({ dateKey: '2027-03-01' })], goals: [goal()], now }), []);
   });
 
-  it('reminds of an open task once, and of a ticked or deleted one never', () => {
-    const task = reminder({ goalId: 'task-1', title: 'Call the bank', dateKey: '2026-12-06', timeOfDay: '17:00' });
-    const planned = planReminders({ reminders: [task], goals: [goal()], taskIds: new Set(['task-1']), now });
+  it('reminds of a one-day goal on its day only, unless it is done or gone', () => {
+    const once = reminder({ goalId: 'bank', title: 'Call the bank', dateKey: '2026-12-06', timeOfDay: '17:00' });
+    const bank = goal({ id: 'bank', title: 'Call the bank', onDate: '2026-12-06', periodEnd: '2026-12-06' });
+    const planned = planReminders({ reminders: [once], goals: [goal(), bank], now });
     assert.deepEqual(days(planned), ['2026-12-06']);
-    assert.equal(planned[0].subtitle, 'Task');
-    assert.equal(planned[0].data.taskId, 'task-1');
-    assert.deepEqual(planReminders({ reminders: [task], goals: [goal()], taskIds: new Set(), now }), []);
-    assert.deepEqual(planReminders({ reminders: [task], goals: [goal()], now }), []);
+    assert.equal(planned[0].subtitle, 'Not done yet');
+    assert.deepEqual(planReminders({ reminders: [once], goals: [{ ...bank, status: 'done' }], now }), []);
+    assert.deepEqual(planReminders({ reminders: [once], goals: [goal()], now }), []);
+    // A reminder without a date does not ring on the other days.
+    assert.deepEqual(days(planReminders({ reminders: [{ ...once, dateKey: null }], goals: [bank], now })), ['2026-12-06']);
+
+    const checkin = reminder({ id: 'c1', title: 'Check-in', channel: 'checkin', goalId: null });
+    const bodies = planReminders({ reminders: [checkin], goals: [goal(), bank], now, days: 3 }).map((p) => /Call the bank/.test(p.body));
+    assert.deepEqual(bodies, [false, true, false]);
   });
 
   it('ignores disabled reminders and malformed times', () => {

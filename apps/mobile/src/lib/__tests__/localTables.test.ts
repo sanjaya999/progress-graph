@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
 import { MIGRATIONS } from '../local/schema.ts';
@@ -29,6 +30,7 @@ function migratedSchema(): Map<string, Map<string, string>> {
   for (const [, table, column, type] of sql.matchAll(/ALTER TABLE (\w+) ADD COLUMN "(\w+)" (TEXT|INTEGER|REAL)/g)) {
     schema.get(table)?.set(column, type);
   }
+  for (const [, table] of sql.matchAll(/DROP TABLE (\w+)/g)) schema.delete(table);
   return schema;
 }
 
@@ -40,6 +42,23 @@ describe('local tables', () => {
       const expected = Object.entries(table.columns).map(([column, kind]) => [column, SQL_TYPE[kind]]);
       assert.deepEqual([...schema.get(table.name)!.entries()].sort(), expected.sort(), table.name);
     }
+  });
+
+  test('tasks of an older app become one-day goals', () => {
+    const db = new DatabaseSync(':memory:');
+    for (const step of MIGRATIONS.slice(0, -1)) db.exec(step);
+    db.exec(`INSERT INTO tasks VALUES
+      ('t1', 'Call the bank', '2026-12-09', NULL, '2026-12-01T08:00:00.000Z', '2026-12-01T08:00:00.000Z'),
+      ('t2', 'Buy a gift', '2026-12-07', '2026-12-07T11:00:00.000Z', '2026-12-01T08:00:00.000Z', '2026-12-07T11:00:00.000Z')`);
+    db.exec(MIGRATIONS[MIGRATIONS.length - 1]);
+    const goals = db.prepare('SELECT id, title, cadence, weight, "onDate", "createdAt", "archivedAt" FROM goals ORDER BY id').all();
+    assert.deepEqual(goals.map((row) => Object.values(row)), [
+      ['t1', 'Call the bank', 'daily', 5, '2026-12-09', '2026-12-09T12:00:00.000Z', '2026-12-09T12:00:00.000Z'],
+      ['t2', 'Buy a gift', 'daily', 5, '2026-12-07', '2026-12-07T12:00:00.000Z', '2026-12-07T12:00:00.000Z'],
+    ]);
+    const ticks = db.prepare('SELECT "goalId", "periodKey", status, "createdAt" FROM check_ins').all();
+    assert.deepEqual(ticks.map((row) => Object.values(row)), [['t2', '2026-12-07', 'done', '2026-12-07T11:00:00.000Z']]);
+    db.close();
   });
 
   test('round-trips booleans, JSON and nulls', () => {

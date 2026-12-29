@@ -313,6 +313,8 @@ test('daily completion counts the goals that existed that day, skipping the limi
     { id: 'run', cadence: 'daily', createdAt: '2026-12-05T08:00:00' },
     { id: 'phone', cadence: 'daily', createdAt: '2026-12-01T08:00:00' },
     { id: 'review', cadence: 'weekly', createdAt: '2026-12-01T08:00:00' },
+    // Counts on its day only, where nothing was ticked.
+    { id: 'bank', cadence: 'daily', createdAt: '2026-12-04T12:00:00.000Z', archivedAt: '2026-12-04T12:00:00.000Z', onDate: '2026-12-04' },
   ];
   const checkIns = [
     { goalId: 'read', periodKey: '2026-12-04', status: 'done' },
@@ -323,7 +325,7 @@ test('daily completion counts the goals that existed that day, skipping the limi
   assert.deepEqual(
     [...dailyCompletion(goals, checkIns, ['2026-11-30', '2026-12-04', '2026-12-06'], 'phone')],
     [
-      ['2026-12-04', 1],
+      ['2026-12-04', 0.5],
       ['2026-12-06', 0.75],
     ],
   );

@@ -87,11 +87,15 @@ export const createGoalSchema = z.strictObject({
   description: noteSchema.optional(),
   weight: z.number().int().min(1).max(10),
   collectionId: idSchema.nullable().optional(),
+  /** Makes it a one-day goal. Only with the daily cadence. */
+  onDate: dateKeySchema.optional(),
 });
 
 export const updateGoalSchema = createGoalSchema.partial().extend({
   description: noteSchema.nullable().optional(),
   archivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  /** Moves a one-day goal; null makes it repeat from then on. */
+  onDate: dateKeySchema.nullable().optional(),
 }).refine((goal) => Object.values(goal).some((value) => value !== undefined), {
   message: 'Provide at least one goal field to update',
 });
@@ -200,18 +204,16 @@ export const createTaskSchema = z.strictObject({
   id: z.uuid().optional(),
   title: nameSchema,
   dateKey: dateKeySchema,
+  weight: createGoalSchema.shape.weight.optional(),
+  category: categorySchema.optional(),
+  description: noteSchema.nullable().optional(),
   doneAt: doneAtSchema.optional(),
   /** Reminds once at this local time on `dateKey`. */
   remindAt: timeOfDaySchema.nullable().optional(),
 });
 
 /** Ticking a task removes its reminder, whatever `remindAt` says. */
-export const updateTaskSchema = z.strictObject({
-  title: nameSchema.optional(),
-  dateKey: dateKeySchema.optional(),
-  doneAt: doneAtSchema.optional(),
-  remindAt: timeOfDaySchema.nullable().optional(),
-}).refine((task) => Object.values(task).some((value) => value !== undefined), {
+export const updateTaskSchema = createTaskSchema.omit({ id: true }).partial().refine((task) => Object.values(task).some((value) => value !== undefined), {
   message: 'Provide at least one task field to update',
 });
 

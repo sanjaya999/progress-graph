@@ -21,6 +21,8 @@ import {
   getPeriodKeyForCadence,
   getPeriodStartDateKey,
   goalListQuerySchema,
+  goalPeriodKey,
+  oneDaySpan,
   STATUS_SCORE_FACTOR,
   updateCollectionSchema,
   updateGoalSchema,
@@ -38,7 +40,7 @@ import { checkInDeleteSchema, checkInFilterSchema, dateQuerySchema } from './inp
 import { latestWeightFor, nutritionFor, nutritionTrendFor, weightHistory } from './nutrition';
 import type { Route } from './router';
 import { byId, first, insert, list, remove, removeById, update, upsert } from './store';
-import { checkIns, collections, goals, notes } from './tables';
+import { checkIns, collections, goals, notes, reminders } from './tables';
 import type { BindValue, CheckInRecord, CollectionRecord, GoalRecord, NoteRecord } from './tables';
 
 const CADENCES: readonly Cadence[] = ['daily', 'weekly', 'monthly'];
@@ -50,12 +52,17 @@ function periodCadence(periodKey: string): Cadence {
   return periodKey.includes('-W') ? 'weekly' : 'monthly';
 }
 
-function listGoals(db: Db, includeArchived: boolean, collectionId?: string): Promise<GoalRecord[]> {
-  const where = [includeArchived ? '1' : 'archivedAt IS NULL', collectionId === undefined ? '1' : 'collectionId = ?'];
+/** Without archived goals the list holds the one-day goals of `dateKey` only. With them it holds every one. */
+function listGoals(db: Db, includeArchived: boolean, collectionId?: string, dateKey?: string): Promise<GoalRecord[]> {
+  const where = [
+    includeArchived ? '1' : dateKey === undefined ? 'archivedAt IS NULL' : '(archivedAt IS NULL OR onDate = ?)',
+    collectionId === undefined ? '1' : 'collectionId = ?',
+  ];
   return list(
     db, goals,
     `WHERE ${where.join(' AND ')}
      ORDER BY CASE cadence WHEN 'daily' THEN 0 WHEN 'weekly' THEN 1 ELSE 2 END, sortOrder, createdAt, id`,
+    ...(includeArchived || dateKey === undefined ? [] : [dateKey]),
     ...(collectionId === undefined ? [] : [collectionId]),
   );
 }
@@ -89,9 +96,9 @@ function listCheckIns(db: Db, from?: string, to?: string, collectionId?: string)
   return list(db, checkIns, `${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY periodKey, goalId`, ...params);
 }
 
-/** Each goal's check-in for the period containing `dateKey`. */
+/** Each goal's check-in for the period containing `dateKey`, and a one-day goal's for its day. */
 function currentCheckIns(goalRows: readonly GoalRecord[], checkInRows: readonly CheckInRecord[], dateKey: string) {
-  const periods = new Map(goalRows.map((goal) => [goal.id, getPeriodKeyForCadence(dateKey, goal.cadence)]));
+  const periods = new Map(goalRows.map((goal) => [goal.id, goalPeriodKey(goal, dateKey)]));
   return checkInRows.filter((checkIn) => periods.get(checkIn.goalId) === checkIn.periodKey);
 }
 
@@ -173,16 +180,21 @@ const listGoalsRoute: Handler = async (context) => {
   const { db } = context;
   const { includeArchived, dateKey, collectionId } = readQuery(goalListQuerySchema, context);
   if (collectionId) await requireCollection(db, collectionId);
-  const [rows, checkInRows] = await Promise.all([
-    listGoals(db, includeArchived, collectionId),
+  const [rows, periodRows, oneDayRows] = await Promise.all([
+    listGoals(db, includeArchived, collectionId, dateKey),
     dateKey ? listCheckIns(db, dateKey, dateKey, collectionId) : [],
+    dateKey && includeArchived
+      ? list(db, checkIns, `WHERE goalId IN (SELECT id FROM ${goals.name} WHERE onDate IS NOT NULL)`)
+      : [],
   ]);
+  const checkInRows = [...new Map([...periodRows, ...oneDayRows].map((row) => [row.id, row])).values()];
   return { goals: rows, ...(dateKey ? { checkIns: currentCheckIns(rows, checkInRows, dateKey) } : {}) };
 };
 
 const createGoal: Handler = async (context) => {
   const { db } = context;
   const input = readBody(createGoalSchema, context);
+  if (input.onDate && input.cadence !== 'daily') fail(400, 'A one-day goal must be daily');
   if (input.collectionId) await requireCollection(db, input.collectionId);
   const goal: GoalRecord = {
     id: generateUuid(),
@@ -195,17 +207,41 @@ const createGoal: Handler = async (context) => {
     sortOrder: 0,
     createdAt: now(),
     archivedAt: null,
+    onDate: input.onDate ?? null,
+    ...(input.onDate ? oneDaySpan(input.onDate) : {}),
   };
   await insert(db, goals, goal);
   return { goal };
 };
 
+/** What follows a one-day goal to its new day: a Done and the reminder. Null makes the goal and its reminder repeat. */
+async function moveOneDayRecords(db: Db, goalId: string, onDate: string | null): Promise<void> {
+  const reminder = await first(db, reminders, 'WHERE goalId = ?', goalId);
+  if (reminder) await update(db, reminders, reminder.id, onDate ? { dateKey: onDate, enabled: true } : { dateKey: null });
+  if (!onDate) return;
+  await remove(db, checkIns, "WHERE goalId = ? AND status <> 'done'", goalId);
+  await db.runAsync(`UPDATE ${checkIns.name} SET periodKey = ? WHERE goalId = ?`, [onDate, goalId]);
+}
+
 const updateGoal: Handler = async (context) => {
   const { db } = context;
-  const { archivedAt, ...input } = readBody(updateGoalSchema, context);
+  const { archivedAt, onDate, ...input } = readBody(updateGoalSchema, context);
   if (input.collectionId) await requireCollection(db, input.collectionId);
-  const goal = await update(db, goals, context.params.id, { ...input, archivedAt: timestamp(archivedAt) });
-  if (!goal) fail(404, 'Goal not found');
+  const saved = await byId(db, goals, context.params.id);
+  if (!saved) fail(404, 'Goal not found');
+  const day = onDate === undefined ? saved.onDate : onDate;
+  if (day) {
+    // Its history would be lost: a one-day goal counts on nothing but its day.
+    if (!saved.onDate) fail(400, 'A repeating goal cannot become a one-day goal');
+    if (input.cadence && input.cadence !== 'daily') fail(400, 'A one-day goal must be daily');
+    if (archivedAt !== undefined) fail(400, 'A one-day goal ends with its day');
+  }
+  const moved = day !== saved.onDate;
+  const at = now();
+  const span = !moved ? {} : day ? { onDate: day, ...oneDaySpan(day) }
+    : { onDate: null, archivedAt: null, createdAt: saved.createdAt < at ? saved.createdAt : at };
+  const goal = await update(db, goals, saved.id, { ...input, archivedAt: timestamp(archivedAt), ...span });
+  if (moved) await moveOneDayRecords(db, saved.id, day);
   return { goal };
 };
 
@@ -226,6 +262,7 @@ const upsertCheckIn: Handler = async (context) => {
   const goal = await byId(db, goals, input.goalId);
   if (!goal) fail(404, 'Goal not found');
   if (goal.cadence !== periodCadence(input.periodKey)) fail(400, 'periodKey must match the goal cadence');
+  if (goal.onDate && goal.onDate !== input.periodKey) fail(400, `periodKey must be ${goal.onDate}, the goal's only day`);
   const at = now();
   const checkIn: CheckInRecord = { id: generateUuid(), ...input, note: input.note ?? null, createdAt: at, updatedAt: at };
   await upsert(db, checkIns, checkIn, ['goalId', 'periodKey'], ['status', 'note', 'updatedAt']);

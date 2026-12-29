@@ -45,12 +45,15 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status,
   onSelect,
   onEdit,
+  detail,
 }: {
   goal: G;
   status: RecordedCheckInStatus | undefined;
   /** Called with the tapped status; the same status again means "clear". */
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
+  /** Added to the caption, such as a reminder's time. */
+  detail?: string;
 }) {
   const { colors, surfaces } = useTheme();
   const auto = useGoalLinks().some((link) => link.goalId === goal.id);
@@ -70,7 +73,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
             {goal.title}
           </T>
           <T variant="caption" numberOfLines={1}>
-            {`${auto ? 'Auto · ' : ''}${CADENCE_LABEL[goal.cadence]} · ${goal.category}`}
+            {`${auto ? 'Auto · ' : ''}${goal.onDate ? 'Once' : CADENCE_LABEL[goal.cadence]} · ${goal.category}${detail ? ` · ${detail}` : ''}`}
           </T>
         </View>
       </Pressable>
@@ -108,6 +111,7 @@ export const GoalCheckInRow = memo(function GoalCheckInRow<G extends Goal>({
   status: RecordedCheckInStatus | undefined;
   onSelect: (goal: G, status: RecordedCheckInStatus) => void;
   onEdit?: (goal: G) => void;
+  detail?: string;
 }) => ReactElement;
 
 const styles = StyleSheet.create({
