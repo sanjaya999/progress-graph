@@ -160,7 +160,7 @@ try {
 
 async function withFriends() {
   const GROUP = 'Leaderboard';
-  const JOIN = 'Everyone sees your first name and weekly steps.';
+  const JOIN = 'Everyone sees your first name, last initial and weekly steps.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
 
   // ---- A server from before the list ----

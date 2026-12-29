@@ -11,7 +11,7 @@ import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { ordinal } from '../social/compare/standing';
 import { Face } from '../social/Face';
 
-export const SHARES_STEPS = 'Everyone sees your first name and weekly steps.';
+export const SHARES_STEPS = 'Everyone sees your first name, last initial and weekly steps.';
 
 export interface Placed {
   name: string;
