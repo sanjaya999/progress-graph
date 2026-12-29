@@ -1,8 +1,9 @@
-import { GOAL_PRIORITIES, PRIORITY_LABEL, priorityOfWeight, repeatHint, weightForPriority } from '@progress-graph/core';
-import type { Cadence, Collection, GoalPriority, Repeat } from '@progress-graph/core';
+import { GOAL_PRIORITIES, PRIORITY_LABEL, addDays, priorityOfWeight, repeatHint, repeatOf, weightForPriority } from '@progress-graph/core';
+import type { Collection, GoalPriority, Repeat } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
+import { TimeWheelPicker } from '../components/TimeWheelPicker';
 import { Button, Field, PillRow, Row, Segmented, Sheet, T, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
@@ -14,22 +15,20 @@ import type { GoalPatch } from '../lib/goalList';
 import { haptics, toast } from '../lib/haptics';
 import { syncReminders } from '../lib/notifications';
 import { parseTime } from '../lib/reminderPlan';
-import { savedLabel } from '../lib/sync';
 import { useTheme } from '../lib/theme';
 import { scheduleWidgetRefresh } from '../widgets/refreshWidgets';
 import { AutoGoalPicker, AutoGoalRow } from './AutoGoalPicker';
 import { collectionColor } from './collections/shared';
+import { DayField } from './DayField';
 import { ScheduleFields } from './ScheduleFields';
 import { syncAutoGoals } from './syncAutoGoals';
-import { TaskFields, useTaskForm } from './tasks/TaskFields';
-import { useTasks } from './tasks/useTasks';
 
-const CADENCES = [
+const REPEATS = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
+  { value: 'once', label: 'Once' },
 ] as const;
-const ONCE = { value: 'once', label: 'Once' } as const;
 
 const PRIORITIES = GOAL_PRIORITIES.map((value) => ({ value, label: PRIORITY_LABEL[value] }));
 
@@ -40,7 +39,7 @@ const PRIORITIES = GOAL_PRIORITIES.map((value) => ({ value, label: PRIORITY_LABE
 export function GoalEditor({
   goal,
   reminders,
-  defaultCadence,
+  defaultRepeat,
   defaultCollectionId,
   onClose,
   onSaved,
@@ -49,7 +48,7 @@ export function GoalEditor({
   goal?: ServerGoal;
   /** Reminders linked to this goal. */
   reminders: ServerReminder[];
-  defaultCadence: Cadence;
+  defaultRepeat: Repeat;
   /** Preselected for a new goal. */
   defaultCollectionId?: string;
   onClose: () => void;
@@ -66,11 +65,14 @@ export function GoalEditor({
   const [title, setTitle] = useState(goal?.title ?? '');
   const [category, setCategory] = useState(goal?.category ?? 'General');
   const [description, setDescription] = useState(goal?.description ?? '');
-  const [repeat, setRepeat] = useState<Repeat>(goal?.cadence ?? defaultCadence);
-  /** "Once" is a task, not a goal: the form keeps its title and asks for a day instead. */
-  const cadence = repeat === 'once' ? defaultCadence : repeat;
-  const tasks = useTasks();
-  const taskForm = useTaskForm({ defaultDay: 'tomorrow', openCount: tasks.openCount });
+  const [repeat, setRepeat] = useState<Repeat>(goal ? repeatOf(goal) : defaultRepeat);
+  const once = repeat === 'once';
+  /** A one-day goal is a daily goal that counts on its day only. */
+  const cadence = once ? 'daily' : repeat;
+  const today = todayKey();
+  const [day, setDay] = useState(() => goal?.onDate ?? addDays(today, 1));
+  /** The day of a goal that is over can stay as it is, with the reminder it had. */
+  const over = once && day < today;
   const rule = selectedRule && cadence === 'daily' ? { ...selectedRule, days: 1 } : selectedRule;
   const [priority, setPriority] = useState<GoalPriority>(goal ? priorityOfWeight(goal.weight) : 'medium');
   const [remind, setRemind] = useState(reminder?.enabled ?? false);
@@ -88,7 +90,7 @@ export function GoalEditor({
       .then((result) => setCollections(result.collections))
       .catch(() => {});
   }, []);
-  const archived = Boolean(goal?.archivedAt);
+  const archived = Boolean(goal?.archivedAt && !goal.onDate);
 
   const finish = (message: string) => {
     haptics.success();
@@ -110,18 +112,16 @@ export function GoalEditor({
     }
   };
 
-  const saveTask = () =>
-    run(async () => {
-      if (!(await taskForm.save(title))) return;
-      haptics.success();
-      toast(savedLabel('Task added'));
-      onClose();
-    });
-
   const save = () => {
-    if (repeat === 'once') return void saveTask();
     if (!title.trim()) return Alert.alert('Name your goal', 'A title is required.');
-    if (remind && !parseTime(time)) return Alert.alert('Check the reminder time');
+    const clock = parseTime(time);
+    if (remind && !clock) return Alert.alert('Check the reminder time');
+    if (over && day !== goal?.onDate) return Alert.alert('Pick today or a later day');
+    const now = new Date();
+    const newTime = day !== goal?.onDate || !reminder?.enabled || time !== reminder.timeOfDay;
+    if (once && remind && clock && day === today && newTime && clock.hour * 60 + clock.minute <= now.getHours() * 60 + now.getMinutes()) {
+      return Alert.alert('That time has passed today');
+    }
     const parsed = parseRule(sourceDraft(rule), cadence);
     if (typeof parsed === 'string') return Alert.alert(parsed);
     run(async () => {
@@ -135,8 +135,16 @@ export function GoalEditor({
         ...(moved ? { collectionId } : {}),
       };
       const { goal: stored } = goal
-        ? await api.goals.update(goal.id, { ...fields, description: description.trim() || null })
-        : await api.goals.create({ ...fields, description: description.trim() || undefined });
+        ? await api.goals.update(goal.id, {
+            ...fields,
+            description: description.trim() || null,
+            ...(goal.onDate ? { onDate: once ? day : null } : {}),
+          })
+        : await api.goals.create({
+            ...fields,
+            description: description.trim() || undefined,
+            ...(once ? { onDate: day } : {}),
+          });
 
       // The goal is saved. A local link or reminder failure must not invite a duplicate.
       try {
@@ -146,13 +154,21 @@ export function GoalEditor({
         Alert.alert('Goal saved, source unchanged', errorMessage(error));
       }
       try {
-        const schedule = { timeOfDay: time, daysOfWeek: days, enabled: true };
-        if (remind && reminder) {
+        const schedule = {
+          timeOfDay: time,
+          daysOfWeek: once ? [] : days,
+          enabled: true,
+          ...(once ? { dateKey: day } : goal?.onDate ? { dateKey: null } : {}),
+        };
+        if (over) {
+          // Nothing left to remind about.
+        } else if (remind && reminder) {
           const renamed = reminder.title === goal?.title ? { title: stored.title } : {};
           await api.reminders.update(reminder.id, { ...schedule, ...renamed });
         } else if (remind) {
           await api.reminders.create({ ...schedule, goalId: stored.id, title: stored.title, channel: 'goal' });
-        } else if (reminder?.enabled) {
+        } else if (reminder && (reminder.enabled || goal?.onDate)) {
+          // Moving a one-day goal turns its reminder on again.
           await api.reminders.update(reminder.id, { enabled: false });
         }
         const result = await syncReminders({ prompt: remind });
@@ -195,7 +211,7 @@ export function GoalEditor({
   };
 
   const remove = (goalId: string) =>
-    Alert.alert('Delete this goal?', 'Its check-in history is deleted too. Archive it to keep the history.', [
+    Alert.alert('Delete this goal?', goal?.onDate ? title : 'Its check-in history is deleted too. Archive it to keep the history.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -233,76 +249,86 @@ export function GoalEditor({
   return (
     <Sheet
       visible
-      title={goal ? 'Edit goal' : repeat === 'once' ? 'New task' : 'New goal'}
+      title={goal ? 'Edit goal' : 'New goal'}
       onClose={onClose}
-      footer={<Button label={goal ? 'Save changes' : repeat === 'once' ? 'Add task' : 'Add goal'} onPress={save} loading={busy} />}
+      footer={<Button label={goal ? 'Save changes' : 'Add goal'} onPress={save} loading={busy} />}
     >
       <Field label="Title" value={title} onChangeText={setTitle} maxLength={120} placeholder="Deep work, 2 hours" />
       <View>
         <T variant="label">Repeat</T>
-        <PillRow inset={0} options={[...CADENCES, ...(goal || !tasks.available ? [] : [ONCE])]} value={repeat} onChange={setRepeat} />
+        <PillRow
+          inset={0}
+          // A goal with a history cannot shrink to one day.
+          options={REPEATS.filter(({ value }) => value !== 'once' || !goal || goal.onDate)}
+          value={repeat}
+          onChange={setRepeat}
+        />
         <T variant="caption">{repeatHint(repeat, rule?.days)}</T>
-        {goal && repeat !== goal.cadence ? (
+        {goal && !goal.onDate && repeat !== goal.cadence ? (
           <T variant="caption">Past check-ins were logged for the old cadence and won’t carry over.</T>
         ) : null}
       </View>
-      {repeat === 'once' ? (
-        <TaskFields form={taskForm} />
-      ) : (
-        <>
-          <Field label="Category" value={category} onChangeText={setCategory} maxLength={80} />
-          <Field
-            label="Description (optional)"
-            value={description}
-            onChangeText={setDescription}
-            maxLength={2000}
-            multiline
+      {once ? <DayField value={day} onChange={setDay} today={today} /> : null}
+      <Field label="Category" value={category} onChangeText={setCategory} maxLength={80} />
+      <Field
+        label="Description (optional)"
+        value={description}
+        onChangeText={setDescription}
+        maxLength={2000}
+        multiline
+      />
+      <View style={{ gap: 8 }}>
+        <T variant="label">Priority</T>
+        <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
+        <T variant="caption">High goals count more toward your score.</T>
+      </View>
+      {collections.length > 0 ? (
+        <View>
+          <T variant="label">Collection</T>
+          <PillRow
+            inset={0}
+            options={[
+              { value: '', label: 'None' },
+              ...collections.map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
+            ]}
+            value={collectionId ?? ''}
+            onChange={(value) => setCollectionId(value || null)}
           />
-          <View style={{ gap: 8 }}>
-            <T variant="label">Priority</T>
-            <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
-            <T variant="caption">High goals count more toward your score.</T>
-          </View>
-          {collections.length > 0 ? (
-            <View>
-              <T variant="label">Collection</T>
-              <PillRow
-                inset={0}
-                options={[
-                  { value: '', label: 'None' },
-                  ...collections.map((c) => ({ value: c.id, label: c.name, dot: collectionColor(c.color, colors) })),
-                ]}
-                value={collectionId ?? ''}
-                onChange={(value) => setCollectionId(value || null)}
-              />
-            </View>
-          ) : null}
+        </View>
+      ) : null}
 
-          {archived ? null : (
-            <>
-              <AutoGoalRow rule={rule} onPress={() => setDraft(sourceDraft(rule))} />
-              <Row style={{ justifyContent: 'space-between' }}>
-                <View style={{ flex: 1 }}>
-                  <T variant="strong">Remind me</T>
-                  <T variant="caption">A notification on this phone</T>
-                </View>
-                <Toggle label="Remind me about this goal" value={remind} onChange={setRemind} />
-              </Row>
-              {remind ? <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} /> : null}
-            </>
+      {archived || over ? null : (
+        <>
+          <AutoGoalRow rule={rule} onPress={() => setDraft(sourceDraft(rule))} />
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <T variant="strong">Remind me</T>
+              <T variant="caption">A notification on this phone</T>
+            </View>
+            <Toggle label="Remind me about this goal" value={remind} onChange={setRemind} />
+          </Row>
+          {!remind ? null : once ? (
+            <View style={{ gap: 8 }}>
+              <T variant="label">Time</T>
+              <TimeWheelPicker value={time} onChange={setTime} />
+            </View>
+          ) : (
+            <ScheduleFields time={time} onTimeChange={setTime} days={days} onDaysChange={setDays} />
           )}
         </>
       )}
 
       {goal ? (
         <Row style={{ gap: 12 }}>
-          <Button
-            style={{ flex: 1 }}
-            variant="secondary"
-            label={archived ? 'Restore' : 'Archive'}
-            disabled={busy}
-            onPress={() => setArchived(goal.id, !archived)}
-          />
+          {goal.onDate ? null : (
+            <Button
+              style={{ flex: 1 }}
+              variant="secondary"
+              label={archived ? 'Restore' : 'Archive'}
+              disabled={busy}
+              onPress={() => setArchived(goal.id, !archived)}
+            />
+          )}
           <Button style={{ flex: 1 }} variant="danger" label="Delete" disabled={busy} onPress={() => remove(goal.id)} />
         </Row>
       ) : null}

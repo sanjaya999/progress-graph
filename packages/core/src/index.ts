@@ -2,7 +2,7 @@ export * from './types';
 export * from './schemas';
 export * from './periods';
 export * from './reminders';
-export * from './tasks';
+export * from './one-day';
 export * from './scoring';
 export * from './priority';
 export * from './foods';

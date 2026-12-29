@@ -10,7 +10,9 @@ import type { Method, Route } from '../local/router.ts';
 const lib = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Endpoints offline mode leaves to the shell: sign-in, the assistant, documents and the test email. */
-const SERVER_ONLY = [/^\/api\/auth\//, /^\/api\/assistant\//, /^\/api\/docs(\/|$)/, /^\/api\/reminders\/test-email$/];
+const SERVER_ONLY = [/^\/api\/auth\//, /^\/api\/assistant\//, /^\/api\/docs(\/|$)/, /^\/api\/reminders\/test-email$/,
+  // Only for what an older app queued for the server.
+  /^\/api\/tasks(\/|$)/];
 
 /** Every `[method, path]` the `api` client in api.ts requests, with `${...}` path parts as params. */
 function clientEndpoints(): Array<[Method, string]> {

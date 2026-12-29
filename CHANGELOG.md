@@ -4,12 +4,18 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Changed
+- **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).
+
+## [1.7.24] - 2026-12-29
 ### Fixed
 - **Walks and rides keep their whole route**. The recorder threw away every point above 30 km/h, then paused itself, and cut the line and its distance at each auto-pause and each stretch without GPS. Now only a pause by hand breaks the route; time without GPS becomes a straight line that counts. Requires the new APK with runtime `1.1.33`.
 - **The phone no longer sleeps through a walk** with the screen off, which held GPS and steps back on some phones. Steps taken while Android had closed the app count again.
 ### Changed
 - **A ride is called a ride**: its speed is in km/h, and 4 m per counted step is enough to tell (was 5). "It was a walk" still brings it back.
 - Dashes on the map join the pieces of older walks. Their missing points cannot come back.
+
+## [1.7.23] - 2026-12-29
 ### Changed
 - **Leaderboard is its own page**, no longer a sheet. Two small dropdowns choose Global or Friends, and this week or last week. Steps in Compare has the same week dropdown. No new APK (runtime 1.1.32).
 

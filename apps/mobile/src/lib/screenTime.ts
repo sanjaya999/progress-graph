@@ -525,7 +525,7 @@ export function impact(
  * limit itself checks in, which would only measure screen time against itself.
  */
 export function dailyCompletion(
-  goals: ReadonlyArray<{ id: string; cadence: string; createdAt: string; archivedAt?: string | null }>,
+  goals: ReadonlyArray<{ id: string; cadence: string; createdAt: string; archivedAt?: string | null; onDate?: string | null }>,
   checkIns: ReadonlyArray<{ goalId: string; periodKey: string; status: string }>,
   dateKeys: readonly string[],
   skip: string | null,
@@ -534,11 +534,10 @@ export function dailyCompletion(
   const status = new Map(checkIns.map((row) => [`${row.goalId}|${row.periodKey}`, row.status]));
   const out = new Map<string, number>();
   for (const dateKey of dateKeys) {
-    const live = daily.filter(
-      (goal) =>
-        dateKeyOf(Date.parse(goal.createdAt)) <= dateKey &&
-        (!goal.archivedAt || dateKeyOf(Date.parse(goal.archivedAt)) > dateKey),
-    );
+    const live = daily.filter((goal) => (goal.onDate
+      ? goal.onDate === dateKey
+      : dateKeyOf(Date.parse(goal.createdAt)) <= dateKey &&
+        (!goal.archivedAt || dateKeyOf(Date.parse(goal.archivedAt)) > dateKey)));
     if (!live.length) continue;
     const score = live.reduce((total, goal) => {
       const value = status.get(`${goal.id}|${dateKey}`);

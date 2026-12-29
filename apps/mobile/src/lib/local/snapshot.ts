@@ -10,7 +10,6 @@ import type {
   DailyNote,
   ExerciseDefinition,
   NutritionTarget,
-  Task,
   UserPreferences,
   WorkoutVariation,
 } from '@progress-graph/core';
@@ -54,8 +53,6 @@ export interface OfflineData {
   waterLogs: ServerWaterLog[];
   weightLogs: ServerWeightLog[];
   reminders: ServerReminder[];
-  /** Missing from files made before tasks; reading one gives an empty list. A task's reminder is among `reminders`. */
-  tasks: Array<Omit<Task, 'remindAt'>>;
   nutritionTarget: NutritionTarget | null;
   preferences: UserPreferences | null;
 }

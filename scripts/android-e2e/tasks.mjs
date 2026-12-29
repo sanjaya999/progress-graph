@@ -1,5 +1,5 @@
-// One-time tasks on the emulator: against a local server that first has no tasks route, with the
-// connection cut in between (PART=account), and in offline mode across midnight (PART=offline).
+// One-day goals on the emulator: against a local server with the connection cut in between
+// (PART=account), and in offline mode across midnight (PART=offline).
 // Each part has its own emulator. Pictures land in $OUT.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,8 @@ const { APP, adb, find, gone, has, launch, kill, openLink, shell, shot, sleep, s
 const DAY = 86_400;
 const user = { id: 'river', name: 'River', email: 'river@example.invalid', createdAt: new Date().toISOString() };
 const token = randomBytes(32).toString('hex');
-let supported = false;
-let tasks = [];
+let goals = [];
+let checkIns = [];
 const writes = [];
 
 const server = createServer({ key: readFileSync('local.key'), cert: readFileSync('local.crt') }, async (req, res) => {
@@ -25,15 +25,23 @@ const server = createServer({ key: readFileSync('local.key'), cert: readFileSync
   if (path === '/auth/login') return reply({ token, user });
   if (path === '/auth/me') return reply({ user });
   if (path === '/auth/providers') return reply({ googleEnabled: false });
-  if (path === '/goals') return reply({ goals: [], checkIns: [] });
+  if (path === '/goals' && req.method === 'GET') return reply({ goals, checkIns });
+  if (path === '/goals') {
+    writes.push(['goal', input]);
+    const at = `${input.onDate}T12:00:00.000Z`;
+    const goal = { id: '11111111-1111-4111-8111-111111111111', sortOrder: 0, description: null, collectionId: null, createdAt: at, archivedAt: at, ...input };
+    goals = [...goals, goal];
+    return reply({ goal }, 201);
+  }
+  if (path === '/checkins' && req.method === 'GET') return reply({ checkIns });
+  if (path === '/checkins') {
+    writes.push(['check-in', input]);
+    const checkIn = { id: '22222222-2222-4222-8222-222222222222', note: null, ...input };
+    checkIns = [checkIn];
+    return reply({ checkIn });
+  }
   if (path === '/reminders') return reply({ reminders: [] });
   if (path === '/collections') return reply({ collections: [] });
-  if (path.startsWith('/tasks') && supported) {
-    const id = path.slice('/tasks/'.length);
-    if (req.method !== 'GET') writes.push([req.method, id, input]);
-    if (req.method === 'PATCH') tasks = tasks.map((task) => (task.id === id ? { ...task, ...input } : task));
-    return reply(req.method === 'GET' ? { tasks } : { task: tasks.find((task) => task.id === id) });
-  }
   return reply({ error: 'Unavailable' }, 404);
 });
 
@@ -50,10 +58,44 @@ async function disconnect() {
 }
 const go = (path) => openLink(`progressgraph-staging:///${path}`);
 const field = (index) => phone.focus(async () => (await phone.nodes()).filter((node) => node.type.endsWith('EditText'))[index]);
-const tick = (title) => (node) => node.desc === title && node.type.endsWith('CheckBox');
-const ticked = (title, on) => (node) => tick(title)(node) && node.checked === on;
-const edit = (title) => (node) => node.desc.startsWith(`Edit ${title}`);
-const remindMe = (node) => node.desc === 'Remind me' && node.type.endsWith('Switch');
+const track = (title) => `Status for ${title}`;
+const edit = (title) => `Edit ${title}`;
+const remindMe = (node) => node.desc === 'Remind me about this goal' && node.type.endsWith('Switch');
+/** One of Done, Semi and Miss on the row of a goal; `on` asks for it selected. */
+async function choice(title, word, on, timeout = 15_000) {
+  const label = on ? `${word}, tap to clear` : word;
+  for (const until = Date.now() + timeout; ;) {
+    const screen = await phone.nodes();
+    const row = screen.find((node) => node.desc === track(title));
+    const found = row && screen.find((node) => node.desc === label && node.y > row.box[1] && node.y < row.box[3]);
+    if (found) return found;
+    if (Date.now() > until) throw new Error(`${title} does not show “${label}”`);
+    await sleep(300);
+  }
+}
+async function mark(title, word) {
+  await phone.settled(track(title));
+  const { x, y } = await choice(title, word, false);
+  await phone.tapAt(x, y);
+  await choice(title, word, true);
+}
+/** Scrolls the open form until it stands clear of the title and the save button. */
+async function inForm(query) {
+  for (let look = 0; look < 16; look++) {
+    const node = await has(query, look ? 0 : 1500);
+    if (node && node.y > 330 && node.y < 1280) return node;
+    const up = look > 8;
+    await swipe(360, up ? 600 : 1100, 360, up ? 1100 : 600, 700);
+    await sleep(600);
+  }
+  throw new Error(`Not in this form: ${query}`);
+}
+async function name(title) {
+  await field(0);
+  await phone.type(title);
+  await phone.back();
+  await sleep(500);
+}
 const seconds = async () => Number((await shell('date +%s')).trim());
 const dayOf = async (offset) => (await shell(`date -d @${(await seconds()) + offset * DAY} +%F`)).trim();
 /** Local time `clock` on the day `offset` days from now. */
@@ -104,8 +146,8 @@ try {
 } catch (error) {
   await shot('failure').catch(() => {});
   console.log(await phone.outline().catch(() => ''));
-  // Made up in this run: what the phone holds of the task list and of unsent changes.
-  console.log(await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key, substr(value, 1, 700) from catalystLocalStorage where key like '%:tasks' or key like '%utbox%'"`).catch(() => ''));
+  // Made up in this run: what the phone holds of the goals and of unsent changes.
+  console.log(await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select key, substr(value, 1, 700) from catalystLocalStorage where key like '%:plans' or key like '%utbox%'"`).catch(() => ''));
   throw error;
 } finally {
   server.close();
@@ -113,7 +155,6 @@ try {
 }
 
 async function account() {
-  // ---- A server from before tasks ----
   await launch();
   await find('Continue offline', { timeout: 60_000 });
   await field(0);
@@ -122,46 +163,46 @@ async function account() {
   await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
   await phone.key('KEYCODE_ENTER');
   await find('Collections', { timeout: 45_000 });
-  await reveal('Today’s goals');
-  await sleep(1500);
-  check(!(await has('Tasks')), 'no Tasks group on Today without the route');
-  await plans();
-  check(!(await has(/^Once · /)), 'no Once pill without the route');
-  await tap('New goal');
-  await find('Repeat');
-  check(!(await has('Once')), 'the goal form has no Once without the route');
-  await shot('old-server');
-  await phone.back();
 
-  // ---- The same once the server has tasks; a tick made offline survives a restart ----
-  supported = true;
-  const at = new Date().toISOString();
-  tasks = [{ id: '11111111-1111-4111-8111-111111111111', title: 'Water the plants', dateKey: await dayOf(0), doneAt: null, remindAt: null, createdAt: at, updatedAt: at }];
-  await kill();
-  await launch();
-  await reveal(tick('Water the plants'));
+  await once();
+  await tap('New goal');
+  await name('Water the plants');
+  await inForm('Day');
+  await tap('Today');
+  await inForm('Priority');
+  await tap('High');
+  await save('Add goal');
+  await find(track('Water the plants'));
+  const today_ = await dayOf(0);
+  const sent = writes.find(([kind]) => kind === 'goal')?.[1];
+  check(sent?.cadence === 'daily' && sent.onDate === today_ && sent.weight > 5, 'the goal is sent as a daily one with its day and priority');
+
+  // A Done made offline survives a restart and reaches the server once.
+  await today();
+  await reveal(track('Water the plants'));
   await disconnect();
-  await tap(tick('Water the plants'));
-  await find(ticked('Water the plants', true));
-  await shot('offline-tick');
-  check(writes.length === 0, 'nothing reached the server while offline');
+  await mark('Water the plants', 'Done');
+  await shot('offline-done');
+  check(!writes.some(([kind]) => kind === 'check-in'), 'nothing reached the server while offline');
   await kill();
   await launch();
-  await reveal(ticked('Water the plants', true));
-  check(true, 'the offline tick is still there after a restart');
+  await reveal(track('Water the plants'));
+  await choice('Water the plants', 'Done', true);
+  check(true, 'the offline Done is still there after a restart');
   await connect();
   await shell('input keyevent KEYCODE_HOME');
   await sleep(1500);
   await launch();
-  for (let look = 0; look < 60 && writes.length === 0; look++) await sleep(1000);
-  check(writes.length === 1 && writes[0][0] === 'PATCH' && Boolean(writes[0][2].doneAt), 'the tick reached the server once');
-
+  const arrived = () => writes.filter(([kind]) => kind === 'check-in');
+  for (let look = 0; look < 60 && arrived().length === 0; look++) await sleep(1000);
+  check(arrived().length === 1 && arrived()[0][1].status === 'done' && arrived()[0][1].periodKey === today_, 'the Done reached the server once, for its day');
 }
 
 /** Everything on the phone, no server. */
 async function offline() {
+  const gift = 'Buy a birthday gift for the whole family';
   await disconnect();
-  // Morning, so a reminder at 5:00 PM is still ahead.
+  // Morning, so a reminder is still ahead.
   await setClock(0, '08:00:00');
   await launch();
   await tap('Continue offline', { timeout: 60_000 });
@@ -171,70 +212,68 @@ async function offline() {
 
   await plans();
   await find('Every day');
-  await shot('plans-daily');
   await tap(/^Weekly · /);
   await find('Once a week, Mon to Sun');
   await tap(/^Monthly · /);
   await find('Once a month');
   await tap(/^Once · /);
   await find('One day only');
-  await find('No open tasks.');
+  await find('No one-day goals.');
   await shot('once-empty');
 
-  await tap('New task');
-  await field(0);
-  await phone.type('Call the bank');
-  await phone.back();
-  await sleep(500);
-  await shot('task-form');
+  // For tomorrow, High, with a reminder.
+  await tap('New goal');
+  await name('Call the bank');
+  await shot('goal-form-once');
+  for (const label of ['Day', 'Category', 'Description (optional)', 'Priority']) await inForm(label);
+  check(!(await has(/task/i)), 'the form speaks of goals only');
+  await tap('High');
+  await inForm(remindMe);
   await tap(remindMe);
-  await find('Time');
+  await inForm('9:00 AM');
   await tap('9:00 AM');
   await sleep(700);
-  await shot('task-form-reminder');
-  await save('Add task');
+  await shot('goal-form-reminder');
+  await save('Add goal');
   await find('Tomorrow');
-  await find('9:00 AM');
+  await find('Once · General · 9:00 AM');
   await shot('once-tomorrow');
-  await today();
-  await reveal('Tasks');
-  await sleep(800);
-  check(!(await has(tick('Call the bank'))), 'a task for tomorrow is not on Today');
 
-  await tap('New task');
-  await field(0);
-  await phone.type('Buy a birthday gift for the whole family');
-  await phone.back();
-  await sleep(400);
-  await shot('task-form-from-today');
-  await save('Add task');
-  await find(tick('Buy a birthday gift for the whole family'));
-  await tap(tick('Buy a birthday gift for the whole family'));
-  await find(ticked('Buy a birthday gift for the whole family', true));
-  await shot('today-ticked');
-  await tap(tick('Buy a birthday gift for the whole family'));
-  await find(ticked('Buy a birthday gift for the whole family', false));
-  check(true, 'a tick can be taken back');
-
-  // The goal form turns into the task form and keeps the title.
-  await plans();
+  // The form keeps what was typed when the repeat changes to Once.
   await tap(/^Daily · /);
   await tap('New goal');
-  await field(0);
-  await phone.type('Renew passport');
-  await phone.back();
-  await sleep(400);
-  await shot('goal-form');
+  await name('Renew passport');
+  await shot('goal-form-daily');
   await tap('Once');
   await find('Pick date');
   check(await has((node) => node.type.endsWith('EditText') && node.text === 'Renew passport'), 'Once keeps the title');
-  await shot('goal-form-once');
+  await inForm('Pick date');
   await tap('Pick date');
   await sleep(1000);
   await shot('pick-date');
   await phone.back();
   await sleep(700);
-  await save('Add task');
+  await save('Add goal');
+
+  await tap(/^Once · /);
+  await tap('New goal');
+  await name(gift);
+  await inForm('Today');
+  await tap('Today');
+  await save('Add goal');
+
+  await today();
+  await reveal(track(gift));
+  check(!(await has('Tasks')), 'Today has no Tasks group');
+  check(!(await has(track('Call the bank'))), 'a goal for tomorrow is not on Today');
+  await mark(gift, 'Semi');
+  await find(/^0\/1 done · 50%$/);
+  check(true, 'it counts toward the day');
+  await shot('today-semi');
+  // Tapped again it is open; it will be missed.
+  const { x, y } = await choice(gift, 'Semi', true);
+  await phone.tapAt(x, y);
+  await choice(gift, 'Semi', false);
 
   // The reminder set yesterday fires with the app in the background. A force-stop would cancel it.
   await phone.key('KEYCODE_HOME');
@@ -249,26 +288,32 @@ async function offline() {
   check(rang, 'the reminder rang on its day');
   await launch();
 
-  // The next day: the two of tomorrow are due, the older one says Yesterday.
+  // The next day: tomorrow's two are on Today, the one of yesterday is not.
   await today();
-  await reveal(tick('Call the bank'));
-  await find('Yesterday');
-  check(await has(tick('Renew passport')), 'tomorrow’s tasks are on Today the next day');
+  await reveal(track('Call the bank'));
+  check(await has(track('Renew passport')), 'tomorrow’s goals are on Today the next day');
+  check(!(await has(track(gift))), 'yesterday’s goal is not');
+  await mark('Call the bank', 'Done');
+  await find(/^1\/2 done · 100%$/);
   await shot('today-next-day');
-  await tap(tick('Call the bank'));
-  await find(ticked('Call the bank', true));
-  // Moved to another day it leaves Today.
+
+  // Moved to another day it leaves Today and keeps nothing behind.
+  await once();
+  await find('Today');
   await tap(edit('Renew passport'));
-  await find('Edit task');
-  await shot('edit-task');
+  await find('Edit goal');
+  await shot('edit-goal');
+  await inForm('Tomorrow');
   await tap('Tomorrow');
   await save('Save changes');
-  check(!(await has(tick('Renew passport'))), 'a task moved to tomorrow leaves Today');
-  await once();
-  await find('Overdue');
-  await tap(/^Show done/);
-  await find(ticked('Call the bank', true));
+  await find('Tomorrow');
+  await tap(/^Show past \(1\)$/);
+  await reveal(track(gift));
+  await find('Yesterday');
   await shot('once-list');
+  await today();
+  await reveal(track('Call the bank'));
+  check(!(await has(track('Renew passport'))), 'a goal moved to tomorrow leaves Today');
 
   // Dark, then large text.
   await go('profile');
@@ -279,29 +324,19 @@ async function offline() {
   await phone.back();
   await once();
   await shot('once-list-dark');
-  await tap('New task');
-  await tap(remindMe);
-  await sleep(700);
-  await shot('task-form-dark');
+  await tap('New goal');
+  await sleep(1000);
+  await shot('goal-form-dark');
   await phone.back();
   await sleep(700);
-  await today();
-  await reveal(tick('Buy a birthday gift for the whole family'));
-  await shot('today-dark');
 
   await shell('settings put system font_scale 1.45');
   await sleep(3000);
   await today();
-  await reveal(tick('Buy a birthday gift for the whole family'));
+  await reveal(track('Call the bank'));
   await shot('today-large');
   await once();
   await shot('once-large');
-  await tap('New task');
-  await sleep(1000);
-  await shot('task-form-large');
-  await phone.back();
-  await sleep(700);
-  await tap(/^Weekly · /);
   await tap('New goal');
   await sleep(1000);
   await shot('goal-form-large');
@@ -309,19 +344,31 @@ async function offline() {
   await shell('settings put system font_scale 1.0');
   await sleep(3000);
 
-  // Deleted, also after the app starts again.
+  // Made to repeat, it is a daily goal from then on.
   await once();
   await tap(edit('Renew passport'));
-  await find('Edit task');
+  await find('Edit goal');
+  await tap('Daily');
+  await save('Save changes');
+  await tap(/^Daily · 1$/);
+  await find(edit('Renew passport'));
+  check(true, 'a one-day goal can be made to repeat');
+
+  // Deleted, also after the app starts again.
+  await once();
+  await tap(edit('Call the bank'));
+  await find('Edit goal');
+  await inForm('Delete');
+  check(!(await has('Archive')), 'a one-day goal has no Archive');
   await tap('Delete');
-  await find('Delete this task?');
+  await find('Delete this goal?');
   await shot('delete-question');
   await tap(/^delete$/i, { last: true });
-  await gone('Edit task');
-  check(!(await has(edit('Renew passport'))), 'a deleted task is gone');
+  await gone('Edit goal');
+  check(!(await has(track('Call the bank'))), 'a deleted goal is gone');
   await kill();
   await launch();
   await once();
-  await find(edit('Buy a birthday gift for the whole family'));
-  check(!(await has(edit('Renew passport'))), 'it stays gone after a restart');
+  await find(/^Show past \(1\)$/);
+  check(!(await has(track('Call the bank'))), 'it stays gone after a restart');
 }
