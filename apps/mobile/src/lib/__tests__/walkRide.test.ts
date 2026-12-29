@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { deserializeWalk, serializeWalk } from '../walk/codec.ts';
-import { bestEfforts, cleanTrack, computeWalkMetrics, formatWalkSteps } from '../walk/math.ts';
+import { bestEfforts, cleanTrack, computeWalkMetrics, defaultWalkTitle, formatSpeed, formatWalkSteps, haversineM, segmentBreaks, summarizeTrack } from '../walk/math.ts';
 import { tileLayerIds } from '../walk/offlineMath.ts';
 import { countedDuringWalk, isRide, realWalks } from '../walk/ride.ts';
 import { mergeDaySteps, nonWalkSteps } from '../walk/steps.ts';
 import { computeWalkGoalFacts, createWalkStore } from '../walk/storeCore.ts';
 import type { WalkBackupServer, WalkStoreBackend } from '../walk/storeCore.ts';
-import type { RawTrackPoint, WalkRecord } from '../walk/types.ts';
+import type { CleanPoint, RawTrackPoint, WalkRecord } from '../walk/types.ts';
 
 const START_MS = Date.UTC(2026, 5, 15, 12);
+const trackDistance = (route: CleanPoint[]) => summarizeTrack(route, { steps: 0, weightKg: null }).distanceM;
 
 function walkOf(distanceM: number, kmh: number, steps: number, more: Partial<WalkRecord> = {}): WalkRecord {
   const movingMs = Math.round((distanceM / (kmh / 3.6)) * 1000);
@@ -30,20 +31,21 @@ function track(seconds: number, kmh: number): RawTrackPoint[] {
 }
 
 describe('a ride', () => {
-  for (const kmh of [10, 20, 30]) {
+  for (const kmh of [10, 20, 30, 45, 80]) {
     test(`is a scooter at ${kmh} km/h, from its recorded points`, () => {
       const seconds = 15 * 60;
       const { distanceM, movingMs, steps } = computeWalkMetrics({
         cleanedPoints: cleanTrack(track(seconds, kmh)), serviceDistanceM: 0, serviceMovingMs: seconds * 1000,
         steps: 12, weightKg: 70, startedAt: START_MS, endedAt: START_MS + seconds * 1000,
       });
-      assert.ok(Math.abs(distanceM - (seconds * kmh) / 3.6) < 150, `${distanceM} m`);
+      assert.ok(Math.abs(distanceM - (seconds * kmh) / 3.6) < 250, `${distanceM} m`);
       assert.equal(isRide(walkOf(distanceM, kmh, steps, { movingMs })), true);
     });
   }
 
   test('also has some steps from bumps and from walking to the scooter', () => {
     assert.equal(isRide(walkOf(6_000, 20, 400)), true);
+    assert.equal(isRide(walkOf(5_370, 11.7, 1_273)), true);
   });
 
   const honest: Array<[string, WalkRecord]> = [
@@ -58,6 +60,7 @@ describe('a ride', () => {
     ['a run whose counter started two thirds in', walkOf(6_000, 11, 1_900)],
     ['a short ride', walkOf(900, 25, 0)],
     ['half a walk and half a ride', walkOf(4_000, 9, 2_700)],
+    ['a run whose counter missed two of three steps', walkOf(5_000, 11, 1_300)],
   ];
   for (const [what, walk] of honest) test(`is not ${what}`, () => assert.equal(isRide(walk), false));
 
@@ -68,6 +71,77 @@ describe('a ride', () => {
     assert.equal(isRide(walkOf(6_000, 20, 0, { confirmedWalk: true })), false);
     assert.equal(isRide(walkOf(6_000, 20, 0, { source: 'health_connect' })), false);
     assert.equal(isRide(walkOf(6_000, 20, 0, { movingMs: 0 })), false);
+  });
+});
+
+/** Streets of 450 and 300 m with right-angled corners, and a red light at every third one. */
+function cityRide(topMps: number, more: { speed: boolean; lightSec: number }): { raw: RawTrackPoint[]; truthM: number } {
+  const raw: RawTrackPoint[] = [];
+  let [x, y, heading, mps, sec, truthM] = [0, 0, 0, 0, 0, 0];
+  for (let street = 0; street < 24; street++) {
+    const length = street % 4 < 2 ? 450 : 300;
+    const stops = street % 3 === 2;
+    for (let along = 0; along < length; ) {
+      const left = length - along;
+      mps = Math.max(0.5, Math.min(mps + 1.5, topMps, Math.sqrt(4 * left) + (stops ? 0 : 4)));
+      const step = Math.min(mps, left);
+      along += step;
+      truthM += step;
+      x += Math.cos(heading) * step;
+      y += Math.sin(heading) * step;
+      sec++;
+      // The error of the position wanders over a few metres.
+      raw.push({
+        lat: 40.7812 + (y + 3 * Math.sin(sec / 23)) / 111_195,
+        lng: -73.9665 + (x + 3 * Math.cos(sec / 31)) / (111_195 * Math.cos((40.7812 * Math.PI) / 180)),
+        timeMs: START_MS + sec * 1000, accuracyM: 6, speedMps: more.speed ? mps : null,
+      });
+    }
+    if (stops) [mps, sec] = [0, sec + more.lightSec];
+    heading += ((street % 4 < 2 ? 1 : -1) * Math.PI) / 2;
+  }
+  return { raw, truthM };
+}
+
+describe('the route of a ride', () => {
+  for (const kmh of [25, 40, 60, 90]) {
+    for (const speed of [true, false]) {
+      for (const lightSec of [40, 150]) {
+        test(`is whole at ${kmh} km/h ${speed ? 'with' : 'without'} a reported speed and lights of ${lightSec} s`, () => {
+          const { raw, truthM } = cityRide(kmh / 3.6, { speed, lightSec });
+          const route = cleanTrack(raw);
+          assert.equal(route.at(-1)?.segment, 0);
+          assert.ok(Math.abs(trackDistance(route) - truthM) < truthM * 0.06, `${trackDistance(route)} of ${truthM} m`);
+          // No straight cuts either: a kept point every few seconds.
+          const longest = Math.max(...route.slice(1).map((p, i) => haversineM(route[i].lat, route[i].lng, p.lat, p.lng)));
+          assert.ok(longest < (kmh / 3.6) * 8, `a cut of ${longest} m`);
+        });
+      }
+    }
+  }
+
+  test('does not follow a wrong position, however long it stays there', () => {
+    const walk = track(300, 5);
+    const wrong = walk.map((p, i) => (i > 100 && i < 118 ? { ...p, lat: p.lat + 0.02 } : p));
+    assert.ok(Math.abs(trackDistance(cleanTrack(wrong)) - 417) < 25, `${trackDistance(cleanTrack(wrong))} m`);
+  });
+
+  test('breaks only at a pause by hand, and the break is drawn', () => {
+    const first = track(120, 5);
+    const later = track(120, 5).map((p) => ({ ...p, lat: p.lat + 0.01, timeMs: p.timeMs + 600_000 }));
+    const route = cleanTrack([...first, { ...first[120], paused: true }, ...later]);
+    assert.equal(route.at(-1)?.segment, 1);
+    const [[from, to], ...others] = segmentBreaks(route);
+    assert.equal(others.length, 0);
+    assert.ok(haversineM(from.lat, from.lng, to.lat, to.lng) > 800);
+    assert.ok(trackDistance(route) < 350);
+    assert.deepEqual(segmentBreaks(cleanTrack(first)), []);
+  });
+
+  test('reads in km/h and is called a ride', () => {
+    assert.equal(formatSpeed(120), '30.0 km/h');
+    assert.equal(formatSpeed(null), '— km/h');
+    assert.match(defaultWalkTitle(START_MS, 'ride'), / ride$/);
   });
 });
 
@@ -159,10 +233,11 @@ describe('saving what is known', () => {
     const store = createWalkStore(backend);
     const { saved, server } = backup();
     await store.attach('me');
-    await store.saveFinishedWalk(walkOf(9_000, 25, 0, { id: 'ride' }));
+    await store.saveFinishedWalk(walkOf(9_000, 25, 0, { id: 'ride', title: defaultWalkTitle(START_MS, 'ride') }));
     assert.equal(isRide(store.getSnapshot().walks[0]), true);
     await store.confirmWalk('ride');
     assert.equal(isRide(store.getSnapshot().walks[0]), false);
+    assert.equal(store.getSnapshot().walks[0].title, defaultWalkTitle(START_MS));
     await store.sync(server);
     assert.equal(saved.get('ride')?.confirmedWalk, true);
 

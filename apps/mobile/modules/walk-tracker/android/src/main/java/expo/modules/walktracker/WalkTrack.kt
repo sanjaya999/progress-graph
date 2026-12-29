@@ -54,6 +54,8 @@ object WalkTrackMath {
 
   /** How quickly a walker changes speed or direction, as acceleration noise (m²/s³). */
   const val AGILITY = 0.06
+  /** Above this speed (m/s) someone rides, and brakes and turns harder the faster it goes. */
+  const val RIDE_AGILITY_MPS = 4.0
   /** One fix after the other shares most of its error, so each counts for less than its accuracy says. */
   const val SHARED_ERROR = 5.0
   /** Accuracy is the radius that holds 68% of the fixes, which is 1.5 standard deviations per axis. */
@@ -69,10 +71,20 @@ object WalkTrackMath {
   const val STILL_CHECK_RADII = 2.5
 
   const val MAX_ACCURACY_M = 35.0
+  /** A faster jump is a GPS spike, unless the phone's speed or the fixes after it say it was a ride. */
   const val MAX_PLAUSIBLE_SPEED_MPS = 8.5
+  /** Nothing on roads or rails is faster. */
+  const val MAX_RIDE_SPEED_MPS = 70.0
+  /** A phone without a speed is riding when this many fixes move on together for this long, at least this fast. */
+  const val RIDE_FIXES = 4
+  const val RIDE_MS = 10_000L
+  const val RIDE_MPS = 5.0
   const val DRIFT_SPEED_MPS = 0.35
   const val MIN_MOVE_METRES = 3.0
+  /** Fixes further apart than this are smoothed on their own. The route still joins them. */
   const val MAX_SEGMENT_GAP_MS = 120_000L
+  /** Someone who got less far than this during such a gap was standing still. */
+  const val GAP_MOVE_METRES = 20.0
 
   /** Fixes the live track still smooths, once there are too many to redo at every update. */
   const val LIVE_MAX = 900
@@ -87,6 +99,35 @@ object WalkTrackMath {
         cos(lat1 * DEG_TO_RAD) * cos(lat2 * DEG_TO_RAD) * sin(dLng / 2.0) * sin(dLng / 2.0)
     return 2.0 * EARTH_RADIUS_M * atan2(sqrt(a), sqrt(1.0 - a))
   }
+
+  private fun speedBetween(a: TrackFix, b: TrackFix): Double =
+    haversineM(a.lat, a.lng, b.lat, b.lng) / ((b.timeMs - a.timeMs) / 1000.0)
+
+  /**
+   * Whether `b` can follow `a`. The phone's own speed comes from the satellites' Doppler shift, so
+   * a wrong position does not change it.
+   */
+  internal fun follows(a: TrackFix, b: TrackFix): Boolean {
+    val reported = maxOf(a.speedMps?.takeIf { it.isFinite() } ?: 0.0, b.speedMps?.takeIf { it.isFinite() } ?: 0.0)
+    return speedBetween(a, b) <= (reported * 1.5 + 5.0).coerceIn(MAX_PLAUSIBLE_SPEED_MPS, MAX_RIDE_SPEED_MPS)
+  }
+
+  /** Adds a fix that was too far away to follow. True when they keep moving on, as a ride does and a wrong position does not. */
+  internal fun isRidingWith(far: ArrayList<TrackFix>, fix: TrackFix): Boolean {
+    val last = far.lastOrNull()
+    if (last != null && fix.timeMs <= last.timeMs) return false
+    if (last != null && speedBetween(last, fix) > MAX_RIDE_SPEED_MPS) far.clear()
+    far.add(fix)
+    val first = far.first()
+    return far.size >= RIDE_FIXES && fix.timeMs - first.timeMs >= RIDE_MS && speedBetween(first, fix) > RIDE_MPS
+  }
+
+  /**
+   * How much of `ms` someone was moving who got `distanceM` further meanwhile: as long as walking
+   * that far takes at 1 m/s. The rest was a stop.
+   */
+  fun movingMsFor(distanceM: Double, ms: Long): Long =
+    minOf(ms, (distanceM * 1000.0).toLong()).coerceAtLeast(0L)
 
   /** One axis: position and speed, their covariance, and what the backward pass needs. */
   internal class Axis(size: Int) {
@@ -117,11 +158,11 @@ object WalkTrackMath {
       keep(after, 0)
     }
 
-    fun predict(i: Int, dt: Double) {
+    fun predict(i: Int, dt: Double, agility: Double) {
       x += v * dt
-      pxx += dt * (2.0 * pxv + dt * pvv) + (AGILITY * dt * dt * dt) / 3.0
-      pxv += dt * pvv + (AGILITY * dt * dt) / 2.0
-      pvv += AGILITY * dt
+      pxx += dt * (2.0 * pxv + dt * pvv) + (agility * dt * dt * dt) / 3.0
+      pxv += dt * pvv + (agility * dt * dt) / 2.0
+      pvv += agility * dt
       keep(before, i)
     }
 
@@ -180,6 +221,11 @@ object WalkTrackMath {
     }
   }
 
+  internal fun agilityOf(east: Axis, north: Axis): Double {
+    val ride = maxOf(1.0, hypot(east.v, north.v) / RIDE_AGILITY_MPS)
+    return AGILITY * ride * ride
+  }
+
   /** The fixes must be in order of time, without a pause in between. Returns one point for each. */
   fun smoothStretch(fixes: List<TrackFix>): List<SmoothPoint> {
     val size = fixes.size
@@ -210,8 +256,9 @@ object WalkTrackMath {
         north.begin(y, variance)
       } else {
         val dt = times[i] - times[i - 1]
-        east.predict(i, dt)
-        north.predict(i, dt)
+        val agility = agilityOf(east, north)
+        east.predict(i, dt, agility)
+        north.predict(i, dt, agility)
         east.seePosition(x, variance)
         north.seePosition(y, variance)
       }
@@ -246,8 +293,11 @@ object WalkTrackMath {
 
   /** Exact port of TypeScript `cleanTrack`. */
   fun cleanTrack(raw: List<TrackFix>): List<CleanTrackPoint> {
-    val stretches = ArrayList<ArrayList<TrackFix>>()
+    val stretches = ArrayList<Pair<Int, ArrayList<TrackFix>>>()
+    var segment = -1
     var paused = true
+    // Too far away to follow the last fix. A spike, or the start of a ride.
+    val far = ArrayList<TrackFix>()
     for (pt in raw) {
       if (pt.paused) {
         paused = true
@@ -257,37 +307,44 @@ object WalkTrackMath {
       if (abs(pt.lat) > 90.0 || abs(pt.lng) > 180.0) continue
       if (pt.accuracyM != null && pt.accuracyM.isFinite() && pt.accuracyM > MAX_ACCURACY_M) continue
 
-      val stretch = stretches.lastOrNull()
-      val prev = stretch?.lastOrNull()
+      val fixes = stretches.lastOrNull()?.second
+      val prev = fixes?.lastOrNull()
       if (prev != null && pt.timeMs < prev.timeMs) continue
-      if (stretch == null || prev == null || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_MS) {
-        stretches.add(arrayListOf(pt))
+      if (fixes == null || prev == null || paused || pt.timeMs - prev.timeMs > MAX_SEGMENT_GAP_MS) {
+        // Only a pause by hand breaks the route. After a gap it goes on in a straight line that counts.
+        if (prev == null || paused || speedBetween(prev, pt) > MAX_RIDE_SPEED_MPS) segment++
+        stretches.add(segment to arrayListOf(pt))
         paused = false
+        far.clear()
         continue
       }
-      val dtSec = (pt.timeMs - prev.timeMs) / 1000.0
-      if (dtSec <= 0.0) continue
-      if (haversineM(prev.lat, prev.lng, pt.lat, pt.lng) / dtSec > MAX_PLAUSIBLE_SPEED_MPS) continue
-      stretch.add(pt)
+      if (pt.timeMs == prev.timeMs) continue
+      if (follows(prev, pt)) {
+        fixes.add(pt)
+        far.clear()
+      } else if (isRidingWith(far, pt)) {
+        fixes.addAll(far)
+        far.clear()
+      }
     }
 
-    val result = ArrayList<CleanTrackPoint>()
-    for ((segment, stretch) in stretches.withIndex()) {
-      val smooth = smoothStretch(stretch)
-      val kept = ArrayList<CleanTrackPoint>()
-      for (i in stretch.indices) {
+    val kept = ArrayList<CleanTrackPoint>()
+    for ((segmentOfStretch, fixes) in stretches) {
+      val smooth = smoothStretch(fixes)
+      for (i in fixes.indices) {
         val sp = smooth[i]
         val last = kept.lastOrNull()
-        if (last != null && (sp.speedMps < DRIFT_SPEED_MPS || haversineM(last.lat, last.lng, sp.lat, sp.lng) < MIN_MOVE_METRES)) {
-          continue
+        if (last != null && last.segment == segmentOfStretch) {
+          val moved = haversineM(last.lat, last.lng, sp.lat, sp.lng)
+          val stood = if (i == 0) moved < GAP_MOVE_METRES else sp.speedMps < DRIFT_SPEED_MPS || moved < MIN_MOVE_METRES
+          if (stood) continue
         }
-        val orig = stretch[i]
+        val orig = fixes[i]
         val alt = orig.altitudeM?.takeIf { it.isFinite() }
-        kept.add(CleanTrackPoint(sp.lat, sp.lng, orig.timeMs, alt, segment))
+        kept.add(CleanTrackPoint(sp.lat, sp.lng, orig.timeMs, alt, segmentOfStretch))
       }
-      result.addAll(kept)
     }
-    return result
+    return kept
   }
 
   fun trackDistanceM(points: List<CleanTrackPoint>): Double {
@@ -424,6 +481,7 @@ class ForwardMotionFilter {
   private var originLng: Double = 0.0
   private var lastFix: TrackFix? = null
   private val recentFixes = ArrayDeque<TrackFix>()
+  private val farFixes = ArrayList<TrackFix>()
 
   data class StepResult(
     val accepted: Boolean,
@@ -438,6 +496,18 @@ class ForwardMotionFilter {
     north = null
     lastFix = null
     recentFixes.clear()
+    farFixes.clear()
+  }
+
+  private fun startAt(fix: TrackFix, variance: Double) {
+    originLat = fix.lat
+    originLng = fix.lng
+    east = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
+    north = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
+    lastFix = fix
+    recentFixes.clear()
+    recentFixes.addLast(fix)
+    farFixes.clear()
   }
 
   fun rebuild(raw: List<TrackFix>) {
@@ -478,15 +548,7 @@ class ForwardMotionFilter {
     val variance = sigma * sigma * WalkTrackMath.SHARED_ERROR
 
     if (east == null || prev == null || fix.timeMs - prev.timeMs > WalkTrackMath.MAX_SEGMENT_GAP_MS) {
-      originLat = fix.lat
-      originLng = fix.lng
-      val e = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
-      val n = WalkTrackMath.Axis(1).apply { begin(0.0, variance) }
-      east = e
-      north = n
-      lastFix = fix
-      recentFixes.clear()
-      recentFixes.addLast(fix)
+      startAt(fix, variance)
       return StepResult(true, fix.lat, fix.lng, 0.0, true)
     }
 
@@ -494,10 +556,13 @@ class ForwardMotionFilter {
     if (dt <= 0.0) {
       return StepResult(false, fix.lat, fix.lng, 0.0, false)
     }
-    if (WalkTrackMath.haversineM(prev.lat, prev.lng, fix.lat, fix.lng) / dt > WalkTrackMath.MAX_PLAUSIBLE_SPEED_MPS) {
-      return StepResult(false, fix.lat, fix.lng, 0.0, false)
+    if (!WalkTrackMath.follows(prev, fix)) {
+      if (!WalkTrackMath.isRidingWith(farFixes, fix)) return StepResult(false, fix.lat, fix.lng, 0.0, false)
+      startAt(fix, variance)
+      return StepResult(true, fix.lat, fix.lng, WalkTrackMath.RIDE_MPS, true)
     }
 
+    farFixes.clear()
     lastFix = fix
     recentFixes.addLast(fix)
     while (recentFixes.size > 1 && recentFixes.first().timeMs < fix.timeMs - WalkTrackMath.STILL_CHECK_MS) {
@@ -514,8 +579,9 @@ class ForwardMotionFilter {
 
     val e = east!!
     val n = north!!
-    e.predict(0, dt)
-    n.predict(0, dt)
+    val agility = WalkTrackMath.agilityOf(e, n)
+    e.predict(0, dt, agility)
+    n.predict(0, dt, agility)
     e.seePosition((fix.lng - originLng) * eastM, variance)
     n.seePosition((fix.lat - originLat) * northM, variance)
     if (fix.speedMps != null && fix.speedMps >= 0.0 && fix.speedMps < WalkTrackMath.STILL_SPEED_MPS && !clearlyWalking) {

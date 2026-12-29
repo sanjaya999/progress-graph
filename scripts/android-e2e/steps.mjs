@@ -1,5 +1,5 @@
 // Steps among friends, a ride, and the Walk page's map line on the emulator, against a made-up local
-// server (PART=friends) and in offline mode with the internet cut (PART=map). The emulator has no
+// server (PART=friends), a recorded ride (PART=ride), and in offline mode with the internet cut (PART=map). The emulator has no
 // step counter: the totals on screen are the server's own, and none are sent.
 // Each part has its own emulator. Pictures land in $OUT.
 import { randomBytes } from 'node:crypto';
@@ -9,7 +9,7 @@ import { createServer } from 'node:https';
 import * as phone from './phone.mjs';
 
 const { APP, adb, find, gone, has, launch, kill, openLink, shell, shot, sleep, swipe, tap } = phone;
-const { encodeRoute } = await import(`${process.env.GITHUB_WORKSPACE}/apps/mobile/src/lib/walk/codec.ts`);
+const { decodeRoute, encodeRoute } = await import(`${process.env.GITHUB_WORKSPACE}/apps/mobile/src/lib/walk/codec.ts`);
 
 // ---- A server with invented people ----
 
@@ -147,7 +147,7 @@ try {
   phone.installApp(process.env.APK);
   for (const name of ['POST_NOTIFICATIONS', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACTIVITY_RECOGNITION']) await shell(`pm grant ${APP} android.permission.${name}`);
 
-  await (process.env.PART === 'friends' ? withFriends() : map());
+  await { friends: withFriends, ride, map }[process.env.PART]();
 } catch (error) {
   await shot('failure').catch(() => {});
   console.log(await phone.outline().catch(() => ''));
@@ -156,6 +156,102 @@ try {
 } finally {
   server.close();
   server.closeAllConnections();
+}
+
+async function signIn() {
+  await launch();
+  await find('Continue offline', { timeout: 60_000 });
+  await field(0);
+  await phone.type(user.email);
+  await field(1);
+  await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
+  await phone.key('KEYCODE_ENTER');
+  await find('Overview', { timeout: 45_000 });
+}
+
+/** A recorder on a real road: fast, a red light, the screen off, and a phone that closes the app on the way. */
+async function ride() {
+  const LNG = -73.9665; // Central Park, a public place.
+  const MPS = 15;
+  let north = 0;
+  let paused = 0;
+  /** Drives on for `seconds` at 54 km/h, one fix a second, and counts the looks at which it was paused. */
+  const drive = async (seconds, { look = true } = {}) => {
+    const from = Date.now();
+    const start = north;
+    for (let at = 0; at < seconds; ) {
+      at = (Date.now() - from) / 1000;
+      north = start + at * MPS;
+      await adb('emu', 'geo', 'fix', LNG.toFixed(6), (40.7712 + north / 111_195).toFixed(6), '25', '12', String(MPS * 1.944));
+      // It starts from a light, so the first seconds may still say so.
+      if (look && at > 12 && at % 6 < 1.5 && (await has(/Auto-paused/))) paused++;
+      await sleep(Math.max(0, 1000 - ((Date.now() - from) % 1000)));
+    }
+  };
+  const stand = async (seconds) => {
+    for (let sec = 0; sec < seconds; sec += 3) {
+      await adb('emu', 'geo', 'fix', LNG.toFixed(6), (40.7712 + north / 111_195).toFixed(6), '25', '12', '0');
+      await sleep(3000);
+    }
+  };
+  const recorded = async () => Number(/[\d.]+/.exec((await find(/^Distance: [\d.]+ km/)).desc)[0]) * 1000;
+
+  await signIn();
+  await walkPage();
+  await tap('Start walk');
+  for (let look = 0; look < 30 && !(await has('GPS ready', 1000)); look++) await stand(3);
+  await tap(/^Start$/);
+  await find(/Hold to finish/, { timeout: 20_000 });
+
+  await drive(60);
+  await shot('ride-fast');
+  check(paused === 0, 'a minute at 54 km/h never pauses it');
+  let metres = await recorded();
+  check(Math.abs(metres - north) < north * 0.12, `it counts ${metres} of ${Math.round(north)} m`);
+
+  await stand(36);
+  await find(/Auto-paused/, { timeout: 20_000 });
+  check(true, 'a red light pauses the clock');
+  await shot('ride-light');
+  await drive(30);
+  check(paused === 0, 'and it goes on by itself');
+
+  await phone.key('KEYCODE_SLEEP');
+  await drive(45, { look: false });
+  await phone.key('KEYCODE_WAKEUP');
+  await shell('wm dismiss-keyguard');
+  await find(/Hold to finish/, { timeout: 30_000 });
+  await drive(4, { look: false });
+  metres = await recorded();
+  check(Math.abs(metres - north) < north * 0.12, `with the screen off it counts ${metres} of ${Math.round(north)} m`);
+
+  // Closed for over two minutes while the ride goes on.
+  await kill();
+  const closedAt = Date.now();
+  while (Date.now() - closedAt < 130_000) await sleep(1000);
+  north += 1_500;
+  await stand(3);
+  await launch();
+  await find('Overview', { timeout: 45_000 });
+  await go('walk');
+  await reveal('Unfinished walk recovered');
+  await tap('Resume');
+  await find(/Hold to finish/, { timeout: 30_000 });
+  await drive(30, { look: false });
+  metres = await recorded();
+  check(Math.abs(metres - north) < north * 0.12, `closed on the way it counts ${metres} of ${Math.round(north)} m`);
+  await shot('ride-whole');
+
+  const button = await find(/Hold to finish/);
+  await swipe(button.x, button.y, button.x, button.y, 1800);
+  await find('Moving time', { timeout: 30_000 });
+  await sleep(4000);
+  await shot('ride-saved');
+  const saved = () => calls.find(([method, path, walk]) => method === 'PUT' && path.startsWith('/walks/') && walk.route)?.[2];
+  for (let look = 0; look < 60 && !saved(); look++) await sleep(1000);
+  const route = decodeRoute(saved().route);
+  check(route.at(-1).segment === 0, `the saved route is one line of ${route.length} points`);
+  check(Math.abs(saved().distanceM - north) < north * 0.1, `${Math.round(saved().distanceM)} of ${Math.round(north)} m saved, ${Math.round(saved().movingMs / 1000)} s moving`);
 }
 
 async function withFriends() {
@@ -170,14 +266,7 @@ async function withFriends() {
   };
 
   // ---- A server from before the list ----
-  await launch();
-  await find('Continue offline', { timeout: 60_000 });
-  await field(0);
-  await phone.type(user.email);
-  await field(1);
-  await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
-  await phone.key('KEYCODE_ENTER');
-  await find('Overview', { timeout: 45_000 });
+  await signIn();
   await walkPage();
   check(!(await has(GROUP, 4000)), 'no group without the route');
   await shot('walk-old-server');
