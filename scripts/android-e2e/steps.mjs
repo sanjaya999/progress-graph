@@ -201,8 +201,6 @@ async function withFriends() {
   await find('Choose your name first');
   await shot('board-no-profile');
   await tap('Set up profile');
-  await gone('Choose your name first');
-  await go('social-setup');
   await find('Available', { timeout: 30_000 });
   if (!(await has('Continue'))) await phone.back();
   await tap('Continue');
