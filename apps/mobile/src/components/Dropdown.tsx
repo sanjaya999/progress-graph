@@ -1,7 +1,8 @@
 /** A pill that says the choice and opens a small menu under itself. For a choice that is rarely changed. */
 import { Check, ChevronDown } from 'lucide-react-native';
-import { useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Animated, BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { haptics } from '../lib/haptics';
 import { useTheme } from '../lib/theme';
@@ -10,7 +11,100 @@ import { T } from './ui';
 
 const MENU_WIDTH = 200;
 const MAX_SCALE = 1.5;
+const FADE_MS = 120;
 
+interface Menu {
+  left: number;
+  top: number;
+  value: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  onPick: (value: string) => void;
+}
+
+/** Opens the menu under this view. */
+const MenuContext = createContext<((anchor: View, menu: Omit<Menu, 'left' | 'top'>) => void) | null>(null);
+
+/**
+ * Goes around a page that has dropdowns and draws their menus on top of it. Not a `Modal`: that is
+ * a second window, and Android gives it a navigation bar in another color.
+ */
+export function MenuHost({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const host = useRef<View>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const isOpen = menu !== null;
+
+  const show = useCallback(
+    (anchor: View, next: Omit<Menu, 'left' | 'top'>) =>
+      host.current?.measureInWindow((hostX, hostY) =>
+        anchor.measureInWindow((x, y, _width, height) =>
+          setMenu({ ...next, left: Math.max(GUTTER, Math.min(x - hostX, width - MENU_WIDTH - GUTTER)), top: y - hostY + height + SPACE.xs }),
+        ),
+      ),
+    [width],
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMenu(null);
+      return true;
+    });
+    return () => back.remove();
+  }, [isOpen]);
+
+  return (
+    <MenuContext.Provider value={show}>
+      <View ref={host} collapsable={false} style={{ flex: 1 }}>
+        <View style={{ flex: 1 }} importantForAccessibility={isOpen ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={isOpen}>
+          {children}
+        </View>
+        {menu ? <OpenMenu menu={menu} onClose={() => setMenu(null)} /> : null}
+      </View>
+    </MenuContext.Provider>
+  );
+}
+
+function OpenMenu({ menu, onClose }: { menu: Menu; onClose: () => void }) {
+  const { colors, surfaces } = useTheme();
+  const [opacity] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start();
+  }, [opacity]);
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <Pressable accessibilityLabel="Close menu" onPress={onClose} style={StyleSheet.absoluteFill} />
+      <Animated.View
+        accessibilityRole="menu"
+        style={[styles.menu, { left: menu.left, top: menu.top, backgroundColor: colors.sheet, borderColor: colors.strong, opacity }]}
+      >
+        {menu.options.map((option) => {
+          const selected = option.value === menu.value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="menuitem"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                haptics.select();
+                onClose();
+                menu.onPick(option.value);
+              }}
+              style={({ pressed }) => [styles.item, { backgroundColor: selected || pressed ? surfaces.sunken : 'transparent' }]}
+            >
+              <T variant={selected ? 'strong' : 'body'} numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE} style={{ flex: 1 }}>
+                {option.label}
+              </T>
+              {selected ? <Check size={18} color={colors.ink} /> : null}
+            </Pressable>
+          );
+        })}
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Needs a `MenuHost` around the page. */
 export function Dropdown<Value extends string>({
   label,
   options,
@@ -24,74 +118,29 @@ export function Dropdown<Value extends string>({
   onChange: (value: Value) => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const { width } = useWindowDimensions();
+  const show = useContext(MenuContext);
   const pill = useRef<View>(null);
-  const page = useRef<View>(null);
-  const [open, setOpen] = useState(false);
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  if (!show) throw new Error('Dropdown needs a MenuHost around its page');
   const chosen = options.find((option) => option.value === value)?.label ?? '';
-
-  // Both are measured the same way, so it does not matter whether that counts the status bar.
-  const place = () =>
-    page.current?.measureInWindow((pageX, pageY) =>
-      pill.current?.measureInWindow((x, y, _width, height) =>
-        setAt({ left: Math.max(GUTTER, Math.min(x - pageX, width - MENU_WIDTH - GUTTER)), top: y - pageY + height + SPACE.xs }),
-      ),
-    );
-  const close = () => {
-    setOpen(false);
-    setAt(null);
+  const onPick = (picked: string) => {
+    const option = options.find((candidate) => candidate.value === picked);
+    if (option) onChange(option.value);
   };
-
   return (
-    <>
-      <Pressable
-        ref={pill}
-        collapsable={false}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${chosen}`}
-        accessibilityState={{ expanded: open }}
-        hitSlop={4}
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.pill, { backgroundColor: surfaces.sunken, opacity: pressed ? 0.7 : 1 }]}
-      >
-        <T variant="strong" numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE}>
-          {chosen}
-        </T>
-        <ChevronDown size={18} color={colors.ink2} />
-      </Pressable>
-      <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
-        <View ref={page} collapsable={false} style={StyleSheet.absoluteFill} onLayout={place}>
-          <Pressable accessibilityLabel="Close menu" onPress={close} style={StyleSheet.absoluteFill} />
-          <View
-            accessibilityRole="menu"
-            style={[styles.menu, { backgroundColor: colors.sheet, borderColor: colors.strong, opacity: at ? 1 : 0 }, at]}
-          >
-            {options.map((option) => {
-              const selected = option.value === value;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="menuitem"
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    haptics.select();
-                    close();
-                    onChange(option.value);
-                  }}
-                  style={({ pressed }) => [styles.item, { backgroundColor: selected || pressed ? surfaces.sunken : 'transparent' }]}
-                >
-                  <T variant={selected ? 'strong' : 'body'} numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE} style={{ flex: 1 }}>
-                    {option.label}
-                  </T>
-                  {selected ? <Check size={18} color={colors.ink} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </Modal>
-    </>
+    <Pressable
+      ref={pill}
+      collapsable={false}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${chosen}`}
+      hitSlop={4}
+      onPress={() => pill.current && show(pill.current, { value, options, onPick })}
+      style={({ pressed }) => [styles.pill, { backgroundColor: surfaces.sunken, opacity: pressed ? 0.7 : 1 }]}
+    >
+      <T variant="strong" numberOfLines={1} maxFontSizeMultiplier={MAX_SCALE}>
+        {chosen}
+      </T>
+      <ChevronDown size={18} color={colors.ink2} />
+    </Pressable>
   );
 }
 

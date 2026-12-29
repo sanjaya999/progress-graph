@@ -344,6 +344,11 @@ async function withFriends() {
     await tap('Join');
     await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
     await shot(`global-${name}`);
+    await tap('When, This week');
+    await find('Last week');
+    await shot(`dropdown-${name}`);
+    await phone.back();
+    await gone('Last week');
     await choose('Who', 'Global', 'Friends');
     await find(place('1st', 'Mira Sen', '52,310'));
     await shot(`list-${name}`);
