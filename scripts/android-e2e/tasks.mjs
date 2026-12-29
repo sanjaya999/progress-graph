@@ -120,8 +120,13 @@ async function reveal(query) {
   throw new Error(`Not on this page: ${query}`);
 }
 async function page(path, landmark) {
-  await go(path);
-  await find(landmark, { timeout: 30_000 });
+  // A link that comes while the screen is rebuilt, for dark mode or larger text, is lost.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await go(path);
+    if (await has(landmark, 10_000)) break;
+    console.log(`The link to /${path} was lost; once more`);
+  }
+  await find(landmark);
   await sleep(700);
 }
 const today = () => page('', 'Collections');

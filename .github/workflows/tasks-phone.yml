@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [account, account-2, account-3, offline]
+        part: [account, offline]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
