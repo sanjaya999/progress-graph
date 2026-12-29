@@ -9,6 +9,7 @@ import { TimeWheelPicker } from '../components/TimeWheelPicker';
 import { Button, Field, Row, T } from '../components/ui';
 import { api } from '../lib/api';
 import type { AutoRule, SourceDraft } from '../lib/autoGoals';
+import { isPlayStoreBuild } from '../lib/distribution';
 import { haptics } from '../lib/haptics';
 import { formatClock, formatDuration } from '../lib/screenTime';
 import { useTheme } from '../lib/theme';
@@ -91,7 +92,8 @@ export function AutoGoalPicker({ draft, cadence, onChange }: {
   const [target, setTarget] = useState<NutritionTarget>();
   const [access, setAccess] = useState(ScreenTime.hasAccess);
   const { kind } = draft;
-  const limit = ScreenTime.getDailyLimit();
+  const canUseScreenTime = ScreenTime.available && !isPlayStoreBuild;
+  const limit = canUseScreenTime ? ScreenTime.getDailyLimit() : null;
   const phone = phoneKinds.includes(kind);
   useEffect(() => {
     api.nutrition.target().then(({ target: value }) => setTarget(value)).catch(() => {});
@@ -105,7 +107,7 @@ export function AutoGoalPicker({ draft, cadence, onChange }: {
     <>
       <View accessibilityRole="radiogroup">
         {kinds
-          .filter((key) => (ScreenTime.available || !phoneKinds.includes(key)) && (WalkTracker.available || !walkKinds.includes(key)))
+          .filter((key) => (canUseScreenTime || !phoneKinds.includes(key)) && (WalkTracker.available || !walkKinds.includes(key)))
           .map((key) => (
             <Pressable
               key={key}
@@ -152,7 +154,7 @@ export function AutoGoalPicker({ draft, cadence, onChange }: {
         <T variant="label">{limit ? `Under ${formatDuration(limit)} · Daily limit` : 'Set a daily limit in Screen time'}</T>
       ) : null}
       {kind === 'sleep' || kind === 'bedtime' ? <T variant="caption">Phone estimate · Wake date</T> : null}
-      {phone && !access ? (
+      {canUseScreenTime && phone && !access ? (
         <Button small variant="secondary" label="Allow usage access" onPress={ScreenTime.openAccessSettings} />
       ) : null}
       {kind !== 'manual' && cadence !== 'daily' ? (

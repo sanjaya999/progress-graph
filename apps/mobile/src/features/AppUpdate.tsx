@@ -2,7 +2,7 @@
 import { formatDateKey } from '@progress-graph/core';
 import { FileText, RotateCw, Smartphone, X } from 'lucide-react-native';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Animated, AppState, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Divider, DrawerScrim, IconButton, ListRow, Row, Section, T, useDrawerMotion } from '../components/ui';
@@ -480,9 +480,10 @@ function OtaStrip() {
 }
 
 function VersionRow() {
+  const suffix = Platform.OS === 'ios' ? ' · Running on iOS' : '';
   return (
     <>
-      <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()} · Running on iOS`} />
+      <ListRow icon={Smartphone} title={`Version v${getCurrentAppVersion()}${suffix}`} />
       <OtaStrip />
     </>
   );

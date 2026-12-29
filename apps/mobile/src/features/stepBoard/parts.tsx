@@ -10,6 +10,7 @@ import { useTheme } from '../../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { ordinal } from '../social/compare/standing';
 import { Face } from '../social/Face';
+import { confirmActivityDisclosure } from '../walk/permissionDisclosure';
 
 export const SHARES_STEPS = 'Everyone sees your first name, last initial and weekly steps.';
 
@@ -46,7 +47,9 @@ export function useFreshBoard(): void {
 export async function joinBoard(): Promise<void> {
   if (Platform.OS === 'android' && WalkTracker.available) {
     const { hasStepSensor, activityRecognition } = await WalkTracker.getPermissionsStatus();
-    if (hasStepSensor && !activityRecognition) await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
+    if (hasStepSensor && !activityRecognition && (await confirmActivityDisclosure())) {
+      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
+    }
   }
   await stepBoard.join();
 }

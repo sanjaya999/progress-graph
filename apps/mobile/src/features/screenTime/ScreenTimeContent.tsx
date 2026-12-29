@@ -11,6 +11,7 @@ import { BackHandler, View } from 'react-native';
 
 import { ScreenTime } from '../../../modules/screen-time';
 import { EmptyState, ErrorBanner, IconButton, Loading, Row, Segmented, T } from '../../components/ui';
+import { isPlayStoreBuild } from '../../lib/distribution';
 import { requestNotificationPermission } from '../../lib/notifications';
 import { dayRange, dayRanges } from '../../lib/screenTime';
 import type { LimitScope } from '../../lib/screenTime';
@@ -66,7 +67,11 @@ export function ScreenTimeContent({ state, reload }: { state: ScreenTimeState; r
   };
 
   if (state.status === 'unavailable') {
-    return <EmptyState text="Android only for now" />;
+    return (
+      <EmptyState
+        text={isPlayStoreBuild ? 'Screen time is not included in the Play Store build' : 'Android only for now'}
+      />
+    );
   }
   if (state.status === 'noAccess') return <PermissionView />;
   if (state.status === 'loading') return <Loading />;

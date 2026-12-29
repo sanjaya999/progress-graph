@@ -1,6 +1,6 @@
 /** What a long press opens: reactions, reply, copy, edit, details and delete, one sheet at a time. */
 import * as Clipboard from 'expo-clipboard';
-import { Copy, Info, Pencil, Reply, RotateCw, Trash2 } from 'lucide-react-native';
+import { Copy, Flag, Info, Pencil, Reply, RotateCw, Trash2 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import type { ColorValue } from 'react-native';
@@ -15,13 +15,14 @@ import { GUTTER, SPACE } from '../../../lib/tokens';
 import { EmojiPicker, QuickReactions } from '../emoji';
 import { FacePile, firstName } from '../Face';
 import { PersonRow } from '../people/PersonRow';
+import { ReportSheet } from '../people/ReportSheet';
 import { clockTime, dayLabel } from '../when';
 import type { People } from './MessageRow';
 
 /** As long as the server allows. */
 const EDIT_MS = 24 * 60 * 60_000;
 
-type Stage = 'options' | 'picker' | 'details';
+type Stage = 'options' | 'picker' | 'details' | 'report';
 
 const fail = (error: unknown) => {
   haptics.error();
@@ -123,6 +124,7 @@ export function MessageSheets({
           ) : null}
           {canEdit ? <ListRow icon={Pencil} title="Edit" onPress={() => leave(andDone(() => onEdit(shown)))} /> : null}
           {shown.seq !== null ? <ListRow icon={Info} title="Details" onPress={() => leave(() => setStage('details'))} /> : null}
+          {!shown.mine && !shown.deleted ? <ListRow icon={Flag} title="Report" color={colors.miss} onPress={() => leave(() => setStage('report'))} /> : null}
           {canDelete ? <ListRow icon={Trash2} title="Delete" color={colors.miss} onPress={() => leave(andDone(remove))} /> : null}
         </View>
       </Sheet>
@@ -132,6 +134,7 @@ export function MessageSheets({
       <Sheet visible={stage === 'details'} title="Details" onClose={closed}>
         <Details message={shown} chat={chat} people={people} on={surfaces.sheet} />
       </Sheet>
+      <ReportSheet person={shown.sender} visible={stage === 'report'} onClose={closed} />
     </>
   );
 }

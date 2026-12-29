@@ -19,7 +19,8 @@ function world() {
   const reach = () => {
     if (server.error !== null) throw Object.assign(new Error('no'), { status: server.error });
   };
-  const open = () => createStepBoard({
+  const open = (startsByItself = true) => createStepBoard({
+    startsByItself,
     now: () => phone.now,
     today: () => phone.today,
     load: async (account) => kept.get(account) ?? null,
@@ -58,6 +59,34 @@ beforeEach(() => {
 });
 
 describe('sending', () => {
+  test('waits for Join where it may not start by itself, then sends like everywhere', async () => {
+    board = w.open(false);
+    board.attach('me');
+    w.phone.counted = { '2026-12-30': 4_000 };
+    await board.send();
+    await board.refresh();
+    await board.send(true);
+    assert.deepEqual([w.server.joined, w.server.autos, w.server.sends.length], [false, 0, 0]);
+    await board.join();
+    assert.deepEqual([w.server.joined, w.server.shown, w.server.days], [true, true, { '2026-12-30': 4_000 }]);
+    await board.send();
+    assert.equal(w.server.sends.length, 1);
+    w.phone.now += SEND_EVERY_MS;
+    await board.send();
+    assert.deepEqual([w.server.sends.length, w.server.autos, w.server.told], [2, 0, 0]);
+  });
+
+  test('sends for someone who joined on another phone, without starting anything by itself', async () => {
+    board = w.open(false);
+    board.attach('me');
+    w.server.joined = true;
+    w.phone.counted = { '2026-12-30': 4_000 };
+    await board.refresh();
+    await board.send();
+    await board.send();
+    assert.deepEqual([w.server.sends.length, w.server.autos, w.server.shown], [1, 0, null]);
+  });
+
   test('starts by itself once the phone may count steps', async () => {
     await board.send();
     assert.deepEqual([w.server.joined, w.server.autos], [false, 0]);

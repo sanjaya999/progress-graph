@@ -1,0 +1,277 @@
+name: Build Android Play Store AAB
+
+# Builds a signed-ready Play Store .aab (APP_DISTRIBUTION=play) and enforces the merged
+# manifest permission allowlist plus a 16 KB page-size alignment audit.
+# Does not upload to Google Play, publish a GitHub Release, or publish an OTA update.
+on:
+  push:
+    branches:
+      - feat/play-store
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'API URL baked into the Play AAB. Empty uses https://progress-graph.vercel.app.'
+        required: false
+        default: ''
+      version_code:
+        description: 'Optional Android versionCode override. Empty uses 100000 + github.run_number.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play-aab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-play-aab:
+    name: Play Store AAB & Manifest Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Install hoisted workspace dependencies
+        run: |
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+
+      - name: Typecheck core and mobile
+        run: |
+          pnpm --filter @progress-graph/core typecheck
+          pnpm --filter @progress-graph/mobile typecheck
+
+      - name: Resolve Play build metadata
+        id: ver
+        run: |
+          CODE="${{ inputs.version_code }}"
+          # Above every GitHub APK, so someone who has that one can move to the Play version in place.
+          if [ -z "$CODE" ]; then CODE=$((100000 + GITHUB_RUN_NUMBER)); fi
+          APP_VER="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n 1)"
+          echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Add Firebase config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::warning::No Firebase config; push notifications are off in this build."
+            exit 0
+          fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$RUNNER_TEMP/google-services.json"
+          jq -e '.client | length > 0' "$RUNNER_TEMP/google-services.json" > /dev/null
+          echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
+      # Without this file autolinking does not see the module. `exclude` does nothing for our own modules.
+      - name: Leave the screen time module out
+        run: rm apps/mobile/modules/screen-time/expo-module.config.json
+
+      - name: Expo Prebuild (Android Play Store)
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+          APP_DISTRIBUTION: play
+          APP_VARIANT: production
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+          ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://progress-graph.vercel.app' }}
+        run: |
+          npx expo prebuild --platform android --clean
+          echo "=== settings.gradle ==="
+          cat android/settings.gradle
+
+      - name: Configure Android Release Signing
+        working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::All four Android release signing secrets are required."
+            exit 1
+          fi
+
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.keystore
+          keytool -list -keystore app/release.keystore -storetype PKCS12 \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "Verified PKCS12 signing keystore and alias."
+
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = "app/build.gradle";
+          const source = fs.readFileSync(path, "utf8");
+          const configs = /^    signingConfigs \{$/gm;
+          const release = /^(        release \{\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*signingConfig[ \t]+)signingConfigs\.debug[ \t]*$/gm;
+
+          if ([...source.matchAll(configs)].length !== 1 ||
+              [...source.matchAll(release)].length !== 1) {
+            throw new Error("Unexpected Expo signing blocks in app/build.gradle");
+          }
+
+          const patched = source
+            .replace(release, "$1signingConfigs.release")
+            .replace(configs, `$&
+                  release {
+                      storeType "PKCS12"
+                      storeFile file(MYAPP_UPLOAD_STORE_FILE)
+                      storePassword MYAPP_UPLOAD_STORE_PASSWORD
+                      keyAlias MYAPP_UPLOAD_KEY_ALIAS
+                      keyPassword MYAPP_UPLOAD_KEY_PASSWORD
+                  }`);
+          fs.writeFileSync(path, patched);
+          NODE
+
+      - name: Build Play Store AAB with Gradle
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+          APP_DISTRIBUTION: play
+          APP_VARIANT: production
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+          ANDROID_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://progress-graph.vercel.app' }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE: release.keystore
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --build-cache \
+            -PreactNativeArchitectures="arm64-v8a,armeabi-v7a" \
+            "-Pandroid.packagingOptions.excludes=lib/x86/**,lib/x86_64/**"
+
+      - name: Check merged manifest inside AAB against allowlist
+        run: |
+          set -euo pipefail
+          AAB_PATH=$(find apps/mobile/android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          if [ -z "$AAB_PATH" ]; then
+            echo "::error::No release AAB found."
+            exit 1
+          fi
+
+          # Verify AAB JAR signature (must not use Android Debug certificate).
+          VERIFY_OUT=$(jarsigner -verify -verbose -certs "$AAB_PATH")
+          if echo "$VERIFY_OUT" | grep -q "CN=Android Debug"; then
+            echo "::error::AAB is signed with the Android Debug certificate."
+            exit 1
+          fi
+          echo "Verified AAB release signature."
+
+          # Dump the actual binary AndroidManifest.xml inside the .aab via bundletool.
+          BUNDLETOOL_VER="1.18.1"
+          curl -fsSL "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VER}/bundletool-all-${BUNDLETOOL_VER}.jar" \
+            -o "$RUNNER_TEMP/bundletool.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB_PATH" > play-merged-manifest.xml
+
+          # Enforce the allowlist against the manifest extracted directly from the .aab.
+          node --experimental-strip-types apps/mobile/scripts/check-play-manifest.ts play-merged-manifest.xml \
+            | tee play-manifest-report.txt
+
+          # Also verify Gradle's merged XML matches.
+          GRADLE_MANIFEST=$(find apps/mobile/android/app/build/intermediates/merged_manifest/release -name "AndroidManifest.xml" | head -n 1)
+          if [ -n "$GRADLE_MANIFEST" ]; then
+            node --experimental-strip-types apps/mobile/scripts/check-play-manifest.ts "$GRADLE_MANIFEST" >/dev/null
+          fi
+
+          # Confirm screen-time native classes are absent from the AAB.
+          if unzip -l "$AAB_PATH" | grep -qi "screentime"; then
+            echo "::error::Found screentime entries inside the Play AAB."
+            exit 1
+          fi
+
+          {
+            echo "### Play Store AAB Manifest Check"
+            echo '```text'
+            cat play-manifest-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          OUT_NAME="progress-graph-play-v${{ steps.ver.outputs.version }}.aab"
+          cp "$AAB_PATH" "$OUT_NAME"
+          echo "AAB: $(stat -c %s "$OUT_NAME") bytes"
+
+      - name: Audit 16 KB page-size ELF alignment of arm64-v8a native libraries
+        run: |
+          set -euo pipefail
+          AAB_PATH=$(find apps/mobile/android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          EXTRACT_DIR="$RUNNER_TEMP/aab-libs"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q -o "$AAB_PATH" "base/lib/arm64-v8a/*.so" -d "$EXTRACT_DIR" || true
+
+          ALIGNED=0
+          UNALIGNED=0
+          {
+            echo "### 16 KB Page-Size Alignment Audit (arm64-v8a)"
+            echo "| Library | LOAD Align | 16 KB Ready |"
+            echo "|---|---|---|"
+          } > page-size-audit.md
+
+          shopt -s nullglob
+          for so in "$EXTRACT_DIR"/base/lib/arm64-v8a/*.so; do
+            name=$(basename "$so")
+            aligns=$(readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ' | xargs)
+            ok="yes"
+            for a in $aligns; do
+              dec=$((a))
+              if (( dec < 16384 )); then
+                ok="NO"
+              fi
+            done
+            if [ "$ok" = "yes" ]; then
+              ALIGNED=$((ALIGNED + 1))
+            else
+              UNALIGNED=$((UNALIGNED + 1))
+            fi
+            echo "| \`$name\` | \`$aligns\` | $ok |" >> page-size-audit.md
+          done
+
+          echo "" >> page-size-audit.md
+          echo "Aligned: ${ALIGNED}, Unaligned (< 16 KB): ${UNALIGNED}" >> page-size-audit.md
+          cat page-size-audit.md
+          cat page-size-audit.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Play AAB and manifest artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: progress-graph-play-aab
+          path: |
+            progress-graph-play-v*.aab
+            play-merged-manifest.xml
+            play-manifest-report.txt
+            page-size-audit.md
+          retention-days: 7
