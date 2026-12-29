@@ -23,6 +23,7 @@ import { Alert, Platform, View } from 'react-native';
 
 import { ModalScreen } from '../src/components/ModalScreen';
 import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T, Toggle } from '../src/components/ui';
+import { DeleteAccountRow, PrivacyRow } from '../src/features/account/AccountRows';
 import { AppUpdateSection } from '../src/features/AppUpdate';
 import { OfflineDataSection } from '../src/features/offline/OfflineDataSection';
 import { OnlineImportRows } from '../src/features/offline/OnlineImport';
@@ -315,6 +316,8 @@ export default function Profile() {
       ) : null}
       <Divider inset={GUTTER} />
       <AppUpdateSection />
+      <Divider inset={GUTTER} />
+      <PrivacyRow />
       {offline ? null : (
         <>
           <Divider inset={GUTTER} />
@@ -334,6 +337,7 @@ export default function Profile() {
               )
             }
           />
+          <DeleteAccountRow />
         </>
       )}
     </ModalScreen>

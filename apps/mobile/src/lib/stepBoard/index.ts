@@ -30,6 +30,7 @@ export const stepBoard = createStepBoard({
     readEveryone: (dateKey) => request<GlobalStepBoard>(PATH, { query: { dateKey, scope: 'global' } }),
     join: (dateKey, options) => request<{ joined: boolean; isShown?: boolean }>(PATH, { method: 'POST', body: { dateKey, ...options } }),
     leave: () => request(PATH, { method: 'DELETE' }),
+    report: (body) => request('/api/social/reports', { method: 'POST', body }),
     send: (days) => request<{ joined: boolean }>(PATH, { method: 'PUT', body: { days } }),
   },
 });

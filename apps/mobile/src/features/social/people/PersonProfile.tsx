@@ -127,7 +127,13 @@ export function PersonProfile({ id }: { id: string }) {
       />
       <Divider inset={GUTTER} />
       <ListRow icon={Flag} title="Report" color={colors.miss} onPress={() => setSheet('report')} />
-      <ReportSheet person={person} visible={sheet === 'report'} onClose={() => setSheet(null)} />
+      <ReportSheet
+        name={person.name}
+        hint="We can’t read your messages, so describe what matters."
+        visible={sheet === 'report'}
+        onSend={(reason, note) => social.report(person.id, reason, note)}
+        onClose={() => setSheet(null)}
+      />
       <SecuritySheet person={person} changed={changed} visible={sheet === 'security'} onClose={() => setSheet(null)} />
     </View>
   );

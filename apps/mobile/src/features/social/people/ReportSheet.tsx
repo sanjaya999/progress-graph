@@ -1,10 +1,9 @@
 import { REPORT_REASONS } from '@progress-graph/core';
-import type { ReportReason, SocialPerson } from '@progress-graph/core';
+import type { ReportReason } from '@progress-graph/core';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Field, Pill, Sheet, T } from '../../../components/ui';
-import { social } from '../../../lib/social';
 import { SPACE } from '../../../lib/tokens';
 import { firstName } from '../Face';
 import { useAction } from '../kit';
@@ -17,16 +16,29 @@ const LABELS: Record<ReportReason, string> = {
   other: 'Something else',
 };
 
-export function ReportSheet({ person, visible, onClose }: { person: SocialPerson; visible: boolean; onClose: () => void }) {
+export function ReportSheet({
+  name,
+  hint,
+  visible,
+  onSend,
+  onClose,
+}: {
+  name: string;
+  /** What happens next, beside that they will not be told. */
+  hint: string;
+  visible: boolean;
+  onSend: (reason: ReportReason, note: string) => Promise<void>;
+  onClose: () => void;
+}) {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState('');
   const { busy, run } = useAction();
   const send = (picked: ReportReason) =>
-    void run('report', () => social.report(person.id, picked, note), 'Report sent').then((worked) => worked && onClose());
+    void run('report', () => onSend(picked, note), 'Report sent').then((worked) => worked && onClose());
   return (
     <Sheet
       visible={visible}
-      title={`Report ${firstName(person.name)}`}
+      title={`Report ${firstName(name)}`}
       onClose={onClose}
       footer={<Button label="Send report" disabled={!reason} loading={busy === 'report'} onPress={() => reason && send(reason)} />}
     >
@@ -36,7 +48,7 @@ export function ReportSheet({ person, visible, onClose }: { person: SocialPerson
         ))}
       </View>
       <Field placeholder="What happened? (optional)" multiline maxLength={1_000} value={note} onChangeText={setNote} />
-      <T variant="caption">They won’t be told. We can’t read your messages, so describe what matters.</T>
+      <T variant="caption">They won’t be told. {hint}</T>
     </Sheet>
   );
 }

@@ -12,6 +12,7 @@ import { usePeople, useSocialStatus } from '../../lib/social';
 import { stepBoard, useStepBoard } from '../../lib/stepBoard';
 import { GUTTER, SPACE } from '../../lib/tokens';
 import { useAction } from '../social/kit';
+import { ReportSheet } from '../social/people/ReportSheet';
 import { joinBoard, NobodyElse, reloadBoard, SHARES_STEPS, StepRow, useFreshBoard } from './parts';
 import type { Placed } from './parts';
 
@@ -92,14 +93,32 @@ export function StepBoardList({ myId, withEveryone = false }: { myId: string; wi
 }
 
 function Rows({ rows }: { rows: readonly Placed[] }) {
+  const [reported, setReported] = useState<Placed | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const report = (row: Placed) => {
+    setReported(row);
+    setReporting(true);
+  };
   if (rows.length === 0) return <EmptyState text="No steps last week" />;
-  return rows.map((row, index) => (
-    // Strangers come without an id, and nothing in a row is kept between readings.
-    <View key={index}>
-      {index ? <Divider inset={GUTTER} /> : null}
-      <StepRow row={row} />
-    </View>
-  ));
+  return (
+    <>
+      {rows.map((row, index) => (
+        // Strangers come without an id, and nothing in a row is kept between readings.
+        <View key={index}>
+          {index ? <Divider inset={GUTTER} /> : null}
+          <StepRow row={row} onPress={row.report ? () => report(row) : undefined} />
+        </View>
+      ))}
+      <ReportSheet
+        key={reported?.report}
+        name={reported?.name ?? ''}
+        hint="You won’t see them here again."
+        visible={reporting}
+        onSend={(reason, note) => stepBoard.report(reported?.report ?? '', reason, note)}
+        onClose={() => setReporting(false)}
+      />
+    </>
+  );
 }
 
 function Switch({ label, detail, onChange }: { label: string; detail: string; onChange: (on: boolean) => void }) {

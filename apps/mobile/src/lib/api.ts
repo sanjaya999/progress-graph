@@ -587,7 +587,11 @@ export const api = {
     register: (body: { email: string; password: string; name?: string }) =>
       request<Session>('/api/auth/register', { method: 'POST', body, anonymous: true }),
     logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST', timeoutMs: 4_000 }),
-    me: () => request<{ user: User }>('/api/auth/me'),
+    /** `hasPassword` is missing from a server older than account deletion. */
+    me: () => request<{ user: User; hasPassword?: boolean }>('/api/auth/me'),
+    /** A long one: the server deletes every file first. */
+    deleteAccount: (password?: string) =>
+      request<{ ok: true }>('/api/auth/delete-account', { method: 'POST', body: { confirm: 'DELETE', password }, timeoutMs: 60_000 }),
   },
 
   goals: {

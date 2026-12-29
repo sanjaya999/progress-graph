@@ -6,7 +6,7 @@
  * has to be remembered about what arrived: after days offline the next send has all of them.
  */
 import { stepBoardDays } from '@progress-graph/core';
-import type { GlobalStepBoard, StepBoard } from '@progress-graph/core';
+import type { GlobalStepBoard, ReportReason, StepBoard } from '@progress-graph/core';
 
 /** How often steps are sent at most. */
 export const SEND_EVERY_MS = 15 * 60_000;
@@ -54,6 +54,7 @@ export interface StepBoardDeps {
     /** `auto` changes nothing for someone who turned it off, also on another phone. */
     join: (dateKey: string, options: { auto?: true; global: boolean }) => Promise<Joined>;
     leave: () => Promise<unknown>;
+    report: (body: { row: string; reason: ReportReason; note?: string }) => Promise<unknown>;
     send: (days: Record<string, number>) => Promise<{ joined: boolean }>;
   };
 }
@@ -195,6 +196,12 @@ export function createStepBoard(deps: StepBoardDeps) {
       await keep(id, { joined: true, left: false, asked: true });
       await board.send(true);
       await Promise.all([board.refresh(), board.refreshEveryone()]);
+    },
+
+    /** `row` is what the list gave for this stranger. The server leaves them out for this person from now on. */
+    async report(row: string, reason: ReportReason, note: string): Promise<void> {
+      await deps.server.report({ row, reason, ...(note.trim() ? { note: note.trim() } : {}) });
+      await board.refreshEveryone();
     },
 
     async leave(): Promise<void> {

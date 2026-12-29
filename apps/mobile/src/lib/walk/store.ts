@@ -37,6 +37,9 @@ function walkAccountDir(scope: string): string {
   return `${base}walks/${safeSegment(scope)}/`;
 }
 
+/** Every walk of a deleted account. */
+export const deleteWalkFiles = (scope: string) => FileSystem.deleteAsync(walkAccountDir(scope), { idempotent: true });
+
 function walkRoutePath(scope: string, walkId: string): string {
   return `${walkAccountDir(scope)}${safeSegment(walkId)}.route`;
 }

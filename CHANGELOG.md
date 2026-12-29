@@ -4,6 +4,10 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **Delete account** in Profile: type DELETE, and the password if there is one. Everything in the account goes, on the server and on this phone; the Vault stays. Needs the web server with `POST /api/auth/delete-account`.
+- **Privacy policy** in Profile opens the website's `/privacy`.
+- **Report a name** in Global: tap a stranger. They are hidden from then on.
 ### Changed
 - **Leaderboard is its own page**, no longer a sheet. Two small dropdowns choose Global or Friends, and this week or last week. Steps in Compare has the same week dropdown. No new APK (runtime 1.1.32).
 

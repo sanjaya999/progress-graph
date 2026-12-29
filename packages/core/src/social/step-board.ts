@@ -13,6 +13,8 @@ export const STEP_BOARD_LIMITS = {
   days: 14,
   /** How many of everyone are listed. */
   global: 50,
+  /** Once this many people reported someone, strangers see `HIDDEN_STEP_NAME`. */
+  reportsToHide: 3,
   /** Older totals are deleted. */
   keepDays: 35,
 } as const;
@@ -42,6 +44,8 @@ export interface GlobalStepRow {
   isMe: boolean;
   steps: number;
   rank: number;
+  /** For reporting this stranger's name. It says nothing about them, differs in every answer and works for the reader only. */
+  report?: string;
 }
 
 export interface GlobalStepBoard {
@@ -51,6 +55,8 @@ export interface GlobalStepBoard {
   thisWeek: GlobalStepRow[];
   lastWeek: GlobalStepRow[];
 }
+
+export const HIDDEN_STEP_NAME = 'Someone';
 
 /** What strangers see of a name: "Mira S." */
 export function publicStepName(name: string): string {

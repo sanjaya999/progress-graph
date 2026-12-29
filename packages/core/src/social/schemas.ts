@@ -69,10 +69,12 @@ export const linkApprovalSchema = z.strictObject({ box: z.string().min(1).max(40
 export const personQuerySchema = z.strictObject({ username: usernameSchema });
 export const friendInputSchema = z.strictObject({ userId: socialIdSchema });
 export const reportInputSchema = z.strictObject({
-  userId: socialIdSchema,
+  userId: socialIdSchema.optional(),
+  /** `GlobalStepRow.report`: a stranger on the step list, whose id nobody is told. */
+  row: z.string().max(400).regex(/^[A-Za-z0-9_-]+$/).optional(),
   reason: z.enum(REPORT_REASONS),
   note: z.string().trim().max(1_000).optional(),
-});
+}).refine(({ userId, row }) => (userId === undefined) !== (row === undefined), 'Say who this is about');
 
 const envelopeSchema = z.strictObject({ userId: socialIdSchema, recipientPublicKey: publicKeySchema, sealed: sealedKeySchema });
 export const epochInputSchema = z.strictObject({

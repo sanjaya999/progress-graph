@@ -1,7 +1,7 @@
 /** What the Walk page and Compare share of the weekly steps. */
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { AppState, PermissionsAndroid, Platform, View } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, Pressable, View } from 'react-native';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
 import { Button, Row, T } from '../../components/ui';
@@ -19,6 +19,8 @@ export interface Placed {
   steps: number;
   rank: number;
   isMe: boolean;
+  /** For reporting a stranger's name. */
+  report?: string;
 }
 
 const steps = (count: number) => count.toLocaleString('en-US');
@@ -53,12 +55,20 @@ export async function joinBoard(): Promise<void> {
 
 export const placeLabel = ({ name, steps: count, rank, isMe }: Placed) => `${ordinal(rank)}, ${isMe ? 'You' : name}, ${steps(count)} steps`;
 
-export function StepRow({ row }: { row: Placed }) {
+export function StepRow({ row, onPress }: { row: Placed; onPress?: () => void }) {
   const { colors, surfaces } = useTheme();
   const { isMe } = row;
   const background = isMe ? surfaces.sunken : 'transparent';
   return (
-    <View accessible accessibilityLabel={placeLabel(row)} style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm + 2, backgroundColor: background }}>
+    <Pressable
+      accessible
+      accessibilityLabel={placeLabel(row)}
+      accessibilityHint={onPress ? 'Report this name' : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      android_ripple={{ color: colors.hairline }}
+      style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm + 2, backgroundColor: background }}
+    >
       <Row style={{ gap: SPACE.md }}>
         <T variant="strong" color={row.rank === 1 ? colors.ink : colors.ink2} maxFontSizeMultiplier={1.4} style={{ minWidth: 20, fontSize: 17, textAlign: 'center' }}>
           {row.rank}
@@ -74,7 +84,7 @@ export function StepRow({ row }: { row: Placed }) {
           {steps(row.steps)}
         </T>
       </Row>
-    </View>
+    </Pressable>
   );
 }
 

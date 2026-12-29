@@ -14,7 +14,7 @@ const START = Date.UTC(2026, 11, 30, 12);
 /** One phone and a server that keeps the highest total of a day, like the real one. */
 function world() {
   const phone = { now: START, today: '2026-12-30', counted: null as Record<string, number> | null };
-  const server = { joined: false, left: false, shown: null as boolean | null, told: 0, autos: 0, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, error: null as number | null };
+  const server = { joined: false, left: false, shown: null as boolean | null, told: 0, autos: 0, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, reports: [] as unknown[], reads: 0, error: null as number | null };
   const kept = new Map<string, { joined: boolean; left?: boolean; asked?: boolean; sentAt: number }>();
   const reach = () => {
     if (server.error !== null) throw Object.assign(new Error('no'), { status: server.error });
@@ -28,7 +28,7 @@ function world() {
     onShown: () => { server.told += 1; },
     server: {
       read: async () => { reach(); return { ...EMPTY, joined: server.joined }; },
-      readEveryone: async () => { reach(); return { ...NOBODY, isShown: server.joined && server.shown === true }; },
+      readEveryone: async () => { reach(); server.reads += 1; return { ...NOBODY, isShown: server.joined && server.shown === true }; },
       join: async (_day, { auto, global }) => {
         if (auto) server.autos += 1;
         reach();
@@ -37,6 +37,7 @@ function world() {
         if (server.joined) server.shown = auto ? server.shown ?? global : global;
         return { joined: server.joined, isShown: server.joined && server.shown === true };
       },
+      report: async (body) => { reach(); server.reports.push(body); },
       leave: async () => { reach(); server.joined = false; server.left = true; server.shown = null; server.days = {}; },
       send: async (days) => {
         reach();
@@ -295,6 +296,17 @@ describe('everyone', () => {
     assert.deepEqual([w.server.joined, w.server.shown, w.server.told], [true, false, 0]);
     await other.setShown(true);
     assert.deepEqual([w.server.shown, other.getState().everyone?.isShown], [true, true]);
+  });
+
+  test('sends a report of a name, then reads the list again without it', async () => {
+    await board.join();
+    const reads = w.server.reads;
+    await board.report('sealed', 'inappropriate', '  ');
+    await board.report('sealed', 'spam', ' an advert ');
+    assert.deepEqual(w.server.reports, [{ row: 'sealed', reason: 'inappropriate' }, { row: 'sealed', reason: 'spam', note: 'an advert' }]);
+    assert.equal(w.server.reads, reads + 2);
+    w.server.error = 429;
+    await assert.rejects(board.report('sealed', 'spam', ''));
   });
 
   test('is not there on an older server, and stays on screen without a connection', async () => {

@@ -20,6 +20,7 @@ import {
 import type { Session, User } from './api';
 import type { OfflineProfile } from './local';
 import { clearOfflineProfile, readOfflineProfile, writeOfflineProfile } from './local/profile';
+import { forgetAccount } from './accountData';
 import { leaveCall } from './callExit';
 import { cancelAllReminders, syncReminders } from './notifications';
 import { loadAppMode, setAppMode } from './offline';
@@ -75,6 +76,8 @@ type AuthValue = AuthState & {
   /** Resolves false when the user closes the browser without signing in. */
   loginWithGoogle: () => Promise<boolean>;
   logout: () => Promise<void>;
+  /** Deletes the account on the server, then what this phone keeps of it. Rejects, and changes nothing, when the server refuses. */
+  deleteAccount: (password?: string) => Promise<void>;
   /** Points the app at another server. A token never follows to a different server. */
   changeServer: (input: string) => Promise<string>;
   /** Enters offline mode without any request, reusing the profile already on this phone if there is one. */
@@ -270,6 +273,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signOutLocally({ wipeSocial: true });
   }, [signOutLocally]);
 
+  const deleteAccount = useCallback(
+    async (password?: string) => {
+      const user = await readJson<User>(STORAGE_KEYS.user);
+      await leaveCall();
+      await api.auth.deleteAccount(password);
+      await signOutLocally({ wipeSocial: true });
+      if (user) await forgetAccount(user.id);
+    },
+    [signOutLocally],
+  );
+
   const changeServer = useCallback(
     async (input: string) => {
       const next = normalizeApiUrl(input);
@@ -341,12 +355,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       loginWithGoogle,
       logout,
+      deleteAccount,
       changeServer,
       startOffline,
       leaveOffline,
       renameOffline,
     }),
-    [state, login, register, loginWithGoogle, logout, changeServer, startOffline, leaveOffline, renameOffline],
+    [state, login, register, loginWithGoogle, logout, deleteAccount, changeServer, startOffline, leaveOffline, renameOffline],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
