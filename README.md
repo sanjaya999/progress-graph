@@ -56,6 +56,14 @@ pnpm dev:mobile
 
 ## Contributing
 
-Open feature and fix PRs against `staging`. The owner decides when to promote staging to `main` and release to production. Ship required API changes to the matching web branch before the app depends on them. Keep installed app versions compatible with the API during rollout.
+Open feature and fix PRs against `staging`. By contributing you agree that your work is licensed under this repository's license, and that the owner may also publish it in app stores under other terms. The owner decides when to promote staging to `main` and release to production. Ship required API changes to the matching web branch before the app depends on them. Keep installed app versions compatible with the API during rollout.
 
-[MIT license](LICENSE)
+## License
+
+Copyright (C) 2026 Sanjaya. Progress Graph is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only). If you share a changed version, or run one for others over a network, you must offer its complete source under the same license and keep the copyright notices.
+
+Additional permission under section 7 of the AGPL: you may combine this app with Google ML Kit, Google Play services and Firebase, and share the result, without those libraries being covered by the AGPL.
+
+The license does not cover the Progress Graph name or icon. Publish a changed version under another name and icon.
+
+Versions up to app v1.7.21 and desktop v0.1.2 were released under the MIT license and stay under it. Third-party code and fonts keep their own licenses.

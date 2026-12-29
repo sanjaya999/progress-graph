@@ -2,7 +2,7 @@
 name = "progress-media"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [dependencies]
 libwebrtc = "=0.5.2"
