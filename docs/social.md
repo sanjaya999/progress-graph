@@ -1,11 +1,11 @@
 # Friends, messages, calls and compare
 
-People add friends by username, message them one to one or in groups, call them, can compare one progress line each, and can join a list of steps this week. Shared code: `packages/core/src/social` (types, schemas, encryption, duel scoring, step ranks). The app repo holds an identical copy of that folder.
+People add friends by username, message them one to one or in groups, call them, can compare one progress line each, and share steps on two weekly lists: friends, and everyone. Shared code: `packages/core/src/social` (types, schemas, encryption, duel scoring, step ranks). The app repo holds an identical copy of that folder.
 
 ## Rules that must hold
 
 1. **The server never sees content.** Message text, media, group names, reactions and call descriptions are sealed on the device. The server stores and forwards ciphertext and never logs request bodies.
-2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both take part in the step list (on by itself, off with one switch) see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank.
+2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both take part in the step list (on by itself, off with one switch) see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank. On the list of everyone (`GlobalStepRow`, also on by itself with its own switch) a stranger is a short name such as "Mira S.", the same number and a rank: no id, username, photo or key, so nobody can be looked up or written to from there.
 3. **Membership is checked in the database on every request.** A person who is not a current member gets `404`, the same as for an id that does not exist.
 4. **Blocking wins.** Either side's block hides both from lookup, ends the friendship, refuses DMs and calls between them and stops their DM compare. They stay in shared groups, where each still sees the other’s name, picture and messages.
 5. **No dedicated icon.** The feature's way in is people's faces.
@@ -86,7 +86,7 @@ Run `0010` before deploying the code that uses it, and deploy the Worker before 
 | `calls`, `call_participants` | the call and its `outcome`, one running per conversation; `call_id`, `user_id` pk, `device_id`, `joined_at` (null for someone who declined), `last_seen_at`, `left_at` |
 | `push_devices` | `token` pk, `user_id`, `device_id`, `platform`, `updated_at` |
 | `social_rate_limits` | `user_id`, `action` pk, `window_start`, `hits` |
-| `step_board_members` | `user_id` pk, `joined_day` (their local day), `created_at`. No row, no part in the step list |
+| `step_board_members` | `user_id` pk, `joined_day` (the Monday of the week before they joined), `created_at`, `is_global` (null: an app from before the list of everyone, so not on it). No row, no part in either list |
 | `step_board_left` | `user_id` pk, `created_at`. Turned it off, so the app does not start it by itself again |
 | `step_board_days` | `user_id`, `date_key` pk, `steps` 0 to 100,000. Belongs to the member's row, so leaving deletes it |
 
@@ -129,8 +129,8 @@ All `authenticated(...)`. Bodies use the schemas in core. A refusal may carry `c
 | `GET /media/{id}` | `{ url, expiresAt }` for a member of its conversation |
 | `GET /compare?range=&dateKey=` | `Duel` with the caller and every friend whose DM has Compare on for both (the 100 most recent). `dateKey` only says which week the caller is in, and is kept within a day of the server's date, so nobody can walk back through a friend's past |
 | `GET /conversations/{id}/compare` | The same for one conversation, with `record` in a DM |
-| `GET /step-board?dateKey=` | `StepBoard`: `{ joined, thisWeek, lastWeek }`, each list `{ person, steps, rank }` for the caller and accepted friends who joined. Both lists are empty until the caller joins |
-| `POST /step-board`, `DELETE /step-board` | Join with `{ dateKey, auto? }`, the caller's local day · leave, which deletes every stored total. `{ joined }`. The app joins by itself with `auto`, once the phone may count steps; `joined: false` then means the person turned it off |
+| `GET /step-board?dateKey=` | `StepBoard`: `{ joined, thisWeek, lastWeek }`, each list `{ person, steps, rank }` for the caller and accepted friends who joined. Both lists are empty until the caller joins. With `&scope=global`, `GlobalStepBoard`: `{ isShown, thisWeek, lastWeek }`, the first 50 of everyone and the caller; empty unless the caller is on it |
+| `POST /step-board`, `DELETE /step-board` | Join with `{ dateKey, auto?, global? }`, the caller's local day; `global` puts them on the list of everyone or takes them off · leave, which deletes every stored total and answers `{ joined }`. Joining answers `{ joined, isShown }`. The app joins by itself with `auto`, once the phone may count steps; `joined: false` then means the person turned it off |
 | `PUT /step-board` | `{ days: { [dateKey]: steps } }`, 1 to 14 days → `{ joined }`. Without having joined nothing is stored |
 | `POST /calls` | Starts and rings, or returns the one already running → `{ call }` |
 | `POST /calls/{id}/join`, `/leave`, `/decline` | `{ deviceId }` → `{ call }`. The last one leaving ends it and writes the `call` system message |
@@ -157,7 +157,7 @@ What can still be learned: which six-hour step a day ends on, so a rough band of
 
 - The server keeps the highest total it was sent for a day. Sending again, late or from a second phone neither lowers a day nor counts it twice; two phones are not added up.
 - Weeks run from Monday to Sunday by the caller's date, which is kept within a day of the server's. Days count by each person's own calendar, so around midnight between Sunday and Monday friends in different zones can be in different weeks.
-- Left out when they arrive: days before the person joined, days before last week, and days that have begun nowhere on earth. Today counts whole, also the part before joining. Last week lists only people who had joined by its Sunday.
+- Left out when they arrive: days before last week, and days that have begun nowhere on earth. Days before the person joined count, as far as the phone knows them. Last week lists only people with steps in it.
 - Membership, friendship and blocks are part of the query, so leaving, unfriending, blocking or deleting an account takes effect at once.
 - What can still be learned: a friend who looks often can see a total grow, so roughly when and how much someone walked. On a Monday the week's total is that day's.
 - What the phone knows: Android's counter runs while the app is closed but has no dates. When the app opens again, steps from a time that spans several days are spread over their waking hours, 7 AM to 11 PM. A restart sets the counter to 0, so steps between the last reading and the restart are lost, never guessed. The very first reading only marks the start. A day the app has nothing for is not sent, and counts as nothing rather than as 0 steps walked.

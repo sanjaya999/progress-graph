@@ -3,18 +3,19 @@ import './socialImports.ts';
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 
-import type { StepBoard } from '@progress-graph/core';
+import type { GlobalStepBoard, StepBoard } from '@progress-graph/core';
 
 const { createStepBoard, SEND_EVERY_MS, SEND_RETRY_MS } = await import('../stepBoard/core.ts');
 
 const EMPTY: StepBoard = { joined: false, thisWeek: [], lastWeek: [] };
+const NOBODY: GlobalStepBoard = { isShown: false, thisWeek: [], lastWeek: [] };
 const START = Date.UTC(2026, 11, 30, 12);
 
 /** One phone and a server that keeps the highest total of a day, like the real one. */
 function world() {
   const phone = { now: START, today: '2026-12-30', counted: null as Record<string, number> | null };
-  const server = { joined: false, left: false, autos: 0, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, error: null as number | null };
-  const kept = new Map<string, { joined: boolean; left?: boolean; sentAt: number }>();
+  const server = { joined: false, left: false, shown: null as boolean | null, told: 0, autos: 0, days: {} as Record<string, number>, sends: [] as Array<Record<string, number>>, error: null as number | null };
+  const kept = new Map<string, { joined: boolean; left?: boolean; asked?: boolean; sentAt: number }>();
   const reach = () => {
     if (server.error !== null) throw Object.assign(new Error('no'), { status: server.error });
   };
@@ -24,16 +25,19 @@ function world() {
     load: async (account) => kept.get(account) ?? null,
     save: async (account, value) => { kept.set(account, value); },
     countedSteps: async (account) => (account === 'me' ? phone.counted : null),
+    onShown: () => { server.told += 1; },
     server: {
       read: async () => { reach(); return { ...EMPTY, joined: server.joined }; },
-      join: async (_day, auto) => {
+      readEveryone: async () => { reach(); return { ...NOBODY, isShown: server.joined && server.shown === true }; },
+      join: async (_day, { auto, global }) => {
         if (auto) server.autos += 1;
         reach();
         if (!auto) server.left = false;
         server.joined ||= !server.left;
-        return { joined: server.joined };
+        if (server.joined) server.shown = auto ? server.shown ?? global : global;
+        return { joined: server.joined, isShown: server.joined && server.shown === true };
       },
-      leave: async () => { reach(); server.joined = false; server.left = true; server.days = {}; },
+      leave: async () => { reach(); server.joined = false; server.left = true; server.shown = null; server.days = {}; },
       send: async (days) => {
         reach();
         server.sends.push(days);
@@ -241,10 +245,11 @@ describe('the list', () => {
 
   test('stays on screen without a connection, and hides on a server without it', async () => {
     await board.refresh();
-    assert.deepEqual(board.getState(), { board: EMPTY, status: 'ready' });
+    const now = () => [board.getState().board, board.getState().status];
+    assert.deepEqual(now(), [EMPTY, 'ready']);
     w.server.error = 0;
     await board.refresh();
-    assert.deepEqual(board.getState(), { board: EMPTY, status: 'failed' });
+    assert.deepEqual(now(), [EMPTY, 'failed']);
     w.server.error = 404;
     await board.refresh();
     assert.equal(board.getState().status, 'missing');
@@ -261,5 +266,44 @@ describe('the list', () => {
     assert.deepEqual([w.server.days, board.getState().board], [{}, EMPTY]);
     await board.send(true);
     assert.equal(w.server.sends.length, 1);
+  });
+});
+
+describe('everyone', () => {
+  test('puts someone on it once, says so, and does not wait for the next sending', async () => {
+    w.phone.counted = { '2026-12-30': 10 };
+    // As an earlier version left it, a minute after it sent.
+    w.server.joined = true;
+    w.kept.set('me', { joined: true, left: false, sentAt: START - 60_000 });
+    await board.send();
+    assert.deepEqual([w.server.shown, w.server.told, w.server.autos], [true, 1, 1]);
+    w.phone.now += SEND_EVERY_MS;
+    await board.send();
+    assert.deepEqual([w.server.told, w.server.autos], [1, 1]);
+  });
+
+  test('leaves someone alone who turned it off, here or on another phone', async () => {
+    w.phone.counted = { '2026-12-30': 10 };
+    await board.join();
+    assert.equal(board.getState().everyone?.isShown, true);
+    await board.setShown(false);
+    assert.equal(board.getState().everyone?.isShown, false);
+    w.kept.clear();
+    const other = w.open();
+    other.attach('me');
+    await other.send();
+    assert.deepEqual([w.server.joined, w.server.shown, w.server.told], [true, false, 0]);
+    await other.setShown(true);
+    assert.deepEqual([w.server.shown, other.getState().everyone?.isShown], [true, true]);
+  });
+
+  test('is not there on an older server, and stays on screen without a connection', async () => {
+    await board.join();
+    w.server.error = 0;
+    await board.refreshEveryone();
+    assert.deepEqual([board.getState().everyone?.isShown, board.getState().everyoneStatus], [true, 'failed']);
+    w.server.error = 400;
+    await board.refreshEveryone();
+    assert.equal(board.getState().everyoneStatus, 'missing');
   });
 });
