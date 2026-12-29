@@ -11,7 +11,8 @@ import { T } from './ui';
 
 const MENU_WIDTH = 200;
 const MAX_SCALE = 1.5;
-const FADE_MS = 120;
+/** Critically damped: there at once, without a bounce. */
+const FADE = { stiffness: 900, damping: 2 * Math.sqrt(900), mass: 1, useNativeDriver: true } as const;
 
 interface Menu {
   left: number;
@@ -69,7 +70,7 @@ function OpenMenu({ menu, onClose }: { menu: Menu; onClose: () => void }) {
   const { colors, surfaces } = useTheme();
   const [opacity] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    Animated.timing(opacity, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start();
+    Animated.spring(opacity, { toValue: 1, ...FADE }).start();
   }, [opacity]);
   return (
     <View style={StyleSheet.absoluteFill}>
