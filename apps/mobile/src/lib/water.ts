@@ -29,6 +29,17 @@ export function waterLabel(amountMl: number): string {
   return amountMl >= 1_000 && amountMl % 100 === 0 ? `${amountMl / 1_000} L` : `${amountMl} ml`;
 }
 
+/** "1.25" for 1250 ml: litres to the centilitre, without trailing zeros. */
+export function litres(amountMl: number): string {
+  return String(Math.round(amountMl / 10) / 100);
+}
+
+/** How many of `count` marks are filled. The last one waits until the target is reached. */
+export function filledTicks(waterMl: number, targetMl: number, count: number): number {
+  if (waterMl >= targetMl) return count;
+  return Math.min(count - 1, Math.round((waterMl * count) / targetMl));
+}
+
 export interface Hydration {
   ml: number;
   /** Null when the target is unknown. */

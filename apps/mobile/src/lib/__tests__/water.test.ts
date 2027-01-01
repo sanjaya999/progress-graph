@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { MAX_WATER_ML, QUICK_WATER_ML, WATER_PRESETS, hydrationOf, parseWaterMl, waterLabel } from '../water.ts';
+import { MAX_WATER_ML, QUICK_WATER_ML, WATER_PRESETS, filledTicks, hydrationOf, litres, parseWaterMl, waterLabel } from '../water.ts';
 
 describe('custom water amount', () => {
   test('accepts any whole millilitre amount a person drinks', () => {
@@ -40,6 +40,21 @@ describe('water label', () => {
 
   test('never rounds an amount into a litre figure it is not', () => {
     assert.equal(waterLabel(1_050), '1050 ml');
+  });
+});
+
+describe('water on Today', () => {
+  test('litres keep a quarter and drop trailing zeros', () => {
+    assert.deepEqual([0, 250, 1_000, 1_250, 2_500, 1_333].map(litres), ['0', '0.25', '1', '1.25', '2.5', '1.33']);
+  });
+
+  test('marks fill by share of the target, each glass one mark of ten at 2.5 L', () => {
+    assert.deepEqual([0, 250, 500, 1_250, 2_250, 2_500, 4_000].map((ml) => filledTicks(ml, 2_500, 10)), [0, 1, 2, 5, 9, 10, 10]);
+  });
+
+  test('the last mark waits for the target', () => {
+    assert.equal(filledTicks(2_450, 2_500, 10), 9);
+    assert.equal(filledTicks(250, 3_500, 10), 1);
   });
 });
 
