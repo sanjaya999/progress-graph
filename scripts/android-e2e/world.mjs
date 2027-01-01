@@ -140,8 +140,11 @@ const WORLDS = {
 
 const REMINDERS = [['Water the plants', '21:00'], ['Read 20 pages', '22:00', 'plans'], ['Morning stretch', '07:00', 'plans'], ['Book the dentist', '09:30', 'plans']];
 
+/** The week's plan with today as a rest day, or none at all. */
+const PLANS = { rest: () => SCHEDULE.map((day, weekday) => (weekday === new Date().getUTCDay() ? { label: '', isRest: true } : day)), none: () => null };
+
 /** Puts one of the worlds on the server in place of what was there. Gym and food are the same in all but `empty`. */
-export async function setWorld(name, { note, gratitude } = {}) {
+export async function setWorld(name, { note, gratitude, plan } = {}) {
   const { goals, checkIns } = WORLDS[name]();
   const days = { id, dayKey, at, exercise: findStarterExercise };
   await wipeLocalData();
@@ -153,7 +156,7 @@ export async function setWorld(name, { note, gratitude } = {}) {
     await insertAll(db, tables.calorieLogs, [['breakfast', 'Oats and banana', 420], ['lunch', 'Rice and lentils', 610]].map(([mealType, dish, calories]) => ({ id: id(dish), dateKey: dayKey(0), mealType, name: dish, calories, protein: 20, carbs: 70, fat: 9, createdAt: at(0, '00:00:05') })));
     if (name !== 'empty') {
       await insertAll(db, tables.collections, COLLECTIONS.map(([title, color], index) => ({ id: id(title), name: title, description: null, color, startDate: dayKey(-34), targetDate: dayKey(60), createdAt: at(-34, `12:00:0${index}`), archivedAt: null })));
-      await insertAll(db, tables.preferences, [{ gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', workoutSchedule: SCHEDULE, timeZone: 'UTC', documentsEnabled: false }]);
+      await insertAll(db, tables.preferences, [{ gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', workoutSchedule: plan ? PLANS[plan]() : SCHEDULE, timeZone: 'UTC', documentsEnabled: false }]);
       const gym = workouts(days);
       await insertAll(db, tables.variations, gym.variations);
       await insertAll(db, tables.sessions, gym.sessions);

@@ -12,8 +12,10 @@ export function random(seed) {
   };
 }
 
-/** Sunday first, as the app keeps it: push, pull and legs twice a week. */
-export const SCHEDULE = ['Rest', 'Push', 'Pull', 'Legs', 'Push', 'Pull', 'Legs'].map((label) => (label === 'Rest' ? { label, isRest: true } : { label }));
+/** Push, pull and legs twice a week and a rest day, turned so that today is the second Pull whatever the day of the run. Sunday first, as the app keeps it. */
+const TURN = ['Pull', 'Legs', 'Rest', 'Push', 'Pull', 'Legs', 'Push'];
+const WEEKDAY = new Date().getUTCDay();
+export const SCHEDULE = TURN.map((_, weekday) => TURN[(weekday - WEEKDAY + 7) % 7]).map((label) => (label === 'Rest' ? { label, isRest: true } : { label }));
 
 /** Exercise, kilos half a year ago and now, repetitions. */
 const SPLITS = {
@@ -22,7 +24,7 @@ const SPLITS = {
   Legs: [['barbell-squat', 70, 95, 6], ['leg-press-machine', 110, 160, 10], ['lying-leg-curl-machine', 30, 42.5, 12], ['standing-calf-raise-machine', 50, 70, 15]],
 };
 /** A second way to do the same day, so that two can be compared. */
-const PULL_B = ['barbell-row', 'close-grip-lat-pulldown', 't-bar-row-machine'];
+const PULL_B = [['barbell-row', 46, 60, 8], ['close-grip-lat-pulldown', 40, 52.5, 10], ['t-bar-row-machine', 30, 45, 10]];
 const WEEKS = 26;
 
 /** Workouts with their sets, and the named variations. `exercise` looks one up by its id. */
@@ -39,7 +41,7 @@ export function workouts({ id, dayKey, at, exercise }) {
   const variations = [
     variation('Push', 'Push A', SPLITS.Push.map(([exerciseId]) => exerciseId), 0),
     variation('Pull', 'Pull A', SPLITS.Pull.map(([exerciseId]) => exerciseId), 0),
-    variation('Pull', 'Pull B', PULL_B, 1),
+    variation('Pull', 'Pull B', PULL_B.map(([exerciseId]) => exerciseId), 1),
     variation('Legs', 'Legs A', SPLITS.Legs.map(([exerciseId]) => exerciseId), 0),
   ];
   const sessions = [];
@@ -49,10 +51,12 @@ export function workouts({ id, dayKey, at, exercise }) {
     // A day missed now and then, but never yesterday, so that the week has something in it.
     const missed = next() < 0.16 && offset < -1;
     if (split.isRest || missed) continue;
-    const session = { id: id(`session ${offset}`), title: split.label, dateKey: dayKey(offset), durationMin: 42 + Math.floor(next() * 22), notes: null, variationId: variations.find((one) => one.split === split.label).id, createdAt: at(offset, '17:30:00') };
+    // The Pull of this day of the week is the second way, so the one three days ago is the first.
+    const second = split.label === 'Pull' && offset % 7 === 0;
+    const session = { id: id(`session ${offset}`), title: split.label, dateKey: dayKey(offset), durationMin: 42 + Math.floor(next() * 22), notes: null, variationId: variations.find((one) => one.split === split.label && one.isDefault === !second).id, createdAt: at(offset, '17:30:00') };
     sessions.push(session);
     const progress = 1 + offset / (WEEKS * 7);
-    SPLITS[split.label].forEach(([exerciseId, from, to, reps], place) => {
+    (second ? PULL_B : SPLITS[split.label]).forEach(([exerciseId, from, to, reps], place) => {
       const { name, muscleGroup, equipment } = exercise(exerciseId);
       const weightKg = Math.round((from + (to - from) * (0.3 * progress + 0.7 * progress ** 2) + (next() - 0.5) * 2.5) / 2.5) * 2.5;
       for (let number = 1; number <= 3; number++) {
