@@ -1,5 +1,5 @@
 /** Nutrition: the day's food against its goal, what was eaten before in one tap, the meals, water and weight. */
-import type { MealType } from '@progress-graph/core';
+import type { MealType, WeightPoint } from '@progress-graph/core';
 import { Redirect } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
@@ -14,12 +14,12 @@ import { ErrorBanner, Loading, T } from '../../src/components/ui';
 import { Cover } from '../../src/features/nutrition/Cover';
 import { EatAgain } from '../../src/features/nutrition/EatAgain';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
-import { MaintenanceCard } from '../../src/features/nutrition/MaintenanceCard';
 import { Meals } from '../../src/features/nutrition/Meals';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { kcal, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { Tanks } from '../../src/features/nutrition/Tanks';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
+import { Trends } from '../../src/features/nutrition/Trends';
 import { useStarterFavorites } from '../../src/features/nutrition/useStarterFavorites';
 import { useTrend, useWeekCalories } from '../../src/features/nutrition/useTrend';
 import { useWater } from '../../src/features/nutrition/useWater';
@@ -28,7 +28,6 @@ import { useSight } from '../../src/features/nutrition/useSight';
 import { WaterTank } from '../../src/features/nutrition/WaterTank';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeighIn } from '../../src/features/nutrition/WeighIn';
-import { WeightCard } from '../../src/features/nutrition/WeightCard';
 import { syncAutoGoals } from '../../src/features/syncAutoGoals';
 import { BarFade } from '../../src/features/today/BarFade';
 import { api, errorMessage } from '../../src/lib/api';
@@ -49,6 +48,8 @@ import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
 /** Above the bar: where the fade begins. */
 const ABOVE_BAR = SPACE.xxl + SPACE.sm;
 
+const NO_WEIGHTS: WeightPoint[] = [];
+
 type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' | 'water' } | null;
 
 export default function NutritionTab() {
@@ -68,7 +69,6 @@ function Nutrition() {
   const dateKey = chosen ?? today;
   const [picking, setPicking] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
-  const [maintenanceTick, setMaintenanceTick] = useState(0);
   const [weightGoal, setWeightGoal] = useAccountValue(STORAGE_KEYS.weightGoal, parseWeightGoal);
 
   const chooseDate = useCallback((next: string) => setChosen(next >= today ? null : next), [today]);
@@ -109,12 +109,10 @@ function Nutrition() {
     void syncAutoGoals();
     void day.reload();
     void trend.reload();
-    setMaintenanceTick((n) => n + 1);
     scheduleWidgetRefresh();
   };
 
   const refresh = async () => {
-    setMaintenanceTick((n) => n + 1);
     void trend.reload();
     void weights.reload();
     void catalog.reload();
@@ -157,7 +155,7 @@ function Nutrition() {
     ]);
 
   const weighed = (key: string, entry: ServerWeightLog | null) => {
-    day.mutate((current) => ({ ...current, weightLog: entry }));
+    if (key === shownDay.current) day.mutate((current) => ({ ...current, weightLog: entry }));
     weights.mutate((series) => withWeighIn(series, key, entry?.weightKg ?? null));
   };
 
@@ -211,7 +209,7 @@ function Nutrition() {
               today={today}
               // Unknown until this date loads, so the previous date's weigh-in is never edited or removed.
               entry={loaded?.weightLog}
-              series={weights.data ?? []}
+              series={weights.data ?? NO_WEIGHTS}
               onChange={weighed}
             />
 
@@ -249,23 +247,20 @@ function Nutrition() {
                     onOther={otherWater}
                   />
                 </View>
-                <MaintenanceCard
-                  today={today}
-                  target={day.placeholder ? undefined : data.target}
-                  goal={weightGoal ?? null}
-                  refreshSignal={maintenanceTick}
-                  onTargetSaved={changed}
-                />
               </View>
             )}
-            <WeightCard
-              dateKey={dateKey}
-              entry={loaded?.weightLog}
-              goal={weightGoal}
-              onSaveGoal={setWeightGoal}
-              onSaved={(entry) => weighed(dateKey, entry)}
-              onChanged={changed}
-            />
+            <View style={styles.trends}>
+              <Trends
+                today={today}
+                trend={trend}
+                weights={weights}
+                target={loaded?.target}
+                goalCalories={goal ?? 0}
+                weightGoal={weightGoal}
+                onWeightGoal={setWeightGoal}
+                onTargetSaved={changed}
+              />
+            </View>
           </ScrollView>
         </KeyboardAvoidingView>
         <BarFade height={barSpace + ABOVE_BAR} />
@@ -332,5 +327,6 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sheet,
   },
   addName: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  trends: { paddingTop: 26 },
   heading: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.2, paddingHorizontal: GUTTER, paddingTop: 26, paddingBottom: SPACE.md },
 });
