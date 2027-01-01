@@ -24,7 +24,6 @@ const NUMBERS_WIDTH = 72;
 const TAG_HALF = 19;
 const TAG_GAP = 42;
 
-
 export type GraphRange = '7d' | '30d' | '90d' | 'all';
 
 /** The next round number above the index: close while it is low, further apart as it grows. */
