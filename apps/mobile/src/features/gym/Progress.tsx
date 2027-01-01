@@ -108,7 +108,7 @@ function Strength({ today, unit, exercises, workouts, variations, colorOf, versi
   if (!exercise) {
     return (
       <View style={styles.gap}>
-        <GraphCard label="Strength graph" stage={tint.stage} tone={tint.tone} figure="—" unit={unit} beside="1 rep max">
+        <GraphCard label="Strength graph" stage={tint.stage} tone={tint.tone} figure="0" unit={unit} beside="1 rep max">
           <Empty>Log a workout to see your strength grow.</Empty>
         </GraphCard>
       </View>
