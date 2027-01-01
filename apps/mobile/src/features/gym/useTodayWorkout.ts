@@ -42,7 +42,7 @@ import {
   untickSet,
 } from './today';
 import type { RowEdit, TodayLocal, TodaySet } from './today';
-import { carriedPrevious } from './training';
+import { carriedPrevious } from './trainingSteps';
 import { useLiveWorkout } from './useLiveWorkout';
 import { defaultVariation, savedToday, variationsOf } from './variations';
 import { doneCount, liveState, matchPrevious, nextSet, prefill, restStart, stepClock } from './workoutClock';
@@ -301,9 +301,9 @@ export function useTodayWorkout({
     return () => clearTimeout(timer);
   }, [ready, edits, commit, waiting]);
 
-  /** Does a set, or undoes one that is done. Returns what happened; null when something is missing. */
+  /** Does a set, or undoes one that is done. Returns the row that is done or open now; null when something is missing. */
   const toggle = useCallback(
-    (blockKey: string, setKey: string): 'done' | 'undone' | null => {
+    (blockKey: string, setKey: string): { did: 'done' | 'undone'; setKey: string } | null => {
       settle();
       const { blocks: rows, sets: current, machines: order, previous: last } = latest.current;
       const ref = rowRef(setKey);
@@ -335,7 +335,7 @@ export function useTodayWorkout({
           clock: stepClock(state.clock, { type: 'setUndone', setKey }),
         }));
         save(untickSet(current, ref), false);
-        return 'undone';
+        return { did: 'undone', setKey: opened };
       }
       const { weight, reps } = prefill(matched, index, weightOf);
       if (!reps || (!weight && block.equipment !== 'bodyweight')) {
@@ -351,15 +351,16 @@ export function useTodayWorkout({
       }
       haptics.success();
       const at = Date.now();
+      // The rows fill from the top, so the set may land above the one that was open, and the rest is its.
+      const landed = rowKey({ ...ref, index: sameKind });
       update((state) => ({
         ...state,
         endedAt: null,
         edits: shiftEditsOnTick(state.edits, ref, sameKind),
-        // The rows fill from the top, so the rest belongs to the row the set landed in.
-        clock: stepClock(state.clock, { type: 'setDone', setKey: rowKey({ ...ref, index: sameKind }), at, restMs: restSeconds * 1000 }),
+        clock: stepClock(state.clock, { type: 'setDone', setKey: landed, at, restMs: restSeconds * 1000 }),
       }));
       save(tickSet(current, machine, ref.warmup, parsed), true);
-      return 'done';
+      return { did: 'done', setKey: landed };
     },
     [restSeconds, save, settle, unit, update, weightOf],
   );

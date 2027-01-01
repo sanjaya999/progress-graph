@@ -5,7 +5,7 @@ import type { VariationExercise } from '@progress-graph/core';
 
 import { rowKey, todayBlocks } from '../../features/gym/today.ts';
 import type { RowEdit, TodaySet } from '../../features/gym/today.ts';
-import { carriedPrevious, entryOf, minutesOf, nextPlace, pickEffort, placeOf, stepReps, stepWeight, typedReps, typedWeight } from '../../features/gym/training.ts';
+import { carriedPrevious, entryOf, minutesOf, nextPlace, pickEffort, placeOf, stepReps, stepWeight, typedReps, typedWeight } from '../../features/gym/trainingSteps.ts';
 import { matchPrevious, nextSet, prefill } from '../../features/gym/workoutClock.ts';
 
 const kgText = (kg: number) => String(kg);
