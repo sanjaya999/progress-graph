@@ -1,7 +1,7 @@
 /** Today's goals: one open at a time with its three answers and what each is worth, the rest one line each. */
 import { STATUS_MOMENTUM_MULTIPLIER } from '@progress-graph/core';
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { T } from '../../components/ui';
@@ -22,7 +22,7 @@ export const worth = (goal: Goal, status: RecordedCheckInStatus | undefined) =>
   status ? goal.weight * STATUS_MOMENTUM_MULTIPLIER[status] : 0;
 
 /** Remount it with a new `key` to order the list again. */
-export function TodayGoals({
+export const TodayGoals = memo(function TodayGoals({
   goals,
   statuses,
   times,
@@ -61,7 +61,7 @@ export function TodayGoals({
       })}
     </View>
   );
-}
+});
 
 function OpenGoal({
   goal,
