@@ -2,104 +2,18 @@
 // everything and check what the phone shows and sends, `move` records scrolling and tab changes and
 // measures the frames, `colors`, `worlds` and `sizes` take pictures. What fails is reported with a
 // picture and the rest goes on.
-import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  PILL_ROW, TABS, barTop, check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, page, pillOn, restart, reveal, run, setLook, setScreen, signIn, step, stroke,
+  swipeDp, tabIn, toEnd, toTop, until, view,
+} from './driver.mjs';
 import { frames, measurePill, measureToday, slips, record, screen, stills } from './film.mjs';
 import * as phone from './phone.mjs';
-import { ask, server, setWorld, slow, social, today, user, writes, wrote } from './world.mjs';
+import { ask, slow, social, today, writes, wrote } from './world.mjs';
 
-const { APP, OUT, adb, find, gone, has, kill, launch, openLink, shell, shot, sleep, tap, tapAt } = phone;
-
-// ---- Reporting ----
-
-const results = [];
-function check(ok, what) {
-  if (!ok) throw new Error(what);
-  console.log('   ok', what);
-}
-const equal = (actual, expected, what) => check(actual === expected, `${what}: expected ${expected}, got ${actual}`);
-const note = (text) => { console.log('  ', text); results.at(-1)?.notes.push(text); };
-async function step(name, task) {
-  console.log(`-- ${name}`);
-  const result = { name, ok: true, notes: [] };
-  results.push(result);
-  try {
-    await task();
-    console.log(`ok ${name}`);
-  } catch (error) {
-    result.ok = false;
-    result.notes.push(error.message);
-    console.log(`FAILED ${name}: ${error.stack}`);
-    await shot(`FAILED_${name.replace(/\W+/g, '-').slice(0, 50)}`, 0).catch(() => {});
-    console.log(await phone.outline().catch(() => 'no outline'));
-    // The next step starts from a fresh app with a connection.
-    slow.ms = 0;
-    await connect().catch(() => {});
-    await shell('input motionevent UP 1 1').catch(() => {});
-    await restart().catch((reason) => console.log(reason.message));
-  }
-}
-
-// ---- The phone ----
-
-/** The screen in dp and how many pixels one dp is. */
-const view = { width: 0, height: 0, scale: 0 };
-async function setScreen(width, height, density) {
-  await shell(`wm size ${width}x${height}; wm density ${density}`);
-  Object.assign(view, { scale: density / 160, width: width / (density / 160), height: height / (density / 160) });
-  await sleep(1500);
-}
-const swipeDp = (x1, y1, x2, y2, ms) => phone.swipe(...[x1, y1, x2, y2].map((dp) => Math.round(dp * view.scale)), ms);
-const finger = (action, x, y) => shell(`input motionevent ${action} ${Math.round(x * view.scale)} ${Math.round(y * view.scale)}`);
-/** One stroke of a finger as a shell line. Every move is sent, also when the app is busy, unlike with
- * `input swipe`, which then sends only down and up: something no real finger does. */
-const stroke = (x1, y1, x2, y2, moves = 6) => {
-  const at = (part) => `${Math.round((x1 + (x2 - x1) * part) * view.scale)} ${Math.round((y1 + (y2 - y1) * part) * view.scale)}`;
-  return [`DOWN ${at(0)}`, ...Array.from({ length: moves }, (_, index) => `MOVE ${at((index + 1) / moves)}`), `UP ${at(1)}`].map((event) => `input motionevent ${event}`).join('; ');
-};
-const inDp = (node) => ({ left: node.box[0] / view.scale, top: node.box[1] / view.scale, right: node.box[2] / view.scale, bottom: node.box[3] / view.scale, x: node.x / view.scale, y: node.y / view.scale });
-
-const connect = () => adb('reverse', 'tcp:9443', 'tcp:9443');
-async function disconnect() {
-  await adb('reverse', '--remove', 'tcp:9443');
-  // The tunnel keeps the connections it already has.
-  server.closeAllConnections();
-}
-
-const TABS = ['Today', 'Plans', 'Gym', 'Nutrition', 'Analytics'];
-const tabIn = (screenNodes, name) => screenNodes.filter((node) => node.desc === name && node.clickable && node.y > (view.height - 110) * view.scale).at(-1);
-const isTab = (name) => (node) => node.desc === name && node.clickable && node.y > (view.height - 110) * view.scale;
-/** The top edge of the bar; its tabs stand 8 dp inside. */
-const barTop = async () => inDp(await find(isTab('Plans'))).top - 8;
-
-async function restart() {
-  await kill();
-  await launch();
-  await find(isTab('Today'), { timeout: 60_000 });
-  await find(/^[\d,]+$|^—$/, { timeout: 30_000 });
-  await sleep(800);
-}
-async function begin(world, notes) {
-  await kill();
-  await setWorld(world, notes);
-  const answered = writes.length > 0;
-  writes.length = 0;
-  await restart();
-  // The list keeps the order it opened with, here from the last world's answers, until it opens again.
-  if (answered) await restart();
-  await shownAs(await indexNow());
-}
-async function page(path, landmark) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await openLink(`progressgraph-staging:///${path}`);
-    if (await has(landmark, 10_000)) break;
-    console.log(`The link to /${path} was lost; once more`);
-  }
-  await find(landmark);
-  await sleep(700);
-}
+const { APP, OUT, find, gone, has, launch, shell, shot, sleep, tap, tapAt } = phone;
 
 /** The big number on the ribbon and the words beside it. */
 function headlineIn(screenNodes) {
@@ -110,14 +24,6 @@ function headlineIn(screenNodes) {
   return { number: big?.text ?? null, words: words?.text ?? null };
 }
 const headline = async () => headlineIn(await phone.nodes());
-async function until(what, test, timeout = 12_000) {
-  for (const end = Date.now() + timeout; ;) {
-    const found = await test();
-    if (found) return found;
-    if (Date.now() > end) throw new Error(`Never came: ${what}`);
-    await sleep(200);
-  }
-}
 async function shownAs(number, words, timeout = 15_000) {
   let last;
   await until(`${number}${words ? ` ${words}` : ''}`, async () => {
@@ -143,6 +49,11 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const shortDate = (key) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${Number(key.slice(8))}`;
 const fullDate = (key) => `${WEEKDAYS[new Date(`${key}T12:00:00Z`).getUTCDay()]}, ${shortDate(key)}`;
 
+async function begin(world, notes) {
+  await open(world, notes);
+  await shownAs(await indexNow());
+}
+
 const answers = (title) => `Status for ${title}`;
 const row = (title) => (node) => node.desc === title || node.desc.startsWith(`${title}, `);
 const ghost = (node) => node.desc === 'Ghost' && node.clickable;
@@ -154,75 +65,7 @@ async function answer(title, word) {
   await tapAt(choice.x, choice.y);
 }
 
-/** Scrolls until it stands between the folded ribbon and the bar. */
-async function reveal(query, { top = 130, bottom } = {}) {
-  const floor = bottom ?? (await barTop()) - 4;
-  for (let look = 0; look < 26; look++) {
-    const node = await has(query, look ? 0 : 1500);
-    const at = node && inDp(node);
-    if (at && at.y > top && at.bottom < floor) return node;
-    const up = at ? at.y <= top : look > 9 && look < 20;
-    await swipeDp(view.width / 2, view.height * (up ? 0.45 : 0.72), view.width / 2, view.height * (up ? 0.72 : 0.45), 600);
-    await sleep(500);
-  }
-  throw new Error(`Not on this page: ${query}`);
-}
-async function toTop() {
-  for (let look = 0; look < 6; look++) await swipeDp(view.width / 2, view.height * 0.4, view.width / 2, view.height * 0.8, 300);
-  await sleep(900);
-}
-async function toEnd() {
-  for (let look = 0; look < 7; look++) await swipeDp(view.width / 2, view.height * 0.75, view.width / 2, view.height * 0.3, 300);
-  await sleep(1200);
-  if (await keyboard()) throw new Error('Scrolling opened the keyboard');
-}
-
-async function signIn() {
-  await launch();
-  await find('Continue offline', { timeout: 60_000 });
-  const field = (index) => phone.focus(async () => (await phone.nodes()).filter((node) => node.type.endsWith('EditText'))[index]);
-  await field(0);
-  await phone.type(user.email);
-  await field(1);
-  await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
-  await phone.key('KEYCODE_ENTER');
-  await find(isTab('Today'), { timeout: 60_000 });
-}
-
-/** Dark mode and Material You, by their switches in Profile. */
-async function setLook({ dark, you }) {
-  await page('profile', 'Sign in on a computer');
-  for (const [name, on] of [['Dark mode', dark], ['Material You', you]]) {
-    const toggle = (node) => node.desc === name && node.type.endsWith('Switch');
-    const node = await reveal(toggle, { top: 90, bottom: view.height - 40 });
-    if (node.checked !== on) {
-      await tap(toggle);
-      await until(`${name} ${on ? 'on' : 'off'}`, async () => (await find(toggle)).checked === on);
-    }
-  }
-  await phone.back();
-  await restart();
-}
-
 // ---- What is pressed ----
-
-async function keyboard() {
-  const text = await shell('dumpsys window | grep -iE "InsetsSource.*(ime|type=ITYPE_IME)" | head -n 4');
-  const frame = text.split('\n').filter((line) => /visible=true/.test(line)).map((line) => line.match(/frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/)?.slice(1).map(Number)).find((box) => box && box[3] > box[1]);
-  return frame ? frame[1] / view.scale : null;
-}
-
-/** The pill against the tab it should stand on, measured on the screen's own pixels. */
-async function pillOn(name) {
-  const tab = inDp(tabIn(await phone.nodes(), name));
-  const shown = await screen();
-  const pillRow = tab.top + 6;
-  const primary = [...shown.at(Math.round(tab.x * view.scale), Math.round(pillRow * view.scale))];
-  const pill = measurePill(shown, { scale: view.scale, pillRow, primary });
-  check(pill, `the bar has one pill, at ${name}`);
-  const off = Math.abs((pill.left + pill.right) / 2 - tab.x);
-  check(off < 2 && pill.right - pill.left < tab.right - tab.left, `the pill stands on ${name}, ${off.toFixed(1)} dp from its middle`);
-}
 
 async function graph() {
   await setScreen(780, 1688, 320);
@@ -241,6 +84,8 @@ async function graph() {
     await reveal('Water the plants, 9:00 PM');
     await reveal('Call family, Done');
     await toTop();
+    await find('4 of 9 done, 83%');
+    await find('Feel better');
     await shot('opened');
   });
 
@@ -266,6 +111,33 @@ async function graph() {
     await gone(/^Status for /);
     check(true, 'with nothing left no goal is open');
     await shot('all-answered');
+  });
+
+  await step('one tap on the tick of any goal', async () => {
+    await begin('full');
+    await reveal('Water the plants: done');
+    await tap('Water the plants: done');
+    await reveal('Water the plants, Done');
+    await until('the answer on the server', () => wrote('/checkins').length === 1, 20_000);
+    await toTop();
+    await shownAs('663');
+    await find('5 of 9 done, 85%');
+    await find(answers('No phone after 10 PM'));
+    await shot('ticked');
+    await tap(row('No phone after 10 PM'));
+    await gone(/^Status for /);
+    await tap(row('No phone after 10 PM'));
+    await find(answers('No phone after 10 PM'));
+    check(true, 'a tap on the goal closes its answers and opens them again');
+    await answer('No phone after 10 PM', 'Done');
+    await answer('Vocabulary cards', 'Semi');
+    await shownAs('671');
+    await reveal(row('Water the plants'));
+    await tap(row('Water the plants'));
+    await reveal(answers('Water the plants'));
+    await answer('Water the plants', 'Miss');
+    await toTop();
+    await shownAs('661');
   });
 
   await step('the same answer again clears it', async () => {
@@ -583,7 +455,7 @@ async function switching() {
 async function tabs() {
   await toTop();
   await pillOn('Today');
-  const LANDMARKS = { Plans: /^Daily · /, Gym: 'Gym', Nutrition: 'Nutrition', Analytics: 'Analytics', Today: answers('No phone after 10 PM') };
+  const LANDMARKS = { Plans: /^Daily, \d+$/, Gym: 'Gym', Nutrition: 'Nutrition', Analytics: 'Analytics', Today: answers('No phone after 10 PM') };
   const top = await barTop();
   for (const name of ['Plans', 'Gym', 'Nutrition', 'Analytics', 'Today']) {
     await tap(isTab(name));
@@ -672,10 +544,12 @@ async function restingLook() {
   const words = screenNodes.find((node) => node.text === '+558 in 30 days' && node.box[0] > figure.box[2] - 4);
   const shown = await screen();
   const color = (x, y) => [...shown.at(Math.round(x * view.scale), Math.round(y * view.scale))];
+  // Between the word and its points.
+  const semiX = semi.left + 80;
   const look = {
-    ...view, barTop: plans.top - 8, pillRow: active.top + 6,
-    clearX: 240, semiX: 205, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
-    stage: color(5, 300), semi: color(205, semi.top + 6), primary: color(active.x, active.top + 6), ink: [0, 0, 0],
+    ...view, barTop: plans.top - 6, pillRow: active.top + PILL_ROW,
+    clearX: 240, semiX, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
+    stage: color(5, 300), semi: color(semiX, semi.top + 6), primary: color(active.x, active.top + PILL_ROW), ink: [0, 0, 0],
   };
   // The number's ink is the brightest or darkest color on the ribbon: what differs from it most.
   let furthest = 0;
@@ -750,7 +624,6 @@ async function move() {
   await step('the pill slides between the tabs', async () => {
     const { look } = resting;
     const order = ['Plans', 'Gym', 'Nutrition', 'Analytics', 'Today', 'Nutrition', 'Plans', 'Analytics', 'Gym', 'Today'];
-    // The tabs' places change with the chosen one, so each is read while it is chosen.
     const centers = {};
     const first = inDp(tabIn(await phone.nodes(), 'Today'));
     centers.Today = first.x;
@@ -903,24 +776,4 @@ async function sizes() {
   });
 }
 
-try {
-  server.listen(9443, '127.0.0.1');
-  await shell('settings put secure autofill_service null; cmd uimode night no; settings put system font_scale 1.0');
-  await setWorld('full');
-  await phone.startDriver();
-  phone.installApp(process.env.APK);
-  await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
-  await { graph, page: pageAndBar, move, colors, worlds, sizes }[process.env.PART]();
-} catch (error) {
-  results.push({ name: 'the run itself', ok: false, notes: [error.message] });
-  console.log(error.stack);
-  await shot('failure').catch(() => {});
-  console.log(await phone.outline().catch(() => ''));
-} finally {
-  server.close();
-  server.closeAllConnections();
-}
-console.log(`\n==== ${process.env.PART}`);
-for (const { name, ok, notes } of results) console.log([`${ok ? 'ok    ' : 'FAILED'} ${name}`, ...notes.map((line) => `         ${line}`)].join('\n'));
-writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
-process.exit(results.every(({ ok }) => ok) ? 0 : 1);
+await run({ graph, page: pageAndBar, move, colors, worlds, sizes });

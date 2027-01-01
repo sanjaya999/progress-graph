@@ -1,14 +1,25 @@
-name: Today on a phone
+name: Pages on a phone
 
-# The Today page and the bottom bar on an emulator, against a local server on the runner with made-up
-# data: no account, no live server. Pictures and recordings are kept as artifacts.
+# Every page with a script of its own in scripts/android-e2e (today, plans, bar; gym and nutrition next)
+# on emulators, against a local server on the runner with made-up data: no account, no live server.
+# One build, then the parts of the pages side by side. A push walks through the pages whose files
+# changed since the last run that was all green; shared code walks through all of them. Started by hand
+# it takes the name of one page, or all. Pictures and recordings are kept as artifacts.
+#
+# A new page: write <page>.mjs next to plans.mjs, and name its parts in pages.json.
 on:
   workflow_dispatch:
+    inputs:
+      pages:
+        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition'
+        default: all
   push:
     branches: [ui-v2]
-    paths: ['.github/workflows/today-phone.yml', 'scripts/android-e2e/today.*', 'scripts/android-e2e/world.mjs', 'scripts/android-e2e/film.mjs', 'scripts/android-e2e/phone.mjs', 'scripts/android-e2e/mock/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/src/**']
+    paths: ['.github/workflows/pages-phone.yml', 'scripts/android-e2e/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/src/**', 'packages/core/src/**', '!scripts/android-e2e/tasks.mjs', '!scripts/android-e2e/steps.mjs', '!**/__tests__/**']
 permissions:
   contents: read
+  # To find the last green run.
+  actions: read
 env:
   APP_VARIANT: staging
   # Above every release, so the app does not offer itself an update.
@@ -18,13 +29,42 @@ env:
   APP_ID: com.sanjaya.progressgraph.staging
 
 jobs:
+  pick:
+    name: Choose the pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES: ${{ inputs.pages }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PAGES" ]; then
+            tr ' ' '\n' <<< "$PAGES" > changed
+          else
+            # Since the last green run, so that a push which stopped an older run also does its pages.
+            green=$(gh run list --workflow pages-phone.yml --branch "$BRANCH" --event push --status success --limit 1 --json headSha -q '.[0].headSha // empty' || true)
+            if [ -n "$green" ] && git merge-base --is-ancestor "$green" HEAD; then git diff --name-only "$green" HEAD > changed; else echo all > changed; fi
+            echo "Since ${green:-the beginning}:"; cat changed
+          fi
+          echo "parts=$(node scripts/android-e2e/pick.mjs changed)" | tee -a "$GITHUB_OUTPUT"
+
   # Half an hour when the native code changed, so a newer push waits for it instead of stopping it.
   native:
     name: Native build, x86_64
+    needs: pick
+    if: needs.pick.outputs.parts != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
-      group: today-phone-native-${{ github.ref }}
+      group: pages-phone-native-${{ github.ref }}
       cancel-in-progress: false
     outputs:
       native: ${{ steps.hash.outputs.native }}
@@ -98,7 +138,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: today-phone-apk-${{ github.ref }}
+      group: pages-phone-apk-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +146,7 @@ jobs:
         id: app
         with:
           path: out/app.apk
-          key: today-phone-1-${{ needs.native.outputs.source }}
+          key: pages-phone-1-${{ needs.native.outputs.source }}
       - uses: actions/cache/restore@v4
         if: steps.app.outputs.cache-hit != 'true'
         with:
@@ -164,15 +204,15 @@ jobs:
           retention-days: 3
 
   phone:
-    name: Walk through (${{ matrix.part }})
-    needs: apk
+    name: ${{ matrix.page }} (${{ matrix.part }})
+    needs: [pick, apk]
     concurrency:
-      group: today-phone-${{ matrix.part }}-${{ github.ref }}
+      group: pages-phone-${{ matrix.page }}-${{ matrix.part }}-${{ github.ref }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        part: [graph, page, move, colors, worlds, sizes]
+        include: ${{ fromJSON(needs.pick.outputs.parts) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -205,6 +245,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           BASE_URL: ${{ env.EXPO_PUBLIC_API_URL }}
+          PAGE: ${{ matrix.page }}
           PART: ${{ matrix.part }}
           APK: ${{ github.workspace }}/out/app.apk
           OUT: ${{ github.workspace }}/shots
@@ -218,10 +259,10 @@ jobs:
           disk-size: 8G
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -writable-system
-          script: bash "$RUNNER_TEMP/e2e/today.sh"
+          script: bash "$RUNNER_TEMP/e2e/page.sh"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: today-phone-${{ matrix.part }}
+          name: phone-${{ matrix.page }}-${{ matrix.part }}
           path: shots
           retention-days: 14
