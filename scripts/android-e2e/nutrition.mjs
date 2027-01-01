@@ -4,7 +4,7 @@
 // what the server was sent, so an entry that is lost or doubled is caught.
 import { localRequest } from './backend.mjs';
 import {
-  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, restart, reveal, run, setLook, setScreen, signIn, step as part, stroke, toTop, until, view,
+  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, restart, run, setLook, setScreen, signIn, step as part, stroke, until, view,
 } from './driver.mjs';
 import * as phone from './phone.mjs';
 import { ask, dayKey, slow, today, writes, wrote } from './world.mjs';
@@ -48,6 +48,42 @@ async function nutrition(world = 'full', notes) {
   await find(BADGE);
   await sleep(1200);
 }
+/** One stroke up or down beside the cards: a busy phone can take a stroke that starts on a button for a tap. */
+const pull = async (by) => {
+  await shell(stroke(view.width - 7, by < 0 ? view.height * 0.72 : view.height * 0.3, view.width - 7, (by < 0 ? view.height * 0.72 : view.height * 0.3) + by, 8));
+  await sleep(500);
+};
+async function toTop() {
+  for (let look = 0; look < 14; look++) {
+    const date = await has(/Choose another day$/);
+    if (date && inDp(date).top > 88) return sleep(300);
+    await pull(date ? 90 : 300);
+  }
+  throw new Error('The top of the page does not come');
+}
+/** Scrolls until it stands between `top` and the bar. */
+async function reveal(query, { top = 130 } = {}) {
+  const floor = view.height - 104;
+  let way = -1;
+  let last = '';
+  for (let look = 0; look < 34; look++) {
+    const node = await has(query, look ? 0 : 1500);
+    const at = node && inDp(node);
+    if (at && at.y > top && at.bottom < floor) return phone.settled(query);
+    if (at) await pull(at.bottom >= floor ? -Math.max(60, Math.min(260, at.bottom - floor + 40)) : Math.max(60, Math.min(260, top - at.y + 40)));
+    else {
+      await pull(way * 230);
+      // At an end of the page nothing moves any more: the other way then.
+      const now = (await phone.nodes()).map((one) => one.box.join()).join(' ');
+      if (now === last) way = -way;
+      last = now;
+    }
+  }
+  throw new Error(`Not on this page: ${query}`);
+}
+/** Closes a sheet by its button; the dimmed page behind it has the same name. */
+const closeSheet = () => tap('Close', { last: true });
+
 /** The switches are far down in Profile, which a busy phone can still be scrolling. */
 const wear = (look) => setLook(look).catch(async (error) => {
   console.log(`${error.message}; once more`);
@@ -69,11 +105,13 @@ async function again(name) {
   const card = (node) => new RegExp(`^(Add|Added) ${name}, `).test(node.desc);
   const first = await reveal((node) => /^(Add|Added) .+ calories, /.test(node.desc), { top: 100 });
   const { y } = inDp(first);
-  for (let look = 0; look < 8; look++) {
+  for (let look = 0; look < 16; look++) {
     const node = await has(card);
     const at = node && inDp(node);
     if (at && at.left >= 4 && at.right <= view.width - 4) return phone.settled(card);
-    await shell(stroke(view.width * 0.75, y, view.width * 0.35, y, 8));
+    // From wherever the row was left, to its start, and then along it.
+    const [from, to] = look < 4 ? [0.35, 0.85] : [0.75, 0.35];
+    await shell(stroke(view.width * from, y, view.width * to, y, 8));
     await sleep(700);
   }
   throw new Error(`Not in Eat again: ${name}`);
@@ -118,7 +156,7 @@ async function food() {
     await shot('two-servings');
     await tap(`Add to ${mealNow()}`);
     await until('the food on the server', () => sent('/nutrition/logs').length === 1);
-    await tap('Close');
+    await closeSheet();
     await gone('Quick add');
     await shows(1850);
     await agree(1850);
@@ -199,7 +237,7 @@ async function food() {
     await find('Add food');
     await find('Quick add');
     await tap(/^Quick add Protein shake$/);
-    await tap('Close');
+    await closeSheet();
     await reveal(/^Dinner, 180 calories$/);
     check(true, 'the + of a meal adds to that meal');
   });
@@ -357,28 +395,37 @@ async function water() {
       await toTop();
       return drawn(async () => {
         for (let round = 0; round < 4; round++) {
-          for (let pull = 0; pull < 3; pull++) await shell(stroke(view.width / 2, 640, view.width / 2, 240, 14));
-          for (let pull = 0; pull < 3; pull++) await shell(stroke(view.width / 2, 240, view.width / 2, 640, 14));
+          for (let time = 0; time < 3; time++) await shell(stroke(view.width / 2, 640, view.width / 2, 240, 14));
+          for (let time = 0; time < 3; time++) await shell(stroke(view.width / 2, 240, view.width / 2, 640, 14));
         }
       });
     };
-    const moving = await scrolling();
-    await shell('settings put global transition_animation_scale 0');
-    await restart();
-    await tap(isTab('Nutrition'));
-    await find(BADGE);
-    await sleep(1500);
-    await reveal('Add 250 ml of water');
-    await sleep(1000);
-    const rests = await drawn(() => sleep(3000));
-    await shot('water-still');
-    const still = await scrolling();
+    // In turns and each on a fresh app, so that neither has the better moment.
+    const rounds = { 1: [], 0: [] };
+    let rests;
+    for (const scale of [1, 0, 1, 0]) {
+      await shell(`settings put global transition_animation_scale ${scale}`);
+      await restart();
+      await tap(isTab('Nutrition'));
+      await find(BADGE);
+      await sleep(1500);
+      await reveal('Add 250 ml of water');
+      await sleep(1000);
+      if (!scale && !rests) {
+        rests = await drawn(() => sleep(3000));
+        await shot('water-still');
+      }
+      rounds[scale].push(await scrolling());
+    }
     await shell('settings put global transition_animation_scale 1');
+    const best = (list) => list.reduce((a, b) => (b.p50 < a.p50 ? b : a));
+    const [moving, still] = [best(rounds[1]), best(rounds[0])];
+    note(`half of the frames under, with waves ${rounds[1].map((one) => one.p50).join(' and ')} ms, without ${rounds[0].map((one) => one.p50).join(' and ')} ms`);
     const tell = ({ frames, late, p50, p90 }) => `${frames} frames, ${late} late, half under ${p50} ms, 90% under ${p90} ms`;
     note(`with waves: ${tell(moving)}`);
     note(`with the phone's animations off: ${tell(still)}; ${rests.frames} frames in 3 s at rest`);
     check(rests.frames < 15, 'with animations off the waves rest');
-    check(moving.p50 <= still.p50 * 1.6 + 4, 'a frame with waves takes no longer than one without');
+    check(moving.p50 <= still.p50 * 1.25 + 4, 'a frame with waves takes no longer than one without');
     await restart();
     await tap(isTab('Nutrition'));
     await find(BADGE);
@@ -595,7 +642,7 @@ async function offline() {
     await find('Quick add');
     await tap('Quick add Eggs on toast');
     await sleep(900);
-    await tap('Close');
+    await closeSheet();
     total += 410;
     await shows(total);
   });
