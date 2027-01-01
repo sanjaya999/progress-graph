@@ -347,7 +347,7 @@ async function water() {
   await nutrition();
 
   await step('water, a glass and a half more, another amount, and back', async () => {
-    await reveal('Add 250 ml of water');
+    await reveal('Other amount of water');
     await waterSays(1000);
     await find('1,500 ml to go');
     await shot('water');
@@ -404,8 +404,9 @@ async function water() {
       await toTop();
       return drawn(async () => {
         for (let round = 0; round < 4; round++) {
-          for (let time = 0; time < 3; time++) await shell(stroke(view.width / 2, 640, view.width / 2, 240, 14));
-          for (let time = 0; time < 3; time++) await shell(stroke(view.width / 2, 240, view.width / 2, 640, 14));
+          // In one go: a pause would let the waves start again and count what they draw by themselves.
+          const [down, up] = [[640, 240], [240, 640]].map(([from, to]) => stroke(view.width - 7, from, view.width - 7, to, 14));
+          await shell([down, down, down, up, up, up].join('; '));
         }
       });
     };
