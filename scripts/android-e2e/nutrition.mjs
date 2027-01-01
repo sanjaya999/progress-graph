@@ -308,6 +308,14 @@ const graph = (name) => (node) => node.desc.startsWith(`${name}, `) && inDp(node
 const CALORIES = 'Calories a day';
 const weighedToday = async () => (await day()).weightLog;
 
+/** Another calorie goal, as if set on another device. */
+async function aimFor(calories) {
+  await localRequest({ method: 'PUT', path: '/api/nutrition/targets', query: {}, body: { calories, protein: 140, carbs: 210, fat: 60, waterMl: 2500 } });
+  await restart();
+  await tap(isTab('Nutrition'));
+  await shows(Math.round(await eatenOn(today())), calories);
+}
+
 /** A finger runs along a graph. Returns the units read on the way. */
 async function along(name) {
   const box = inDp(await reveal(graph(name), { top: 200 }));
@@ -483,13 +491,13 @@ async function graphs() {
     const week = nutritionTrend.slice(-8, -1).filter((one) => one.calories > 0);
     await find(count(sum(week, (one) => one.calories) / week.length));
     await find('kcal a day, this week');
-    await find('Your goal');
-    await find('What you burn');
+    // In this world they are the same, so one line names both.
+    await find(/^Your goal, you burn 1,\d00$/);
     await shot('calories-30');
     const { seen, lift } = await along(CALORIES);
     note(`the finger read ${seen.join(' | ')}`);
     check(new Set(seen).size === 4 && seen.every((text) => text?.startsWith('kcal, ')), 'four different days under the finger');
-    const key = nutritionTrend.find((one) => seen.at(-1) === `kcal, ${shortDate(one.dateKey)}${one.dateKey.slice(0, 4) === today().slice(0, 4) ? '' : `, ${one.dateKey.slice(0, 4)}`}`);
+    const key = nutritionTrend.find((one) => seen.at(-1) === `kcal, ${shortDate(one.dateKey)}`);
     await find(count(key.calories));
     await shot('calories-finger', 0);
     await lift();
@@ -503,6 +511,11 @@ async function graphs() {
   });
 
   await step('what you burn, as a goal', async () => {
+    await aimFor(1500);
+    await reveal(graph(CALORIES), { top: 200 });
+    await find('Your goal');
+    await find('What you burn');
+    await shot('calories-two-lines');
     const tile = await reveal(/^You burn about [\d,]+ a day$/);
     note(tile.text);
     const button = await find(/^Use [\d,]+ calories as your goal$/);
@@ -541,7 +554,7 @@ async function graphs() {
       await tap('Save target');
       await gone('Save target');
     };
-    await aim('70', '78');
+    await aim('70.0', '78');
     await reveal(graph('Weight'), { top: 200 });
     const sentence = await find(/kg to go, around /);
     note(sentence.text);
@@ -555,7 +568,7 @@ async function graphs() {
     await reveal(graph('Weight'), { top: 200 });
     await find('Holding your target');
     await shot('weight-target-at');
-    await aim('70', '78');
+    await aim('70.0', '78');
     for (const [name, spoken] of [['90 days', '90 days'], ['All time', 'All time'], ['30 days', '30 days']]) {
       await reveal(name);
       await tap(name);
@@ -774,8 +787,8 @@ async function aimAt70() {
   await tap('Set a target weight');
   await find('Save target');
   await phone.focus(async () => (await phone.nodes()).find((node) => node.type.endsWith('EditText') && node.desc === 'Target weight (kg)'));
-  // The hint is 70 too, which would count as typed already.
-  await phone.type('70', { over: true });
+  // The hint is 70, which the driver cannot tell from a typed one.
+  await phone.type('70.0');
   await phone.back();
   await until('the keyboard gone', async () => !(await keyboard()));
   await tap('Save target');
@@ -799,6 +812,9 @@ const looks = (you) => async () => {
       await shows(2094);
       await sleep(1200);
       await shot(`${name}_over`);
+      await aimFor(1500);
+      await reveal(graph(CALORIES), { top: 200 });
+      await shot(`${name}_two-lines`);
     });
   }
 };
