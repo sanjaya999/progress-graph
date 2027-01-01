@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { MATERIAL_PALETTES, PALETTES, themeTokens } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
 import { mix, openLook, quietLook, tintOf } from '../tint.ts';
+import type { Look } from '../tint.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
 /** The collection colors, the gym splits and food, and the old red of collections made before. */
@@ -72,8 +73,8 @@ test('badges on a card stand out from it and can be read, in every theme', () =>
     for (const source of ['mono', 'material'] as const) {
       const { colors, surfaces } = themeTokens(mode, source);
       const card = surfaces.card as HexColor;
-      const looks = [['gray', quietLook(colors)], ...[null, ...NAMES].map((hex) => [String(hex), openLook(tintOf(mode, hex, colors), colors)])] as const;
-      for (const [name, { fill, ink }] of looks as ReadonlyArray<[string, { fill: HexColor; ink: HexColor }]>) {
+      const looks: Array<[string, Look]> = [['gray', quietLook(colors)], ...[null, ...NAMES].map((hex): [string, Look] => [String(hex), openLook(tintOf(mode, hex, colors), colors)])];
+      for (const [name, { fill, ink }] of looks) {
         assert.ok(apart(fill, card) >= 12, `${mode} ${source} ${name}: ${fill} on ${card}`);
         assert.ok(contrast(ink, fill) >= 4.5, `${mode} ${source} ${name}: words at ${contrast(ink, fill).toFixed(2)}`);
       }
