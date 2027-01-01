@@ -1,16 +1,17 @@
-// The made-up world the Today driver runs in: one person, half a year of answers and a server on the
-// runner that answers like the real one. Nothing here belongs to anybody.
+// The made-up world the page scripts run in: one person, half a year of answers, workouts and meals, and
+// a server on the runner that answers like the real one. Nothing here belongs to anybody.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 
-import { deterministicUuid, insertAll, localRequest, tables, wipeLocalData, write } from './backend.mjs';
+import { deterministicUuid, findStarterExercise, insertAll, localRequest, tables, wipeLocalData, write } from './backend.mjs';
+import { SCHEDULE, random, table, workouts } from './life.mjs';
 
 export const user = { id: 'river', name: 'Ari', email: 'ari@example.invalid', avatarUrl: null, createdAt: '2026-01-01T08:00:00.000Z' };
 const token = randomBytes(32).toString('hex');
 
 const DAY = 86_400_000;
-const dayKey = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+export const dayKey = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
 export const today = () => dayKey(0);
 
 // The index of the approved picture, day by day, and its ghost. Yesterday is 634, so that the
@@ -18,16 +19,6 @@ export const today = () => dayKey(0);
 const YOU = [108, 121, 116, 131, 144, 138, 130, 150, 172, 194, 187, 212, 239, 265, 258, 285, 313, 341, 331, 360, 390, 420, 451, 440, 472, 509, 547, 586, 634];
 const GHOST = [118, 138, 159, 177, 171, 192, 214, 232, 226, 243, 259, 252, 268, 285, 301, 293, 306, 322, 337, 329, 341, 355, 368, 360, 349, 363, 377, 390, 401, 412];
 
-/** A small repeatable random number generator (mulberry32). */
-function random(seed) {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 /** What a day added, for a run of days that gained `total` with some days down. */
 function walk(days, total, seed) {
   const next = random(seed);
@@ -71,6 +62,12 @@ const GOALS = [
 ];
 
 const id = (name) => deterministicUuid(`today-${name}`);
+const COLLECTIONS = [['Feel better', '#3F7D5C'], ['Language study', '#6B5B95']];
+const IN = {
+  'No phone after 10 PM': 'Feel better', 'Morning stretch': 'Feel better', 'Long run': 'Feel better', 'Cold shower': 'Feel better', 'Book the dentist': 'Feel better',
+  'Vocabulary cards': 'Language study', 'Read 20 pages': 'Language study', 'Mock exam': 'Language study', 'Finish a book': 'Language study',
+};
+const collectionOf = (title) => (IN[title] ? id(IN[title]) : null);
 const at = (offset, clock = '12:00:00') => `${dayKey(offset)}T${clock}.000Z`;
 /** ISO week of a day, such as 2026-W53. */
 function weekKey(offset) {
@@ -84,7 +81,7 @@ function weekKey(offset) {
 function lived(rows, history, seed = 7) {
   const sinceMonday = (new Date(at(0)).getUTCDay() + 6) % 7;
   const goals = rows.map(([title, weight, , cadence = 'daily'], index) => ({
-    id: id(title), collectionId: null, title, category: 'General', description: null, cadence, weight, sortOrder: index,
+    id: id(title), collectionId: collectionOf(title), title, category: 'General', description: null, cadence, weight, sortOrder: index,
     // A weekly goal scores once a week; this one starts this week, so that the days before stay exact.
     createdAt: at(cadence === 'weekly' ? -sinceMonday : -history.length, '00:00:00'), archivedAt: null, onDate: null,
   }));
@@ -103,6 +100,28 @@ function lived(rows, history, seed = 7) {
   return { goals: [...goals, ...old], checkIns };
 }
 
+/** The goals of the Plans picture: title, weight, cadence or a day from today, and its answer in the period that runs. */
+const PLANNED = [
+  ['Read 20 pages', 8, 'daily', 'done'], ['No phone after 10 PM', 8, 'daily', 'done'], ['Vocabulary cards', 5, 'daily', 'done'], ['Morning stretch', 5, 'daily', null], ['Journal', 2, 'daily', null],
+  ['Mock exam', 8, 'weekly', 'done'], ['Long run', 8, 'weekly', 'done'], ['Call family', 5, 'weekly', null],
+  ['Finish a book', 5, 'monthly', 'done'], ['Deep clean', 5, 'monthly', 'done'],
+  ['Water the plants', 5, 0, 'done'], ['Buy a birthday present', 5, 0, null], ['Book the dentist', 8, 1, null],
+  ['Send the signed form', 5, -1, 'done'], ['Renew the library card', 2, -3, null],
+];
+function planned() {
+  const began = at(0, '00:00:00');
+  const goals = [...PLANNED, ['Cold shower', 5, 'daily', null]].map(([title, weight, when], index) => ({
+    id: id(title), collectionId: collectionOf(title), title, category: 'General', description: null, weight, sortOrder: index,
+    ...(typeof when === 'number' ? { cadence: 'daily', onDate: dayKey(when), createdAt: at(when), archivedAt: at(when) } : { cadence: when, onDate: null, createdAt: began, archivedAt: title === 'Cold shower' ? at(0, '00:00:02') : null }),
+  }));
+  const checkIns = PLANNED.flatMap(([title, , when, status]) => {
+    if (!status) return [];
+    const periodKey = when === 'weekly' ? weekKey(0) : when === 'monthly' ? dayKey(0).slice(0, 7) : dayKey(typeof when === 'number' ? when : 0);
+    return [{ id: id(`answer ${title}`), goalId: id(title), periodKey, status, note: null, createdAt: began, updatedAt: began }];
+  });
+  return { goals, checkIns };
+}
+
 const fresh = (rows) => rows.map(([title, weight, , cadence]) => [title, weight, null, cadence]);
 const HISTORY = () => [...walk(90, 610, 4), ...walk(30, 190, 5), ...gains(GHOST), ...gains(YOU)];
 const WORLDS = {
@@ -110,30 +129,50 @@ const WORLDS = {
   full: () => lived(GOALS, HISTORY()),
   /** The same person before the first answer of the day. */
   morning: () => lived(fresh(GOALS), HISTORY()),
+  /** Plans as in its picture: every kind of goal, some of them over. */
+  plans: planned,
+  /** Somebody who just came: nothing anywhere. */
   empty: () => ({ goals: [], checkIns: [] }),
   firstDay: () => lived(GOALS.slice(0, 8), []),
   below: () => lived(GOALS, [...walk(30, 120, 9), ...walk(29, -95, 11).map((gain) => Math.max(-40, gain))]),
   huge: () => lived(Array.from({ length: 12 }, (_, index) => [`Habit number ${index + 1}`, 10, index < 3 ? null : 'done']), Array.from({ length: 119 }, (_, index) => (index % 9 === 4 ? 40 : 110))),
 };
 
-/** Puts one of the worlds on the server in place of what was there. */
+const REMINDERS = [['Water the plants', '21:00'], ['Read 20 pages', '22:00', 'plans'], ['Morning stretch', '07:00', 'plans'], ['Book the dentist', '09:30', 'plans']];
+
+/** Puts one of the worlds on the server in place of what was there. Gym and food are the same in all but `empty`. */
 export async function setWorld(name, { note, gratitude } = {}) {
   const { goals, checkIns } = WORLDS[name]();
+  const days = { id, dayKey, at, exercise: findStarterExercise };
   await wipeLocalData();
   await write(async (db) => {
     await insertAll(db, tables.goals, goals);
     await insertAll(db, tables.checkIns, checkIns);
     await insertAll(db, tables.waterLogs, [1, 2, 3, 4].map((glass) => ({ id: id(`glass ${glass}`), dateKey: dayKey(0), amountMl: 250, createdAt: at(0, `00:00:0${glass}`) })));
-    await insertAll(db, tables.targets, [{ calories: 2200, protein: 120, carbs: 260, fat: 70, waterMl: 2500, updatedAt: at(-30) }]);
-    await insertAll(db, tables.calorieLogs, [['breakfast', 'Oats and banana', 420], ['lunch', 'Rice and lentils', 610]].map(([mealType, name, calories]) => ({ id: id(name), dateKey: dayKey(0), mealType, name, calories, protein: 20, carbs: 70, fat: 9, createdAt: at(0, '00:00:05') })));
-    await insertAll(db, tables.weightLogs, [-20, -12, -5].map((offset) => ({ id: id(`weight ${offset}`), dateKey: dayKey(offset), weightKg: 64 + offset / 20, createdAt: at(offset) })));
-    const plants = goals.find((goal) => goal.title === 'Water the plants');
-    if (plants) {
-      await insertAll(db, tables.reminders, [{
-        id: id('reminder'), goalId: plants.id, title: plants.title, message: null, channel: 'goal', timeOfDay: '21:00', daysOfWeek: [], enabled: true,
-        lastDismissedDate: null, email: false, dateKey: null, lastEmailedAt: null, createdAt: at(-20),
-      }]);
+    await insertAll(db, tables.targets, [{ calories: 1900, protein: 140, carbs: 210, fat: 60, waterMl: 2500, updatedAt: at(-30) }]);
+    await insertAll(db, tables.calorieLogs, [['breakfast', 'Oats and banana', 420], ['lunch', 'Rice and lentils', 610]].map(([mealType, dish, calories]) => ({ id: id(dish), dateKey: dayKey(0), mealType, name: dish, calories, protein: 20, carbs: 70, fat: 9, createdAt: at(0, '00:00:05') })));
+    if (name !== 'empty') {
+      await insertAll(db, tables.collections, COLLECTIONS.map(([title, color], index) => ({ id: id(title), name: title, description: null, color, startDate: dayKey(-34), targetDate: dayKey(60), createdAt: at(-34, `12:00:0${index}`), archivedAt: null })));
+      await insertAll(db, tables.preferences, [{ gymEnabled: true, nutritionEnabled: true, weightUnit: 'kg', workoutSchedule: SCHEDULE, timeZone: 'UTC', documentsEnabled: false }]);
+      const gym = workouts(days);
+      await insertAll(db, tables.variations, gym.variations);
+      await insertAll(db, tables.sessions, gym.sessions);
+      await insertAll(db, tables.sets, gym.sets);
+      const eaten = table(days);
+      await insertAll(db, tables.calorieLogs, eaten.logs);
+      await insertAll(db, tables.waterLogs, eaten.water);
+      await insertAll(db, tables.weightLogs, eaten.weights);
+      await insertAll(db, tables.foods, eaten.foods);
+      await insertAll(db, tables.meals, eaten.meals);
     }
+    const reminded = REMINDERS.flatMap(([title, timeOfDay, only]) => {
+      const goal = goals.find((one) => one.title === title);
+      return goal && (!only || only === name) ? [{ goal, timeOfDay }] : [];
+    });
+    await insertAll(db, tables.reminders, reminded.map(({ goal, timeOfDay }) => ({
+      id: id(`reminder ${goal.title}`), goalId: goal.id, title: goal.title, message: null, channel: 'goal', timeOfDay, daysOfWeek: [], enabled: true,
+      lastDismissedDate: null, email: false, dateKey: goal.onDate, lastEmailedAt: null, createdAt: at(-20),
+    })));
     if (note || gratitude) await insertAll(db, tables.notes, [{ id: id('note'), dateKey: dayKey(0), content: note ?? '', gratitude: gratitude ?? null, updatedAt: at(0) }]);
   });
 }
