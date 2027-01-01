@@ -224,7 +224,7 @@ function Side({ icon, name, width, height, color, filled }: { icon: SymbolName; 
 const styles = StyleSheet.create({
   card: { marginHorizontal: SPACE.lg, padding: SPACE.sm, borderRadius: RADIUS.sheet },
   switch: { flexDirection: 'row', height: SWITCH_HEIGHT, paddingHorizontal: SWITCH_INSET, borderRadius: RADIUS.pill },
-  pill: { position: 'absolute', left: SWITCH_INSET, top: SWITCH_INSET },
+  pill: { position: 'absolute', left: SWITCH_INSET, top: SWITCH_INSET, right: SWITCH_INSET, bottom: SWITCH_INSET },
   sides: { flexDirection: 'row' },
   side: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
   sideName: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
