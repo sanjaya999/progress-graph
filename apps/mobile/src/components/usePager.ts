@@ -27,6 +27,10 @@ export function usePager(page: number, count: number, tab: number) {
   const scrollTo = useCallback((place: number, animated = true) => ref.current?.scrollTo({ x: place, animated: animated && !motionOff() }), []);
   const nearest = () => Math.max(0, Math.min(size.current.count - 1, Math.round(at.current / size.current.page)));
 
+  // Where a tap sends it, until it is there or a finger takes over. A busy phone reports the way there so
+  // late that it looks stopped.
+  const aim = useRef<number | null>(null);
+
   // A touch while a page still slides can stop it halfway, and Android leaves it there.
   const held = useRef({ touch: false, drag: false, tabs: false });
   const stopped = useRef<ReturnType<typeof setTimeout>>();
@@ -35,7 +39,7 @@ export function usePager(page: number, count: number, tab: number) {
     stopped.current = setTimeout(() => {
       const { touch, drag, tabs } = held.current;
       if (touch || drag || tabs) return;
-      const place = nearest() * size.current.page;
+      const place = (aim.current ?? nearest()) * size.current.page;
       if (Math.abs(at.current - place) >= 1) scrollTo(place);
     }, STOPPED_MS);
   }, [scrollTo]);
@@ -44,6 +48,7 @@ export function usePager(page: number, count: number, tab: number) {
     (by: 'touch' | 'drag' | 'tabs', on: boolean) => {
       // A new touch means the last drag is over, even if Android never said so.
       if (by === 'touch' && on) held.current.drag = false;
+      if (on) aim.current = null;
       held.current[by] = on;
       if (!on) settleSoon();
     },
@@ -55,6 +60,7 @@ export function usePager(page: number, count: number, tab: number) {
       useNativeDriver: true,
       listener: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
         at.current = nativeEvent.contentOffset.x;
+        if (aim.current !== null && Math.abs(at.current - aim.current * size.current.page) < 1) aim.current = null;
         settleSoon();
         setIndex(nearest());
         const place = at.current / size.current.page;
@@ -70,7 +76,17 @@ export function usePager(page: number, count: number, tab: number) {
   // A new width, such as an unfolded phone, keeps the page.
   const indexRef = useRef(index);
   indexRef.current = index;
-  useEffect(() => scrollTo(indexRef.current * page, false), [page, scrollTo]);
+  useEffect(() => scrollTo((aim.current ?? indexRef.current) * page, false), [page, scrollTo]);
+
+  const goTo = useCallback(
+    (next: number) => {
+      aim.current = next;
+      scrollTo(next * size.current.page);
+      // Once more if it does not arrive.
+      settleSoon();
+    },
+    [scrollTo, settleSoon],
+  );
 
   const pan = useMemo(() => {
     let from = 0;
@@ -78,7 +94,7 @@ export function usePager(page: number, count: number, tab: number) {
     const settle = () => {
       hold('tabs', false);
       const now = size.current;
-      scrollTo(Math.max(0, Math.min(now.count - 1, Math.round(to / now.page))) * now.page);
+      goTo(Math.max(0, Math.min(now.count - 1, Math.round(to / now.page))));
     };
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > DRAG_SLOP && Math.abs(dx) > Math.abs(dy),
@@ -96,9 +112,8 @@ export function usePager(page: number, count: number, tab: number) {
       onPanResponderRelease: settle,
       onPanResponderTerminate: settle,
     });
-  }, [hold, scrollTo]);
+  }, [hold, goTo, scrollTo]);
 
-  const goTo = useCallback((next: number) => scrollTo(next * size.current.page), [scrollTo]);
   const scroll = useMemo(() => ({ x, page }), [x, page]);
   const pages = {
     ref,
@@ -110,6 +125,10 @@ export function usePager(page: number, count: number, tab: number) {
     showsHorizontalScrollIndicator: false,
     keyboardShouldPersistTaps: 'handled',
     scrollEventThrottle: 1,
+    // A tab tapped while the pages were still loading.
+    onContentSizeChange: () => {
+      if (aim.current !== null) scrollTo(aim.current * size.current.page, false);
+    },
     onTouchStart: () => hold('touch', true),
     onTouchEnd: () => hold('touch', false),
     onTouchCancel: () => hold('touch', false),
