@@ -48,6 +48,12 @@ async function nutrition(world = 'full', notes) {
   await find(BADGE);
   await sleep(1200);
 }
+/** The switches are far down in Profile, which a busy phone can still be scrolling. */
+const wear = (look) => setLook(look).catch(async (error) => {
+  console.log(`${error.message}; once more`);
+  await restart();
+  await setLook(look);
+});
 /** A step that starts at the top of Nutrition, whatever the one before left behind. */
 const step = (name, task) => part(name, async () => {
   if (!(await has('Weigh in')) && !(await has('Weighed in'))) {
@@ -736,7 +742,7 @@ const looks = (you) => async () => {
   for (const dark of [true, false]) {
     const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
     await part(name, async () => {
-      await setLook({ dark, you });
+      await wear({ dark, you });
       await nutrition();
       await pictures(name);
       await localRequest({ method: 'POST', path: '/api/nutrition/logs', query: {}, body: { dateKey: today(), mealType: 'dinner', name: 'Feast', calories: 1064, protein: 66, carbs: 125, fat: 49 } });
@@ -752,7 +758,7 @@ const looks = (you) => async () => {
 async function begin() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await nutrition();
   await aimAt70();
 }
@@ -786,7 +792,7 @@ async function text() {
 async function fresh() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await part('a new account', async () => {
     // Not even today's food, and no target chosen.
     await open('empty');
