@@ -34,7 +34,7 @@ export const WaterCard = memo(function WaterCard({ dateKey, version }: { dateKey
   return (
     <>
       <ErrorBanner message={error} onRetry={reload} />
-      <View style={[styles.card, { backgroundColor: surfaces.raised, opacity: placeholder ? 0.5 : 1 }]}>
+      <View style={[styles.card, { backgroundColor: surfaces.card, opacity: placeholder ? 0.5 : 1 }]}>
         <View style={styles.words}>
           <T style={styles.title}>Water</T>
           <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} color={colors.ink2} style={styles.amount}>

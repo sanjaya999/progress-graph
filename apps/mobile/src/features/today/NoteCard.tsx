@@ -73,7 +73,7 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
   return (
     <>
       <ErrorBanner message={note.error} onRetry={note.reload} />
-      <View style={[styles.card, { backgroundColor: surfaces.raised }]}>
+      <View style={[styles.card, { backgroundColor: surfaces.card }]}>
         <NoteSwitch page={page} side={side} slide={slide} at={at} scrollTo={scrollTo} />
         <Animated.ScrollView
           ref={pager}

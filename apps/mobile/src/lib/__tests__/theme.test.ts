@@ -98,6 +98,16 @@ test('colors handed to SVG charts and Lucide icons are always literal strings', 
   }
 });
 
+test('a card stands out from the page and its small text stays readable', () => {
+  for (const mode of MODES) {
+    for (const source of SOURCES) {
+      const { colors, surfaces } = themeTokens(mode, source);
+      assert.notEqual(surfaces.card, surfaces.canvas, `${mode}/${source}`);
+      if (source !== 'wallpaper') assert.ok(contrast(colors.ink2, surfaces.card as HexColor) >= 4.5, `${mode}/${source} secondary ink`);
+    }
+  }
+});
+
 test('Material 3 ink and buttons stay readable', () => {
   for (const mode of MODES) {
     const colors = MATERIAL_PALETTES[mode];

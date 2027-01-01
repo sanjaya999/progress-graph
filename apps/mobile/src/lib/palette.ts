@@ -172,7 +172,7 @@ export function colorSource(materialYou: boolean, os: string, apiLevel: number):
 }
 
 /** Large filled areas of plain React Native views; they may follow the wallpaper. */
-export type SurfaceRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'primary' | 'bar';
+export type SurfaceRole = 'canvas' | 'sheet' | 'raised' | 'card' | 'sunken' | 'primary' | 'bar';
 
 type Tone = 10 | 50 | 100 | 200 | 600 | 700 | 800 | 900;
 /** An AOSP `android.R.color.system_*` resource, resolved by PlatformColor. */
@@ -186,6 +186,7 @@ const WALLPAPER: Record<ThemeMode, Record<SurfaceRole, SystemColor>> = {
     canvas: '@android:color/system_neutral1_10',
     sheet: '@android:color/system_neutral1_50',
     raised: '@android:color/system_neutral1_50',
+    card: '@android:color/system_neutral1_50',
     sunken: '@android:color/system_neutral2_100',
     primary: '@android:color/system_accent1_600',
     bar: '@android:color/system_neutral2_100',
@@ -194,6 +195,7 @@ const WALLPAPER: Record<ThemeMode, Record<SurfaceRole, SystemColor>> = {
     canvas: '@android:color/system_neutral1_900',
     sheet: '@android:color/system_neutral1_800',
     raised: '@android:color/system_neutral1_800',
+    card: '@android:color/system_neutral1_800',
     sunken: '@android:color/system_neutral2_700',
     primary: '@android:color/system_accent1_200',
     bar: '@android:color/system_neutral1_800',
@@ -223,7 +225,9 @@ export function themeTokens(mode: ThemeMode, source: ColorSource, seed: HexColor
 /** The floating bar must stand out from the canvas: darker than it in light mode, lighter in dark. */
 function literalSurfaces(mode: ThemeMode, colors: Palette): Record<SurfaceRole, HexColor> {
   const { canvas, sheet, raised, sunken, primary } = colors;
-  return { canvas, sheet, raised, sunken, primary, bar: mode === 'light' ? sunken : raised };
+  // Plain light is white on white, so a card without an outline takes the pale gray there.
+  const card = raised === canvas ? colors.stage : raised;
+  return { canvas, sheet, raised, card, sunken, primary, bar: mode === 'light' ? sunken : raised };
 }
 
 // Material 3 tonal palettes from one seed color. Hue and chroma come from OKLCH; each
