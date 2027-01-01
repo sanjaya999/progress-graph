@@ -52,7 +52,7 @@ export default function Today() {
   const { streak, reload: reloadStreak } = useStreak(today, undefined, undefined);
   const reminders = useResource('reminders', () => api.reminders.list());
 
-  const { answer, unsent } = useIndexMoves(goals, chart.data, today);
+  const { answer, unsent } = useIndexMoves(goals, chart, today);
   const ribbon = useRef<RibbonHandle>(null);
   const clearDay = useCallback(() => ribbon.current?.clearDay(), []);
   const onSelect = useCallback<typeof answer>(
