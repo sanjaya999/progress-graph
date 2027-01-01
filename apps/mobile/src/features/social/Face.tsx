@@ -1,7 +1,6 @@
 /** People as faces: one, or two overlapping for a group, with an online dot and an unread count. */
 import type { SocialPerson } from '@progress-graph/core';
 import { memo } from 'react';
-import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ColorValue } from 'react-native';
 
@@ -104,21 +103,6 @@ export function Count({ value, quiet = false }: { value: number; quiet?: boolean
   );
 }
 
-/** Puts a count on the corner of a face. */
-export function Badged({ value, quiet, children }: { value: number; quiet?: boolean; children: ReactNode }) {
-  const { surfaces } = useTheme();
-  return (
-    <View>
-      {children}
-      {value > 0 ? (
-        <View style={[styles.badge, { borderColor: surfaces.canvas }]}>
-          <Count value={value} quiet={quiet} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   dot: { position: 'absolute', right: 0, bottom: 0, borderRadius: RADIUS.pill },
   back: { position: 'absolute', right: 0, top: 0 },
@@ -126,5 +110,4 @@ const styles = StyleSheet.create({
   pile: { flexDirection: 'row', alignItems: 'center' },
   ring: { borderWidth: 1, borderRadius: RADIUS.pill },
   count: { minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: -5, right: -5, borderWidth: 2, borderRadius: RADIUS.pill },
 });
