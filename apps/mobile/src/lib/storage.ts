@@ -16,7 +16,7 @@ export const STORAGE_KEYS = {
   /** Suffixed with the account id; see useAccountValue. */
   workoutSchedule: 'pg.workoutSchedule',
   weightGoal: 'pg.weightGoal',
-  /** Whether the Overview chart draws the previous window as a ghost. */
+  /** Whether a collection’s chart draws the previous window as a ghost. */
   chartGhost: 'pg.chartGhost',
   /** Default rest between sets, in seconds. Kept on this device only. */
   restSeconds: 'pg.restSeconds',

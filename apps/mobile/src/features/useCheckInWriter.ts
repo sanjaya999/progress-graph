@@ -1,4 +1,4 @@
-/** Done / Semi / Miss taps, shared by Overview and collection screens. Work offline. */
+/** Done / Semi / Miss taps, shared by Today and collection screens. Work offline. */
 import { goalPeriodKey } from '@progress-graph/core';
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
 import { useCallback, useRef } from 'react';
