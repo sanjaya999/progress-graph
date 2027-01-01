@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBarSpace } from '../../src/components/BottomBar';
 import { CalendarModal } from '../../src/components/CalendarModal';
 import { PageHeader } from '../../src/components/PageHeader';
-import { Button, ErrorBanner, Loading, ProgressBar, Row, Section, T } from '../../src/components/ui';
+import { ErrorBanner, Loading, T } from '../../src/components/ui';
 import { Cover } from '../../src/features/nutrition/Cover';
 import { EatAgain } from '../../src/features/nutrition/EatAgain';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
@@ -24,6 +24,8 @@ import { useStarterFavorites } from '../../src/features/nutrition/useStarterFavo
 import { useTrend, useWeekCalories } from '../../src/features/nutrition/useTrend';
 import { useWater } from '../../src/features/nutrition/useWater';
 import { useWeights } from '../../src/features/nutrition/useWeights';
+import { useSight } from '../../src/features/nutrition/useSight';
+import { WaterTank } from '../../src/features/nutrition/WaterTank';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeighIn } from '../../src/features/nutrition/WeighIn';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
@@ -31,7 +33,6 @@ import { syncAutoGoals } from '../../src/features/syncAutoGoals';
 import { BarFade } from '../../src/features/today/BarFade';
 import { api, errorMessage } from '../../src/lib/api';
 import type { ServerCalorieLog, ServerFood, ServerWeightLog } from '../../src/lib/api';
-import { formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { FOOD, addCalories, weekOf } from '../../src/lib/nutritionView';
@@ -41,7 +42,6 @@ import { outbox } from '../../src/lib/sync';
 import { useTheme, useTint } from '../../src/lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../../src/lib/tokens';
 import { useAccountValue } from '../../src/lib/useAccountValue';
-import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { withWeighIn } from '../../src/lib/weighIns';
 import { parseWeightGoal } from '../../src/lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
@@ -74,6 +74,7 @@ function Nutrition() {
   const chooseDate = useCallback((next: string) => setChosen(next >= today ? null : next), [today]);
   const pickDate = useCallback(() => setPicking(true), []);
   const editTargets = useCallback(() => setSheet({ kind: 'targets' }), []);
+  const otherWater = useCallback(() => setSheet({ kind: 'water' }), []);
   const addFood = useCallback((meal: MealType) => setSheet({ kind: 'food', meal }), []);
 
   // Another date keeps this one's layout up, dimmed and inert, until its data arrives.
@@ -86,6 +87,7 @@ function Nutrition() {
   const starters = useStarterFavorites();
   const isFavorite = (food: ServerFood) => (food.isCustom ? food.isFavorite : starters.favorites.has(food.id));
 
+  const sight = useSight();
   const trend = useTrend(today);
   const weights = useWeights();
   const trendDays = trend.data?.nutritionTrend;
@@ -166,6 +168,9 @@ function Nutrition() {
       <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
         <KeyboardAvoidingView behavior="padding" style={styles.fill}>
           <ScrollView
+            onScroll={sight.onScroll}
+            onLayout={sight.onLayout}
+            scrollEventThrottle={50}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
@@ -215,7 +220,7 @@ function Nutrition() {
                 <Loading />
               )
             ) : (
-              <View pointerEvents={inert} style={dimmed}>
+              <View pointerEvents={inert} style={dimmed} onLayout={({ nativeEvent }) => sight.place('around', nativeEvent.layout)}>
                 <Heading>Eat again</Heading>
                 <EatAgain
                   dateKey={dateKey}
@@ -232,33 +237,18 @@ function Nutrition() {
                 <Heading>Meals</Heading>
                 <Meals key={dateKey} logs={data.logs} onAdd={addFood} onDelete={removeLog} />
 
-                <Section
-                  title="Water"
-                  action={<T variant="label">{`${formatNumber(data.summary.waterMl)} / ${formatNumber(data.target.waterMl)} ml`}</T>}
-                >
-                  <View style={{ paddingHorizontal: GUTTER, gap: 12 }}>
-                    <ProgressBar height={10} percent={data.summary.waterPercent} />
-                    <Row style={{ gap: 8 }}>
-                      {QUICK_WATER_ML.map((amountMl) => (
-                        <Button
-                          key={amountMl}
-                          style={{ flex: 1, paddingHorizontal: 0 }}
-                          variant="secondary"
-                          label={`+${amountMl} ml`}
-                          onPress={() => addWater(amountMl)}
-                        />
-                      ))}
-                      <Button style={{ flex: 1, paddingHorizontal: 0 }} variant="secondary" label="Custom" onPress={() => setSheet({ kind: 'water' })} />
-                    </Row>
-                    <Button
-                      small
-                      variant="ghost"
-                      label={lastWater ? `Undo ${waterLabel(lastWater.amountMl)}` : 'Nothing to undo'}
-                      disabled={!lastWater}
-                      onPress={undoWater}
-                    />
-                  </View>
-                </Section>
+                <View onLayout={({ nativeEvent }) => sight.place('water', nativeEvent.layout)}>
+                  <Heading>Water</Heading>
+                  <WaterTank
+                    waterMl={data.summary.waterMl}
+                    targetMl={data.target.waterMl}
+                    lastMl={lastWater?.amountMl}
+                    inSight={sight.inSight}
+                    onAdd={addWater}
+                    onUndo={undoWater}
+                    onOther={otherWater}
+                  />
+                </View>
                 <MaintenanceCard
                   today={today}
                   target={day.placeholder ? undefined : data.target}

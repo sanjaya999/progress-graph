@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { MAX_WATER_ML, QUICK_WATER_ML, WATER_PRESETS, filledTicks, hydrationOf, litres, parseWaterMl, waterLabel } from '../water.ts';
+import { MAX_WATER_ML, QUICK_WATER_ML, WATER_PRESETS, filledTicks, hydrationOf, litres, parseWaterMl, surfaceAt, tankSizes, waterLabel } from '../water.ts';
 
 describe('custom water amount', () => {
   test('accepts any whole millilitre amount a person drinks', () => {
@@ -72,5 +72,24 @@ describe('hydration on the widget', () => {
   test('admits the target is unknown rather than inventing one', () => {
     assert.deepEqual(hydrationOf(0, 0, undefined), { ml: 0, targetMl: null, percent: null });
     assert.deepEqual(hydrationOf(0, 0, 0), { ml: 0, targetMl: null, percent: null });
+  });
+});
+
+describe('the body that fills', () => {
+  test('the surface rises from the feet to the top of the head, and no further', () => {
+    assert.ok(surfaceAt(0) > 412 + 5.5, 'no wave shows when nothing was drunk');
+    assert.ok(surfaceAt(0.01) < 408);
+    assert.equal(surfaceAt(0.4), 408 - 0.4 * 404);
+    assert.equal(surfaceAt(1), 4);
+    assert.equal(surfaceAt(1.8), 4);
+  });
+
+  test('the numbers keep their room and the body takes what is left', () => {
+    assert.deepEqual(tankSizes(358), { body: 184, column: 150 });
+    for (const width of [288, 328, 343, 379, 448]) {
+      const { body, column } = tankSizes(width);
+      assert.ok(column >= 134 && body >= 120 && body <= 184, `${width}: ${body} and ${column}`);
+      assert.ok(6 + body + column + 16 <= width, `${width} holds both`);
+    }
   });
 });

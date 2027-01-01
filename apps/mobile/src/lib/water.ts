@@ -40,6 +40,22 @@ export function filledTicks(waterMl: number, targetMl: number, count: number): n
   return Math.min(count - 1, Math.round((waterMl * count) / targetMl));
 }
 
+/** Height of the body drawing, and where its feet and the top of its head stand in it. */
+const DRAWING = 412;
+const FEET = 408;
+const HEAD = 4;
+
+/** How far down the drawing the water's surface stands for `level`, from 0 to 1. With none it is out of sight, waves and all. */
+export function surfaceAt(level: number): number {
+  return level > 0 ? FEET - Math.min(1, level) * (FEET - HEAD) : DRAWING + 12;
+}
+
+/** Widths of the body and of the numbers and buttons beside it, on a card `width` wide. On narrow phones the body makes room. */
+export function tankSizes(width: number): { body: number; column: number } {
+  const column = Math.max(134, width - 208);
+  return { body: Math.min(184, width - column - 24), column };
+}
+
 export interface Hydration {
   ml: number;
   /** Null when the target is unknown. */
