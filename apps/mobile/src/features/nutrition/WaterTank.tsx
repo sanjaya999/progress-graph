@@ -5,7 +5,7 @@
  */
 import { useFocusEffect } from 'expo-router';
 import { Undo2 } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import Svg, { Defs, G, Mask, Path, Rect } from 'react-native-svg';
@@ -21,6 +21,7 @@ import { useTheme, useTint } from '../../lib/theme';
 import { mix, quietOn } from '../../lib/tint';
 import { RADIUS, SPACE } from '../../lib/tokens';
 import { surfaceAt, tankSizes, waterLabel } from '../../lib/water';
+import type { Sight } from './useSight';
 
 const HEIGHT = 372;
 const GROWTH = 1.15;
@@ -40,7 +41,7 @@ export const WaterTank = memo(function WaterTank({
   waterMl,
   targetMl,
   lastMl,
-  inSight,
+  sight,
   onAdd,
   onUndo,
   onOther,
@@ -49,8 +50,8 @@ export const WaterTank = memo(function WaterTank({
   targetMl: number;
   /** The last water of the day, which Undo takes back. */
   lastMl: number | undefined;
-  /** Whether the card is on the screen: the waves rest while it is not. */
-  inSight: boolean;
+  /** Whether the card is on a page that stands still: the waves rest otherwise, so they never cost a scroll its frames. */
+  sight: Sight;
   onAdd: (amountMl: number) => void;
   onUndo: () => void;
   onOther: () => void;
@@ -69,7 +70,7 @@ export const WaterTank = memo(function WaterTank({
         accessibilityLabel={`${amount} of ${formatNumber(targetMl)} millilitres of water`}
         style={[styles.body, { top: (HEIGHT - (body * BODY_HEIGHT) / BODY_WIDTH) / 2 }]}
       >
-        <FillingBody width={body} level={targetMl > 0 ? waterMl / targetMl : 0} inSight={inSight} tone={tone} stage={stage} />
+        <FillingBody width={body} level={targetMl > 0 ? waterMl / targetMl : 0} sight={sight} tone={tone} stage={stage} />
       </View>
       <View style={[styles.words, { width: column }]}>
         <Figure size={numberSize(amount, column, 48)}>{amount}</Figure>
@@ -129,7 +130,7 @@ function Amount({ amountMl, label, fill, ink, style, onAdd }: { amountMl: number
   );
 }
 
-const FillingBody = memo(function FillingBody({ width, level, inSight, tone, stage }: { width: number; level: number; inSight: boolean; tone: `#${string}`; stage: `#${string}` }) {
+const FillingBody = memo(function FillingBody({ width, level, sight, tone, stage }: { width: number; level: number; sight: Sight; tone: `#${string}`; stage: `#${string}` }) {
   const person = outline(BODIES[useBody()].front);
   const unit = width / BODY_WIDTH;
   const height = BODY_HEIGHT * unit;
@@ -137,6 +138,7 @@ const FillingBody = memo(function FillingBody({ width, level, inSight, tone, sta
   const surface = surfaceAt(level);
   const [place] = useState(() => new Animated.Value(surface));
   useEffect(() => glide(place, surface), [place, surface]);
+  const inSight = useSyncExternalStore(sight.subscribe, sight.get);
   const moving = useAwake() && inSight;
   const front = useDrift(FRONT_MS, moving);
   const back = useDrift(BACK_MS, moving);
@@ -206,17 +208,30 @@ function useAwake(): boolean {
   return focused && front;
 }
 
-/** Runs from 0 to 1 again and again while `moving`, on the native driver. Rests where it is otherwise, and with the phone's animations off. */
+/** Runs from 0 to 1 again and again while `moving`, on the native driver. Otherwise, and with the phone's animations off, it rests where it is and later goes on from there. */
 function useDrift(duration: number, moving: boolean): Animated.Value {
   const [drift] = useState(() => new Animated.Value(0));
+  const rested = useRef(0);
   useEffect(() => {
     if (!moving || motionOff()) return;
-    drift.setValue(0);
+    let stopped = false;
+    const from = rested.current;
     // A steady speed, which no spring has. At 60 steps a second it moves about 1 dp a step.
-    // eslint-disable-next-line no-restricted-properties
-    const loop = Animated.loop(Animated.timing(drift, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: true }));
-    loop.start();
-    return () => loop.stop();
+    const run = (part: number) =>
+      // eslint-disable-next-line no-restricted-properties
+      Animated.timing(drift, { toValue: 1, duration: duration * part, easing: Easing.linear, useNativeDriver: true });
+    drift.setValue(from);
+    run(1 - from).start(({ finished }) => {
+      if (!finished || stopped) return;
+      drift.setValue(0);
+      Animated.loop(run(1)).start();
+    });
+    return () => {
+      stopped = true;
+      drift.stopAnimation((place) => {
+        rested.current = place % 1;
+      });
+    };
   }, [drift, duration, moving]);
   return drift;
 }

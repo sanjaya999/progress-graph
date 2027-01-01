@@ -241,7 +241,7 @@ function Nutrition() {
                     waterMl={data.summary.waterMl}
                     targetMl={data.target.waterMl}
                     lastMl={lastWater?.amountMl}
-                    inSight={sight.inSight}
+                    sight={sight.sight}
                     onAdd={addWater}
                     onUndo={undoWater}
                     onOther={otherWater}
