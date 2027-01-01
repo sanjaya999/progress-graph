@@ -47,6 +47,10 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
   pageRef.current = page;
   const scrollTo = useCallback((x: number, animated: boolean) => pager.current?.scrollTo({ x, animated }), []);
 
+  // The side a tap sends it to, until it is there or a finger takes over. A busy phone reports the way
+  // there so late that it looks stopped.
+  const aim = useRef<0 | 1 | null>(null);
+
   // A touch while the page still slides can stop it halfway, and Android leaves it there.
   const held = useRef({ touch: false, drag: false, pill: false });
   const stopped = useRef<ReturnType<typeof setTimeout>>();
@@ -55,7 +59,7 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
     stopped.current = setTimeout(() => {
       const { touch, drag, pill } = held.current;
       if (touch || drag || pill) return;
-      const x = nearestSide(at.current, pageRef.current) * pageRef.current;
+      const x = (aim.current ?? nearestSide(at.current, pageRef.current)) * pageRef.current;
       if (Math.abs(at.current - x) >= 1) scrollTo(x, true);
     }, STOPPED_MS);
   }, [scrollTo]);
@@ -64,10 +68,19 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
     (by: keyof typeof held.current, on: boolean) => {
       // A new touch means the last drag is over, even if Android never said so.
       if (by === 'touch' && on) held.current.drag = false;
+      if (on) aim.current = null;
       held.current[by] = on;
       if (!on) settleSoon();
     },
     [settleSoon],
+  );
+  const turnTo = useCallback(
+    (next: 0 | 1) => {
+      aim.current = next;
+      scrollTo(next * pageRef.current, true);
+      settleSoon();
+    },
+    [scrollTo, settleSoon],
   );
 
   const [onScroll] = useState(() =>
@@ -76,6 +89,7 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
       listener: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
         const { x } = nativeEvent.contentOffset;
         at.current = x;
+        if (aim.current !== null && Math.abs(x - aim.current * pageRef.current) < 1) aim.current = null;
         settleSoon();
         const next = nearestSide(x, pageRef.current);
         setSide(next);
@@ -101,7 +115,7 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
     <>
       <ErrorBanner message={note.error} onRetry={note.reload} />
       <View style={[styles.card, { backgroundColor: surfaces.card }]}>
-        <NoteSwitch page={page} side={side} slide={slide} at={at} scrollTo={scrollTo} hold={hold} />
+        <NoteSwitch page={page} side={side} slide={slide} at={at} scrollTo={scrollTo} turnTo={turnTo} hold={hold} />
         <Animated.ScrollView
           ref={pager}
           horizontal
@@ -173,6 +187,7 @@ const NoteSwitch = memo(function NoteSwitch({
   slide,
   at,
   scrollTo,
+  turnTo,
   hold,
 }: {
   page: number;
@@ -180,6 +195,7 @@ const NoteSwitch = memo(function NoteSwitch({
   slide: Animated.Value;
   at: { readonly current: number };
   scrollTo: (x: number, animated: boolean) => void;
+  turnTo: (side: 0 | 1) => void;
   /** Keeps the page where the pill is dragged, until the finger lifts. */
   hold: (by: 'pill', on: boolean) => void;
 }) {
@@ -199,7 +215,7 @@ const NoteSwitch = memo(function NoteSwitch({
     let to = 0;
     const settle = () => {
       hold('pill', false);
-      scrollTo(nearestSide(to, size.current.page) * size.current.page, true);
+      turnTo(nearestSide(to, size.current.page));
     };
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > DRAG_SLOP && Math.abs(dx) > Math.abs(dy),
@@ -216,7 +232,7 @@ const NoteSwitch = memo(function NoteSwitch({
       onPanResponderRelease: settle,
       onPanResponderTerminate: settle,
     });
-  }, [at, scrollTo, hold]);
+  }, [at, scrollTo, turnTo, hold]);
 
   return (
     <View
@@ -231,7 +247,7 @@ const NoteSwitch = memo(function NoteSwitch({
           accessibilityRole="tab"
           accessibilityLabel={item.name}
           accessibilityState={{ selected: side === index }}
-          onPress={() => scrollTo(index * page, true)}
+          onPress={() => turnTo(index === 0 ? 0 : 1)}
         >
           <Side icon={item.icon} name={item.name} width={half} height={SWITCH_HEIGHT} color={colors.ink2} />
         </Pressable>
