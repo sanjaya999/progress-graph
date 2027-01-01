@@ -17,7 +17,7 @@
       "paths": ["apps/mobile/app/(tabs)/gym.tsx", "apps/mobile/src/features/gym/", "apps/mobile/src/lib/workoutSchedule.ts", "scripts/android-e2e/gym.mjs"]
     },
     "nutrition": {
-      "parts": ["food", "body", "offline", "looks", "sizes"],
+      "parts": ["food", "water", "graphs", "offline", "you", "plain", "sizes", "text", "fresh"],
       "paths": ["apps/mobile/app/(tabs)/nutrition.tsx", "apps/mobile/src/features/nutrition/", "apps/mobile/src/lib/maintenance.ts", "apps/mobile/src/lib/water.ts", "apps/mobile/src/lib/weightGoal.ts", "apps/mobile/src/lib/weighIns.ts", "apps/mobile/src/lib/eatAgain.ts", "apps/mobile/src/lib/nutritionView.ts", "apps/mobile/src/lib/nutritionGraph.ts", "scripts/android-e2e/nutrition.mjs"]
     }
   },

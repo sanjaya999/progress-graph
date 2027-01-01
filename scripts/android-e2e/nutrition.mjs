@@ -1,6 +1,6 @@
-// Nutrition on the emulator, one part per emulator: `food` presses what logs and deletes food, `body` the
-// water, the weigh-in and both graphs, `offline` the same without a connection and what the server holds
-// after it is back, `looks` and `sizes` take the pictures. What the phone shows is always compared with
+// Nutrition on the emulator, one part per emulator: `food` presses what logs and deletes food, `water` the
+// body that fills, `graphs` the weigh-in and both graphs, `offline` the same without a connection and what
+// the server holds after it is back. `you`, `plain`, `sizes`, `text` and `fresh` take the pictures. What the phone shows is always compared with
 // what the server was sent, so an entry that is lost or doubled is caught.
 import { localRequest } from './backend.mjs';
 import {
@@ -288,7 +288,7 @@ async function drawn(task) {
   return { frames: number(/Total frames rendered: (\d+)/), late: number(/Janky frames: (\d+)/), p50: number(/50th percentile: (\d+)ms/), p90: number(/90th percentile: (\d+)ms/) };
 }
 
-async function body() {
+async function water() {
   await setScreen(780, 1688, 320);
   await signIn();
   await nutrition();
@@ -378,6 +378,11 @@ async function body() {
     await find(BADGE);
   });
 
+}
+
+async function graphs() {
+  await setScreen(780, 1688, 320);
+  await signIn();
   await nutrition();
   const weighIns = (await ask('/body/weight', { range: '90d' })).weightLogs;
   const last = weighIns.at(-1).weightKg;
@@ -723,35 +728,37 @@ async function aimAt70() {
   await gone('Save target');
 }
 
-async function looks() {
+const looks = (you) => async () => {
   await setScreen(780, 1688, 320);
   await signIn();
   await nutrition();
   await aimAt70();
-  for (const you of [true, false]) {
-    for (const dark of [true, false]) {
-      const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
-      await part(name, async () => {
-        await setLook({ dark, you });
-        await nutrition();
-        await pictures(name);
-        await localRequest({ method: 'POST', path: '/api/nutrition/logs', query: {}, body: { dateKey: today(), mealType: 'dinner', name: 'Feast', calories: 1064, protein: 66, carbs: 125, fat: 49 } });
-        await restart();
-        await tap(isTab('Nutrition'));
-        await shows(2094);
-        await sleep(1200);
-        await shot(`${name}_over`);
-      });
-    }
+  for (const dark of [true, false]) {
+    const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
+    await part(name, async () => {
+      await setLook({ dark, you });
+      await nutrition();
+      await pictures(name);
+      await localRequest({ method: 'POST', path: '/api/nutrition/logs', query: {}, body: { dateKey: today(), mealType: 'dinner', name: 'Feast', calories: 1064, protein: 66, carbs: 125, fat: 49 } });
+      await restart();
+      await tap(isTab('Nutrition'));
+      await shows(2094);
+      await sleep(1200);
+      await shot(`${name}_over`);
+    });
   }
-}
+};
 
-async function sizes() {
+async function begin() {
   await setScreen(780, 1688, 320);
   await signIn();
   await setLook({ dark: true, you: true });
   await nutrition();
   await aimAt70();
+}
+
+async function sizes() {
+  await begin();
   for (const [name, ...size] of [['small-360x640', 720, 1280, 320], ['narrow-320x640', 640, 1280, 320], ['large-411x914', 1080, 2400, 420]]) {
     await part(name, async () => {
       await setScreen(...size);
@@ -759,6 +766,10 @@ async function sizes() {
       await pictures(name);
     });
   }
+}
+
+async function text() {
+  await begin();
   await part('text at 1.3, on a small phone and a normal one', async () => {
     await shell('settings put system font_scale 1.3');
     await sleep(2500);
@@ -770,8 +781,13 @@ async function sizes() {
     await shell('settings put system font_scale 1.0');
     await sleep(2000);
   });
+}
+
+async function fresh() {
+  await setScreen(780, 1688, 320);
+  await signIn();
+  await setLook({ dark: true, you: true });
   await part('a new account', async () => {
-    await setScreen(780, 1688, 320);
     // Not even today's food, and no target chosen.
     await open('empty');
     const { logs, waterLogs } = await day();
@@ -811,4 +827,4 @@ async function sizes() {
   });
 }
 
-await run({ food, body, offline, looks, sizes });
+await run({ food, water, graphs, offline, you: looks(true), plain: looks(false), sizes, text, fresh });
