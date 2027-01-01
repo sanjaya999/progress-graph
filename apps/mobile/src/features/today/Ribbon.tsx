@@ -133,6 +133,7 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
   const theirs = ghost?.[at] ?? null;
   const lead = mine - (theirs ?? 100);
   const behind = lead < 0;
+  const long = figure.length > 4;
   const accent = behind ? colors.miss : colors.primary;
   const dateKey = data?.points[at]?.periodKey ?? today;
   const first = data?.points[0]?.periodKey;
@@ -294,8 +295,8 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
             style={[StyleSheet.absoluteFill, { opacity: motion.small }]}
           >
             <View style={styles.smallHeadline}>
-              <Figure size={36}>{figure}</Figure>
-              <T numberOfLines={1} maxFontSizeMultiplier={1.1} color={accent} style={styles.smallBeside}>
+              <Figure size={long ? 30 : 36}>{figure}</Figure>
+              <T numberOfLines={1} maxFontSizeMultiplier={1.1} color={accent} style={[styles.smallBeside, long && styles.smallBesideLong]}>
                 {beside}
               </T>
             </View>
@@ -588,8 +589,10 @@ const styles = StyleSheet.create({
   range: { minWidth: 48, height: 48, paddingHorizontal: SPACE.md, alignItems: 'center', justifyContent: 'center', gap: SPACE.xs },
   mark: { width: 16, height: 3, borderRadius: RADIUS.mark },
   ghost: { height: 36, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingLeft: SPACE.md, paddingRight: 14, borderRadius: RADIUS.pill, borderWidth: HAIRLINE },
-  smallHeadline: { position: 'absolute', left: GUTTER, right: SMALL.width + GUTTER + SPACE.sm, top: 440, flexDirection: 'row', alignItems: 'baseline', gap: SPACE.sm },
-  smallBeside: { flexShrink: 1, fontSize: 15, lineHeight: 24, fontWeight: '500' },
+  smallHeadline: { position: 'absolute', left: GUTTER, right: SMALL.width + GUTTER + SPACE.sm, top: 440, height: 40, flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.sm },
+  // Placed by hand: a shortened line has no baseline of its own.
+  smallBeside: { flexShrink: 1, fontSize: 15, lineHeight: 24, fontWeight: '500', marginBottom: 1 },
+  smallBesideLong: { fontSize: 13, lineHeight: 20 },
   smallGraph: { position: 'absolute', right: GUTTER, top: 431 },
   unfold: { position: 'absolute', left: 0, right: 0, bottom: 0, height: RIBBON_HEIGHT - RIBBON_TRAVEL },
 });
