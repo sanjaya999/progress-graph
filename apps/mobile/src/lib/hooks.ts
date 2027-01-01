@@ -204,8 +204,7 @@ export function useResource<T>(
       return () => {
         focused.current = false;
       };
-      // `key` is the reload trigger; `reload` reads the latest loader through a ref.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // A new `key` loads again; `reload` reads the latest loader through a ref.
     }, [key, reload]),
   );
 
