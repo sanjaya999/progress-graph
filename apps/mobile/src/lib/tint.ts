@@ -2,7 +2,7 @@
  * One color family from one hex: a collection, a gym split, or food. Free of React, so it runs under
  * `node --test`; screens read it through `useTint` in theme.tsx.
  */
-import { paletteFromSeed } from './palette.ts';
+import { PALETTES, paletteFromSeed } from './palette.ts';
 import type { HexColor, Palette, ThemeMode } from './palette.ts';
 
 export interface Tint {
@@ -51,3 +51,19 @@ export function tintOf(mode: ThemeMode, hex: string | null | undefined, theme: P
   if (!found) byHex.set(key, (found = family(mode, paletteFromSeed(mode, hex as HexColor))));
   return found;
 }
+
+/** A badge's color and that of what is on it. */
+export interface Look {
+  fill: HexColor;
+  ink: HexColor;
+}
+
+/** The black and white theme has pale cards, so what lies on them needs a step more. */
+const isPlain = (theme: Palette) => theme === PALETTES.light || theme === PALETTES.dark;
+
+/** The gray of badges and round buttons on a card, which stands out from it in every theme. */
+export const quietLook = (theme: Palette): Look => ({ fill: isPlain(theme) ? theme.strong : theme.sunken, ink: theme.ink });
+
+/** A badge on a card that is not filled: the family's quiet color under its strong one. */
+export const openLook = (tint: Tint, theme: Palette): Look =>
+  isPlain(theme) && tint.stage === theme.stage ? { fill: tint.soft, ink: tint.onSoft } : { fill: tint.stage, ink: tint.tone };

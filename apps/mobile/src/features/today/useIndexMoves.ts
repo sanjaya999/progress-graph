@@ -7,8 +7,8 @@ import type { Resource } from '../../lib/hooks';
 import { missingPoints, movesSince, settleMoves } from '../../lib/indexMoves';
 import type { IndexMove } from '../../lib/indexMoves';
 import { outbox, readCache, subscribeReloadAll } from '../../lib/sync';
+import { worth } from '../goals/answers';
 import { useCheckInWriter, withCheckIn } from '../useCheckInWriter';
-import { worth } from './TodayGoals';
 
 interface GoalsDay {
   goals: Goal[];

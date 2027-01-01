@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBarSpace } from '../../src/components/BottomBar';
 import { Button, EmptyState, ErrorBanner, Loading } from '../../src/components/ui';
 import { UpdateStrip } from '../../src/features/AppUpdate';
+import { useCollections } from '../../src/features/collections/useCollections';
 import { BarFade } from '../../src/features/today/BarFade';
 import { NoteCard } from '../../src/features/today/NoteCard';
 import { Ribbon, foldAt } from '../../src/features/today/Ribbon';
@@ -50,6 +51,8 @@ export default function Today() {
   );
   const { streak, reload: reloadStreak } = useStreak(today, undefined, undefined);
   const reminders = useResource('reminders', () => api.reminders.list());
+  // Only for the goals' colors and names, so a failure stays quiet.
+  const collections = useCollections(today);
 
   const { answer, unsent } = useIndexMoves(goals, chart, today);
   const ribbon = useRef<RibbonHandle>(null);
@@ -88,6 +91,7 @@ export default function Today() {
     void chart.reload();
     void reloadStreak();
     void reminders.reload();
+    void collections.reload();
     await goals.refresh();
     setRefreshes((count) => ({ ...count, done: count.done + 1 }));
   };
@@ -152,6 +156,7 @@ export default function Today() {
                   // Ordered again for a new day, its own check-ins, a refresh or other goals, never for an answer.
                   key={`${today}:${goals.placeholder}:${refreshes.done}:${list.map((goal) => goal.id).join(',')}`}
                   goals={list}
+                  collections={collections.data?.collections}
                   statuses={statuses}
                   times={times}
                   onSelect={onSelect}

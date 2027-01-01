@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MATERIAL_PALETTES, PALETTES } from '../palette.ts';
+import { MATERIAL_PALETTES, PALETTES, themeTokens } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
-import { mix, tintOf } from '../tint.ts';
+import { mix, openLook, quietLook, tintOf } from '../tint.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
 /** The collection colors, the gym splits and food, and the old red of collections made before. */
@@ -62,4 +62,21 @@ test('mix lays one color over another', () => {
   assert.equal(mix('#000000', '#FFFFFF', 0), '#000000');
   assert.equal(mix('#000000', '#FFFFFF', 1), '#FFFFFF');
   assert.equal(mix('#102030', '#304050', 0.5), '#203040');
+});
+
+/** The largest difference of a channel: the approved blue badge is as bright as its gray card, and only its hue sets it apart. */
+const apart = (a: HexColor, b: HexColor) => Math.max(...[1, 3, 5].map((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))));
+
+test('badges on a card stand out from it and can be read, in every theme', () => {
+  for (const mode of MODES) {
+    for (const source of ['mono', 'material'] as const) {
+      const { colors, surfaces } = themeTokens(mode, source);
+      const card = surfaces.card as HexColor;
+      const looks = [['gray', quietLook(colors)], ...[null, ...NAMES].map((hex) => [String(hex), openLook(tintOf(mode, hex, colors), colors)])] as const;
+      for (const [name, { fill, ink }] of looks as ReadonlyArray<[string, { fill: HexColor; ink: HexColor }]>) {
+        assert.ok(apart(fill, card) >= 12, `${mode} ${source} ${name}: ${fill} on ${card}`);
+        assert.ok(contrast(ink, fill) >= 4.5, `${mode} ${source} ${name}: words at ${contrast(ink, fill).toFixed(2)}`);
+      }
+    }
+  }
 });
