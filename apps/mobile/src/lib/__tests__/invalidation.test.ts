@@ -11,7 +11,7 @@ test('a check-in reloads goals, scores and streaks but never food, weight, notes
   for (const key of ['goals:2026-12-03', 'plans', 'collections:2026-12-03', 'collection:c1:2026-12-03', 'chart:2026-12-03:30d:all:all', 'streak:2026-12-03']) {
     assert.equal(invalidates([checkIn], key), true, key);
   }
-  for (const key of ['nutrition:2026-12-03', 'overview-nutrition:2026-12-03:true', 'weight:30d', 'note:2026-12-03', 'gym:2026-12-03:30d', 'gym-workouts', 'nutrition-foods', 'reminders']) {
+  for (const key of ['nutrition:2026-12-03', 'weight:30d', 'note:2026-12-03', 'gym:2026-12-03:30d', 'gym-workouts', 'nutrition-foods', 'reminders']) {
     assert.equal(invalidates([checkIn], key), false, key);
   }
 });

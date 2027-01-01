@@ -7,9 +7,9 @@ import type { OutboxOp } from './outbox';
 
 const CHECK_IN = ['goals:', 'plans', 'collections:', 'collection:', 'chart:', 'analytics:', 'streak:', 'profile:'];
 // Analytics and the widget summary (`streak:`, `profile:`) also report food, water and weight.
-const NUTRITION = ['nutrition:', 'overview-nutrition:', 'analytics:', 'streak:', 'profile:'];
+const NUTRITION = ['nutrition:', 'analytics:', 'streak:', 'profile:'];
 // A nutrition day carries that day's weigh-in.
-const WEIGHT = ['weight:', 'overview-weight:', ...NUTRITION];
+const WEIGHT = ['weight:', ...NUTRITION];
 
 const GYM = ['gym:', 'gym-workouts', 'gym-progress:', 'gym-compare:'];
 
