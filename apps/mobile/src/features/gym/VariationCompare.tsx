@@ -105,10 +105,10 @@ function Card({ stats, unit, fill, ink, name, width }: { stats: VariationStats; 
       <T numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} color={ink} style={styles.gain}>
         {gainText(stats.changePercent)}
       </T>
-      <T numberOfLines={1} color={ink} style={styles.sub}>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={ink} style={styles.sub}>
         {`${stats.sessionCount} ${stats.sessionCount === 1 ? 'time' : 'times'}, volume`}
       </T>
-      <T numberOfLines={1} color={ink} style={styles.sub}>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={ink} style={styles.sub}>
         {`${volumeText(stats.averageVolumeKg, unit)} ${unit} each`}
       </T>
     </View>

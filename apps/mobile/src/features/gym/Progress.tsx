@@ -249,7 +249,7 @@ function Volume({ unit, weeks, forecast, summary }: ProgressProps) {
   const missing = toBeat === null ? 0 : toBeat - values[last];
   const sentence = toBeat === null ? undefined : missing > 0 ? `${formatNumber(missing)} ${unit} more to beat last week` : `You beat last week by ${formatNumber(-missing)} ${unit}`;
   const figure = formatNumber(values[at] ?? 0);
-  const beside = picked ? `week of ${shortDate(week.weekStartDateKey)}` : 'this week so far';
+  const beside = picked ? `week of ${shortDate(week.weekStartDateKey)}` : width < NARROW ? 'this week' : 'this week so far';
   return (
     <View style={styles.gap}>
       <GraphCard label="Volume graph" stage={tint.stage} tone={tint.tone} figure={figure} unit={picked ? `${unit}, ${workoutsIn(week.sessionCount)}` : unit} beside={beside} height={VOLUME_HEIGHT}>

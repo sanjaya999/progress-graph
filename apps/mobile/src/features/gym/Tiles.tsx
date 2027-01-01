@@ -51,7 +51,7 @@ export function Tile({ name, value, sub, color, large = false, onPress }: { name
       <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.2} style={[styles.value, large && styles.largeValue]}>
         {value}
       </T>
-      <T numberOfLines={1} maxFontSizeMultiplier={1.3} color={color} style={[styles.sub, large && styles.largeSub]}>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.3} color={color} style={[styles.sub, large && styles.largeSub]}>
         {sub}
       </T>
     </Pressable>
