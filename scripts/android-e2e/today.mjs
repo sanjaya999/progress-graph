@@ -449,6 +449,8 @@ const noteText = async () => (await ask('/notes', { dateKey: today() })).note;
 
 async function writing() {
   await reveal(side('Gratitude'));
+  // The field is below its switch: at the page's end it is clear of the bar.
+  await toEnd();
   await tap(area(REFLECTION));
   await until('the keyboard', keyboard);
   await sleep(1000);
@@ -507,11 +509,28 @@ async function switching() {
   check(true, 'by tap');
 
   const words = second.bottom + 60;
-  await swipeDp(300, words, 90, words, 250);
-  await thanks();
-  await swipeDp(90, words, 300, words, 250);
-  await reflects();
-  check(true, 'by swipe');
+  const there = () => swipeDp(300, words, 90, words, 250);
+  const back = () => swipeDp(90, words, 300, words, 250);
+  for (let round = 0; round < 4; round++) {
+    for (const [swipe, arrived] of [[there, thanks], [back, reflects]]) {
+      await sleep(900);
+      await swipe();
+      await arrived();
+    }
+  }
+  check(true, 'by swipe, each of 8');
+
+  // Straight after each other the page may still be settling: counted, not demanded.
+  let turned = 0;
+  for (let round = 0; round < 3; round++) {
+    await sleep(900);
+    await there();
+    await back();
+    if (await reflects().then(() => true, () => false)) turned++;
+    else { await shot('quick-swipes', 0); await tap(side('Reflection')); await reflects(); }
+  }
+  note(`there and straight back: ${turned} of 3 ended on Reflection`);
+  await sleep(900);
 
   await finger('DOWN', first.x, first.y);
   for (let place = 1; place <= 4; place++) await finger('MOVE', first.x + ((second.x - first.x) * place) / 8, first.y);
