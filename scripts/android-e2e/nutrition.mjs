@@ -829,7 +829,7 @@ async function fresh() {
     await reveal(graph('Weight'), { top: 200 });
     await find('first weigh-in');
     await shot('new_first-weight');
-    await reveal(/^Target 70 kg/);
+    await reveal('Set a target weight');
     await shot('new_first-weight-target');
   });
 }
