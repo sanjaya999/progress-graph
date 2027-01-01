@@ -12,6 +12,12 @@ const { APP, find, gone, has, hold, launch, openLink, shell, shot, sleep, tap } 
 
 const MACHINES = [['barbell-row', 'Barbell Row'], ['lat-pulldown-machine', 'Lat Pulldown Machine'], ['seated-cable-row', 'Seated Cable Row'], ['rear-delt-fly-machine', 'Rear Delt Fly Machine']];
 
+/** The switches are far down in Profile, which a busy phone can still be scrolling. */
+const wear = (look) => setLook(look).catch(async (error) => {
+  console.log(`${error.message}; once more`);
+  await restart();
+  await setLook(look);
+});
 async function gym(world = 'full', notes) {
   await open(world, notes);
   await tap(isTab('Gym'));
@@ -62,7 +68,18 @@ const field = (label) => (node) => node.desc === label && node.type.endsWith('Ed
 const weight = async () => (await find(field('Weight in kg'))).text;
 const reps = async () => (await find(field('Reps'))).text;
 /** What is in front, as the server will have it. */
-const inFront = async (exerciseId, rpe) => `${exerciseId} ${await weight()}x${await reps()}${rpe ? ` @${rpe}` : ''}`;
+async function inFront(exerciseId, rpe) {
+  const read = async () => `${await weight()}x${await reps()}`;
+  let now = await read();
+  // A busy phone can still show the set before.
+  for (let same = 0; same < 2;) {
+    await sleep(400);
+    const next = await read();
+    same = next === now ? same + 1 : 0;
+    now = next;
+  }
+  return `${exerciseId} ${now}${rpe ? ` @${rpe}` : ''}`;
+}
 async function typeInto(label, text) {
   await tap(field(label));
   const seen = [];
@@ -97,7 +114,7 @@ const openTraining = async (button) => { await tap(button); await find('Back to 
 async function train() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await gym();
   const last = await lastTime();
   const before = (exerciseId, index) => last.filter((set) => set.exerciseId === exerciseId)[index];
@@ -325,7 +342,7 @@ async function train() {
 async function offline() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await gym();
   writes.length = 0;
   const expected = [];
@@ -408,7 +425,7 @@ async function offline() {
 async function page() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await gym();
 
   await part('the week opens the schedule', async () => {
@@ -539,7 +556,7 @@ const showGraph = async (spoken) => { const node = await reveal(spoken, { top: 2
 async function body() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await gym();
 
   await part('the body: turned, tapped, and close', async () => {
@@ -555,8 +572,7 @@ async function body() {
     check(!(await has(muscle('Chest'))), 'it shows its back');
     await shot('back');
     await tap(muscle('Lats'));
-    await find('Close muscle');
-    await sleep(900);
+    await sleep(1500);
     await shot('lats');
     await reveal('Close muscle');
     await find(/^Lat Pulldown Machine, [\d.]+ sets?$/);
@@ -567,6 +583,8 @@ async function body() {
   });
 
   await part('the sets are those of the last seven days', async () => {
+    await reveal('Show a woman');
+    if (!(await has(muscle('Lats')))) await tap('Back');
     await reveal(muscle('Lats'));
     const week = async () => Number((await find(muscle('Lats'))).desc.match(/([\d.]+) sets?$/)[1]);
     const { workouts } = await ask('/gym/workouts', { limit: 50 });
@@ -721,7 +739,7 @@ async function looks(you) {
   for (const dark of [true, false]) {
     const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
     await part(name, async () => {
-      await setLook({ dark, you });
+      await wear({ dark, you });
       await gym();
       await pictures(name);
     });
@@ -731,7 +749,7 @@ async function looks(you) {
 async function sizes() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   for (const [name, ...size] of [['small-360x640', 720, 1280, 320], ['narrow-320x640', 640, 1280, 320], ['large-411x914', 1080, 2400, 420]]) {
     await part(name, async () => {
       await setScreen(...size);
@@ -744,7 +762,7 @@ async function sizes() {
 async function text() {
   await setScreen(780, 1688, 320);
   await signIn();
-  await setLook({ dark: true, you: true });
+  await wear({ dark: true, you: true });
   await part('text at 1.3, on a small phone and a normal one', async () => {
     await shell('settings put system font_scale 1.3');
     await sleep(2500);
