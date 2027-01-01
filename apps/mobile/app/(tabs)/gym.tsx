@@ -1,7 +1,6 @@
 /** Gym: today's split and its machines, the workouts, and how muscles, strength and volume come along. */
-import { displayWeight } from '@progress-graph/core';
-import type { MuscleDistributionPoint, PreviousExerciseSets, WeightUnit, WorkoutVariation } from '@progress-graph/core';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import type { PreviousExerciseSets, WorkoutVariation } from '@progress-graph/core';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -9,25 +8,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Badge } from '../../src/components/Badge';
 import { useBarSpace } from '../../src/components/BottomBar';
-import { BarChart } from '../../src/components/charts';
 import { useCardWidth } from '../../src/components/graph/GraphCard';
 import { MaterialSymbol } from '../../src/components/MaterialSymbol';
 import { PageHeader } from '../../src/components/PageHeader';
 import { SlideChoice } from '../../src/components/SlideChoice';
 import { TextTabs } from '../../src/components/TextTabs';
 import { TonalGroup } from '../../src/components/TonalGroup';
-import { Divider, EmptyState, ErrorBanner, Loading, PillRow, ProgressBar, Row, Section, T } from '../../src/components/ui';
+import { ErrorBanner, Loading, T } from '../../src/components/ui';
 import { BigButton } from '../../src/features/gym/BigButton';
 import { Cover } from '../../src/features/gym/Cover';
 import type { DraftBlock } from '../../src/features/gym/draft';
 import { MachineRows, PageRow } from '../../src/features/gym/MachineRows';
+import { MuscleMap } from '../../src/features/gym/MuscleMap';
 import { PlanSheet } from '../../src/features/gym/PlanSheet';
 import type { PlanFocus } from '../../src/features/gym/PlanSheet';
-import { Progression } from '../../src/features/gym/Progression';
+import { Progress } from '../../src/features/gym/Progress';
 import { RecentWorkoutsSheet } from '../../src/features/gym/RecentWorkouts';
 import { REST_ROOM, RestFloat } from '../../src/features/gym/RestFloat';
 import { ScheduleEditor } from '../../src/features/gym/ScheduleEditor';
-import { MUSCLE_LABEL, compactTick, volumeText } from '../../src/features/gym/shared';
 import { Training } from '../../src/features/gym/Training';
 import type { TrainingState } from '../../src/features/gym/Training';
 import { entryOf, minutesOf } from '../../src/features/gym/trainingSteps';
@@ -40,9 +38,9 @@ import { WorkoutLogger } from '../../src/features/gym/WorkoutLogger';
 import { WorkoutSheet } from '../../src/features/gym/WorkoutSheet';
 import { BarFade } from '../../src/features/today/BarFade';
 import { ApiError, api } from '../../src/lib/api';
-import type { GymRange, ServerWorkout } from '../../src/lib/api';
+import type { ServerWorkout } from '../../src/lib/api';
 import { shortDate } from '../../src/lib/format';
-import { dayWord, nextTraining, splitColors, weekView } from '../../src/lib/gymView';
+import { dayWord, nextTraining, splitColors, weekForecast, weekView, withThisWeek } from '../../src/lib/gymView';
 import { haptics } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
@@ -60,6 +58,8 @@ const UNITS = [
 /** Near-black, which gives the grays of a rest day in every theme. */
 const NEUTRAL = '#111111';
 const NO_PREVIOUS: Record<string, PreviousExerciseSets> = {};
+const NO_WORKOUTS: ServerWorkout[] = [];
+const NO_VARIATIONS: WorkoutVariation[] = [];
 const NO_WEEK: ReturnType<typeof weekView> = [];
 /** The newest workouts the page holds: over a month of training every day. */
 const WORKOUTS = 50;
@@ -68,41 +68,6 @@ const ABOVE_BAR = SPACE.xxl + SPACE.sm;
 /** More ways to train a split than this do not fit side by side. */
 const SIDE_BY_SIDE = 3;
 const CLOSED: TrainingState = { open: false, at: null, peek: false };
-
-const RANGES = [
-  { value: '30d', label: '30D' },
-  { value: '90d', label: '90D' },
-  { value: 'all', label: 'All' },
-] as const;
-
-function Kpi({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ flex: 1, gap: 2 }}>
-      <T variant="heading" numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </T>
-      <T variant="caption">{label}</T>
-    </View>
-  );
-}
-
-function Distribution({ rows, unit }: { rows: MuscleDistributionPoint[]; unit: WeightUnit }) {
-  return (
-    <View style={{ paddingHorizontal: GUTTER, gap: 14, paddingBottom: 20 }}>
-      {rows.map((row) => (
-        <View key={row.muscleGroup} style={{ gap: 6 }}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <T variant="strong">{MUSCLE_LABEL[row.muscleGroup]}</T>
-            <T variant="label">
-              {`${Math.round(row.percent)}% · ${row.sets} ${row.sets === 1 ? 'set' : 'sets'} · ${volumeText(row.volumeKg, unit)} ${unit}`}
-            </T>
-          </Row>
-          <ProgressBar percent={row.percent} height={6} />
-        </View>
-      ))}
-    </View>
-  );
-}
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
@@ -138,7 +103,6 @@ function Gym() {
   const unit = preferences.weightUnit;
   const [schedule, saveSchedule] = useSchedule();
   const [day, updateDay] = useTodayLocal(today, unit);
-  const [range, setRange] = useState<GymRange>('90d');
   /** Open while logging a workout outside today's plan, or another day's. */
   const [logging, setLogging] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -146,15 +110,18 @@ function Gym() {
   const [editing, setEditing] = useState(false);
   const [planning, setPlanning] = useState<PlanFocus | null>(null);
   const [training, setTraining] = useState(CLOSED);
-  const [weekIndex, setWeekIndex] = useState<number | null>(null);
-  // Stable, so a scrub never redraws the memoized bars.
-  const volumeBar = useCallback(() => colors.ink, [colors]);
   const [version, setVersion] = useState(0);
+  /** All tabs are there from the start; the body and the graphs are drawn with the first visit, a moment after the page. */
+  const [seen, setSeen] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      const frame = requestAnimationFrame(() => setSeen(true));
+      return () => cancelAnimationFrame(frame);
+    }, []),
+  );
 
-  // Changing range keeps the last figures up until the new ones load, so nothing blinks.
-  const analytics = useResource(`gym:${today}:${range}`, () => api.gym.analytics({ dateKey: today, range }), {
-    keepPrevious: true,
-  });
+  // Over midnight the last figures stay up until the new ones load, so nothing blinks.
+  const analytics = useResource(`gym:${today}:90d`, () => api.gym.analytics({ dateKey: today, range: '90d' }), { keepPrevious: true });
   const workouts = useResource('gym-workouts', () => api.gym.workouts({ limit: WORKOUTS }));
   // Null from servers that predate variations, which hides everything built on them.
   const variationList = useResource('gym-variations', () =>
@@ -286,9 +253,11 @@ function Gym() {
     updateDay((current) => ({ ...current, split: picked === split ? null : picked, variationId: null }));
   };
 
-  const weeks = data?.weeklyVolume ?? [];
-  const shownWeek = weekIndex === null ? weeks.at(-1) : weeks[weekIndex];
-  const summary = data?.summary;
+  const weeks = useMemo(() => (data ? (recent ? withThisWeek(data.weeklyVolume, recent, WORKOUTS) : data.weeklyVolume) : []), [data, recent]);
+  const forecast = useMemo(
+    () => (schedule && recent ? weekForecast(schedule, recent, today, weeks.at(-1)?.totalVolumeKg ?? 0, todayDone, variations) : null),
+    [schedule, recent, today, weeks, todayDone, variations],
+  );
   const own = useTint();
   const ownLook = openLook(own, colors);
 
@@ -375,76 +344,29 @@ function Gym() {
             title="Recent workouts"
             sub={recentDetail(recent, Boolean(workouts.error), today)}
             onPress={() => setHistoryOpen(true)}
-            badge={<Badge shape="clover" size={52} {...ownLook} label={String(summary?.totalWorkouts ?? recent?.length ?? '–')} />}
+            badge={<Badge shape="clover" size={52} {...ownLook} label={String(data?.summary.totalWorkouts ?? recent?.length ?? '–')} />}
           />
         </TonalGroup>
 
-        <Row style={{ gap: 12, paddingHorizontal: GUTTER, paddingVertical: 18 }}>
-          <Kpi label="Workouts" value={summary ? String(summary.totalWorkouts) : '—'} />
-          <Kpi label="This week" value={summary ? String(summary.thisWeekWorkouts) : '—'} />
-          <Kpi label="Streak weeks" value={summary ? String(summary.streakWeeks) : '—'} />
-          <Kpi label={`Volume (${unit})`} value={summary ? volumeText(summary.totalVolumeKg, unit) : '—'} />
-        </Row>
-
-        <Divider />
-        {!data ? (
-          analytics.error ? null : (
-            <Loading />
-          )
-        ) : (
+        {seen ? <MuscleMap workouts={recent} today={today} /> : null}
+        {!seen ? null : data ? (
           <>
-            <Section title="Strength progression">
-              <PillRow options={RANGES} value={range} onChange={setRange} />
-              <Progression
-                today={today}
-                range={range}
-                unit={unit}
-                exercises={data.loggedExercises}
-                variations={variations ?? []}
-                version={version}
-              />
-              <View style={{ height: 16 }} />
-            </Section>
-
-            {variations ? <VariationCompare today={today} unit={unit} variations={variations} version={version} /> : null}
-
-            <Divider />
-            <Section title="Weekly volume">
-              <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                {!shownWeek || weeks.every((w) => w.totalSets === 0) ? (
-                  <EmptyState text="No volume in the last 12 weeks." />
-                ) : (
-                  <>
-                    <T variant="label">
-                      {`Week of ${shortDate(shownWeek.weekStartDateKey)} · ${volumeText(shownWeek.totalVolumeKg, unit)} ${unit} · ${shownWeek.sessionCount} ${shownWeek.sessionCount === 1 ? 'workout' : 'workouts'}`}
-                    </T>
-                    <BarChart
-                      height={170}
-                      values={weeks.map((w) => displayWeight(w.totalVolumeKg, unit))}
-                      labels={weeks.map((w) => shortDate(w.weekStartDateKey))}
-                      barColor={volumeBar}
-                      formatTick={compactTick}
-                      selected={weekIndex}
-                      onSelect={setWeekIndex}
-                      accessibilityLabel={`Weekly training volume for ${weeks.length} weeks`}
-                    />
-                  </>
-                )}
-              </View>
-            </Section>
-
-            <Divider />
-            <Section
-              title="Muscle groups"
-              action={<T variant="label">{range === 'all' ? 'All time' : `Last ${parseInt(range, 10)} days`}</T>}
-            >
-              {data.muscleDistribution.length === 0 ? (
-                <EmptyState text="No working sets in this range." />
-              ) : (
-                <Distribution rows={data.muscleDistribution} unit={unit} />
-              )}
-            </Section>
+            <Progress
+              today={today}
+              unit={unit}
+              exercises={data.loggedExercises}
+              workouts={recent ?? NO_WORKOUTS}
+              variations={variations ?? NO_VARIATIONS}
+              colorOf={colorOf}
+              weeks={weeks}
+              forecast={forecast}
+              summary={data.summary}
+              version={version}
+            />
+            {variations ? <VariationCompare today={today} unit={unit} variations={variations} colorOf={colorOf} version={version} /> : null}
           </>
+        ) : analytics.error ? null : (
+          <Loading />
         )}
       </ScrollView>
       <BarFade height={barSpace + ABOVE_BAR} />
@@ -532,7 +454,7 @@ function AnywayTiles({ splits, chosen, colorOf, onPick }: { splits: readonly str
   const { colors, mode } = useTheme();
   const width = useCardWidth();
   const across = Math.min(3, splits.length);
-  const each = (width - (across - 1) * SPACE.sm) / across;
+  const each = Math.floor((width - (across - 1) * SPACE.sm) / across);
   return (
     <View style={styles.tiles}>
       {splits.map((split) => {
