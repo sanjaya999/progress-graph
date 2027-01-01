@@ -5,8 +5,16 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 ### Changed
+- **New Today page**: the graph on a colored ribbon with today's number, the next target and a Ghost button. It scrolls up and stays as a small graph. Under it only today's goals, water and your note. No new APK (runtime 1.1.33).
+- **Goals one at a time**: the open goal shows Done, Semi and Miss with their points, and an answer opens the next one. The graph moves at once.
+- **Water on Today**: add or take back a glass.
+- **Reflection and Gratitude** are two pages of one card that saves by itself.
+- **Floating bottom bar** with a pill that slides to the chosen tab.
+- **Collections, faces, score, calories and weight** left Today. Collections are in Plans, chats behind the button at the top, the rest in Nutrition and Analytics.
 - **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).
 - **Saving a goal closes the form at once**. It waited for Android to set the reminders, up to a minute on a phone that had just started.
+### Fixed
+- **Water added offline** shows on both Today and Nutrition before it syncs.
 
 ## [1.7.24] - 2026-12-29
 ### Fixed
