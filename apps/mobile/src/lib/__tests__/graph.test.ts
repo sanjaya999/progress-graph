@@ -110,6 +110,14 @@ test('numbers give way to the target and the second line', () => {
   assert.deepEqual(levels.filter((level) => level.labelled).map((level) => level.value), [1600, 1800, 2000, 2200]);
 });
 
+test('every level has its number, unless the graph is sparse', () => {
+  const values = [60, 66, 71, 76, 84];
+  const numbers = (sparse: boolean) =>
+    buildLineGraph({ box, values, scale: climbScale(values, 85, LIFTS, 5.2), sparse }).levels.filter((level) => level.labelled).map((level) => level.value);
+  assert.deepEqual(numbers(false), [60, 65, 70, 75, 80, 85]);
+  assert.deepEqual(numbers(true), [65, 75, 85]);
+});
+
 test('dates never touch, and the newest goes first', () => {
   for (const count of [1, 2, 5, 30, 200]) {
     for (const forecastDays of [null, 3, 60]) {

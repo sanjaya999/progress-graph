@@ -144,6 +144,8 @@ export interface LineGraphInput {
   stickWidth?: number;
   /** Free room after the last entry, as a part of the time shown. */
   rest?: number;
+  /** Numbers only every second level once there are six. */
+  sparse?: boolean;
 }
 
 export interface LineGraph {
@@ -195,7 +197,7 @@ function dotPath(x: number, y: number, r: number): string {
 
 export function buildLineGraph({
   box, values, days, scale: { low, high, levels: levelValues }, target = null, second = null, ghost = null, singles = null,
-  forecastDays = null, stops: given, stopGap = 50, dots, stickWidth, rest = 0.04,
+  forecastDays = null, stops: given, stopGap = 50, dots, stickWidth, rest = 0.04, sparse = false,
 }: LineGraphInput): LineGraph {
   const { left, right, top, bottom } = box;
   const count = values.length;
@@ -218,8 +220,8 @@ export function buildLineGraph({
   const levels = levelValues.map((value, index) => ({
     value,
     y: y(value),
-    // With many lines every second one is enough. A target has its own number.
-    labelled: (levelValues.length < 6 || (levelValues.length - 1 - index) % 2 === 0) && marks.every((mark) => Math.abs(y(value) - y(mark)) >= NUMBER_ROOM),
+    // A target has its own number.
+    labelled: (!sparse || levelValues.length < 6 || (levelValues.length - 1 - index) % 2 === 0) && marks.every((mark) => Math.abs(y(value) - y(mark)) >= NUMBER_ROOM),
   }));
 
   const end = ahead !== null && target !== null ? { x: right, y: y(target), labelled: right - x(last) > stopGap } : null;

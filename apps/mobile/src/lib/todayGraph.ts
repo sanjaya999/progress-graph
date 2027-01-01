@@ -66,7 +66,7 @@ export function buildTodayGraph({ you, ghost, range, width }: GraphInput): Today
 
   const graph = buildLineGraph({
     box: { width, left: PLOT_LEFT, right, top: PLOT_TOP, bottom: PLOT_BOTTOM, numbers: right + 16 },
-    values: you, ghost, scale, target, stops, stopGap: 0, rest: 0,
+    values: you, ghost, scale, target, stops, stopGap: 0, rest: 0, sparse: true,
     dots: { every: count <= 31 ? 1 : Math.max(7, Math.round(count / 13)), size: count <= 7 ? 6 : count <= 31 ? 3.7 : 3.2 },
     stickWidth: count <= 7 ? 9 : count <= 31 ? 4 : 2,
   });
