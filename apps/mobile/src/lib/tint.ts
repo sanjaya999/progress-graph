@@ -2,7 +2,7 @@
  * One color family from one hex: a collection, a gym split, or food. Free of React, so it runs under
  * `node --test`; screens read it through `useTint` in theme.tsx.
  */
-import { PALETTES, paletteFromSeed } from './palette.ts';
+import { paletteFromSeed } from './palette.ts';
 import type { HexColor, Palette, ThemeMode } from './palette.ts';
 
 export interface Tint {
@@ -58,12 +58,15 @@ export interface Look {
   ink: HexColor;
 }
 
-/** The black and white theme has pale cards, so what lies on them needs a step more. */
-const isPlain = (theme: Palette) => theme === PALETTES.light || theme === PALETTES.dark;
+/** What a card is painted with; plain light is white on white, so a card takes the pale gray there. */
+const cardOf = (theme: Palette) => (theme.raised === theme.canvas ? theme.stage : theme.raised);
+/** Two colors this close, in their furthest channel, look like one. */
+const ALIKE = 12;
+const alike = (a: HexColor, b: HexColor) => channels(a).every((value, index) => Math.abs(value - channels(b)[index]) < ALIKE);
 
 /** The gray of badges and round buttons on a card, which stands out from it in every theme. */
-export const quietLook = (theme: Palette): Look => ({ fill: isPlain(theme) ? theme.strong : theme.sunken, ink: theme.ink });
+export const quietLook = (theme: Palette): Look => ({ fill: alike(theme.sunken, cardOf(theme)) ? theme.strong : theme.sunken, ink: theme.ink });
 
 /** A badge on a card that is not filled: the family's quiet color under its strong one. */
 export const openLook = (tint: Tint, theme: Palette): Look =>
-  isPlain(theme) && tint.stage === theme.stage ? { fill: tint.soft, ink: tint.onSoft } : { fill: tint.stage, ink: tint.tone };
+  alike(tint.stage, cardOf(theme)) ? { fill: tint.soft, ink: tint.onSoft } : { fill: tint.stage, ink: tint.tone };
