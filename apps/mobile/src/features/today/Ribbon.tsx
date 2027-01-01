@@ -170,6 +170,8 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
         extrapolate: 'clamp',
       });
     return {
+      /** Keeps its place on the screen while the ribbon travels. */
+      still: scrollY.interpolate({ inputRange: [0, RIBBON_TRAVEL], outputRange: [0, RIBBON_TRAVEL], extrapolate: 'clamp' }),
       stay: scrollY.interpolate({
         inputRange: [0, RIBBON_TRAVEL, RIBBON_TRAVEL + 1],
         outputRange: [0, 0, 1],
@@ -301,6 +303,13 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
           </Animated.View>
         ) : null}
       </View>
+      {/* The headline passes beneath the clock instead of through it. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.statusBar, { height: inset, backgroundColor: colors.stage, transform: [{ translateY: motion.still }] }]}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.missStage, opacity: miss }]} />
+      </Animated.View>
       {fold === 'folded' ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Open the graph, ${figure} ${beside}`} onPress={onUnfold} style={styles.unfold} />
       ) : null}
@@ -550,6 +559,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: RADIUS.ribbon,
   },
   stage: { position: 'absolute', left: 0, right: 0, height: RIBBON_HEIGHT },
+  statusBar: { position: 'absolute', left: 0, right: 0, top: 0 },
   headline: { position: 'absolute', left: GUTTER, right: GUTTER, top: 78, flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   figure: { fontWeight: '700', fontVariant: ['tabular-nums'], includeFontPadding: false },
   beside: { flexShrink: 1, fontSize: 18, lineHeight: 24, fontWeight: '500' },
