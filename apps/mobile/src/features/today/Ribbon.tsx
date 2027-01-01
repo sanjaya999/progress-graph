@@ -50,8 +50,7 @@ const GHOST_HEAD = 12;
 /** How strongly the days after the chosen one still show. */
 const LATER = 0.28;
 
-/** Numbers below zero get a proper minus. */
-const count = (value: number) => formatNumber(Math.round(value)).replace('-', '−');
+const count = (value: number) => formatNumber(Math.round(value));
 
 /** Where the ribbon stands: its controls can be pressed, it is on its way, or only its foot is left. */
 export type Fold = 'open' | 'moving' | 'folded';
@@ -372,11 +371,10 @@ function Plot({
   onSelect: (index: number | null) => void;
 }) {
   const { colors } = useTheme();
-  const { count: days, left, right, numbers, x, y, target } = graph;
+  const { count: days, width, left, right, numbers, x, y, target } = graph;
   const slot = days > 1 ? (right - left) / (days - 1) : right - left;
   const touch = useChartTouch(days, slot * days, picked ? at : null, onSelect, left - slot / 2);
 
-  const width = numbers + 56;
   const mine = you[at];
   const theirs = ghost?.[at] ?? null;
   const px = x(at);

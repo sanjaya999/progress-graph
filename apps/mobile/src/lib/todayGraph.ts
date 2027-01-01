@@ -47,6 +47,7 @@ export interface GraphInput {
 
 export interface TodayGraph {
   count: number;
+  width: number;
   /** The plot's left and right ends. */
   left: number;
   right: number;
@@ -137,6 +138,7 @@ export function buildTodayGraph({ you, ghost, range, width }: GraphInput): Today
 
   return {
     count,
+    width,
     left,
     right,
     numbers: width - NUMBERS_WIDTH + 16,
