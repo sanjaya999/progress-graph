@@ -84,12 +84,13 @@ async function reveal(query, { top = 130 } = {}) {
 /** Closes a sheet by its button; the dimmed page behind it has the same name. */
 const closeSheet = () => tap('Close', { last: true });
 
-/** The switches are far down in Profile, which a busy phone can still be scrolling. */
-const wear = (look) => setLook(look).catch(async (error) => {
+/** What only prepares a part, tried once more when a busy phone scrolls on or the driver drops out. */
+const prepare = (task) => task().catch(async (error) => {
   console.log(`${error.message}; once more`);
   await restart();
-  await setLook(look);
+  await task();
 });
+const wear = (look) => prepare(() => setLook(look));
 /** A step that starts at the top of Nutrition, whatever the one before left behind. */
 const step = (name, task) => part(name, async () => {
   if (!(await has('Weigh in')) && !(await has('Weighed in'))) {
@@ -780,10 +781,11 @@ async function pictures(name, { all = true } = {}) {
 }
 
 /** A target of 70 kg, kept on the phone for every picture after it. */
-async function aimAt70() {
+const aimAt70 = () => prepare(async () => {
+  await nutrition();
   await reveal(graph(CALORIES), { top: 200 });
   await tap((node) => node.desc === 'Weight' && node.clickable);
-  await reveal('Set a target weight');
+  if ((await reveal(/^(Set a target weight|Target .+ Edit)$/)).desc.startsWith('Target')) return;
   await tap('Set a target weight');
   await find('Save target');
   await phone.focus(async () => (await phone.nodes()).find((node) => node.type.endsWith('EditText') && node.desc === 'Target weight (kg)'));
@@ -793,12 +795,11 @@ async function aimAt70() {
   await until('the keyboard gone', async () => !(await keyboard()));
   await tap('Save target');
   await gone('Save target');
-}
+});
 
 const looks = (you) => async () => {
   await setScreen(780, 1688, 320);
   await signIn();
-  await nutrition();
   await aimAt70();
   for (const dark of [true, false]) {
     const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
@@ -823,7 +824,6 @@ async function begin() {
   await setScreen(780, 1688, 320);
   await signIn();
   await wear({ dark: true, you: true });
-  await nutrition();
   await aimAt70();
 }
 
