@@ -605,7 +605,7 @@ const styles = StyleSheet.create({
   ghost: { height: 36, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingLeft: SPACE.md, paddingRight: 14, borderRadius: RADIUS.pill, borderWidth: HAIRLINE },
   smallHeadline: { position: 'absolute', left: GUTTER, right: SMALL.width + GUTTER + SPACE.sm, top: 440, height: 40, flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.sm },
   // Placed by hand: a shortened line has no baseline of its own.
-  smallBeside: { flexShrink: 1, fontSize: 15, lineHeight: 24, fontWeight: '500', marginBottom: 1 },
+  smallBeside: { flexShrink: 1, fontSize: 15, lineHeight: 24, fontWeight: '500', marginBottom: 3 },
   smallBesideLong: { fontSize: 13, lineHeight: 20 },
   smallGraph: { position: 'absolute', right: GUTTER, top: 431 },
   unfold: { position: 'absolute', left: 0, right: 0, bottom: 0, height: RIBBON_HEIGHT - RIBBON_TRAVEL },
