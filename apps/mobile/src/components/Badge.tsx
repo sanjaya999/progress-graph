@@ -24,6 +24,8 @@ export const Badge = memo(function Badge({
   icon,
   level,
   empty,
+  ring,
+  type,
 }: {
   shape: ShapeName;
   size?: number;
@@ -39,9 +41,13 @@ export const Badge = memo(function Badge({
   /** From 0 to 1. Needs `empty`, the look of the part that is not filled yet. */
   level?: number;
   empty?: Look;
+  /** A line around the shape, for the one that is now: today, or the set in front. */
+  ring?: string;
+  /** The size of `label`; from the badge's own size unless given. */
+  type?: number;
 }) {
   const face = (look: Look) => (
-    <Face size={size} shape={shape} look={look} label={label} sub={sub}>
+    <Face size={size} shape={shape} look={look} label={label} sub={sub} ring={ring} type={type}>
       {icon?.(look.ink)}
     </Face>
   );
@@ -76,14 +82,24 @@ export function Rising({ height, level, children }: { height: number; level: num
   );
 }
 
-function Face({ size, shape, look, label, sub, children }: { size: number; shape: ShapeName; look: Look; label?: string; sub?: string; children?: ReactNode }) {
+function Face({ size, shape, look, label, sub, ring, type: given, children }: {
+  size: number;
+  shape: ShapeName;
+  look: Look;
+  label?: string;
+  sub?: string;
+  ring?: string;
+  type?: number;
+  children?: ReactNode;
+}) {
   const large = size >= 80;
   const letters = label?.length ?? 0;
-  const type = large ? (letters > 5 ? 24 : 32) : Math.round(size * (letters > 3 ? 0.27 : 0.34));
+  const type = given ?? (large ? (letters > 5 ? 24 : 32) : Math.round(size * (letters > 3 ? 0.27 : 0.34)));
   return (
     <View style={[styles.face, { width: size, height: size }]}>
       <Svg width={size} height={size} viewBox={SHAPE_BOX} style={styles.shape}>
-        <Path d={SHAPES[shape]} fill={look.fill} />
+        {/* A ring stands inside the same box, so the shape makes room for it. */}
+        <Path d={SHAPES[shape]} fill={look.fill} {...(ring ? { stroke: ring, strokeWidth: 7, scale: 0.92 } : null)} />
       </Svg>
       {children}
       {label === undefined ? null : (
