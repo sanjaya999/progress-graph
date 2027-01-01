@@ -9,7 +9,7 @@ import { Animated, StyleSheet } from 'react-native';
 import type { ColorValue } from 'react-native';
 
 /** Any animated number: a value, or one derived from others. */
-export type Motion = Animated.Value | Animated.AnimatedInterpolation<number> | Animated.AnimatedSubtraction<number>;
+export type Motion = Animated.Value | Animated.AnimatedInterpolation<number>;
 
 /** Critically damped: no bounce, and a step on every frame of a 120 Hz screen. */
 export const SLIDE_SPRING = { stiffness: 230, damping: 2 * Math.sqrt(230), mass: 1, useNativeDriver: true } as const;
@@ -33,7 +33,9 @@ export const SlidingPill = memo(function SlidingPill({
   children: ReactNode;
 }) {
   const round = height / 2;
-  const fromRight = Animated.subtract(right, width);
+  // `right - width` and `width - right`; interpolation goes on past both ends of its range.
+  const before = right.interpolate({ inputRange: [0, width], outputRange: [-width, 0] });
+  const after = right.interpolate({ inputRange: [0, width], outputRange: [width, 0] });
   return (
     <Animated.View
       pointerEvents="none"
@@ -53,11 +55,11 @@ export const SlidingPill = memo(function SlidingPill({
             borderTopRightRadius: round,
             borderBottomRightRadius: round,
             backgroundColor: color,
-            transform: [{ translateX: Animated.subtract(fromRight, left) }],
+            transform: [{ translateX: Animated.subtract<number>(before, left) }],
           },
         ]}
       >
-        <Animated.View style={{ width, height, transform: [{ translateX: Animated.subtract(width, right) }] }}>
+        <Animated.View style={{ width, height, transform: [{ translateX: after }] }}>
           {children}
         </Animated.View>
       </Animated.View>
