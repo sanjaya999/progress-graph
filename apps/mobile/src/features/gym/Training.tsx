@@ -3,15 +3,15 @@
  * presses; useTodayWorkout saves. Closing it, going back and leaving the app keep the workout.
  */
 import type { WeightUnit } from '@progress-graph/core';
+import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Badge } from '../../components/Badge';
 import { EquipmentIcon } from '../../components/EquipmentIcon';
 import { MaterialSymbol } from '../../components/MaterialSymbol';
-import { SLIDE_SPRING } from '../../components/SlidingPill';
 import { T } from '../../components/ui';
 import { BODIES } from '../../lib/body';
 import { useBody } from '../../lib/bodyChoice';
@@ -37,7 +37,7 @@ import type { TodayWorkout } from './useTodayWorkout';
 import { REST_STEP_MS, formatClock, loadText } from './workoutClock';
 import type { RestPeriod } from './workoutClock';
 
-/** Where training stands; the page keeps it, so a tap on a machine can open it there. */
+/** Where training stands; the Gym tab keeps it, so a tap on a machine can open it there. */
 export interface TrainingState {
   open: boolean;
   /** The set that was gone to; null follows the workout. */
@@ -51,77 +51,34 @@ const ROOMY = 690;
 const REST_BADGE = 252;
 const MARGIN = SPACE.lg;
 
-export function Training({
-  workout,
-  tint,
-  unit,
-  resting,
-  state,
-  onState,
-}: {
+export interface StageProps {
   workout: TodayWorkout;
   tint: Tint;
   unit: WeightUnit;
   resting: boolean;
   state: TrainingState;
   onState: (next: TrainingState) => void;
-}) {
-  const { height } = useWindowDimensions();
-  const { open } = state;
-  const [mounted, setMounted] = useState(open);
-  if (open && !mounted) setMounted(true);
+}
 
-  // From under the screen and back. It stays until it is out of sight.
-  const [down] = useState(() => new Animated.Value(1));
-  useEffect(() => {
-    if (motionOff()) {
-      down.setValue(open ? 0 : 1);
-      if (!open) setMounted(false);
-      return;
-    }
-    const animation = Animated.spring(down, { ...SLIDE_SPRING, toValue: open ? 0 : 1, restDisplacementThreshold: 0.002, restSpeedThreshold: 0.02 });
-    animation.start(({ finished }) => {
-      if (finished && !open) setMounted(false);
-    });
-    return () => animation.stop();
-  }, [down, open]);
+const close = () => router.back();
 
-  const { settle } = workout;
-  const close = useCallback(() => {
-    Keyboard.dismiss();
+export function Training(props: StageProps) {
+  const { workout: { settle }, onState, tint } = props;
+  // However it is left, what was typed is saved and the next visit follows the workout again.
+  const leave = useRef(() => {});
+  leave.current = () => {
     settle();
     onState({ open: false, at: null, peek: false });
-  }, [settle, onState]);
-
-  if (!mounted) return null;
+  };
+  useEffect(() => () => leave.current(), []);
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={close}>
-      <Animated.View style={[styles.sheet, { backgroundColor: tint.stage, transform: [{ translateY: down.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] }]}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.fill}>
-          <Stage workout={workout} tint={tint} unit={unit} resting={resting} state={state} onState={onState} onClose={close} />
-        </KeyboardAvoidingView>
-      </Animated.View>
-    </Modal>
+    <KeyboardAvoidingView behavior="padding" style={[styles.fill, { backgroundColor: tint.stage }]}>
+      <Stage {...props} onClose={close} />
+    </KeyboardAvoidingView>
   );
 }
 
-function Stage({
-  workout,
-  tint,
-  unit,
-  resting,
-  state: { at, peek },
-  onState,
-  onClose,
-}: {
-  workout: TodayWorkout;
-  tint: Tint;
-  unit: WeightUnit;
-  resting: boolean;
-  state: TrainingState;
-  onState: (next: TrainingState) => void;
-  onClose: () => void;
-}) {
+function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onClose }: StageProps & { onClose: () => void }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const typing = useKeyboardUp();
@@ -199,7 +156,7 @@ function Stage({
                     <SetBadges block={place.block} now={place.set.key} tint={tint} onGo={go} />
                   </View>
                   <View style={styles.rest}>
-                    <RestBadge rest={rest} tint={tint} size={Math.max(128, Math.min(REST_BADGE, room - (roomy ? 440 : 392)))} />
+                    <RestBadge rest={rest} tint={tint} size={Math.max(128, Math.min(REST_BADGE, room - (roomy ? 440 : 450)))} />
                     <View style={styles.adjust}>
                       {([['15 seconds less', '−15', -REST_STEP_MS], ['15 seconds more', '+15', REST_STEP_MS]] as const).map(([label, words, byMs], index) => (
                         <Pressable
@@ -246,7 +203,7 @@ function Stage({
               </>
             ) : (
               <>
-                <Won workout={workout} tint={tint} unit={unit} room={room - (roomy ? 340 : 300)} />
+                <Won workout={workout} tint={tint} unit={unit} room={room - (roomy ? 340 : 380)} />
                 <BigButton label="Finish" tint={tint} height={roomy ? 76 : 64} onPress={end} style={styles.press} />
               </>
             )}
@@ -483,7 +440,6 @@ function Won({ workout: { split, blocks, saved, done }, tint, unit, room }: { wo
 }
 
 const styles = StyleSheet.create({
-  sheet: { ...StyleSheet.absoluteFillObject },
   fill: { flex: 1 },
   header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.sm },
   corner: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },

@@ -1,7 +1,7 @@
 /** Gym: today's split and its machines, the workouts, and how muscles, strength and volume come along. */
 import type { PreviousExerciseSets, WorkoutVariation } from '@progress-graph/core';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,8 +26,8 @@ import { Progress } from '../../src/features/gym/Progress';
 import { RecentWorkoutsSheet } from '../../src/features/gym/RecentWorkouts';
 import { REST_ROOM, RestFloat } from '../../src/features/gym/RestFloat';
 import { ScheduleEditor } from '../../src/features/gym/ScheduleEditor';
-import { Training } from '../../src/features/gym/Training';
 import type { TrainingState } from '../../src/features/gym/Training';
+import { showTraining } from '../../src/features/gym/trainingRoute';
 import { entryOf, minutesOf } from '../../src/features/gym/trainingSteps';
 import { useResting } from '../../src/features/gym/useResting';
 import { useSchedule } from '../../src/features/gym/useSchedule';
@@ -224,6 +224,15 @@ function Gym() {
     [schedule, recent, today, todayDone, variations],
   );
 
+  /** Opens training at a set, or where the workout stands. */
+  const train = useCallback((at: string | null) => {
+    setTraining({ open: true, at, peek: at !== null });
+    router.navigate('/training');
+  }, []);
+  // Before the screen is drawn, so that training never shows an older set.
+  useLayoutEffect(() => showTraining({ workout, tint, unit, resting, state: training, onState: setTraining }));
+  useLayoutEffect(() => () => showTraining(null), []);
+
   /** Set by tapping the live workout notification: this page's own leads into training, the logger's into the logger. */
   const { workout: resume } = useLocalSearchParams<{ workout?: string }>();
   const [wanted, setWanted] = useState(false);
@@ -236,17 +245,17 @@ function Gym() {
   useEffect(() => {
     if (!wanted || waiting) return;
     setWanted(false);
-    if (total > 0) setTraining((current) => (current.open ? current : { open: true, at: null, peek: false }));
-  }, [wanted, waiting, total]);
+    if (total > 0) train(null);
+  }, [wanted, waiting, total, train]);
 
   const openSchedule = useCallback(() => setEditing(true), []);
   const openMachine = useCallback((block: DraftBlock) => {
     haptics.tap();
-    setTraining({ open: true, at: entryOf(block)?.key ?? null, peek: true });
-  }, []);
+    train(entryOf(block)?.key ?? null);
+  }, [train]);
   const start = () => {
     haptics.tap();
-    setTraining({ open: true, at: null, peek: false });
+    train(null);
   };
   const pickSplit = (picked: string) => {
     haptics.select();
@@ -380,7 +389,6 @@ function Gym() {
           onSkip={() => stepRest({ type: 'skip', at: Date.now() })}
         />
       ) : null}
-      <Training workout={workout} tint={tint} unit={unit} resting={resting} state={training} onState={setTraining} />
 
       {editing && schedule !== undefined ? (
         <ScheduleEditor
