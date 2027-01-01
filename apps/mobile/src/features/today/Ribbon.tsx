@@ -35,6 +35,7 @@ import {
 } from '../../lib/todayGraph';
 import type { GraphRange, TodayGraph } from '../../lib/todayGraph';
 import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../lib/tokens';
+import { useSyncLine } from '../SyncStatusStrip';
 
 const RANGES: ReadonlyArray<{ value: GraphRange; label: string; spoken: string }> = [
   { value: '7d', label: '7D', spoken: '7 days' },
@@ -336,13 +337,26 @@ const Header = memo(function Header({ date, streakDays, accent }: { date: string
   const { account } = useAuth();
   const social = useSocialStatus();
   const badge = useSocialBadge();
+  const sync = useSyncLine();
   return (
     <View style={styles.header}>
       <View style={styles.date}>
         <T accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.day, styles.medium]}>
           {date}
         </T>
-        {streakDays > 0 ? (
+        {sync ? (
+          <T
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            accessibilityLiveRegion="polite"
+            accessibilityRole={sync.onPress ? 'button' : undefined}
+            onPress={sync.onPress}
+            color={sync.failed ? colors.miss : colors.ink2}
+            style={[styles.small14, styles.shrink]}
+          >
+            {sync.text}
+          </T>
+        ) : streakDays > 0 ? (
           <T numberOfLines={1} maxFontSizeMultiplier={1.2} color={colors.ink2} style={[styles.small14, styles.shrink]}>
             {`${formatNumber(streakDays)} day streak`}
           </T>

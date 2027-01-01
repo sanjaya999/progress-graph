@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBarSpace } from '../../src/components/BottomBar';
 import { Button, EmptyState, ErrorBanner, Loading } from '../../src/components/ui';
 import { UpdateStrip } from '../../src/features/AppUpdate';
-import { SyncStatusStrip } from '../../src/features/SyncStatusStrip';
 import { BarFade } from '../../src/features/today/BarFade';
 import { NoteCard } from '../../src/features/today/NoteCard';
 import { Ribbon, foldAt } from '../../src/features/today/Ribbon';
@@ -19,7 +18,7 @@ import { useIndexMoves } from '../../src/features/today/useIndexMoves';
 import { currentStatuses } from '../../src/features/useCheckInWriter';
 import { useStreak } from '../../src/features/useStreaks';
 import { api } from '../../src/lib/api';
-import { useKeyboardUp, useResource, useToday } from '../../src/lib/hooks';
+import { useResource, useToday } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { goalTimes } from '../../src/lib/reminderPlan';
 import { useTheme } from '../../src/lib/theme';
@@ -167,14 +166,8 @@ export default function Today() {
         </Animated.ScrollView>
       </KeyboardAvoidingView>
       <BarFade height={barSpace + ABOVE_BAR} />
-      <SyncStrip above={barSpace - SPACE.sm} />
     </View>
   );
-}
-
-/** Over the bar, or at the bottom while the bar makes way for the keyboard. */
-function SyncStrip({ above }: { above: number }) {
-  return <SyncStatusStrip bottom={useKeyboardUp() ? 0 : above} />;
 }
 
 const styles = StyleSheet.create({

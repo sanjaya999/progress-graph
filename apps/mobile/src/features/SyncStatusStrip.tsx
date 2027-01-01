@@ -56,6 +56,19 @@ function describe(op: OutboxOp): string {
 const report = (error: unknown) => toast(errorMessage(error), { alert: true });
 const retry = () => outbox.retry().catch(report);
 
+/** Lists what the server refused and why, and offers to drop it, or also to send it again. */
+function askAboutBlocked(blocked: ReturnType<typeof useSyncStatus>['blocked'], withRetry: boolean) {
+  Alert.alert(
+    withRetry ? `${changeCount(blocked.length)} couldn’t sync` : `Discard ${changeCount(blocked.length)}?`,
+    blocked.map((entry) => `${describe(entry.op)}: ${entry.blocked?.message}`).join('\n'),
+    [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => void outbox.discardBlocked().catch(report) },
+      ...(withRetry ? [{ text: 'Retry', onPress: () => void retry() }] : []),
+    ],
+  );
+}
+
 /**
  * Holds back a quiet notice until it has lasted `QUIET_NOTICE_DELAY_MS`. Once the
  * strip is showing it stays until everything has synced, so it never flickers.
@@ -83,30 +96,29 @@ function useEnterMotion(): Animated.Value {
   return enter;
 }
 
-/** `bottom` lifts it above something else that floats there. */
-export function SyncStatusStrip({ bottom = 0 }: { bottom?: number }) {
+/** The same news as one short line of text, for a page where nothing may float over the content. */
+export function useSyncLine(): { text: string; failed: boolean; onPress?: () => void } | null {
   const notice = useSteadyNotice(syncNotice(useSyncStatus()));
-  return notice ? <FloatingNotice notice={notice} bottom={bottom} /> : null;
+  const { blocked } = useSyncStatus();
+  if (!notice) return null;
+  const failed = blocked.length > 0;
+  const onPress = failed ? () => askAboutBlocked(blocked, true) : notice.actions.includes('retry') ? () => void retry() : undefined;
+  return { text: notice.short, failed, onPress };
 }
 
-function FloatingNotice({ notice, bottom }: { notice: SyncNotice; bottom: number }) {
+export function SyncStatusStrip() {
+  const notice = useSteadyNotice(syncNotice(useSyncStatus()));
+  return notice ? <FloatingNotice notice={notice} /> : null;
+}
+
+function FloatingNotice({ notice }: { notice: SyncNotice }) {
   const { colors, surfaces } = useTheme();
   const enter = useEnterMotion();
   const { blocked } = useSyncStatus();
 
-  const discard = () =>
-    Alert.alert(
-      `Discard ${changeCount(blocked.length)}?`,
-      blocked.map((entry) => `${describe(entry.op)}: ${entry.blocked?.message}`).join('\n'),
-      [
-        { text: 'Keep', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => void outbox.discardBlocked().catch(report) },
-      ],
-    );
-
   const actions: Record<SyncAction, { label: string; onPress: () => void }> = {
     retry: { label: 'Retry', onPress: retry },
-    discard: { label: 'Discard', onPress: discard },
+    discard: { label: 'Discard', onPress: () => askAboutBlocked(blocked, false) },
   };
 
   return (
@@ -115,7 +127,7 @@ function FloatingNotice({ notice, bottom }: { notice: SyncNotice; bottom: number
         position: 'absolute',
         left: GUTTER,
         right: GUTTER,
-        bottom: bottom + SPACE.md,
+        bottom: SPACE.md,
         opacity: enter,
         transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [SPACE.lg, 0] }) }],
       }}
