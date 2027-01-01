@@ -727,7 +727,8 @@ async function aimAt70() {
   await tap('Set a target weight');
   await find('Save target');
   await phone.focus(async () => (await phone.nodes()).find((node) => node.type.endsWith('EditText') && node.desc === 'Target weight (kg)'));
-  await phone.type('70');
+  // The hint is 70 too, which would count as typed already.
+  await phone.type('70', { over: true });
   await phone.back();
   await until('the keyboard gone', async () => !(await keyboard()));
   await tap('Save target');
