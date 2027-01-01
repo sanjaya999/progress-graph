@@ -69,7 +69,8 @@ const styles = StyleSheet.create({
   brim: { position: 'absolute', left: 0, right: 0, top: 0, height: 5 },
   name: { position: 'absolute', left: 14, right: SPACE.xs, top: 12, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   amount: { position: 'absolute', left: 14, right: 6, bottom: 32, fontSize: 27, lineHeight: 32, fontWeight: '700', letterSpacing: -0.5 },
-  goal: { fontSize: 14, fontWeight: '500', letterSpacing: 0 },
+  // The line's height is that of its smallest part, which would cut the number.
+  goal: { fontSize: 14, lineHeight: 32, fontWeight: '500', letterSpacing: 0 },
   rest: { position: 'absolute', left: SPACE.sm, bottom: 10, paddingHorizontal: 6, borderRadius: RADIUS.pill },
   left: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
 });
