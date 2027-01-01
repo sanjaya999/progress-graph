@@ -8,7 +8,7 @@ People add friends by username, message them one to one or in groups, call them,
 2. **Progress stays private.** The only progress data another person can receive is `DuelPlayer`: a line and a percentage. Never a goal, title, check-in, count, streak, note, email or time zone. Both people must have Compare on in a conversation they share. Apart from that, friends who both take part in the step list (on by itself, off with one switch) see each other's `StepBoardRow`: a person, one number of steps for a whole week, and a rank. On the list of everyone (`GlobalStepRow`, also on by itself with its own switch) a stranger is a short name such as "Mira S.", the same number and a rank: no id, username, photo or key, so nobody can be looked up or written to from there.
 3. **Membership is checked in the database on every request.** A person who is not a current member gets `404`, the same as for an id that does not exist.
 4. **Blocking wins.** Either side's block hides both from lookup, ends the friendship, refuses DMs and calls between them and stops their DM compare. They stay in shared groups, where each still sees the other’s name, picture and messages.
-5. **No dedicated icon.** The feature's way in is people's faces.
+5. **One way in.** The chats button at the top of Today opens every chat, and from there people and requests. A dot on it means something new. It also leads to setup and to unlocking messages, and is hidden when the server has no social features.
 
 ## Where things run
 

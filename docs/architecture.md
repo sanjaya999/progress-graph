@@ -16,6 +16,14 @@ The separate media crate exercises native WebRTC with synthetic audio and video 
 
 The Expo Router screens call the typed REST client in `apps/mobile/src/lib/api.ts`. The website and API use Next.js and Neon Postgres in the web repository. The app stores its session token in Expo SecureStore and sends it in the API's Bearer authorization header. Shared types, schemas, and scoring live in `packages/core`. [Website and API repository](https://github.com/sanjaya999/progress-graph-web)
 
+### Today
+
+`app/(tabs)/index.tsx` holds the graph on its ribbon, the goals, water and the day's note, from `src/features/today`. One native-driven scroll value moves and fades the ribbon. React renders while scrolling only when the ribbon changes between open, moving and folded.
+
+- **Answers** move the graph at once. `useIndexMoves` adds up what they are worth until the chart's own numbers include them.
+- **The note** saves itself 800 ms after the last key, and when the field, the page, the app or the day is left. `lib/noteDrafts.ts` keeps a draft per date and entry until exactly that text is in the outbox.
+- **Goals** are ordered when the list appears: those without an answer first. An answer never moves a row.
+
 ## Offline sync
 
 The read cache and mutation outbox use AsyncStorage. Both are scoped to the signed-in account and API server. Supported mutations, including check-ins and workout logs, can queue in the outbox while offline. The app retries queued work on foregrounding or when it can reach the server. Sync status shows pending changes and failures that need attention.

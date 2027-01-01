@@ -28,7 +28,7 @@ progress-graph/
 ├── apps/
 │   ├── desktop/                 # Rust and GPUI for Linux, Windows and macOS
 │   └── mobile/                  # @progress-graph/mobile — Expo React Native Android App
-│       ├── app/                 # Expo Router tabs (Overview, Plans, Nutrition, Analytics) & modals
+│       ├── app/                 # Expo Router tabs (Today, Plans, Nutrition, Analytics) & modals
 │       ├── src/lib/             # API client, SecureStore auth, theme, notifications, in-app APK updater
 │       ├── src/features/        # Feature components (charts, goals, collections, nutrition, updates)
 │       ├── src/widgets/         # Native Android Home Screen Widgets (react-native-android-widget)
