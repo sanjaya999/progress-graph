@@ -31,7 +31,7 @@ const GAP = 24;
 const RESTING = 0.62;
 
 /** Rough widths at 16 dp, bold, with the count: only to make room on narrow phones. */
-const roughly = ({ label, count }: TextTab<string>) => label.length * 8.8 + (count === undefined ? 0 : 6 + String(count).length * 8);
+const roughly = ({ label, count }: TextTab<string>) => label.length * 8.8 + (count === undefined ? 0 : 14 + String(count).length * 8);
 
 export function TextTabs<Value extends string>({
   options,
