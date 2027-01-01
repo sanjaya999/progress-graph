@@ -83,12 +83,13 @@ function useEnterMotion(): Animated.Value {
   return enter;
 }
 
-export function SyncStatusStrip() {
+/** `bottom` lifts it above something else that floats there. */
+export function SyncStatusStrip({ bottom = 0 }: { bottom?: number }) {
   const notice = useSteadyNotice(syncNotice(useSyncStatus()));
-  return notice ? <FloatingNotice notice={notice} /> : null;
+  return notice ? <FloatingNotice notice={notice} bottom={bottom} /> : null;
 }
 
-function FloatingNotice({ notice }: { notice: SyncNotice }) {
+function FloatingNotice({ notice, bottom }: { notice: SyncNotice; bottom: number }) {
   const { colors, surfaces } = useTheme();
   const enter = useEnterMotion();
   const { blocked } = useSyncStatus();
@@ -114,7 +115,7 @@ function FloatingNotice({ notice }: { notice: SyncNotice }) {
         position: 'absolute',
         left: GUTTER,
         right: GUTTER,
-        bottom: SPACE.md,
+        bottom: bottom + SPACE.md,
         opacity: enter,
         transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [SPACE.lg, 0] }) }],
       }}
