@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { frames, measurePill, measureToday, record, screen, stills } from './film.mjs';
+import { frames, measurePill, measureToday, slips, record, screen, stills } from './film.mjs';
 import * as phone from './phone.mjs';
 import { ask, server, setWorld, slow, social, today, user, writes, wrote } from './world.mjs';
 
@@ -398,7 +398,7 @@ async function graph() {
     check(/658/.test(foot.desc), 'the foot says the index');
     await tap(/^Open the graph/);
     await gone(/^Open the graph/);
-    await find(answers('No phone after 10 PM'));
+    await find(/^Status for /);
     await shownAs('658');
   });
 
@@ -604,7 +604,7 @@ async function restingLook() {
   const color = (x, y) => [...shown.at(Math.round(x * view.scale), Math.round(y * view.scale))];
   const look = {
     ...view, barTop: plans.top - 8, pillRow: active.top + 6,
-    clearX: 240, semiX: 205, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
+    clearX: 240, semiX: 205, lastX: 330, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
     stage: color(5, 300), semi: color(205, semi.top + 6), primary: color(active.x, active.top + 6), ink: [0, 0, 0],
   };
   // The number's ink is the brightest or darkest color on the ribbon: what differs from it most.
@@ -619,46 +619,25 @@ async function restingLook() {
   const rest = measureToday(shown, look);
   console.log('   at rest', JSON.stringify({ look, rest, answers: box.top }));
   check(rest.foot !== null && rest.answers !== null && rest.number !== null && rest.dot !== null, 'foot, answers, number and dot are found at rest');
+  look.above = { number: rest.foot - rest.number, dot: rest.foot - rest.dot };
+  await toEnd();
+  const ended = await screen();
+  look.canvas = [...ended.at(Math.round(look.lastX * view.scale), Math.round((look.barTop - 6) * view.scale))];
+  rest.pageEnd = measureToday(ended, look).pageEnd;
+  console.log('   at the end', JSON.stringify({ canvas: look.canvas, pageEnd: rest.pageEnd }));
+  check(rest.pageEnd !== null, "the last card's end is found above the bar");
+  await toTop();
   return { look, rest };
 }
-
-const TRAVEL = 388;
-/** How far the parts of the ribbon may drift from each other in a frame: a pixel of scrolling and a pixel of video. */
-const DRIFT = 1.5;
 
 async function scrolled(name, { look, rest }, task) {
   await shell(`dumpsys gfxinfo ${APP} reset > /dev/null`);
   const file = await record(name, task);
   const gfx = await shell(`dumpsys gfxinfo ${APP} | grep -E "Total frames|Janky frames:|percentile|Number (Missed|Slow)" | head -n 14`);
-  const folded = rest.foot - TRAVEL;
   const rows = [];
   for await (const frame of frames(file)) rows.push({ index: frame.index, time: frame.time, ...measureToday(frame, look) });
-  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ look, rest, folded, rows }));
-  const faults = [];
-  const fault = (found, what) => faults.push({ index: found.index, what });
-  const compared = { answers: 0, number: 0, dot: 0, folded: 0 };
-  for (const now of rows) {
-    if (now.foot === null) { fault(now, 'no foot'); continue; }
-    const travelling = now.foot > folded + 1;
-    if (now.foot < folded - 1) fault(now, `foot at ${now.foot}, above its place ${folded}`);
-    if (!travelling) {
-      compared.folded++;
-      if (now.answers !== null && now.answers - now.foot > rest.answers - rest.foot + DRIFT) fault(now, 'a gap under the folded foot');
-      continue;
-    }
-    if (now.answers === null) fault(now, `the first goal is under a foot at ${now.foot}`);
-    else {
-      compared.answers++;
-      const drift = now.answers - now.foot - (rest.answers - rest.foot);
-      if (Math.abs(drift) > DRIFT) fault(now, `first goal ${drift.toFixed(1)} dp off the foot`);
-    }
-    for (const part of ['number', 'dot']) {
-      if (now[part] === null) continue;
-      compared[part]++;
-      const drift = now.foot - now[part] - (rest.foot - rest[part]);
-      if (Math.abs(drift) > DRIFT) fault(now, `${part} ${drift.toFixed(1)} dp off the foot`);
-    }
-  }
+  writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ look, rest, rows }));
+  const { faults, compared } = slips(rows, { look, rest });
   const places = new Set(rows.map((now) => Math.round(now.foot ?? 0)));
   note(`${name}: ${rows.length} frames, ${places.size} places of the foot; compared ${JSON.stringify(compared)}`);
   note(`gfxinfo (software drawing, so only for comparison): ${gfx.trim().replace(/\s*\n\s*/g, '; ')}`);

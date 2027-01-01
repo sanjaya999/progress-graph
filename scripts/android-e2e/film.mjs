@@ -33,7 +33,7 @@ export async function* frames(file) {
   const [width, height] = (await probe('-show_entries', 'stream=width,height')).split(',').map(Number);
   const times = (await probe('-show_entries', 'frame=pts_time')).split('\n').map(parseFloat);
   const size = width * height * 3;
-  const decoder = spawn('ffmpeg', ['-v', 'error', '-i', file, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const decoder = spawn('ffmpeg', ['-v', 'fatal', '-i', file, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
   let index = 0;
   let filled = 0;
   let pixels = Buffer.allocUnsafe(size);
@@ -89,8 +89,10 @@ function runs(length, test, from = 0) {
 }
 
 /**
- * Where the ribbon, its number, the curve's end and the first goal's answers stand in a frame, in dp.
- * Null for what is not wholly in sight. `look` holds the colors and places read from the page at rest.
+ * Where the ribbon, its number, the curve's end, the first goal's answers and the page's last card
+ * stand in a frame, in dp. Null for what is not found. `look` holds the colors and places read from
+ * the page at rest; `look.above`, once known, says how far the number and the dot belong above the
+ * foot: of the things that look like them, such as icons in the status bar, the nearest counts.
  */
 export function measureToday(frame, look) {
   const { scale, width } = look;
@@ -116,13 +118,73 @@ export function measureToday(frame, look) {
     return false;
   });
   const limit = foot === null ? bottom : px(foot);
-  const number = rows(20, look.numberRight, limit).find(([from, to]) => from > 0 && Math.abs(dp(to - from + 1) - look.numberHeight) < 4);
+  const nearest = (found, place, part) => look.above && foot !== null
+    ? found.sort((a, b) => Math.abs(foot - place(a) - look.above[part]) - Math.abs(foot - place(b) - look.above[part]))[0]
+    : found[0];
+  const numberAt = ([, to]) => dp(to);
+  const number = nearest(rows(20, look.numberRight, limit).filter(([from, to]) => from > 0 && Math.abs(dp(to - from + 1) - look.numberHeight) < 4), numberAt, 'number');
 
   // The dot at the curve's end, the only thing that tall and solid in its column.
   const end = column(width - 72);
-  const dot = runs(limit, (y) => near(end(y), look.ink, 40)).find(([from, to]) => from > 0 && dp(to - from + 1) > 11 && dp(to - from + 1) < 24);
+  const dotAt = ([from, to]) => dp((from + to) / 2);
+  const dot = nearest(runs(limit, (y) => near(end(y), look.ink, 40)).filter(([from, to]) => from > 0 && dp(to - from + 1) > 11 && dp(to - from + 1) < 24), dotAt, 'dot');
 
-  return { foot, answers, number: number ? dp(number[1]) : null, dot: dot ? dp((dot[0] + dot[1]) / 2) : null };
+  // Where the last card ends and the bare page begins, when that is above the bar.
+  const last = column(look.lastX);
+  let bare = bottom;
+  while (look.canvas && bare > 0 && near(last(bare - 1), look.canvas, 5)) bare--;
+
+  return { foot, answers, number: number ? numberAt(number) : null, dot: dot ? dotAt(dot) : null, pageEnd: bare < bottom ? dp(bare) : null };
+}
+
+/** How far the page scrolls before the folded ribbon stays. */
+const TRAVEL = 388;
+/** How far the parts of the ribbon may drift from each other in a frame: a pixel of scrolling and a pixel of video. */
+const DRIFT = 1.5;
+/** Android stretches the whole page when it is pulled past an end: at most this part of a distance, and this far. */
+const STRETCH = { part: 0.045, far: 32 };
+/** The number and the dot are looked for where the status bar's own icons are not. */
+const SIGHT = { number: 85, dot: 55 };
+
+/** Frames in which the parts of the page do not move as one piece, and how many were compared. */
+export function slips(rows, { look, rest }) {
+  const folded = rest.foot - TRAVEL;
+  const faults = [];
+  const fault = (found, what) => faults.push({ index: found.index, what });
+  const compared = { answers: 0, number: 0, dot: 0, folded: 0, stretched: 0 };
+  for (const now of rows) {
+    if (now.foot === null) { fault(now, 'no foot'); continue; }
+    const travelling = now.foot > folded + 1;
+    // Past the top the foot stands lower than at rest; past the end the last card is in sight, pulled up.
+    const pulledDown = now.foot > rest.foot + 1;
+    const pulledUp = now.foot < folded - 1;
+    if (pulledDown || pulledUp) compared.stretched++;
+    if (pulledDown && now.foot - rest.foot > STRETCH.far) fault(now, `foot at ${now.foot}, below its place ${rest.foot}`);
+    if (pulledUp && !(now.pageEnd !== null && now.pageEnd < rest.pageEnd + DRIFT && now.pageEnd > rest.pageEnd - STRETCH.far && folded - now.foot < STRETCH.far)) {
+      fault(now, `foot at ${now.foot}, above its place ${folded}, with the page's end at ${now.pageEnd}`);
+    }
+    const allowed = (distance) => DRIFT + (pulledDown ? distance * STRETCH.part : 0);
+    if (!travelling) {
+      compared.folded++;
+      if (now.answers !== null && now.answers - now.foot > rest.answers - rest.foot + DRIFT) fault(now, 'a gap under the folded foot');
+      continue;
+    }
+    if (now.answers === null) fault(now, `the first goal is under a foot at ${now.foot}`);
+    else {
+      compared.answers++;
+      const drift = now.answers - now.foot - (rest.answers - rest.foot);
+      if (Math.abs(drift) > allowed(rest.answers - rest.foot)) fault(now, `first goal ${drift.toFixed(1)} dp off the foot`);
+    }
+    for (const part of ['number', 'dot']) {
+      const belongs = now.foot - look.above[part];
+      if (belongs < SIGHT[part]) continue;
+      if (now[part] === null) { fault(now, `no ${part} where it belongs, at ${belongs.toFixed(1)}`); continue; }
+      compared[part]++;
+      const drift = belongs - now[part];
+      if (Math.abs(drift) > allowed(look.above[part])) fault(now, `${part} ${drift.toFixed(1)} dp off the foot`);
+    }
+  }
+  return { faults, compared };
 }
 
 /** The pill's edges in the bar, in dp, along a line above its icons. Null when the bar is not there. */
