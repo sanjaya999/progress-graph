@@ -6,6 +6,7 @@
 import type { Cadence, RecordedCheckInStatus, ReminderChannel } from '@progress-graph/core';
 
 import type { ServerReminder } from './api';
+import { timeLabel } from './numbers.ts';
 
 /**
  * Days ahead to schedule. Every sync rebuilds the window, and an install that
@@ -135,6 +136,25 @@ function contentFor(
   return { subtitle: kind.label, body: message || kind.body };
 }
 
+/** A one-off occurs on its date only. No weekdays, or none valid, means every day. */
+function occursOn(reminder: Pick<ServerReminder, 'dateKey' | 'daysOfWeek'>, dateKey: string, weekday: number): boolean {
+  if (reminder.dateKey) return dateKey === reminder.dateKey;
+  const weekdays = reminder.daysOfWeek.filter((day) => day >= 0 && day <= 6);
+  return weekdays.length === 0 || weekdays.includes(weekday);
+}
+
+/** When each goal first reminds on `date`, such as "9:00 PM". */
+export function goalTimes(reminders: readonly ServerReminder[], date: Date): Map<string, string> {
+  const earliest = new Map<string, string>();
+  for (const { goalId, enabled, timeOfDay, ...when } of reminders) {
+    if (!goalId || !enabled || !parseTime(timeOfDay) || !occursOn(when, dateKeyOf(date), date.getDay())) continue;
+    const found = earliest.get(goalId);
+    // "HH:MM" sorts by time.
+    if (found === undefined || timeOfDay < found) earliest.set(goalId, timeOfDay);
+  }
+  return new Map([...earliest].map(([goalId, time]) => [goalId, timeLabel(time)]));
+}
+
 export function planReminders({
   reminders,
   goals,
@@ -150,17 +170,13 @@ export function planReminders({
   for (const reminder of reminders) {
     const time = parseTime(reminder.timeOfDay);
     if (!reminder.enabled || !time) continue;
-    // No days, or none valid, means every day.
-    const weekdays = reminder.daysOfWeek.filter((day) => day >= 0 && day <= 6);
     const kind = REMINDER_KINDS[reminder.channel] ?? REMINDER_KINDS.checkin;
 
     for (let offset = 0; offset < days; offset++) {
       const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, time.hour, time.minute);
       if (date <= now) continue;
       const dateKey = dateKeyOf(date);
-      // A one-off fires on its date only; a later one is scheduled once it enters the window.
-      const occurs = reminder.dateKey ? dateKey === reminder.dateKey : weekdays.length === 0 || weekdays.includes(date.getDay());
-      if (!occurs) continue;
+      if (!occursOn(reminder, dateKey, date.getDay())) continue;
       const content = contentFor(reminder, dateKey, goals);
       if (!content) continue;
       planned.push({
