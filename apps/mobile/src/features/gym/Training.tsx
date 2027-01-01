@@ -3,7 +3,7 @@
  * presses; useTodayWorkout saves. Closing it, going back and leaving the app keep the workout.
  */
 import type { WeightUnit } from '@progress-graph/core';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -48,6 +48,8 @@ export interface TrainingState {
 
 /** With less room than this under the status bar, everything takes less. */
 const ROOMY = 690;
+/** On a phone shorter than this only the numbers fit above the keyboard. */
+const SHORT = 720;
 const REST_BADGE = 252;
 const MARGIN = SPACE.lg;
 
@@ -76,10 +78,15 @@ export function Training(props: StageProps) {
     closing.current = true;
     router.back();
   }, []);
+  // Once the keyboard is gone it would still keep the height of the navigation bar free.
+  const typing = useKeyboardUp();
   return (
-    <KeyboardAvoidingView behavior="padding" style={[styles.fill, { backgroundColor: tint.stage }]}>
-      <Stage {...props} onClose={close} />
-    </KeyboardAvoidingView>
+    <>
+      <Stack.Screen options={{ navigationBarColor: tint.stage, contentStyle: { backgroundColor: tint.stage } }} />
+      <KeyboardAvoidingView behavior="padding" enabled={typing} style={[styles.fill, { backgroundColor: tint.stage }]}>
+        <Stage {...props} onClose={close} />
+      </KeyboardAvoidingView>
+    </>
   );
 }
 
@@ -87,6 +94,7 @@ function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onC
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const typing = useKeyboardUp();
+  const short = useWindowDimensions().height < SHORT;
   // Back puts the keyboard away but leaves the field chosen, and what was typed would wait for ever.
   useEffect(() => {
     if (!typing) Keyboard.dismiss();
@@ -149,7 +157,7 @@ function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onC
                   showsVerticalScrollIndicator={false}
                   overScrollMode="never"
                 >
-                  <SetHead place={place} workout={workout} tint={tint} unit={unit} figure={roomy && !typing} small={!roomy} onGo={go} />
+                  {typing && short ? null : <SetHead place={place} workout={workout} tint={tint} unit={unit} figure={roomy && !typing} small={!roomy} onGo={go} />}
                   <SetEditor key={place.set.key} place={place} workout={workout} tint={tint} unit={unit} small={!roomy} />
                 </ScrollView>
                 <BigButton label={place.set.done ? 'Undo set' : 'Done'} tint={tint} height={roomy ? 76 : 64} onPress={() => press(place)} style={styles.press} />
