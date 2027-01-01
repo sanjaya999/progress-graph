@@ -475,6 +475,29 @@ async function page() {
     await tap('kg');
   });
 
+  await part('a deleted workout begins again at its first set', async () => {
+    await reveal(/^Recent workouts, Last: Pull, today$/);
+    await tap(/^Recent workouts, Last: Pull, today$/);
+    await sleep(1200);
+    await tap(/^Pull, /);
+    await sleep(1200);
+    for (let look = 0; look < 8 && !(await has('Delete workout')); look++) { await shell(stroke(view.width / 2, 620, view.width / 2, 300, 8)); await sleep(600); }
+    await tap('Delete workout');
+    await sleep(900);
+    const sure = await has((node) => /^delete$/i.test(node.text) && node.pkg.length > 0);
+    if (sure) await phone.tapAt(sure.x, sure.y);
+    await until('the workout gone', async () => (await held()).length === 0, 20_000);
+    await sleep(900);
+    if (!(await has(/^Today, \w+day$|^Recent workouts, Last/)) ) await phone.back();
+    await top();
+    await openTraining('Start');
+    await shot('after-deleting');
+    await tap('Done');
+    await find(/, set 2$/);
+    check(true, 'the first set comes first');
+    await tap('End workout');
+  });
+
   await part('log another workout and the recent ones', async () => {
     await reveal('Log another workout, Any day, any machine');
     await tap('Log another workout, Any day, any machine');
