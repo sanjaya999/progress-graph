@@ -68,7 +68,6 @@ const number = (value: number) => String(half(value));
 const more = (value: number) => `${value < 0 ? '−' : '+'}${number(Math.abs(value))}`;
 
 function Strength({ today, unit, exercises, workouts, variations, colorOf, version }: ProgressProps) {
-  const { colors } = useTheme();
   const width = useCardWidth();
   const [chosen, setChosen] = useState<string>();
   const [range, setRange] = useState<StrengthRange>('90d');

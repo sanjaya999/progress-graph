@@ -125,6 +125,10 @@ function Stage({
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const typing = useKeyboardUp();
+  // Back puts the keyboard away but leaves the field chosen, and what was typed would wait for ever.
+  useEffect(() => {
+    if (!typing) Keyboard.dismiss();
+  }, [typing]);
   const { blocks, rest, next, settle, toggle } = workout;
   const [height, setHeight] = useState(0);
   const room = height - insets.top - insets.bottom;
