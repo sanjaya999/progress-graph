@@ -21,6 +21,9 @@ export interface Palette {
   strong: HexColor;
   primary: HexColor;
   onPrimary: HexColor;
+  /** The ribbon behind Today's graph, and its color while you are behind. */
+  stage: HexColor;
+  missStage: HexColor;
   /** Status colors: done or climbing, semi or steady, missed or declining. Text-safe on every surface. */
   done: HexColor;
   semi: HexColor;
@@ -45,12 +48,12 @@ const STATUS: Record<Status, { hue: number; chroma: number }> = {
 };
 
 /**
- * CIE L* of the status ink and the error wash. Ink 40 on light surfaces (tone 90 and up) and
- * 80 on dark ones (tone 30 and below) keeps at least 4.5:1, whatever the hue.
+ * CIE L* of the status ink, the error wash and the ribbon while behind. Ink 40 on light surfaces
+ * (tone 90 and up) and 80 on dark ones (tone 30 and below) keeps at least 4.5:1, whatever the hue.
  */
-const STATUS_TONES: Record<ThemeMode, { ink: number; wash: number }> = {
-  light: { ink: 40, wash: 94 },
-  dark: { ink: 80, wash: 25 },
+const STATUS_TONES: Record<ThemeMode, { ink: number; wash: number; stage: number }> = {
+  light: { ink: 40, wash: 94, stage: 90 },
+  dark: { ink: 80, wash: 25, stage: 25 },
 };
 
 /** Material 3 turns a status hue toward the theme's by half the gap, never more than this. */
@@ -63,8 +66,8 @@ export function harmonize(hue: number, source: number): number {
 }
 
 /** The status tokens for a mode; `sourceHue` is the theme's primary OKLCH hue under Material You. */
-export function statusColors(mode: ThemeMode, sourceHue: number | null): Pick<Palette, Status | 'missSoft'> {
-  const { ink, wash } = STATUS_TONES[mode];
+export function statusColors(mode: ThemeMode, sourceHue: number | null): Pick<Palette, Status | 'missSoft' | 'missStage'> {
+  const { ink, wash, stage } = STATUS_TONES[mode];
   const pick = (status: Status, lstar: number, scale = 1) => {
     const { hue, chroma } = STATUS[status];
     return tone(sourceHue === null ? hue : harmonize(hue, sourceHue), chroma * scale, lstar);
@@ -74,6 +77,7 @@ export function statusColors(mode: ThemeMode, sourceHue: number | null): Pick<Pa
     semi: pick('semi', ink),
     miss: pick('miss', ink),
     missSoft: pick('miss', wash, 0.4),
+    missStage: pick('miss', stage, 0.6),
   };
 }
 
@@ -90,6 +94,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     strong: '#DDDDDD',
     primary: '#000000',
     onPrimary: '#FFFFFF',
+    stage: '#F7F7F7',
     ...statusColors('light', null),
   },
   dark: {
@@ -104,6 +109,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     strong: '#3A3A3A',
     primary: '#FFFFFF',
     onPrimary: '#000000',
+    stage: '#1C1C1C',
     ...statusColors('dark', null),
   },
 };
@@ -127,6 +133,7 @@ export const MATERIAL_PALETTES: Record<ThemeMode, Palette> = {
     strong: '#C5C6D0',
     primary: '#3B5BA9',
     onPrimary: '#FFFFFF',
+    stage: '#DAE2FF',
     ...statusColors('light', hueOf('#3B5BA9')),
   },
   dark: {
@@ -142,6 +149,7 @@ export const MATERIAL_PALETTES: Record<ThemeMode, Palette> = {
     strong: '#5D5F68',
     primary: '#ADC6FF',
     onPrimary: '#111111',
+    stage: '#16305F',
     ...statusColors('dark', hueOf('#ADC6FF')),
   },
 };
@@ -161,7 +169,7 @@ export function colorSource(materialYou: boolean, os: string, apiLevel: number):
 }
 
 /** Large filled areas of plain React Native views; they may follow the wallpaper. */
-export type SurfaceRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'primary' | 'bar' | 'indicator';
+export type SurfaceRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'primary' | 'bar';
 
 type Tone = 10 | 50 | 100 | 200 | 600 | 700 | 800 | 900;
 /** An AOSP `android.R.color.system_*` resource, resolved by PlatformColor. */
@@ -177,8 +185,7 @@ const WALLPAPER: Record<ThemeMode, Record<SurfaceRole, SystemColor>> = {
     raised: '@android:color/system_neutral1_50',
     sunken: '@android:color/system_neutral2_100',
     primary: '@android:color/system_accent1_600',
-    bar: '@android:color/system_neutral1_50',
-    indicator: '@android:color/system_accent2_100',
+    bar: '@android:color/system_neutral2_100',
   },
   dark: {
     canvas: '@android:color/system_neutral1_900',
@@ -187,12 +194,8 @@ const WALLPAPER: Record<ThemeMode, Record<SurfaceRole, SystemColor>> = {
     sunken: '@android:color/system_neutral2_700',
     primary: '@android:color/system_accent1_200',
     bar: '@android:color/system_neutral1_800',
-    indicator: '@android:color/system_accent2_700',
   },
 };
-
-/** The secondary container behind the active tab, for the static Material 3 palette. */
-const MATERIAL_INDICATOR: Record<ThemeMode, HexColor> = { light: '#DBE2F9', dark: '#3F4759' };
 
 export interface ThemeTokens {
   /** Literal colors, safe everywhere: SVG charts, Lucide icons, widgets, string math. */
@@ -207,19 +210,17 @@ export interface ThemeTokens {
  */
 export function themeTokens(mode: ThemeMode, source: ColorSource, seed: HexColor | null = null): ThemeTokens {
   if (source !== 'mono' && seed) {
-    const { colors, indicator } = paletteFromSeed(mode, seed);
-    return { colors, surfaces: literalSurfaces(colors, colors.sheet, indicator) };
+    const colors = paletteFromSeed(mode, seed);
+    return { colors, surfaces: literalSurfaces(mode, colors) };
   }
   const colors = source === 'mono' ? PALETTES[mode] : MATERIAL_PALETTES[mode];
-  if (source === 'wallpaper') return { colors, surfaces: WALLPAPER[mode] };
-  return source === 'mono'
-    ? { colors, surfaces: literalSurfaces(colors, colors.canvas, colors.sunken) }
-    : { colors, surfaces: literalSurfaces(colors, colors.sheet, MATERIAL_INDICATOR[mode]) };
+  return { colors, surfaces: source === 'wallpaper' ? WALLPAPER[mode] : literalSurfaces(mode, colors) };
 }
 
-function literalSurfaces(colors: Palette, bar: HexColor, indicator: HexColor): Record<SurfaceRole, HexColor> {
+/** The floating bar must stand out from the canvas: darker than it in light mode, lighter in dark. */
+function literalSurfaces(mode: ThemeMode, colors: Palette): Record<SurfaceRole, HexColor> {
   const { canvas, sheet, raised, sunken, primary } = colors;
-  return { canvas, sheet, raised, sunken, primary, bar, indicator };
+  return { canvas, sheet, raised, sunken, primary, bar: mode === 'light' ? sunken : raised };
 }
 
 // Material 3 tonal palettes from one seed color. Hue and chroma come from OKLCH; each
@@ -230,9 +231,9 @@ function literalSurfaces(colors: Palette, bar: HexColor, indicator: HexColor): R
 type Rgb = [number, number, number];
 
 /** Which tonal palette and tone each token takes, per mode. */
-type Tonal = 'p' | 's' | 'n' | 'nv';
+type Tonal = 'p' | 'n' | 'nv';
 type ToneSpec = readonly [Tonal, number];
-type SeededRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'ink' | 'ink2' | 'ink3' | 'hairline' | 'strong' | 'primary' | 'onPrimary' | 'indicator';
+type SeededRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'ink' | 'ink2' | 'ink3' | 'hairline' | 'strong' | 'primary' | 'onPrimary' | 'stage';
 
 const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
   light: {
@@ -247,7 +248,7 @@ const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
     strong: ['nv', 80],
     primary: ['p', 40],
     onPrimary: ['p', 100],
-    indicator: ['s', 90],
+    stage: ['p', 90],
   },
   dark: {
     canvas: ['n', 10],
@@ -261,7 +262,7 @@ const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
     strong: ['nv', 40],
     primary: ['p', 80],
     onPrimary: ['p', 20],
-    indicator: ['s', 30],
+    stage: ['p', 20],
   },
 };
 
@@ -271,23 +272,23 @@ const MAX_CHROMA = 0.14;
 const COLORFUL_CHROMA = 0.04;
 const HEX = /^#[0-9A-F]{6}$/i;
 
-/** The full Material You palette for a `#RRGGBB` seed, plus the active-tab indicator. */
-export function paletteFromSeed(mode: ThemeMode, seed: HexColor): { colors: Palette; indicator: HexColor } {
+/** The full Material You palette for a `#RRGGBB` seed. */
+export function paletteFromSeed(mode: ThemeMode, seed: HexColor): Palette {
   const [, a, b] = oklab(seed);
   const hue = Math.atan2(b, a);
   const primary = Math.min(MAX_CHROMA, 2 * Math.hypot(a, b));
-  const chroma: Record<Tonal, number> = { p: primary, s: primary / 4, n: primary / 13, nv: primary / 9 };
+  const chroma: Record<Tonal, number> = { p: primary, n: primary / 13, nv: primary / 9 };
   const tones = SEED_TONES[mode];
   const pick = (role: SeededRole) => {
     const [palette, t] = tones[role];
     return tone(hue, chroma[palette], t);
   };
-  const { indicator, ...roles } = Object.fromEntries(
+  const roles = Object.fromEntries(
     (Object.keys(tones) as SeededRole[]).map((role) => [role, pick(role)]),
   ) as Record<SeededRole, HexColor>;
   // A gray wallpaper has no hue to harmonize toward.
   const status = statusColors(mode, primary >= COLORFUL_CHROMA ? hue : null);
-  return { colors: { ...PALETTES[mode], ...roles, ...status }, indicator };
+  return { ...PALETTES[mode], ...roles, ...status };
 }
 
 /** The first colorful wallpaper swatch, else the main one; null without a valid `#RRGGBB`. */

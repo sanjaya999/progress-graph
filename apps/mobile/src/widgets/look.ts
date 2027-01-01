@@ -35,7 +35,7 @@ export function withAlpha(hex: HexColor, alpha: number): RgbaColor {
 function paletteFor(config: WidgetConfig, mode: ThemeMode, seed: HexColor | null): Palette {
   if (config.theme !== 'materialYou') return PALETTES[mode];
   // Without a wallpaper color, the app's static Material 3 palette stands in.
-  return seed ? paletteFromSeed(mode, seed).colors : MATERIAL_PALETTES[mode];
+  return seed ? paletteFromSeed(mode, seed) : MATERIAL_PALETTES[mode];
 }
 
 export function resolveLook(config: WidgetConfig, device: DeviceLook): Look {

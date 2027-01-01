@@ -55,7 +55,7 @@ export default function TabsLayout() {
   if (!inSession(status)) return <Redirect href="/login" />;
   // One storage read: avoids showing a tab that is switched off.
   if (!ready) return null;
-  const indicator = isMaterialYou ? surfaces.indicator : null;
+  const indicator = isMaterialYou ? colors.stage : null;
 
   return (
     <Tabs
