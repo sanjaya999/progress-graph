@@ -731,10 +731,11 @@ async function move() {
   }));
   await toTop();
   await step('back and forth around the fold', () => scrolled('scroll-fold', resting, async () => {
-    await swipeDp(middle, 700, middle, 330, 900);
-    for (let round = 0; round < 8; round++) {
-      await swipeDp(middle, 600, middle, 520, 250);
-      await swipeDp(middle, 520, middle, 600, 250);
+    // To just past the fold, then to both sides of it, slowly enough for a busy machine.
+    await swipeDp(middle, 710, middle, 270, 1200);
+    for (let round = 0; round < 5; round++) {
+      await swipeDp(middle, 420, middle, 560, 600);
+      await swipeDp(middle, 580, middle, 420, 600);
     }
   }));
   await toTop();
