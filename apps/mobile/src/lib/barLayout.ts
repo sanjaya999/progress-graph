@@ -12,7 +12,7 @@ export const BAR_GAP = 3;
 export const BAR_NAME = 12;
 
 /** The longest name, in bold at `BAR_NAME`, with air on both sides. */
-const NAME_ROOM = 57;
+const NAME_ROOM = 60;
 /** The most a name grows with the phone's text. */
 const MOST_GROWTH = 1.3;
 

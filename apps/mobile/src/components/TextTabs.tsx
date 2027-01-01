@@ -126,7 +126,7 @@ export function TextTabs<Value extends string>({
             <T numberOfLines={1} maxFontSizeMultiplier={grows} style={{ fontSize: size * fits, lineHeight: size * 1.4, fontWeight: '700', letterSpacing: size === 22 ? -0.2 : 0 }}>
               {option.label}
               {option.count === undefined ? null : (
-                <T maxFontSizeMultiplier={grows} style={{ fontSize: (size - 2) * fits, fontWeight: '500' }}>{` ${option.count}`}</T>
+                <T maxFontSizeMultiplier={grows} style={{ fontSize: (size - 2) * fits, fontWeight: '500' }}>{` \u2009${option.count}`}</T>
               )}
             </T>
           </Animated.View>
