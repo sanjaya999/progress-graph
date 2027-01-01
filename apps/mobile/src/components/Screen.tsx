@@ -14,21 +14,18 @@ import { Avatar, IconButton, Row, T } from './ui';
 
 /**
  * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
- * `compactTitle` sets a long, dynamic title (the Overview greeting) at heading size so it fits one line.
  * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
  * The Assistant and Documents shortcuts show only while their module is on and has no tab of its own
  * in the bottom bar. Offline mode shows neither.
  */
 export function Screen({
   title,
-  compactTitle = false,
   assistant = true,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  compactTitle?: boolean;
   assistant?: boolean;
   children: ReactNode;
   refreshing: boolean;
@@ -67,9 +64,8 @@ export function Screen({
         >
           <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
             <View style={{ flex: 1 }}>
-              {/* Both line heights stay under the 44dp Avatar, so the row height matches on every tab. */}
               <T
-                variant={compactTitle ? 'heading' : 'title'}
+                variant="title"
                 accessibilityRole="header"
                 numberOfLines={1}
                 adjustsFontSizeToFit
