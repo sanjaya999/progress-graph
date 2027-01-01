@@ -63,11 +63,13 @@ const field = (index) => phone.focus(async () => (await phone.nodes()).filter((n
 const track = (title) => `Status for ${title}`;
 const edit = (title) => `Edit ${title}`;
 const remindMe = (node) => node.desc === 'Remind me about this goal' && node.type.endsWith('Switch');
-/** A goal's row on Today: open with its answers, or one line that ends with its answer. */
-const row = (title) => (node) => node.desc === track(title) || node.desc === title || node.desc.startsWith(`${title}, `);
+/** A goal's row on Today, which ends with its answer. Its answers open under it. */
+const row = (title) => (node) => node.desc === title || node.desc.startsWith(`${title}, `);
+/** The button that opens a one-day goal's answers in Plans. */
+const answerOf = (title) => (node) => node.desc === `Answer ${title}` || node.desc.startsWith(`Answer ${title}, `);
 async function openGoal(title) {
-  const { desc } = await phone.settled(row(title));
-  if (desc !== track(title)) await tap(row(title));
+  await phone.settled(row(title));
+  if (!(await has(track(title)))) await tap(row(title));
   await phone.settled(track(title));
 }
 /** One of Done, Semi and Miss of the open goal; `on` asks for it selected. */
@@ -144,11 +146,12 @@ async function page(path, landmark) {
   await sleep(700);
 }
 const today = () => page('', /^All time$|^Open the graph/);
-const plans = () => page('plans', /^Daily · /);
+const plans = () => page('plans', /^Daily, \d+$/);
 async function once() {
   await plans();
-  await tap(/^Once · /);
-  await find('One day only');
+  await tap(/^Once, \d+$/);
+  // The pages slide.
+  await sleep(1200);
 }
 async function save(label) {
   await tap(label);
@@ -193,7 +196,7 @@ async function account() {
   await inForm('Priority');
   await tap('High');
   await save('Add goal');
-  await find(track('Water the plants'));
+  await find(answerOf('Water the plants'));
   const today_ = await dayOf(0);
   const sent = writes.find(([kind]) => kind === 'goal')?.[1];
   check(sent?.cadence === 'daily' && sent.onDate === today_ && sent.weight > 5, 'the goal is sent as a daily one with its day and priority');
@@ -231,19 +234,19 @@ async function offline() {
   await find('Today', { timeout: 45_000 });
 
   await plans();
-  await find('Every day');
-  await tap(/^Weekly · /);
-  await find('Once a week, Mon to Sun');
-  await tap(/^Monthly · /);
-  await find('Once a month');
-  await tap(/^Once · /);
-  await find('One day only');
-  await find('No one-day goals.');
+  await find('No daily goals yet');
+  await tap(/^Weekly, 0$/);
+  await find('No weekly goals yet');
+  await tap(/^Monthly, 0$/);
+  await find('No monthly goals yet');
+  await tap(/^Once, 0$/);
+  await find('No one-day goals yet');
   await shot('once-empty');
 
   // For tomorrow, High, with a reminder.
   await tap('New goal');
   await name('Call the bank');
+  await find('One day only');
   await shot('goal-form-once');
   for (const label of ['Day', 'Category', 'Description (optional)', 'Priority']) await inForm(label);
   check(!(await has(/task/i)), 'the form speaks of goals only');
@@ -259,11 +262,11 @@ async function offline() {
   await shot('goal-form-reminder');
   await save('Add goal');
   await find('Tomorrow');
-  await find('Once · General · 9:00 AM');
+  await find('9:00 AM');
   await shot('once-tomorrow');
 
   // The form keeps what was typed when the repeat changes to Once.
-  await tap(/^Daily · /);
+  await tap(/^Daily, \d+$/);
   await tap('New goal');
   await name('Renew passport');
   await shot('goal-form-daily');
@@ -278,7 +281,8 @@ async function offline() {
   await sleep(700);
   await save('Add goal');
 
-  await tap(/^Once · /);
+  await tap(/^Once, \d+$/);
+  await sleep(1200);
   await tap('New goal');
   await name(gift);
   await inForm('Today');
@@ -343,8 +347,8 @@ async function offline() {
   await tap('Tomorrow');
   await save('Save changes');
   await find('Tomorrow');
-  await tap(/^Show past \(1\)$/);
-  await reveal(track(gift));
+  await tap(/^Past 1$/);
+  await reveal(answerOf(gift));
   await find('Yesterday');
   await shot('once-list');
   await today();
@@ -386,7 +390,7 @@ async function offline() {
   await find('Edit goal');
   await tap('Daily');
   await save('Save changes');
-  await tap(/^Daily · 1$/);
+  await tap(/^Daily, 1$/);
   await find(edit('Renew passport'));
   check(true, 'a one-day goal can be made to repeat');
 
@@ -401,10 +405,10 @@ async function offline() {
   await shot('delete-question');
   await tap(/^delete$/i, { last: true });
   await gone('Edit goal');
-  check(!(await has(track('Call the bank'))), 'a deleted goal is gone');
+  check(!(await has(answerOf('Call the bank'))), 'a deleted goal is gone');
   await kill();
   await launch();
   await once();
-  await find(/^Show past \(1\)$/);
-  check(!(await has(track('Call the bank'))), 'it stays gone after a restart');
+  await find(/^Past 1$/);
+  check(!(await has(answerOf('Call the bank'))), 'it stays gone after a restart');
 }
