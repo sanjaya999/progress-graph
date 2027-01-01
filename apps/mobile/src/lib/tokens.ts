@@ -19,7 +19,7 @@ export const RADIUS = {
   md: 12,
   /** Grouped panels. */
   lg: 16,
-  /** Bottom sheets and dialogs. */
+  /** Bottom sheets, dialogs and the cards on Today. */
   sheet: 28,
   /** The bottom of Today's ribbon. */
   ribbon: 32,
