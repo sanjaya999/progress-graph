@@ -7,7 +7,7 @@ import { MATERIAL_PALETTES, PALETTES, paletteFromSeed } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
 import { tintOf } from '../tint.ts';
 
-const { FOOD, addCalories, against, faintOn, numberSize, tankLooks, weekOf, yearOf } = await import('../nutritionView.ts');
+const { FOOD, addCalories, against, faintOn, fitOf, numberSize, tankLooks, weekOf, yearOf } = await import('../nutritionView.ts');
 
 test('a day against its goal, as in the approved picture', () => {
   assert.deepEqual(against(1157, 1900), { gap: 743, over: false, level: 1157 / 1900, percent: 61, full: false });
@@ -84,6 +84,14 @@ test('words on the tanks are readable above and below the level, in every theme'
       assert.notEqual(faintOn(tint, theme), tint.stage);
     }
   }
+});
+
+test('the widest line decides for all of them', () => {
+  const line = (eaten: string, goal: string) => [{ text: eaten, size: 27 }, { text: ` / ${goal} g`, size: 14 }];
+  assert.ok(fitOf([line('57', '140'), line('156', '200'), line('33', '60')], 98) > 1);
+  const narrow = fitOf([line('57', '140'), line('156', '200')], 74);
+  assert.ok(narrow < 1);
+  assert.equal(narrow, fitOf([line('156', '200')], 74));
 });
 
 test('a number shrinks to its room and never grows past its size', () => {

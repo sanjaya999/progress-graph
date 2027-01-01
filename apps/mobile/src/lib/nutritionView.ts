@@ -108,8 +108,13 @@ export const faintOn = (tint: Tint, theme: Palette): HexColor => mix(tint.stage,
 const WIDE = 0.55;
 const NARROW = 0.26;
 
+const emsOf = (text: string) => [...text].reduce((sum, sign) => sum + (/[.,/ ]/.test(sign) ? NARROW : WIDE), 0);
+
+/** How much larger than asked the widest of some lines can be and still fit `room`; each line is its parts with their sizes. */
+export const fitOf = (lines: ReadonlyArray<ReadonlyArray<{ text: string; size: number }>>, room: number): number =>
+  room / Math.max(1, ...lines.map((parts) => parts.reduce((sum, { text, size }) => sum + emsOf(text) * size, 0)));
+
 /** The size at which a number set in bold fits `room`, at most `most`. */
 export function numberSize(text: string, room: number, most: number): number {
-  const ems = [...text].reduce((sum, sign) => sum + (/[.,]/.test(sign) ? NARROW : WIDE), 0);
-  return Math.min(most, Math.floor(room / Math.max(ems, WIDE)));
+  return Math.min(most, Math.floor(room / Math.max(emsOf(text), WIDE)));
 }
