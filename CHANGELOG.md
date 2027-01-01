@@ -8,6 +8,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **New Today page**: the graph on a colored ribbon with today's number, the next target and a Ghost button. It scrolls up and stays as a small graph. Under it only today's goals, water and your note. No new APK (runtime 1.1.33).
 - **Goals on Today** wear their collection's color and weight, with "4 of 9 done, 83%" above them. A tick on every open goal marks it done in one tap; tap the goal for Done, Semi and Miss with their points. An answer opens the next one and the graph moves at once.
 - **New Plans page**: slide through your collections as covers, each filling up with what is done today, this week or this month. Daily, Weekly, Monthly and Once are words to tap or swipe between, and + adds a goal to the collection in front. Tap the cover in front to open its page.
+- **New Nutrition page**: a green cover with the calories left or over and a badge that fills, the week as shapes to tap (a sun for a day that kept the goal, "!" for one over it), and protein, carbs and fat as tanks. Tap the date for any other day, the pencil for your targets. No new APK (runtime 1.1.33).
+- **Eat again**: yesterday's food, a saved meal or a favorite in one tap. Works offline, and a double tap adds it once.
+- **Meals** are one row each and open to their foods.
+- **Water** rises in a body, with moving waves. They rest when they are out of sight or the phone's animations are off.
+- **Weigh in** from one row, by steps of 0.1 or typed, in kg or lb. Undo takes it back without asking, also offline.
+- **Calories and Weight** share one card: the 7-day average as a line, single days as dots, over 30 days, 90 days or all time. Your goal, what you burn and your target weight are on the graph, with a date when your weight is heading there.
 - **Priority** in the goal form glides, and follows your finger.
 - **Water on Today**: add or take back a glass.
 - **Reflection and Gratitude** are two pages of one card that saves by itself.
