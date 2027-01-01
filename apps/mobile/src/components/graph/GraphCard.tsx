@@ -57,10 +57,10 @@ export function GraphCard({
       <View pointerEvents="none" style={styles.headline}>
         <Figure size={figureSize(figure)}>{figure}</Figure>
         <View style={styles.words}>
-          <T numberOfLines={1} maxFontSizeMultiplier={1.15} color={colors.ink} style={styles.unit}>
+          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15} color={colors.ink} style={styles.unit}>
             {unit}
           </T>
-          <T numberOfLines={1} maxFontSizeMultiplier={1.15} color={tone} style={styles.beside}>
+          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15} color={tone} style={styles.beside}>
             {beside}
           </T>
         </View>
