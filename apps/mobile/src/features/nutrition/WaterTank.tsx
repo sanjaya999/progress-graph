@@ -12,7 +12,7 @@ import Svg, { Defs, G, Mask, Path, Rect } from 'react-native-svg';
 
 import { Figure, useCardWidth } from '../../components/graph/GraphCard';
 import { T } from '../../components/ui';
-import { BODIES, BODY_BOX, BODY_HEIGHT, BODY_WIDTH, outline } from '../../lib/body';
+import { BODIES, BODY_HEIGHT, BODY_WIDTH, outline } from '../../lib/body';
 import { useBody } from '../../lib/bodyChoice';
 import { formatNumber } from '../../lib/format';
 import { glide, motionOff } from '../../lib/motion';
@@ -29,6 +29,9 @@ const GROWTH = 1.15;
 const DRIFT = 220;
 const CREST = 12;
 const WAVES = `M0 6${'q27.5 -11 55 0t55 0'.repeat(4)}V${CREST}H0Z`;
+/** How far the drawing in front reaches past the body's box, so no water shows at its edges. */
+const BLEED = 4;
+const FRAME = { x: -BLEED, y: -BLEED, width: BODY_WIDTH + 2 * BLEED, height: BODY_HEIGHT + 2 * BLEED };
 /** Milliseconds for one drift: the front waves, and the paler ones behind them the other way. */
 const FRONT_MS = 3600;
 const BACK_MS = 6500;
@@ -152,7 +155,7 @@ const FillingBody = memo(function FillingBody({ width, level, inSight, tone, sta
         {/* One over the waves' foot, so no seam shows between them. */}
         <View style={{ width, height, marginTop: -1, backgroundColor: tone }} />
       </Animated.View>
-      <Cutout person={person} width={width} height={height} skin={mix(stage, tone, 0.1)} stage={stage} />
+      <Cutout person={person} unit={unit} skin={mix(stage, tone, 0.1)} stage={stage} />
     </View>
   );
 });
@@ -166,17 +169,22 @@ const Waves = memo(function Waves({ unit, color }: { unit: number; color: string
 });
 
 /** Everything but the body, in the card's color, with a soft edge around it. Drawn once. */
-const Cutout = memo(function Cutout({ person, width, height, skin, stage }: { person: string; width: number; height: number; skin: string; stage: string }) {
+const Cutout = memo(function Cutout({ person, unit, skin, stage }: { person: string; unit: number; skin: string; stage: string }) {
   return (
-    <Svg width={width} height={height} viewBox={BODY_BOX} style={styles.cutout}>
+    <Svg
+      width={FRAME.width * unit}
+      height={FRAME.height * unit}
+      viewBox={`${FRAME.x} ${FRAME.y} ${FRAME.width} ${FRAME.height}`}
+      style={[styles.cutout, { left: -BLEED * unit, top: -BLEED * unit }]}
+    >
       <Defs>
-        <Mask id="aroundBody" maskUnits="userSpaceOnUse" x={0} y={0} width={BODY_WIDTH} height={BODY_HEIGHT}>
-          <Rect width={BODY_WIDTH} height={BODY_HEIGHT} fill="#FFFFFF" />
+        <Mask id="aroundBody" maskUnits="userSpaceOnUse" {...FRAME}>
+          <Rect {...FRAME} fill="#FFFFFF" />
           <Path d={person} fill="#000000" />
         </Mask>
       </Defs>
       <G mask="url(#aroundBody)">
-        <Rect width={BODY_WIDTH} height={BODY_HEIGHT} fill={stage} />
+        <Rect {...FRAME} fill={stage} />
         <Path d={person} fill={skin} stroke={skin} strokeWidth={7} strokeLinejoin="round" />
       </G>
     </Svg>
@@ -218,7 +226,7 @@ const styles = StyleSheet.create({
   body: { position: 'absolute', left: 6 },
   water: { position: 'absolute', left: 0, top: 0 },
   front: { position: 'absolute', left: 0, top: 0 },
-  cutout: { position: 'absolute', left: 0, top: 0 },
+  cutout: { position: 'absolute' },
   words: { position: 'absolute', right: SPACE.lg, top: 22 },
   line: { fontSize: 16, lineHeight: 22, fontWeight: '500' },
   buttons: { position: 'absolute', right: SPACE.lg, bottom: SPACE.lg, gap: SPACE.xs },
