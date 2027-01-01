@@ -84,8 +84,11 @@ async function restart() {
 async function begin(world, notes) {
   await kill();
   await setWorld(world, notes);
+  const answered = writes.length > 0;
   writes.length = 0;
   await restart();
+  // The list keeps the order it opened with, here from the last world's answers, until it opens again.
+  if (answered) await restart();
   await shownAs(await indexNow());
 }
 async function page(path, landmark) {
@@ -299,7 +302,8 @@ async function graph() {
 
   await begin('full');
   await step('quick answers on a slow connection never jump back', async () => {
-    slow.ms = 1500;
+    // Shorter than the sync strip waits before it shows; what it covers is tested offline.
+    slow.ms = 900;
     await answer('No phone after 10 PM', 'Done');
     await shownAs('666');
     const watched = [];
@@ -443,6 +447,9 @@ async function pageAndBar() {
   await begin('full');
   await step('answers made offline count, stay and are sent later', offline);
   await begin('full');
+  await step('offline, one goal after another can be answered', offlineInARow);
+  await connect();
+  await begin('full');
   await step('a friend request shows on the chat button', requests);
 }
 
@@ -516,8 +523,8 @@ async function switching() {
   check(true, 'by tap');
 
   const words = second.bottom + 60;
-  const there = () => swipeDp(300, words, 90, words, 250);
-  const back = () => swipeDp(90, words, 300, words, 250);
+  const there = () => shell(stroke(300, words, 90, words));
+  const back = () => shell(stroke(90, words, 300, words));
   for (let round = 0; round < 4; round++) {
     for (const [swipe, arrived] of [[there, thanks], [back, reflects]]) {
       await sleep(900);
@@ -559,7 +566,7 @@ async function switching() {
   for (let place = 5; place <= 8; place++) await finger('MOVE', first.x + ((second.x - first.x) * place) / 8, first.y);
   await finger('UP', second.x, first.y);
   await thanks();
-  await swipeDp(second.x, first.y, first.x, first.y, 350);
+  await shell(stroke(second.x, first.y, first.x, first.y));
   await reflects();
   check(true, 'by dragging the switch');
 }
@@ -606,6 +613,24 @@ async function offline() {
   equal(wrote('/checkins')[0][2].status, 'done', 'what was sent');
   await toTop();
   equal((await seen(5000)).join(' '), '666', 'the number after syncing');
+}
+
+/** Answers one goal after another where it opens, as a thumb would, without scrolling. */
+async function offlineInARow() {
+  await disconnect();
+  let index = 658;
+  for (const [title, weight] of [['No phone after 10 PM', 8], ['Vocabulary cards', 5], ['Water the plants', 5]]) {
+    await phone.settled(answers(title));
+    await sleep(1000);
+    const screenNodes = await phone.nodes();
+    const row = inDp(screenNodes.find((node) => node.desc === answers(title)));
+    const strip = screenNodes.find((node) => /^(Offline|Syncing|\d+ changes?) /.test(node.text));
+    note(`the answers of ${title} stand at ${row.top.toFixed(0)} to ${row.bottom.toFixed(0)} dp${strip ? `, “${strip.text}” at ${inDp(strip).top.toFixed(0)} to ${inDp(strip).bottom.toFixed(0)} dp` : ''}`);
+    await shot(`offline-${title.split(' ')[0].toLowerCase()}`, 0);
+    await answer(title, 'Done');
+    index += weight;
+    await shownAs(String(index), undefined, 6000).catch(() => { throw new Error(`Done for ${title} does nothing: something lies over it`); });
+  }
 }
 
 async function requests() {
@@ -705,7 +730,7 @@ async function move() {
   await toTop();
   await step('back and forth around the fold', () => scrolled('scroll-fold', resting, async () => {
     await swipeDp(middle, 700, middle, 330, 900);
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < 8; round++) {
       await swipeDp(middle, 600, middle, 520, 250);
       await swipeDp(middle, 520, middle, 600, 250);
     }
