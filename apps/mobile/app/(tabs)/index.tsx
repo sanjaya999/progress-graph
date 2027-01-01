@@ -36,9 +36,8 @@ export default function Today() {
   const { colors, surfaces } = useTheme();
   const { preferences } = usePreferences();
   const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
   const barSpace = useBarSpace();
-  const width = window.width - insets.left - insets.right;
+  const width = useWindowDimensions().width - insets.left - insets.right;
   /** Counts refreshes: as one starts, and once its goals are here. */
   const [refreshes, setRefreshes] = useState({ started: 0, done: 0 });
 
@@ -83,7 +82,7 @@ export default function Today() {
   );
   const unfold = useCallback(() => page.current?.scrollTo({ y: 0, animated: true }), []);
   // The tallest the page has been, so the keyboard never shortens what can be scrolled.
-  const [viewport, setViewport] = useState(window.height);
+  const [viewport, setViewport] = useState(0);
 
   const refresh = async () => {
     setRefreshes((count) => ({ ...count, started: count.started + 1 }));
