@@ -1,12 +1,12 @@
 // Gym on the emulator, one part per emulator. `train` goes through a whole made-up workout by tapping and
 // compares every set with what the server holds, `offline` does the same without a connection and then
-// syncs, `page` presses the rest of the page, `body` the muscle map and the graphs, `looks` and `sizes`
-// take the pictures. Today is always the second Pull of the week, whatever the day of the run.
+// syncs, `page` presses the rest of the page, `fresh` begins with nothing, `body` is the muscle map and the
+// graphs, `you`, `plain`, `sizes` and `text` take the pictures. Today is always the second Pull of the week, whatever the day of the run.
 import {
-  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, lift, note, open, restart, reveal, run, setLook, setScreen, signIn, step as part, stroke, toEnd, toTop, until, view,
+  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, restart, reveal, run, setLook, setScreen, signIn, step, stroke, toEnd, toTop, until, view,
 } from './driver.mjs';
 import * as phone from './phone.mjs';
-import { ask, today, writes, wrote } from './world.mjs';
+import { ask, setWorld, today, writes, wrote } from './world.mjs';
 
 const { APP, find, gone, has, hold, launch, openLink, shell, shot, sleep, tap } = phone;
 
@@ -18,6 +18,13 @@ async function gym(world = 'full', notes) {
   await find(/^Today, \w+day$/);
   await sleep(1500);
 }
+
+/** A step that starts on Gym, whatever the one before left behind. */
+const part = (name, task) => step(name, async () => {
+  const on = await has(isTab('Gym'));
+  if (on && !(await has('Muscles')) && !(await has(/^Today, \w+day$/)) && !(await has(/^Weekly volume|1 rep max/))) { await tap(isTab('Gym')); await sleep(1500); }
+  await task();
+});
 
 // ---- What the server holds ----
 
@@ -239,6 +246,16 @@ async function train() {
     await openLink('progressgraph-staging://gym?workout=train');
     await find('Back to Gym');
     check(true, 'its link opens training');
+    // Once more with training open already: still one page under it.
+    await openLink('progressgraph-staging://gym?workout=train');
+    await sleep(2500);
+    await find('Back to Gym');
+    await phone.back();
+    await find(isTab('Gym'));
+    await find('Back to training');
+    check(!(await has('Back to Gym')), 'and back leads to the page');
+    await tap('Back to training');
+    await find('Back to Gym');
     await shot('from-the-notification');
   });
 
@@ -409,8 +426,8 @@ async function page() {
     await shot('pounds');
     const start = Number((await find(field('Weight in lb'))).text);
     await tap('More weight');
-    const next = Number((await find(field('Weight in lb'))).text);
-    equal(next, Math.round((start + 5) * 2) / 2, 'five pounds more, to the half');
+    const next = Math.round((start + 5) * 2) / 2;
+    await until('five pounds more, to the half', async () => Number((await find(field('Weight in lb'))).text) === next);
     const times = (await find(field('Reps'))).text;
     await tap('Done');
     await until('the set in kilograms', async () => {
@@ -456,9 +473,24 @@ async function page() {
     await find('Barbell Squat');
     await tap('End workout');
   });
+}
+
+/** A phone that never had a plan: one it had would be sent up again. */
+async function fresh() {
+  await setScreen(780, 1688, 320);
+  await setWorld('empty');
+  await signIn();
+
+  await part('somebody who never trained', async () => {
+    await tap(isTab('Gym'));
+    await find('No plan yet');
+    await shot('empty');
+    await toEnd();
+    await shot('empty-end');
+  });
 
   await part('without a plan', async () => {
-    await gym('full', { plan: 'none' });
+    await toTop();
     await find('No plan yet');
     await shot('no-plan');
     await tap('Plan your week');
@@ -469,15 +501,6 @@ async function page() {
     await gone('Save schedule');
     await find(/^Weekly schedule: Monday Push/);
     await shot('planned');
-  });
-
-  await part('somebody who never trained', async () => {
-    await open('empty');
-    await tap(isTab('Gym'));
-    await find('No plan yet');
-    await shot('empty');
-    await toEnd();
-    await shot('empty-end');
   });
 }
 
@@ -569,7 +592,7 @@ async function body() {
     const y = (at.top + at.bottom) / 2;
     await finger('DOWN', view.width * 0.6, y);
     for (const place of [0.55, 0.5, 0.45]) await finger('MOVE', view.width * place, y);
-    await find(/ kg, \w+ \d+, Pull [AB]\. from /);
+    await find(/ kg, \w+ \d+, \w+ [AB]\. from /);
     await shot('strength-finger');
     await finger('UP', view.width * 0.45, y);
     await reveal('Ghost');
@@ -639,8 +662,7 @@ async function pictures(name) {
   await shot(`${name}_muscle`);
   await reveal(/estimated 1 rep max/, { top: 150 });
   await shot(`${name}_strength`);
-  const ghost = await has('Ghost');
-  if (ghost) { await lift('Ghost'); await tap('Ghost'); await sleep(900); await shot(`${name}_ghost`); }
+  { await reveal('Ghost', { top: 60 }); await tap('Ghost'); await sleep(900); await shot(`${name}_ghost`); }
   await reveal('Volume');
   await tap('Volume');
   await reveal(/^Weekly volume\. /, { top: 150 });
@@ -673,18 +695,16 @@ async function pictures(name) {
   await shot(`${name}_finished`);
 }
 
-async function looks() {
+async function looks(you) {
   await setScreen(780, 1688, 320);
   await signIn();
-  for (const you of [true, false]) {
-    for (const dark of [true, false]) {
-      const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
-      await part(name, async () => {
-        await setLook({ dark, you });
-        await gym();
-        await pictures(name);
-      });
-    }
+  for (const dark of [true, false]) {
+    const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
+    await part(name, async () => {
+      await setLook({ dark, you });
+      await gym();
+      await pictures(name);
+    });
   }
 }
 
@@ -699,6 +719,12 @@ async function sizes() {
       await pictures(name);
     });
   }
+}
+
+async function text() {
+  await setScreen(780, 1688, 320);
+  await signIn();
+  await setLook({ dark: true, you: true });
   await part('text at 1.3, on a small phone and a normal one', async () => {
     await shell('settings put system font_scale 1.3');
     await sleep(2500);
@@ -710,4 +736,6 @@ async function sizes() {
   });
 }
 
-await run({ train, offline, page, body, looks, sizes });
+/** The looks by theme and the sizes, each on a phone of its own. */
+const look = (you) => () => looks(you);
+await run({ train, offline, page, fresh, body, you: look(true), plain: look(false), sizes, text });

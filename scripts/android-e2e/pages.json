@@ -13,8 +13,8 @@
       "paths": ["apps/mobile/app/(tabs)/_layout.tsx", "apps/mobile/src/components/BottomBar.tsx", "apps/mobile/src/lib/barLayout.ts", "apps/mobile/src/lib/navTabs.ts", "scripts/android-e2e/bar.mjs"]
     },
     "gym": {
-      "parts": ["train", "offline", "page", "body", "looks", "sizes"],
-      "paths": ["apps/mobile/app/(tabs)/gym.tsx", "apps/mobile/src/features/gym/", "apps/mobile/src/lib/workoutSchedule.ts", "apps/mobile/src/lib/gymView.ts", "apps/mobile/src/lib/muscles.ts", "apps/mobile/src/lib/strength.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/gym.mjs"]
+      "parts": ["train", "offline", "page", "fresh", "body", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/gym.tsx", "apps/mobile/app/training.tsx", "apps/mobile/src/features/gym/", "apps/mobile/src/lib/workoutSchedule.ts", "apps/mobile/src/lib/gymView.ts", "apps/mobile/src/lib/muscles.ts", "apps/mobile/src/lib/strength.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/gym.mjs"]
     },
     "nutrition": {
       "parts": ["food", "water", "graphs", "offline", "you", "plain", "sizes", "text", "fresh"],
