@@ -105,6 +105,8 @@ export default function Today() {
             const { height } = nativeEvent.layout;
             setViewport((tallest) => Math.max(tallest, height));
           }}
+          // Android's stretch at the end of the page would pull the folded ribbon off the top.
+          overScrollMode="never"
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // Always long enough to fold the ribbon.
