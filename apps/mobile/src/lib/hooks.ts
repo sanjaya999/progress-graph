@@ -191,6 +191,15 @@ export function useResource<T>(
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
+      // Another tab may have changed the same data. While that waits to sync, `reload` leaves it out.
+      const cached = outbox.hasUnsentWrites() ? readCache.peek<T>(key) : null;
+      if (cached) {
+        setState((previous) =>
+          previous.key !== key || previous.data === undefined || previous.data === cached.data
+            ? previous
+            : { ...previous, data: cached.data, syncedAt: cached.syncedAt, persist: false },
+        );
+      }
       reload();
       return () => {
         focused.current = false;
