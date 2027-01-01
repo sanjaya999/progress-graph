@@ -1,10 +1,10 @@
 import { Redirect, Tabs } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { useMemo } from 'react';
 
 import { BottomBar, useBarSpace } from '../../src/components/BottomBar';
 import type { BarTab } from '../../src/components/BottomBar';
 import { inSession, useAuth } from '../../src/lib/auth';
+import { useKeyboardUp } from '../../src/lib/hooks';
 import type { TabName } from '../../src/lib/navTabs';
 import { usePreferences } from '../../src/lib/preferences';
 import { useBarTabs } from '../../src/lib/useBarTabs';
@@ -27,26 +27,13 @@ const TABS: readonly BarTab[] = [
 /** Tabs drawn to the bottom of the screen, under the bar. The others end above it. */
 const UNDER_BAR: ReadonlySet<TabName> = new Set<TabName>(['index']);
 
-/** The bar makes way while typing. */
-function useKeyboardUp(): boolean {
-  const [up, setUp] = useState(false);
-  useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => setUp(true));
-    const hidden = Keyboard.addListener('keyboardDidHide', () => setUp(false));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-  return up;
-}
-
 export default function TabsLayout() {
   const { status } = useAuth();
   const { ready } = usePreferences();
   const shown = useBarTabs();
   const { surfaces } = useTheme();
   const barSpace = useBarSpace();
+  // The bar makes way while typing.
   const typing = useKeyboardUp();
   const barTabs = useMemo(() => TABS.filter((tab) => shown.includes(tab.name)), [shown]);
   if (!inSession(status)) return <Redirect href="/login" />;
