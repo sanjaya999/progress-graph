@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
-      group: pages-phone-native-${{ github.ref }}
+      group: pages-phone-native-${{ github.ref }}-${{ inputs.pages }}
       cancel-in-progress: false
     outputs:
       native: ${{ steps.hash.outputs.native }}
