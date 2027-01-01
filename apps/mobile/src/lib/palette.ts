@@ -96,6 +96,8 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     onPrimary: '#FFFFFF',
     stage: '#F7F7F7',
     ...statusColors('light', null),
+    // The gray secondary ink needs a paler and a darker ribbon than the tonal palettes do.
+    missStage: '#FFF5F3',
   },
   dark: {
     canvas: '#000000',
@@ -111,6 +113,7 @@ export const PALETTES: Record<ThemeMode, Palette> = {
     onPrimary: '#000000',
     stage: '#1C1C1C',
     ...statusColors('dark', null),
+    missStage: '#47211D',
   },
 };
 
@@ -231,7 +234,7 @@ function literalSurfaces(mode: ThemeMode, colors: Palette): Record<SurfaceRole, 
 type Rgb = [number, number, number];
 
 /** Which tonal palette and tone each token takes, per mode. */
-type Tonal = 'p' | 'n' | 'nv';
+type Tonal = 'p' | 'c' | 'n' | 'nv';
 type ToneSpec = readonly [Tonal, number];
 type SeededRole = 'canvas' | 'sheet' | 'raised' | 'sunken' | 'ink' | 'ink2' | 'ink3' | 'hairline' | 'strong' | 'primary' | 'onPrimary' | 'stage';
 
@@ -248,7 +251,7 @@ const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
     strong: ['nv', 80],
     primary: ['p', 40],
     onPrimary: ['p', 100],
-    stage: ['p', 90],
+    stage: ['c', 90],
   },
   dark: {
     canvas: ['n', 10],
@@ -262,12 +265,14 @@ const SEED_TONES: Record<ThemeMode, Record<SeededRole, ToneSpec>> = {
     strong: ['nv', 40],
     primary: ['p', 80],
     onPrimary: ['p', 20],
-    stage: ['p', 20],
+    stage: ['c', 20],
   },
 };
 
 /** The strongest primary chroma; more turns tone 40 garish. A muted seed is doubled up to it. */
 const MAX_CHROMA = 0.14;
+/** A large area in full color shouts, most of all in green and yellow, which sRGB shows at their strongest. */
+const CONTAINER_CHROMA = 0.08;
 /** Below this OKLCH chroma a wallpaper swatch reads as gray. */
 const COLORFUL_CHROMA = 0.04;
 const HEX = /^#[0-9A-F]{6}$/i;
@@ -277,7 +282,7 @@ export function paletteFromSeed(mode: ThemeMode, seed: HexColor): Palette {
   const [, a, b] = oklab(seed);
   const hue = Math.atan2(b, a);
   const primary = Math.min(MAX_CHROMA, 2 * Math.hypot(a, b));
-  const chroma: Record<Tonal, number> = { p: primary, n: primary / 13, nv: primary / 9 };
+  const chroma: Record<Tonal, number> = { p: primary, c: Math.min(CONTAINER_CHROMA, primary), n: primary / 13, nv: primary / 9 };
   const tones = SEED_TONES[mode];
   const pick = (role: SeededRole) => {
     const [palette, t] = tones[role];
