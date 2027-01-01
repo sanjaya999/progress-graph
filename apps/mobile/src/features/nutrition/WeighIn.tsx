@@ -2,7 +2,7 @@
 import type { WeightPoint } from '@progress-graph/core';
 import { Minus, Plus } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { T } from '../../components/ui';
@@ -38,6 +38,14 @@ export const WeighIn = memo(function WeighIn({
   const { colors, surfaces } = useTheme();
   const { weightUnit: unit } = usePreferences().preferences;
   const narrow = useWindowDimensions().width < 350;
+  const input = useRef<TextInput>(null);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (!typing) return;
+    // Android's back key hides the keyboard and leaves the field focused.
+    const hidden = Keyboard.addListener('keyboardDidHide', () => input.current?.blur());
+    return () => hidden.remove();
+  }, [typing]);
   const [typed, setTyped] = useState<{ dateKey: string; text: string } | null>(null);
   /** What the last save here replaced, so that Undo brings it back. */
   const replaced = useRef<{ dateKey: string; weightKg: number } | null>(null);
@@ -107,23 +115,31 @@ export const WeighIn = memo(function WeighIn({
         </T>
       </View>
       <Step icon={Minus} label="Less weight" narrow={narrow} onPress={() => press(-1)} />
-      <TextInput
-        accessibilityLabel={`Weight in ${unit}${dateKey === today ? '' : ` on ${shortDate(dateKey)}`}`}
-        value={text}
-        onChangeText={(next) => setTyped({ dateKey, text: next.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 6) })}
-        onSubmitEditing={() => {
-          if (!saved) void save();
-        }}
-        placeholder="0.0"
-        placeholderTextColor={colors.ink3}
-        cursorColor={colors.ink}
-        selectionColor={colors.strong}
-        keyboardType="decimal-pad"
-        returnKeyType="done"
-        selectTextOnFocus
-        allowFontScaling={false}
-        style={[styles.input, { color: colors.ink, width: narrow ? 62 : 76, fontSize: narrow || text.length > 5 ? 22 : 27 }]}
-      />
+      {/* Android's text field keeps a finger that starts on it, so the page would not scroll from here. It gets touches only while typing. */}
+      <Pressable accessible={false} onPress={() => input.current?.focus()}>
+        <View pointerEvents={typing ? 'auto' : 'none'}>
+          <TextInput
+            ref={input}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            accessibilityLabel={`Weight in ${unit}${dateKey === today ? '' : ` on ${shortDate(dateKey)}`}`}
+            value={text}
+            onChangeText={(next) => setTyped({ dateKey, text: next.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 6) })}
+            onSubmitEditing={() => {
+              if (!saved) void save();
+            }}
+            placeholder="0.0"
+            placeholderTextColor={colors.ink3}
+            cursorColor={colors.ink}
+            selectionColor={colors.strong}
+            keyboardType="decimal-pad"
+            returnKeyType="done"
+            selectTextOnFocus
+            allowFontScaling={false}
+            style={[styles.input, { color: colors.ink, width: narrow ? 62 : 76, fontSize: narrow || text.length > 5 ? 22 : 27 }]}
+          />
+        </View>
+      </Pressable>
       <Step icon={Plus} label="More weight" narrow={narrow} onPress={() => press(1)} />
       <Pressable
         accessibilityRole="button"
