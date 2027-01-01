@@ -143,11 +143,11 @@ function Strength({ today, unit, exercises, workouts, variations, colorOf, versi
         ? ahead > 0 ? 'ahead of your ghost' : ahead < 0 ? 'behind your ghost' : 'level with your ghost'
         : picked || !before
           ? `from ${liftText(entry)}`
-          : since === 0 ? `same as ${before.lastWeek ? '' : 'on '}${then}` : `${more(since)} since ${then}`;
+          : since === 0 ? `same as ${before.lastWeek ? '' : 'on '}${then}` : width < NARROW && before.lastWeek ? `${more(since)} in a week` : `${more(since)} since ${then}`;
     if (picked) unitWords = [name, shortDate(entry.dateKey), variations.find((variation) => variation.id === entry.variationId)?.name].filter(Boolean).join(', ');
   }
   const when = view?.forecast ? shortDate(view.forecast.dateKey) : undefined;
-  const sentence = view ? `${number(view.away)} ${name} more to reach ${view.target}${when ? `, around ${when}` : ''}` : '';
+  const sentence = view ? `${number(view.away)} ${name} ${width < NARROW ? 'to' : 'more to reach'} ${view.target}${when ? `, around ${when}` : ''}` : '';
 
   const shownDays = view?.entries ?? [];
   const records = resource.data?.personalRecords;
@@ -215,6 +215,9 @@ function Strength({ today, unit, exercises, workouts, variations, colorOf, versi
     </>
   );
 }
+
+/** On a narrower card the long sentences run into the numbers. */
+const NARROW = 340;
 
 const VOLUME_HEIGHT = 372;
 const VOLUME_BAND = { top: 124, bottom: 328 };
