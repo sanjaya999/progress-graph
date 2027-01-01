@@ -5,7 +5,7 @@
  */
 import { router } from 'expo-router';
 import { MessageCircle } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { TextStyle } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
@@ -76,9 +76,14 @@ interface RibbonProps {
   onUnfold: () => void;
 }
 
+export interface RibbonHandle {
+  /** Back to today, if a past day is chosen. */
+  clearDay: () => void;
+}
+
 export const ribbonHeight = (inset: number) => RIBBON_HEIGHT - RIBBON_STATUS_BAR + inset;
 
-export const Ribbon = memo(function Ribbon({
+export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon({
   data,
   placeholder,
   today,
@@ -92,7 +97,7 @@ export const Ribbon = memo(function Ribbon({
   scrollY,
   fold,
   onUnfold,
-}: RibbonProps) {
+}, ref) {
   const { colors } = useTheme();
   const [ghostOn, setGhostOn] = useState(false);
   const [selection, setSelection] = useState<{ data: Analytics | undefined; index: number | null }>({ data, index: null });
@@ -151,6 +156,12 @@ export const Ribbon = memo(function Ribbon({
     if (index !== null && (previous.current.index === null || flipped)) haptics.tap();
     previous.current = { index, sign: index === null ? 0 : sign || previous.current.sign };
   }, []);
+  useImperativeHandle(ref, () => ({
+    clearDay: () => {
+      setSelection((current) => (current.index === null ? current : { ...current, index: null }));
+      previous.current = { index: null, sign: 0 };
+    },
+  }), []);
 
   const motion = useMemo(() => {
     const fade = (from: number, to: number, [before, after]: [number, number]) =>
@@ -171,6 +182,13 @@ export const Ribbon = memo(function Ribbon({
     };
   }, [scrollY]);
 
+  /** Once faded, the graph and its controls take no touch and are not read out. */
+  const live = {
+    pointerEvents: fold === 'open' ? 'auto' : 'none',
+    importantForAccessibility: fold === 'open' ? 'auto' : 'no-hide-descendants',
+    accessibilityElementsHidden: fold !== 'open',
+  } as const;
+
   const [miss] = useState(() => new Animated.Value(behind ? 1 : 0));
   useEffect(() => {
     const animation = Animated.spring(miss, { ...SLIDE_SPRING, toValue: behind ? 1 : 0 });
@@ -187,7 +205,7 @@ export const Ribbon = memo(function Ribbon({
     >
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.missStage, opacity: miss }]} />
       <View style={[styles.stage, { top: inset - RIBBON_STATUS_BAR }]}>
-        <Animated.View pointerEvents={fold === 'open' ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { opacity: motion.graph }]}>
+        <Animated.View {...live} style={[StyleSheet.absoluteFill, { opacity: motion.graph }]}>
           {graph ? (
             <Plot
               graph={graph}
@@ -213,7 +231,7 @@ export const Ribbon = memo(function Ribbon({
           <Header date={fullDate(dateKey)} streakDays={picked ? 0 : streakDays} accent={accent} />
         </Animated.View>
 
-        <Animated.View pointerEvents={fold === 'open' ? 'auto' : 'none'} style={[styles.controls, { opacity: motion.controls }]}>
+        <Animated.View {...live} style={[styles.controls, { opacity: motion.controls }]}>
           <View accessibilityRole="radiogroup" style={styles.ranges}>
             {RANGES.map(({ value, label, spoken }) => {
               const on = value === range;
@@ -288,7 +306,7 @@ export const Ribbon = memo(function Ribbon({
       ) : null}
     </Animated.View>
   );
-});
+}));
 
 /** Long numbers get smaller type, so the words beside them keep their place. */
 const figureSize = (text: string) => (text.length <= 4 ? 76 : text.length <= 5 ? 62 : 50);
