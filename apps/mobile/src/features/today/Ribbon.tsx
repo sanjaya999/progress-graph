@@ -45,7 +45,7 @@ const RANGES: ReadonlyArray<{ value: GraphRange; label: string; spoken: string }
 
 /** The part of the ribbon the curves are drawn in, with room for dots on its edges. */
 const PLOT = { top: 170, height: 276 } as const;
-const HEAD = 22;
+const HEAD = 19;
 const GHOST_HEAD = 12;
 /** How strongly the days after the chosen one still show. */
 const LATER = 0.28;
@@ -104,7 +104,8 @@ export const Ribbon = memo(function Ribbon({
   if (!placeholder) drawn.current = range;
   const shownRange = drawn.current;
 
-  const ghostReady = !placeholder && data?.ghost?.available === true;
+  // Judged on the graph shown, so the ghost stays up while the next range loads.
+  const ghostReady = data?.ghost?.available === true;
   const racing = ghostOn && ghostReady;
   const you = useMemo(() => {
     const values = (data?.points ?? []).map((point) => point.index);
@@ -386,6 +387,8 @@ function Plot({
   const leading = theirs === null || mine >= theirs;
   const spoken = `${fullDate(dateKeys[at]?.periodKey ?? today)}. You ${count(mine)}${theirs === null ? '' : `, ghost ${count(theirs)}`}. ${count(target - now)} more to reach ${count(target)}`;
   const top = (value: number) => value - PLOT.top;
+  /** The lower label of a chosen day reaches down to the dates when the curves are low. */
+  const underPair = (stop: number) => picked && theirs !== null && low > PLOT_BOTTOM - 24 && stop > px - 45 && stop < px + 100;
 
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={spoken} style={styles.plot} {...touch}>
@@ -406,7 +409,7 @@ function Plot({
           </PlotText>
         ))}
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: dates }]}>
-          {graph.stops.filter((stop) => stop.x > 30).map((stop) => {
+          {graph.stops.filter((stop) => stop.x > 30 && !underPair(stop.x)).map((stop) => {
             const key = dateKeys[stop.index]?.periodKey;
             if (!key) return null;
             return (
