@@ -1,4 +1,4 @@
-/** The Overview hero: Momentum Index or Period Score over a chosen range, raced against its ghost. */
+/** A collection's hero: Momentum Index or Period Score over a chosen range, raced against its ghost. */
 import { getPeriodStartDateKey, weightedRate } from '@progress-graph/core';
 import type { AnalyticsRange, Cadence, GhostComparison, MomentumPoint } from '@progress-graph/core';
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react-native';
@@ -20,7 +20,6 @@ import { scoreColor } from '../lib/palette';
 import { STORAGE_KEYS, readJson, writeJson } from '../lib/storage';
 import { useTheme } from '../lib/theme';
 import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../lib/tokens';
-import { StreakCounter } from './StreakCounter';
 
 type Metric = 'momentum' | 'score';
 type ReadyGhost = Extract<GhostComparison, { available: true }>;
@@ -141,7 +140,7 @@ function axisLabel(periodKey: string, label: string): string {
 
 /**
  * The hero readout and the chart, which are all that scrubbing changes. The
- * controls and streak arrive as elements built by the parent, so a scrub
+ * controls arrive as elements built by the parent, so a scrub
  * re-renders this component without touching them.
  */
 function MomentumScrubber({
@@ -153,7 +152,6 @@ function MomentumScrubber({
   ghostOn,
   ghostHint,
   failed,
-  streak,
   controls,
 }: {
   metric: Metric;
@@ -168,7 +166,6 @@ function MomentumScrubber({
   ghostHint: string | null;
   /** The first load failed; the error banner in `controls` says so. */
   failed: boolean;
-  streak: ReactNode;
   controls: ReactNode;
 }) {
   const { colors } = useTheme();
@@ -282,7 +279,6 @@ function MomentumScrubber({
           <T variant="hero">{figure}</T>
           {data ? <TrendBadge delta={delta} unit={metric === 'score' ? ' pts' : ''} /> : null}
         </Row>
-        {streak}
         <T variant="label" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
           {caption}
         </T>
@@ -329,15 +325,12 @@ export const ProgressChart = memo(function ProgressChart({
   today,
   version,
   collectionId,
-  streak,
 }: {
   today: string;
   /** Changes after a check-in, to reload the scores. */
   version: number;
   /** Omitted for the combined graph of every goal. */
   collectionId?: string;
-  /** All-time streaks shown beside the headline figure. */
-  streak?: { current: number; best: number } | null;
 }) {
   const { colors } = useTheme();
   const [metric, setMetric] = useState<Metric>('momentum');
@@ -384,7 +377,6 @@ export const ProgressChart = memo(function ProgressChart({
         ghostOn={ghostOn}
         ghostHint={ghostHint}
         failed={error !== null}
-        streak={streak === undefined ? null : <StreakCounter streak={streak} />}
         controls={
           <>
             <PillRow
