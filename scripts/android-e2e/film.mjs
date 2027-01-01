@@ -89,7 +89,7 @@ function runs(length, test, from = 0) {
 }
 
 /**
- * Where the ribbon, its number, the curve's end, the first goal's answers and the page's last card
+ * Where the ribbon, its number, the curve's end and the first goal's answers
  * stand in a frame, in dp. Null for what is not found. `look` holds the colors and places read from
  * the page at rest; `look.above`, once known, says how far the number and the dot belong above the
  * foot: of the things that look like them, such as icons in the status bar, the nearest counts.
@@ -129,20 +129,13 @@ export function measureToday(frame, look) {
   const dotAt = ([from, to]) => dp((from + to) / 2);
   const dot = nearest(runs(limit, (y) => near(end(y), look.ink, 40)).filter(([from, to]) => from > 0 && dp(to - from + 1) > 11 && dp(to - from + 1) < 24), dotAt, 'dot');
 
-  // Where the last card ends and the bare page begins, when that is above the bar.
-  const last = column(look.lastX);
-  let bare = bottom;
-  while (look.canvas && bare > 0 && near(last(bare - 1), look.canvas, 5)) bare--;
-
-  return { foot, answers, number: number ? numberAt(number) : null, dot: dot ? dotAt(dot) : null, pageEnd: bare < bottom ? dp(bare) : null };
+  return { foot, answers, number: number ? numberAt(number) : null, dot: dot ? dotAt(dot) : null };
 }
 
 /** How far the page scrolls before the folded ribbon stays. */
 const TRAVEL = 388;
 /** How far the parts of the ribbon may drift from each other in a frame: a pixel of scrolling and a pixel of video. */
 const DRIFT = 1.5;
-/** Android stretches the whole page when it is pulled past an end: at most this part of a distance, and this far. */
-const STRETCH = { part: 0.045, far: 32 };
 /** The number and the dot are looked for where the status bar's own icons are not. */
 const SIGHT = { number: 85, dot: 55 };
 
@@ -151,19 +144,13 @@ export function slips(rows, { look, rest }) {
   const folded = rest.foot - TRAVEL;
   const faults = [];
   const fault = (found, what) => faults.push({ index: found.index, what });
-  const compared = { answers: 0, number: 0, dot: 0, folded: 0, stretched: 0 };
+  const compared = { answers: 0, number: 0, dot: 0, folded: 0 };
   for (const now of rows) {
     if (now.foot === null) { fault(now, 'no foot'); continue; }
     const travelling = now.foot > folded + 1;
-    // Past the top the foot stands lower than at rest; past the end the last card is in sight, pulled up.
-    const pulledDown = now.foot > rest.foot + 1;
-    const pulledUp = now.foot < folded - 1;
-    if (pulledDown || pulledUp) compared.stretched++;
-    if (pulledDown && now.foot - rest.foot > STRETCH.far) fault(now, `foot at ${now.foot}, below its place ${rest.foot}`);
-    if (pulledUp && !(now.pageEnd !== null && now.pageEnd < rest.pageEnd + DRIFT && now.pageEnd > rest.pageEnd - STRETCH.far && folded - now.foot < STRETCH.far)) {
-      fault(now, `foot at ${now.foot}, above its place ${folded}, with the page's end at ${now.pageEnd}`);
-    }
-    const allowed = (distance) => DRIFT + (pulledDown ? distance * STRETCH.part : 0);
+    // Nothing may carry it past its two places, not even a pull at an end of the page.
+    if (now.foot < folded - 1) fault(now, `foot at ${now.foot}, above its place ${folded}`);
+    if (now.foot > rest.foot + 1) fault(now, `foot at ${now.foot}, below its place ${rest.foot}`);
     if (!travelling) {
       compared.folded++;
       if (now.answers !== null && now.answers - now.foot > rest.answers - rest.foot + DRIFT) fault(now, 'a gap under the folded foot');
@@ -173,7 +160,7 @@ export function slips(rows, { look, rest }) {
     else {
       compared.answers++;
       const drift = now.answers - now.foot - (rest.answers - rest.foot);
-      if (Math.abs(drift) > allowed(rest.answers - rest.foot)) fault(now, `first goal ${drift.toFixed(1)} dp off the foot`);
+      if (Math.abs(drift) > DRIFT) fault(now, `first goal ${drift.toFixed(1)} dp off the foot`);
     }
     for (const part of ['number', 'dot']) {
       const belongs = now.foot - look.above[part];
@@ -181,7 +168,7 @@ export function slips(rows, { look, rest }) {
       if (now[part] === null) { fault(now, `no ${part} where it belongs, at ${belongs.toFixed(1)}`); continue; }
       compared[part]++;
       const drift = belongs - now[part];
-      if (Math.abs(drift) > allowed(look.above[part])) fault(now, `${part} ${drift.toFixed(1)} dp off the foot`);
+      if (Math.abs(drift) > DRIFT) fault(now, `${part} ${drift.toFixed(1)} dp off the foot`);
     }
   }
   return { faults, compared };

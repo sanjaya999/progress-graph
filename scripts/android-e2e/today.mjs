@@ -604,7 +604,7 @@ async function restingLook() {
   const color = (x, y) => [...shown.at(Math.round(x * view.scale), Math.round(y * view.scale))];
   const look = {
     ...view, barTop: plans.top - 8, pillRow: active.top + 6,
-    clearX: 240, semiX: 205, lastX: 330, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
+    clearX: 240, semiX: 205, semiHeight: semi.bottom - semi.top, numberRight: words.box[0] / view.scale - 4, numberHeight: 54,
     stage: color(5, 300), semi: color(205, semi.top + 6), primary: color(active.x, active.top + 6), ink: [0, 0, 0],
   };
   // The number's ink is the brightest or darkest color on the ribbon: what differs from it most.
@@ -620,13 +620,6 @@ async function restingLook() {
   console.log('   at rest', JSON.stringify({ look, rest, answers: box.top }));
   check(rest.foot !== null && rest.answers !== null && rest.number !== null && rest.dot !== null, 'foot, answers, number and dot are found at rest');
   look.above = { number: rest.foot - rest.number, dot: rest.foot - rest.dot };
-  await toEnd();
-  const ended = await screen();
-  look.canvas = [...ended.at(Math.round(look.lastX * view.scale), Math.round((look.barTop - 6) * view.scale))];
-  rest.pageEnd = measureToday(ended, look).pageEnd;
-  console.log('   at the end', JSON.stringify({ canvas: look.canvas, pageEnd: rest.pageEnd }));
-  check(rest.pageEnd !== null, "the last card's end is found above the bar");
-  await toTop();
   return { look, rest };
 }
 
