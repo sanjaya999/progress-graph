@@ -181,7 +181,7 @@ async function signIn() {
 
 /** Dark mode and Material You, by their switches in Profile. */
 async function setLook({ dark, you }) {
-  await page('profile', 'Dark mode');
+  await page('profile', 'Sign in on a computer');
   for (const [name, on] of [['Dark mode', dark], ['Material You', you]]) {
     const toggle = (node) => node.desc === name && node.type.endsWith('Switch');
     const node = await reveal(toggle, { top: 90, bottom: view.height - 40 });
@@ -325,7 +325,12 @@ async function graph() {
     await tap('30 days');
     await shownAs('666', undefined, 5000);
     await connect();
+    await phone.key('KEYCODE_HOME');
+    await sleep(1500);
+    await launch();
+    await until('the answer on the server', () => wrote('/checkins').length === 1, 60_000);
   });
+  await begin('full');
 
   await begin('full');
   await step('Ghost is off, on after a press, and off again', async () => {
