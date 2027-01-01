@@ -626,7 +626,7 @@ async function offlineInARow() {
     await sleep(1000);
     const screenNodes = await phone.nodes();
     const row = inDp(screenNodes.find((node) => node.desc === answers(title)));
-    const strip = screenNodes.find((node) => /^(Offline|Syncing|\d+ changes?) /.test(node.text));
+    const strip = screenNodes.find((node) => /^(Offline|Syncing|\d+ (waiting|couldn’t))/.test(node.text));
     note(`the answers of ${title} stand at ${row.top.toFixed(0)} to ${row.bottom.toFixed(0)} dp${strip ? `, “${strip.text}” at ${inDp(strip).top.toFixed(0)} to ${inDp(strip).bottom.toFixed(0)} dp` : ''}`);
     await shot(`offline-${title.split(' ')[0].toLowerCase()}`, 0);
     await answer(title, 'Done');
