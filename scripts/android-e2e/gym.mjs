@@ -19,6 +19,11 @@ async function gym(world = 'full', notes) {
   await sleep(1500);
 }
 
+/** Up to the cover, however long the page is. */
+async function top() {
+  for (let look = 0; look < 6 && !(await has(/^Today, \w+day$/)); look++) await toTop();
+  await sleep(500);
+}
 /** A step that starts on Gym, whatever the one before left behind. */
 const part = (name, task) => step(name, async () => {
   const on = await has(isTab('Gym'));
@@ -60,8 +65,19 @@ const reps = async () => (await find(field('Reps'))).text;
 const inFront = async (exerciseId, rpe) => `${exerciseId} ${await weight()}x${await reps()}${rpe ? ` @${rpe}` : ''}`;
 async function typeInto(label, text) {
   await tap(field(label));
-  await until(`the keyboard for ${label}`, async () => (await find(field(label))).focused && (await keyboard()) !== null);
-  await sleep(400);
+  const seen = [];
+  const up = async () => {
+    const [node, top] = [await has(field(label)), await keyboard()];
+    seen.push(`${node ? `${Math.round(inDp(node).top)}-${Math.round(inDp(node).bottom)}${node.focused ? ' chosen' : ''}` : 'not there'}, keyboard ${top === null ? 'away' : Math.round(top)}`);
+    return node?.focused && top !== null;
+  };
+  try {
+    await until(`the keyboard for ${label}`, up);
+    await sleep(500);
+    check(await up(), `${label} keeps the keyboard`);
+  } catch (error) { throw new Error(`${error.message} (${[...new Set(seen)].join('; ')})`); }
+  const { bottom } = inDp(await find(field(label)));
+  check(bottom <= (await keyboard()) + 1, `${label} stands above the keyboard`);
   await phone.type(text, { over: true });
 }
 const RESTING = /^Rest, \d+:\d\d left$/;
@@ -128,13 +144,17 @@ async function train() {
     const from = await left();
     check(from > 50 && from <= 90, `${from} seconds left`);
     await shot('rest');
-    await tap('15 seconds less');
-    const less = await left();
-    check(less <= from - 14 && less >= from - 24, `15 less: ${from} to ${less}`);
-    await tap('15 seconds more');
-    await tap('15 seconds more');
-    const more = await left();
-    check(more >= less + 20 && more <= less + 30, `30 more: ${less} to ${more}`);
+    // The phone's own seconds go on meanwhile.
+    const moves = async (taps, by, start) => {
+      const began = Date.now();
+      for (let tapped = 0; tapped < taps; tapped++) await tap(by < 0 ? '15 seconds less' : '15 seconds more');
+      const now = await left();
+      const due = start + taps * by - (Date.now() - began) / 1000;
+      check(Math.abs(now - due) <= 4, `${taps} × ${by}: ${start} to ${now}, due ${due.toFixed(0)}`);
+      return now;
+    };
+    const less = await moves(1, -15, await left());
+    await moves(2, 15, less);
     await skip();
     check(!(await has(RESTING)), 'the rest is over');
   });
@@ -358,7 +378,7 @@ async function offline() {
     await find('4 of 12 sets done');
     equal(writes.length, 0, 'saves that reached the server');
     await reveal(/^Recent workouts, Last: Pull, today$/);
-    await toTop();
+    await top();
     await shot('offline-ended');
   });
 
@@ -441,10 +461,10 @@ async function page() {
   await part('log another workout and the recent ones', async () => {
     await reveal('Log another workout, Any day, any machine');
     await tap('Log another workout, Any day, any machine');
-    await find(/Add exercise/);
+    await find(/^Add machine or exercise$/);
     await shot('logger');
     await phone.back();
-    await gone(/Add exercise/);
+    await gone(/^Add machine or exercise$/);
     await reveal(/^Recent workouts, Last: /);
     await shot('rows');
     await tap(/^Recent workouts, Last: /);
@@ -490,7 +510,7 @@ async function fresh() {
   });
 
   await part('without a plan', async () => {
-    await toTop();
+    await top();
     await find('No plan yet');
     await shot('no-plan');
     await tap('Plan your week');
@@ -644,8 +664,8 @@ async function body() {
   });
 
   await part('scrolling the whole page', async () => {
-    await toTop();
-    await smooth('down and up', async () => { await toEnd(); await toTop(); });
+    await top();
+    await smooth('down and up', async () => { await toEnd(); await top(); });
   });
 }
 
@@ -669,7 +689,7 @@ async function pictures(name) {
   await shot(`${name}_volume`);
   await toEnd();
   await shot(`${name}_end`);
-  await toTop();
+  await top();
   await openTraining('Start');
   await shot(`${name}_training`);
   await tap('Done');
