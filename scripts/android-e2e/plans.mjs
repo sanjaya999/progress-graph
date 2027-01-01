@@ -1,7 +1,7 @@
 // Plans on the emulator, one part per emulator: `press` slides and presses everything and checks what the
 // phone shows and sends, `looks` takes the pictures of every theme, `sizes` those of other phones.
 import {
-  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, run, setLook, setScreen, signIn, step, stroke, toEnd, toTop, until, view,
+  check, connect, disconnect, equal, finger, inDp, isTab, keyboard, lift, note, open, run, setLook, setScreen, signIn, step as part, stroke, toEnd, toTop, until, view,
 } from './driver.mjs';
 import * as phone from './phone.mjs';
 import { ask, today, writes, wrote } from './world.mjs';
@@ -25,6 +25,11 @@ async function plans(world, notes) {
   await find(tab('Daily'));
   await sleep(1200);
 }
+/** A step that starts on Plans with all goals of the day, whatever the one before left behind. */
+const step = (name, task) => part(name, async () => {
+  if (!(await has(cover('All goals')))) await plans('plans');
+  await task();
+});
 /** One stroke across the covers, or across the goals. */
 const slideCovers = (way) => slide(way, 200);
 const slide = async (way, y) => {
@@ -49,6 +54,7 @@ async function press() {
     const order = (await phone.nodes()).filter((node) => node.desc.startsWith('Edit ') && node.box[0] >= 0 && inDp(node).left < view.width).sort((a, b) => a.y - b.y).map((node) => node.desc.slice(5));
     equal(order.slice(0, 2).join(', '), 'Read 20 pages, No phone after 10 PM', 'the goals worth most');
     await shot('opened');
+    await lift('Archived 1');
     await tap('Archived 1');
     await find(edit('Cold shower'));
     await toEnd();
@@ -84,8 +90,9 @@ async function press() {
     await says('All goals', '1 of 3 done');
     await shot('once');
     writes.length = 0;
+    await lift(answerOf('Buy a birthday present'));
     await tap(answerOf('Buy a birthday present'));
-    await find('Status for Buy a birthday present');
+    await lift('Status for Buy a birthday present');
     await shot('once-answers');
     await tap('Done');
     await says('All goals', '2 of 3 done');
@@ -93,6 +100,7 @@ async function press() {
     equal(wrote('/checkins')[0][2].periodKey, today(), 'its day');
     await gone('Status for Buy a birthday present');
     await find('Answer Buy a birthday present, Done');
+    await lift('Past 2');
     await tap('Past 2');
     await toEnd();
     await find('Answer Renew the library card, Miss');
@@ -127,6 +135,9 @@ async function press() {
   });
 
   await step('a new goal goes into the collection in front, and its priority follows the finger', async () => {
+    await plans('plans');
+    await slideCovers('left');
+    await find('Daily, 2');
     writes.length = 0;
     await tap((node) => node.desc === 'New goal' && node.clickable);
     await find('Add goal');
@@ -235,14 +246,14 @@ async function looks() {
   for (const you of [true, false]) {
     for (const dark of [true, false]) {
       const name = `390_${you ? 'materialyou' : 'plain'}_${dark ? 'dark' : 'light'}`;
-      await step(name, async () => {
+      await part(name, async () => {
         await setLook({ dark, you });
         await plans('plans');
         await pictures(name);
       });
     }
   }
-  await step('without a single goal', async () => {
+  await part('without a single goal', async () => {
     await setLook({ dark: true, you: true });
     await plans('empty');
     await find('No daily goals yet');
@@ -255,13 +266,13 @@ async function sizes() {
   await signIn();
   await setLook({ dark: true, you: true });
   for (const [name, ...size] of [['small-360x640', 720, 1280, 320], ['narrow-320x640', 640, 1280, 320], ['large-411x914', 1080, 2400, 420]]) {
-    await step(name, async () => {
+    await part(name, async () => {
       await setScreen(...size);
       await plans('plans');
       await pictures(name);
     });
   }
-  await step('text at 1.3, on a small phone and a normal one', async () => {
+  await part('text at 1.3, on a small phone and a normal one', async () => {
     await shell('settings put system font_scale 1.3');
     await sleep(2500);
     for (const [name, ...size] of [['small-360x640_font-1.3', 720, 1280, 320], ['390_font-1.3', 780, 1688, 320]]) {

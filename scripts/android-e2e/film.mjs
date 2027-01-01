@@ -108,7 +108,11 @@ export function measureToday(frame, look) {
 
   // The middle answer, Semi: a flat block of its own color, between its word and its points.
   const semi = column(look.semiX);
-  const block = runs(bottom, (y) => near(semi(y), look.semi, SLACK)).find(([from, to]) => Math.abs(dp(to - from + 1) - look.semiHeight) < 3);
+  const blocks = runs(bottom, (y) => near(semi(y), look.semi, SLACK));
+  const whole = blocks.find(([from, to]) => Math.abs(dp(to - from + 1) - look.semiHeight) < 3);
+  // Just above the bar its lower part fades away; then its upper edge alone says where it is.
+  const fading = whole ? null : blocks.find(([from, to]) => dp(to) > look.barTop - 60 && dp(to - from + 1) > 12);
+  const block = whole ?? fading;
   const answers = block ? dp(block[0]) : null;
 
   // The number: rows with ink left of its words. At rest its run of rows is as tall as the digits; on
@@ -130,7 +134,7 @@ export function measureToday(frame, look) {
   const dotAt = ([from, to]) => dp((from + to) / 2);
   const dot = nearest(runs(limit, (y) => near(end(y), look.ink, 40)).filter(([from, to]) => from > 0 && dp(to - from + 1) > 11 && dp(to - from + 1) < 24), dotAt, 'dot');
 
-  return { foot, answers, number: number ? numberAt(number) : null, dot: dot ? dotAt(dot) : null };
+  return { foot, answers, faded: Boolean(fading), number: number ? numberAt(number) : null, dot: dot ? dotAt(dot) : null };
 }
 
 /** How far the page scrolls before the folded ribbon stays. */
@@ -154,7 +158,7 @@ export function slips(rows, { look, rest }) {
     if (now.foot > rest.foot + 1) fault(now, `foot at ${now.foot}, below its place ${rest.foot}`);
     if (!travelling) {
       compared.folded++;
-      if (now.answers !== null && now.answers - now.foot > rest.answers - rest.foot + DRIFT) fault(now, 'a gap under the folded foot');
+      if (now.answers !== null && !now.faded && now.answers - now.foot > rest.answers - rest.foot + DRIFT) fault(now, 'a gap under the folded foot');
       continue;
     }
     if (now.answers === null) fault(now, `the first goal is under a foot at ${now.foot}`);

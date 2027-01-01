@@ -123,6 +123,27 @@ export async function reveal(query, { top = 130, bottom } = {}) {
   }
   throw new Error(`Not on this page: ${query}`);
 }
+/** Scrolls up by no more than it takes to lift something clear of the bar. Returns by how much, for `lower`. */
+export async function lift(query) {
+  const floor = (await barTop()) - 10;
+  let total = 0;
+  for (let look = 0; look < 12; look++) {
+    const node = await has(query, look ? 400 : 1500);
+    // What the bar or the edge cuts off is reported smaller than it is, so a little more than it asks for.
+    const missing = node ? inDp(node).bottom - floor : 140;
+    if (node && missing <= 0) { await phone.settled(query); return total; }
+    const by = Math.min(240, missing + 30);
+    await swipeDp(view.width / 2, 620, view.width / 2, 620 - by, 500);
+    total += by;
+    await sleep(500);
+  }
+  throw new Error(`Not on this page: ${query}`);
+}
+export async function lower(total) {
+  if (!total) return;
+  await swipeDp(view.width / 2, 300, view.width / 2, Math.min(300 + total, view.height - 60), 300);
+  await sleep(700);
+}
 export async function toTop() {
   for (let look = 0; look < 6; look++) await swipeDp(view.width / 2, view.height * 0.4, view.width / 2, view.height * 0.8, 300);
   await sleep(900);

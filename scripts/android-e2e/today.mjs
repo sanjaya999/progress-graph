@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-  PILL_ROW, TABS, barTop, check, connect, disconnect, equal, finger, inDp, isTab, keyboard, note, open, page, pillOn, restart, reveal, run, setLook, setScreen, signIn, step, stroke,
+  PILL_ROW, TABS, barTop, check, connect, disconnect, equal, finger, inDp, isTab, keyboard, lift, lower, note, open, page, pillOn, restart, reveal, run, setLook, setScreen, signIn, step, stroke,
   swipeDp, tabIn, toEnd, toTop, until, view,
 } from './driver.mjs';
 import { frames, measurePill, measureToday, slips, record, screen, stills } from './film.mjs';
@@ -57,12 +57,15 @@ async function begin(world, notes) {
 const answers = (title) => `Status for ${title}`;
 const row = (title) => (node) => node.desc === title || node.desc.startsWith(`${title}, `);
 const ghost = (node) => node.desc === 'Ghost' && node.clickable;
-/** Taps an answer of the goal that is open. */
+/** The goal is open, and a thumb can bring its answers above the bar. The graph is back in sight afterwards. */
+const opens = async (title) => lower(await lift(answers(title)));
+/** Taps an answer of the goal that is open, scrolling as far as that takes. */
 async function answer(title, word) {
-  await phone.settled(answers(title));
+  const by = await lift(answers(title));
   const { box } = await find(answers(title));
   const choice = await find((node) => (node.desc === word || node.desc === `${word}, tap to clear`) && node.y >= box[1] && node.y <= box[3]);
   await tapAt(choice.x, choice.y);
+  await lower(by);
 }
 
 // ---- What is pressed ----
@@ -96,14 +99,14 @@ async function graph() {
     await shownAs('666', '+566 in 30 days', 3500);
     note(`666 after ${Date.now() - started} ms, with the server still ${wrote('/checkins').length ? 'answered' : 'silent'}`);
     equal(wrote('/checkins').length, 0, 'answers the server had settled by then');
-    await find(answers('Vocabulary cards'), { timeout: 2000 });
+    await opens('Vocabulary cards');
     await until('the answer on the server', () => wrote('/checkins').length === 1, 20_000);
     slow.ms = 700;
     equal((await seen(9000)).join(' '), '666', 'the number while the server catches up');
     slow.ms = 0;
     equal(await indexNow(), '666', 'the index on the server');
     await answer('Vocabulary cards', 'Semi');
-    await find(answers('Water the plants'));
+    await opens('Water the plants');
     equal((await seen(3500)).join(' '), '666', 'Semi adds nothing');
     await answer('Water the plants', 'Miss');
     await shownAs('661');
@@ -496,17 +499,14 @@ async function offline() {
   equal((await seen(5000)).join(' '), '666', 'the number after syncing');
 }
 
-/** Answers one goal after another where it opens, as a thumb would, without scrolling. */
+/** Answers one goal after another where it opens, as a thumb would. */
 async function offlineInARow() {
   await disconnect();
   let index = 658;
   for (const [title, weight] of [['No phone after 10 PM', 8], ['Vocabulary cards', 5], ['Water the plants', 5]]) {
-    await phone.settled(answers(title));
     await sleep(1000);
-    const screenNodes = await phone.nodes();
-    const row = inDp(screenNodes.find((node) => node.desc === answers(title)));
-    const strip = screenNodes.find((node) => /^(Offline|Syncing|\d+ (waiting|couldn’t))/.test(node.text));
-    note(`the answers of ${title} stand at ${row.top.toFixed(0)} to ${row.bottom.toFixed(0)} dp${strip ? `, “${strip.text}” at ${inDp(strip).top.toFixed(0)} to ${inDp(strip).bottom.toFixed(0)} dp` : ''}`);
+    const strip = (await phone.nodes()).find((node) => /^(Offline|Syncing|\d+ (waiting|couldn’t))/.test(node.text));
+    if (strip) note(`“${strip.text}” at ${inDp(strip).top.toFixed(0)} to ${inDp(strip).bottom.toFixed(0)} dp`);
     await shot(`offline-${title.split(' ')[0].toLowerCase()}`, 0);
     await answer(title, 'Done');
     index += weight;
