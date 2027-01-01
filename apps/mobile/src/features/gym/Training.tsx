@@ -99,12 +99,12 @@ function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onC
   useEffect(() => {
     if (!typing) Keyboard.dismiss();
   }, [typing]);
-  const { blocks, rest, next, settle, toggle } = workout;
+  const { blocks, rest, next, after, settle, toggle } = workout;
   const [height, setHeight] = useState(0);
   const room = height - insets.top - insets.bottom;
   const roomy = room >= ROOMY;
 
-  const place = useMemo(() => placeOf(blocks, at) ?? nextPlace(blocks, rest?.setKey ?? ''), [blocks, at, rest?.setKey]);
+  const place = useMemo(() => placeOf(blocks, at) ?? nextPlace(blocks, after), [blocks, at, after]);
   const view = !place ? 'won' : resting && !peek && !at ? 'rest' : 'set';
 
   const go = useCallback(

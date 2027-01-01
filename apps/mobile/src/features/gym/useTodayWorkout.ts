@@ -45,7 +45,7 @@ import type { RowEdit, TodayLocal, TodaySet } from './today';
 import { carriedPrevious } from './trainingSteps';
 import { useLiveWorkout } from './useLiveWorkout';
 import { defaultVariation, savedToday, variationsOf } from './variations';
-import { doneCount, liveState, matchPrevious, nextSet, prefill, restStart, stepClock } from './workoutClock';
+import { IDLE_CLOCK, doneCount, liveState, matchPrevious, nextSet, prefill, restStart, stepClock } from './workoutClock';
 import type { ClockEvent } from './workoutClock';
 
 type Previous = Record<string, PreviousExerciseSets>;
@@ -149,8 +149,10 @@ export function useTodayWorkout({
     [today, unit, split, blocks, local.clock],
   );
   const rest = local.clock.rest;
-  const next = useMemo(() => nextSet(draft, rest?.setKey ?? '', previous, weightOf), [draft, rest, previous, weightOf]);
   const done = doneCount(draft);
+  // Without a set it begins at the top, also when today's workout was deleted after a rest.
+  const after = done > 0 ? (rest?.setKey ?? '') : '';
+  const next = useMemo(() => nextSet(draft, after, previous, weightOf), [draft, after, previous, weightOf]);
   const total = blocks.reduce((sum, block) => sum + block.sets.length, 0);
 
   // Taps read these, so two quick ticks never save over each other.
@@ -219,7 +221,7 @@ export function useTodayWorkout({
       }
       const now = Date.now();
       const createdAt = current?.createdAt ?? new Date(now).toISOString();
-      const startedAt = day.clock.startedAt ?? (current?.createdAt ? Date.parse(current.createdAt) : now);
+      const startedAt = (current ? day.clock.startedAt : null) ?? (current?.createdAt ? Date.parse(current.createdAt) : now);
       const op: WorkoutOp = {
         kind: current ? 'workout.update' : 'workout.create',
         id: current?.id ?? generateUuid(),
@@ -357,7 +359,7 @@ export function useTodayWorkout({
         ...state,
         endedAt: null,
         edits: shiftEditsOnTick(state.edits, ref, sameKind),
-        clock: stepClock(state.clock, { type: 'setDone', setKey: landed, at, restMs: restSeconds * 1000 }),
+        clock: stepClock(current.length ? state.clock : IDLE_CLOCK, { type: 'setDone', setKey: landed, at, restMs: restSeconds * 1000 }),
       }));
       save(tickSet(current, machine, ref.warmup, parsed), true);
       return { did: 'done', setKey: landed };
@@ -398,8 +400,10 @@ export function useTodayWorkout({
     done,
     total,
     next,
+    /** The row the next one follows. */
+    after,
     clock: local.clock,
-    rest,
+    rest: done > 0 ? rest : null,
     /** The user ended it; another set starts it again. */
     ended,
     /** The notification is up, or would be. */
