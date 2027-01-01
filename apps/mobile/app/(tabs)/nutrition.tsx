@@ -34,11 +34,12 @@ import { MaintenanceCard } from '../../src/features/nutrition/MaintenanceCard';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
+import { useWater } from '../../src/features/nutrition/useWater';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
 import { syncAutoGoals } from '../../src/features/syncAutoGoals';
 import { api, errorMessage } from '../../src/lib/api';
-import type { NutritionDay, ServerCalorieLog, ServerWaterLog } from '../../src/lib/api';
+import type { NutritionDay, ServerCalorieLog } from '../../src/lib/api';
 import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
@@ -48,7 +49,6 @@ import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER } from '../../src/lib/tokens';
 import { useAccountValue } from '../../src/lib/useAccountValue';
-import { generateUuid } from '../../src/lib/uuid';
 import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { parseWeightGoal } from '../../src/lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
@@ -77,6 +77,7 @@ function Nutrition() {
   // Another date keeps this one's layout up, dimmed and inert, until its data arrives.
   const day = useResource(`nutrition:${dateKey}`, () => api.nutrition.day(dateKey), { keepPrevious: true });
   const data = day.data;
+  const { last: lastWater, addWater, undoWater } = useWater(day, dateKey);
 
   const shiftDate = (days: number) => {
     haptics.select();
@@ -93,41 +94,6 @@ function Nutrition() {
   const refresh = async () => {
     setMaintenanceTick((n) => n + 1);
     await day.refresh();
-  };
-
-  const withoutWater = (id: string) => (current: NutritionDay) =>
-    withEntries(current, { waterLogs: current.waterLogs.filter((w) => w.id !== id) });
-  const withWater = (log: ServerWaterLog) => (current: NutritionDay) =>
-    withEntries(current, { waterLogs: [...current.waterLogs.filter((w) => w.id !== log.id), log] });
-
-  // Both directions update the screen first and leave the server to the outbox, which
-  // sends them in order and cancels an add that an undo catches before it was sent.
-  const addWater = async (amountMl: number) => {
-    haptics.tap();
-    const log: ServerWaterLog = { id: generateUuid(), dateKey, amountMl };
-    day.mutate(withWater(log));
-    try {
-      await outbox.enqueue({ kind: 'water.add', ...log });
-    } catch (error) {
-      // Not stored, so it must not look saved.
-      day.mutate(withoutWater(log.id));
-      haptics.error();
-      toast(errorMessage(error), { alert: true });
-    }
-  };
-
-  const undoWater = async () => {
-    const last = data?.waterLogs.at(-1);
-    if (!last) return;
-    haptics.tap();
-    day.mutate(withoutWater(last.id));
-    try {
-      await outbox.enqueue({ kind: 'water.remove', id: last.id, dateKey: last.dateKey, amountMl: last.amountMl });
-    } catch (error) {
-      day.mutate(withWater(last));
-      haptics.error();
-      toast(errorMessage(error), { alert: true });
-    }
   };
 
   const copyYesterday = async () => {
@@ -167,7 +133,6 @@ function Nutrition() {
     ]);
 
   const over = (data?.summary.surplusCalories ?? 0) > 0;
-  const lastWater = data?.waterLogs.at(-1);
 
   return (
     <>
