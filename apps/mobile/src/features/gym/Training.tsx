@@ -60,8 +60,6 @@ export interface StageProps {
   onState: (next: TrainingState) => void;
 }
 
-const close = () => router.back();
-
 export function Training(props: StageProps) {
   const { workout: { settle }, onState, tint } = props;
   // However it is left, what was typed is saved and the next visit follows the workout again.
@@ -71,6 +69,13 @@ export function Training(props: StageProps) {
     onState({ open: false, at: null, peek: false });
   };
   useEffect(() => () => leave.current(), []);
+  // A second tap while it slides away would leave Gym too.
+  const closing = useRef(false);
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    router.back();
+  }, []);
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.fill, { backgroundColor: tint.stage }]}>
       <Stage {...props} onClose={close} />
