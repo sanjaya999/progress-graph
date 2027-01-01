@@ -1,14 +1,19 @@
 /** Done, Semi and Miss side by side, each with what it adds. The chosen one has a ring; tapped again it clears. */
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { T } from '../../components/ui';
+import { answerRoom } from '../../lib/answerRoom';
 import { formatNumber } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { quietLook } from '../../lib/tint';
 import { RADIUS, SPACE } from '../../lib/tokens';
 import { AnswerIcon } from './AnswerIcon';
 import { ANSWERS, worth } from './answers';
+
+/** Between the answers and the edge of their row. */
+const INSET = 10;
 
 export function AnswerRow<G extends Goal>({
   goal,
@@ -20,6 +25,10 @@ export function AnswerRow<G extends Goal>({
   onAnswer: (goal: G, status: RecordedCheckInStatus) => void;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const row = useWindowDimensions().width - insets.left - insets.right - 2 * SPACE.lg - 2 * INSET;
+  const { padding, scale, growth } = answerRoom(row, SPACE.xs, 1 + String(goal.weight).length);
+  const type = { fontSize: 15 * scale, lineHeight: 21 };
   const paint = {
     done: { fill: colors.primary, ink: colors.onPrimary },
     semi_done: quietLook(colors),
@@ -41,15 +50,14 @@ export function AnswerRow<G extends Goal>({
             onPress={() => onAnswer(goal, value)}
             style={({ pressed }) => [
               styles.answer,
-              { backgroundColor: fill, borderColor: on ? colors.ink : 'transparent', transform: [{ scale: pressed ? 0.97 : 1 }] },
+              { paddingHorizontal: padding, gap: 6 * scale, backgroundColor: fill, borderColor: on ? colors.ink : 'transparent', transform: [{ scale: pressed ? 0.97 : 1 }] },
             ]}
           >
-            <AnswerIcon status={value} color={ink} size={19} />
-            {/* The word gives way first on a narrow phone with large text. */}
-            <T numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit minimumFontScale={0.7} color={ink} style={[styles.word, styles.grow]}>
+            <AnswerIcon status={value} color={ink} size={19 * scale} />
+            <T numberOfLines={1} maxFontSizeMultiplier={growth} color={ink} style={[styles.word, type, styles.grow]}>
               {word}
             </T>
-            <T numberOfLines={1} maxFontSizeMultiplier={1.15} color={ink} style={styles.word}>
+            <T numberOfLines={1} maxFontSizeMultiplier={growth} color={ink} style={[styles.word, type]}>
               {points > 0 ? `+${formatNumber(points)}` : formatNumber(points)}
             </T>
           </Pressable>
@@ -60,17 +68,15 @@ export function AnswerRow<G extends Goal>({
 }
 
 const styles = StyleSheet.create({
-  answers: { flexDirection: 'row', gap: SPACE.xs, paddingHorizontal: 10, paddingBottom: 10 },
+  answers: { flexDirection: 'row', gap: SPACE.xs, paddingHorizontal: INSET, paddingBottom: INSET },
   answer: {
     flex: 1,
     height: 56,
-    paddingHorizontal: 10,
     borderRadius: RADIUS.answer,
     borderWidth: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
   },
-  word: { fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  word: { fontWeight: '700' },
   grow: { flex: 1 },
 });
