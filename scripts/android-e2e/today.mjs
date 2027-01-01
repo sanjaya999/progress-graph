@@ -53,6 +53,12 @@ async function setScreen(width, height, density) {
 }
 const swipeDp = (x1, y1, x2, y2, ms) => phone.swipe(...[x1, y1, x2, y2].map((dp) => Math.round(dp * view.scale)), ms);
 const finger = (action, x, y) => shell(`input motionevent ${action} ${Math.round(x * view.scale)} ${Math.round(y * view.scale)}`);
+/** One stroke of a finger as a shell line. Every move is sent, also when the app is busy, unlike with
+ * `input swipe`, which then sends only down and up: something no real finger does. */
+const stroke = (x1, y1, x2, y2, moves = 6) => {
+  const at = (part) => `${Math.round((x1 + (x2 - x1) * part) * view.scale)} ${Math.round((y1 + (y2 - y1) * part) * view.scale)}`;
+  return [`DOWN ${at(0)}`, ...Array.from({ length: moves }, (_, index) => `MOVE ${at((index + 1) / moves)}`), `UP ${at(1)}`].map((event) => `input motionevent ${event}`).join('; ');
+};
 const inDp = (node) => ({ left: node.box[0] / view.scale, top: node.box[1] / view.scale, right: node.box[2] / view.scale, bottom: node.box[3] / view.scale, x: node.x / view.scale, y: node.y / view.scale });
 
 const connect = () => adb('reverse', 'tcp:9443', 'tcp:9443');
@@ -159,12 +165,13 @@ async function reveal(query, { top = 130, bottom } = {}) {
   throw new Error(`Not on this page: ${query}`);
 }
 async function toTop() {
-  for (let look = 0; look < 6; look++) await swipeDp(view.width / 2, view.height * 0.4, view.width / 2, view.height * 0.8, 120);
+  for (let look = 0; look < 6; look++) await swipeDp(view.width / 2, view.height * 0.4, view.width / 2, view.height * 0.8, 300);
   await sleep(900);
 }
 async function toEnd() {
-  for (let look = 0; look < 7; look++) await swipeDp(view.width / 2, view.height * 0.75, view.width / 2, view.height * 0.3, 120);
+  for (let look = 0; look < 7; look++) await swipeDp(view.width / 2, view.height * 0.75, view.width / 2, view.height * 0.3, 300);
   await sleep(1200);
+  if (await keyboard()) throw new Error('Scrolling opened the keyboard');
 }
 
 async function signIn() {
@@ -520,16 +527,26 @@ async function switching() {
   }
   check(true, 'by swipe, each of 8');
 
-  // Straight after each other the page may still be settling: counted, not demanded.
   let turned = 0;
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 5; round++) {
     await sleep(900);
-    await there();
-    await back();
+    await shell(`${stroke(300, words, 90, words)}; ${stroke(90, words, 300, words)}`);
     if (await reflects().then(() => true, () => false)) turned++;
     else { await shot('quick-swipes', 0); await tap(side('Reflection')); await reflects(); }
   }
-  note(`there and straight back: ${turned} of 3 ended on Reflection`);
+  equal(turned, 5, 'there and straight back, in one go');
+
+  // The same for the page: a flick that starts on a goal or on the note only scrolls.
+  let opened = 0;
+  for (let round = 0; round < 10; round++) {
+    const [from, to] = round % 2 ? [0.3, 0.75] : [0.75, 0.3];
+    await shell(stroke(view.width / 2, view.height * from, view.width / 2, view.height * to, 4));
+    await sleep(700);
+    const open = (await phone.nodes()).find((node) => /^Status for /.test(node.desc));
+    if (await keyboard() || (open && open.desc !== answers('No phone after 10 PM'))) { opened++; await shot('flick-opened', 0); break; }
+  }
+  equal(opened, 0, 'things opened by 10 flicks');
+  await toEnd();
   await sleep(900);
 
   await finger('DOWN', first.x, first.y);
