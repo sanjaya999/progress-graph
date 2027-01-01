@@ -24,6 +24,7 @@ export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'nutrition.add': NUTRITION,
   'nutrition.remove': NUTRITION,
   'weight.save': WEIGHT,
+  'weight.remove': WEIGHT,
   'note.save': ['note:'],
   'workout.create': GYM,
   'workout.update': GYM,

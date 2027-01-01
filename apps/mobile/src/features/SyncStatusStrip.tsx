@@ -36,6 +36,8 @@ function describe(op: OutboxOp): string {
       return `Delete ${op.name} on ${shortDate(op.dateKey)}`;
     case 'weight.save':
       return `Weigh-in ${formatAmount(op.weightKg)} kg on ${shortDate(op.dateKey)}`;
+    case 'weight.remove':
+      return `Delete weigh-in on ${shortDate(op.dateKey)}`;
     case 'note.save':
       return `${op.field === 'gratitude' ? 'Gratitude' : 'Reflection'} for ${shortDate(op.dateKey)}`;
     case 'workout.create':
