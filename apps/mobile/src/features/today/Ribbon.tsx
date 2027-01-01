@@ -3,28 +3,24 @@
  * the top with a small copy of the graph. Everything that follows the scroll is a transform or an
  * opacity on the native driver, so nothing is laid out or drawn again while the page moves.
  */
-import { router } from 'expo-router';
-import { MessageCircle } from 'lucide-react-native';
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
 
 import { Figure, GhostButton, RangeRow } from '../../components/graph/GraphCard';
 import { LineGraph } from '../../components/graph/LineGraph';
+import { HeaderButtons, SyncLine } from '../../components/PageHeader';
 import { SLIDE_SPRING } from '../../components/SlidingPill';
-import { Avatar, T } from '../../components/ui';
+import { T } from '../../components/ui';
 import type { Analytics } from '../../lib/api';
-import { useAuth } from '../../lib/auth';
 import { leadSign } from '../../lib/chartGeometry';
 import type { LeadSign } from '../../lib/chartGeometry';
 import { formatNumber, fullDate, shortDate, weekdayShort } from '../../lib/format';
 import { haptics } from '../../lib/haptics';
-import { useSocialBadge, useSocialStatus } from '../../lib/social';
 import { useTheme } from '../../lib/theme';
 import { RIBBON_HEIGHT, RIBBON_STATUS_BAR, RIBBON_TRAVEL, SMALL, buildTodayGraph, gainLabel, racedGhost } from '../../lib/todayGraph';
 import type { GraphRange, TodayGraph } from '../../lib/todayGraph';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
-import { useSyncLine } from '../SyncStatusStrip';
 
 const RANGES: ReadonlyArray<{ value: GraphRange; label: string; spoken: string }> = [
   { value: '7d', label: '7D', spoken: '7 days' },
@@ -274,54 +270,15 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
 const figureSize = (text: string) => (text.length <= 4 ? 76 : text.length <= 5 ? 62 : 50);
 
 const Header = memo(function Header({ date, streakDays, accent }: { date: string; streakDays: number; accent: string }) {
-  const { colors } = useTheme();
-  const { account } = useAuth();
-  const social = useSocialStatus();
-  const badge = useSocialBadge();
-  const sync = useSyncLine();
   return (
     <View style={styles.header}>
       <View style={styles.date}>
-        <T accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.day, styles.medium]}>
+        <T accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.day}>
           {date}
         </T>
-        {sync ? (
-          <T
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            accessibilityLiveRegion="polite"
-            accessibilityRole={sync.onPress ? 'button' : undefined}
-            onPress={sync.onPress}
-            color={sync.failed ? colors.miss : colors.ink2}
-            style={[styles.small14, styles.shrink]}
-          >
-            {sync.text}
-          </T>
-        ) : streakDays > 0 ? (
-          <T numberOfLines={1} maxFontSizeMultiplier={1.2} color={colors.ink2} style={[styles.small14, styles.shrink]}>
-            {`${formatNumber(streakDays)} day streak`}
-          </T>
-        ) : null}
+        <SyncLine otherwise={streakDays > 0 ? `${formatNumber(streakDays)} day streak` : undefined} />
       </View>
-      {social.state === 'off' ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={badge ? `All chats, ${badge} new` : 'All chats'}
-          onPress={() => router.push('/chats')}
-          style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.6 : 1 }]}
-        >
-          <MessageCircle size={23} color={colors.ink} strokeWidth={1.9} />
-          {badge ? <View style={[styles.badge, { backgroundColor: accent }]} /> : null}
-        </Pressable>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Profile and settings"
-        onPress={() => router.push('/profile')}
-        style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.6 : 1 }]}
-      >
-        <Avatar name={account?.name} uri={account?.avatarUrl} size={30} strong />
-      </Pressable>
+      <HeaderButtons accent={accent} />
     </View>
   );
 });
@@ -353,12 +310,7 @@ const styles = StyleSheet.create({
   beside: { flexShrink: 1, fontSize: 18, lineHeight: 24, fontWeight: '500' },
   header: { position: 'absolute', left: 0, right: 0, top: RIBBON_STATUS_BAR, height: 48, flexDirection: 'row', alignItems: 'center', paddingLeft: GUTTER, paddingRight: SPACE.sm },
   date: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 10 },
-  day: { fontSize: 16, lineHeight: 24 },
-  medium: { fontWeight: '500' },
-  small14: { fontSize: 14, lineHeight: 20 },
-  shrink: { flexShrink: 1 },
-  headerButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: 11, right: 10, width: 9, height: 9, borderRadius: RADIUS.pill },
+  day: { fontSize: 16, lineHeight: 24, fontWeight: '500' },
   controls: { position: 'absolute', left: 0, right: 0, bottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: SPACE.sm, paddingRight: GUTTER },
   smallHeadline: { position: 'absolute', left: GUTTER, right: SMALL.width + GUTTER + SPACE.sm, top: 440, height: 40, flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.sm },
   // Placed by hand: a shortened line has no baseline of its own.
