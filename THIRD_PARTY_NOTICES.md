@@ -4,7 +4,7 @@ Progress Graph includes work by others, under the terms below.
 
 ## Body drawings
 
-The muscle map and the water tank in `apps/mobile/src/lib/body.ts`.
+The muscle map and the water tank in `apps/mobile/src/lib/body.ts`, from react-native-body-highlighter.
 
 ```text
 MIT License
