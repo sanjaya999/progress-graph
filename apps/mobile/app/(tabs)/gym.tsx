@@ -230,7 +230,7 @@ function Gym() {
     router.navigate('/training');
   }, []);
   // Before the screen is drawn, so that training never shows an older set.
-  useLayoutEffect(() => showTraining({ workout, tint, unit, resting, state: training, onState: setTraining }));
+  useLayoutEffect(() => showTraining({ workout, tint, unit, resting, state: training, onState: setTraining }), [workout, tint, unit, resting, training]);
   useLayoutEffect(() => () => showTraining(null), []);
 
   /** Set by tapping the live workout notification: this page's own leads into training, the logger's into the logger. */
