@@ -176,13 +176,14 @@ export function weightAim(points: readonly DayPoint[], goal: WeightGoal, today: 
   const sentence = direction === 'maintain'
     ? there ? 'Holding your target' : `${formatAmount(shownLeft)} ${unit} off your target`
     : there ? 'Target reached' : `${formatAmount(shownLeft)} ${unit} to go${forecast ? `, around ${dated(forecast.dateKey)}` : ''}`;
+  const percent = Math.round(there ? 100 : progressPercent);
   const rate = weeklyRate(recent.map((point) => ({ dateKey: point.dateKey, weightKg: point.value })));
   const pace = rate === null ? null : tenth(displayWeight(Math.abs(rate), unit));
   return {
     forecast,
     sentence,
     progress: [
-      direction === 'maintain' ? null : `${Math.round(there ? 100 : progressPercent)}% ${from}`,
+      direction === 'maintain' ? null : percent ? `${percent}% ${from}` : from,
       pace === null || rate === null ? null : pace === 0 ? 'holding steady' : `${signed(rate, formatAmount(pace))} ${unit} a week`,
     ].filter(Boolean).join(' · '),
   };

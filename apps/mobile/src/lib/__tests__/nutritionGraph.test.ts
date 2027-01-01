@@ -132,6 +132,7 @@ test('a date only when the weight heads to its target, and soon enough', () => {
   assert.ok(toward.forecast && toward.forecast.dateKey > TODAY);
   assert.equal(toward.sentence, `2.8 kg to go, around ${dated(toward.forecast.dateKey)}`);
   assert.equal(toward.progress, '65% from 78 kg · −0.5 kg a week');
+  assert.equal(aim(70, 72.5).progress, 'from 72.5 kg · −0.5 kg a week');
   const away = aim(76, 72);
   assert.equal(away.forecast, null);
   assert.equal(away.sentence, '3.2 kg to go');
