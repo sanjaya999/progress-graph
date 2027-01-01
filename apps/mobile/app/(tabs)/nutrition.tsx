@@ -1,57 +1,55 @@
-import { addDays } from '@progress-graph/core';
 import type { MealType } from '@progress-graph/core';
-import {
-  BookmarkPlus,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Plus,
-  SlidersHorizontal,
-  Trash2,
-  Undo2,
-} from 'lucide-react-native';
+import { BookmarkPlus, Copy, Plus, Trash2, Undo2 } from 'lucide-react-native';
 import { Redirect } from 'expo-router';
-import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Alert, KeyboardAvoidingView, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBarSpace } from '../../src/components/BottomBar';
 import { CalendarModal } from '../../src/components/CalendarModal';
-import { Screen } from '../../src/components/Screen';
+import { PageHeader } from '../../src/components/PageHeader';
 import {
   Button,
   Divider,
   ErrorBanner,
   IconButton,
   Loading,
-  Pill,
   ProgressBar,
   Row,
   Section,
   T,
 } from '../../src/components/ui';
+import { Cover } from '../../src/features/nutrition/Cover';
 import { FoodPicker } from '../../src/features/nutrition/FoodPicker';
 import { MaintenanceCard } from '../../src/features/nutrition/MaintenanceCard';
 import { SavedMeals } from '../../src/features/nutrition/SavedMeals';
 import { MEAL_TYPES, kcal, macroLine, mealTypeForNow, withEntries } from '../../src/features/nutrition/shared';
+import { Tanks } from '../../src/features/nutrition/Tanks';
 import { TargetsEditor } from '../../src/features/nutrition/TargetsEditor';
+import { useTrend, useWeekCalories } from '../../src/features/nutrition/useTrend';
 import { useWater } from '../../src/features/nutrition/useWater';
 import { WaterSheet } from '../../src/features/nutrition/WaterSheet';
 import { WeightCard } from '../../src/features/nutrition/WeightCard';
+import { BarFade } from '../../src/features/today/BarFade';
 import { syncAutoGoals } from '../../src/features/syncAutoGoals';
 import { api, errorMessage } from '../../src/lib/api';
 import type { NutritionDay, ServerCalorieLog } from '../../src/lib/api';
-import { formatNumber, longDate, longDateLabel } from '../../src/lib/format';
+import { formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
 import { useResource, useToday } from '../../src/lib/hooks';
+import { addCalories, weekOf } from '../../src/lib/nutritionView';
 import { usePreferences } from '../../src/lib/preferences';
 import { STORAGE_KEYS } from '../../src/lib/storage';
 import { outbox } from '../../src/lib/sync';
 import { useTheme } from '../../src/lib/theme';
-import { GUTTER } from '../../src/lib/tokens';
+import { GUTTER, SPACE } from '../../src/lib/tokens';
 import { useAccountValue } from '../../src/lib/useAccountValue';
 import { QUICK_WATER_ML, waterLabel } from '../../src/lib/water';
 import { parseWeightGoal } from '../../src/lib/weightGoal';
 import { scheduleWidgetRefresh } from '../../src/widgets/refreshWidgets';
+
+/** Above the bar: where the fade begins. */
+const ABOVE_BAR = SPACE.xxl + SPACE.sm;
 
 type SheetState = { kind: 'food' | 'meals'; meal: MealType } | { kind: 'targets' } | { kind: 'water' } | null;
 
@@ -63,12 +61,16 @@ export default function NutritionTab() {
 
 function Nutrition() {
   const today = useToday();
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
+  const barSpace = useBarSpace();
   // Null follows today, so the screen rolls over at midnight.
   const [chosen, setChosen] = useState<string | null>(null);
   const dateKey = chosen ?? today;
   const [picking, setPicking] = useState(false);
-  const chooseDate = (next: string) => setChosen(next >= today ? null : next);
+  const chooseDate = useCallback((next: string) => setChosen(next >= today ? null : next), [today]);
+  const pickDate = useCallback(() => setPicking(true), []);
+  const editTargets = useCallback(() => setSheet({ kind: 'targets' }), []);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [copying, setCopying] = useState(false);
   const [maintenanceTick, setMaintenanceTick] = useState(0);
@@ -79,20 +81,28 @@ function Nutrition() {
   const data = day.data;
   const { last: lastWater, addWater, undoWater } = useWater(day, dateKey);
 
-  const shiftDate = (days: number) => {
-    haptics.select();
-    chooseDate(addDays(dateKey, days));
-  };
+  const trend = useTrend(today);
+  const trendDays = trend.data?.nutritionTrend;
+  const caloriesOn = useWeekCalories(dateKey, today, trendDays);
+  // A day that still loads already shows the total the trend knows.
+  const loaded = data && !day.placeholder ? data : undefined;
+  const eaten = loaded?.summary.calories ?? caloriesOn(dateKey);
+  const goal = data?.target.calories ?? trendDays?.at(-1)?.calorieTarget;
+  const week = weekOf(dateKey, today, goal ?? 0, (key) => (key === dateKey ? eaten : caloriesOn(key)));
+  /** The week keeps up with food added and deleted here, also offline. */
+  const count = (calories: number) => trend.mutate((current) => ({ ...current, nutritionTrend: addCalories(current.nutritionTrend, dateKey, calories) }));
 
   const changed = () => {
     void syncAutoGoals();
     day.reload();
+    void trend.reload();
     setMaintenanceTick((n) => n + 1);
     scheduleWidgetRefresh();
   };
 
   const refresh = async () => {
     setMaintenanceTick((n) => n + 1);
+    void trend.reload();
     await day.refresh();
   };
 
@@ -117,10 +127,12 @@ function Nutrition() {
   // an add that never left the device.
   const deleteLog = async (log: ServerCalorieLog) => {
     day.mutate(withoutLog(log.id));
+    count(-log.calories);
     try {
       await outbox.enqueue({ kind: 'nutrition.remove', id: log.id, dateKey: log.dateKey, name: log.name });
     } catch (error) {
       day.mutate((current) => withEntries(current, { logs: [...withoutLog(log.id)(current).logs, log] }));
+      count(log.calories);
       haptics.error();
       toast(errorMessage(error), { alert: true });
     }
@@ -132,32 +144,34 @@ function Nutrition() {
       { text: 'Delete', style: 'destructive', onPress: () => void deleteLog(log) },
     ]);
 
-  const over = (data?.summary.surplusCalories ?? 0) > 0;
-
   return (
     <>
-      <Screen title="Nutrition" refreshing={day.refreshing} onRefresh={refresh}>
-        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 8 }}>
-          <IconButton icon={ChevronLeft} label="Previous day" size={38} onPress={() => shiftDate(-1)} />
-          <Row style={{ gap: 8 }}>
-            <Pill
-              label={dateKey === today ? `Today · ${longDate(dateKey)}` : longDateLabel(dateKey, today)}
-              selected={dateKey === today}
-              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
-              onPress={() => setPicking(true)}
-            />
-            {dateKey === today ? null : <Pill label="Today" selected={false} onPress={() => setChosen(null)} />}
-          </Row>
-          <IconButton
-            icon={ChevronRight}
-            label="Next day"
-            size={38}
-            color={dateKey === today ? colors.strong : colors.ink}
-            onPress={() => {
-              if (dateKey < today) shiftDate(1);
-            }}
-          />
-        </Row>
+      <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
+            refreshControl={
+              <RefreshControl refreshing={day.refreshing} onRefresh={refresh} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />
+            }
+          >
+        <PageHeader title="Nutrition" />
+        <Cover
+          dateKey={dateKey}
+          today={today}
+          eaten={eaten}
+          goal={goal}
+          week={week}
+          onPickDate={pickDate}
+          onTargets={data ? editTargets : undefined}
+          onDay={chooseDate}
+        />
+        {data ? (
+          <View style={{ opacity: day.placeholder ? 0.5 : 1 }}>
+            <Tanks eaten={data.summary} goal={data.target} />
+          </View>
+        ) : null}
         <ErrorBanner message={day.error} onRetry={day.reload} />
 
         {!data ? (
@@ -169,57 +183,10 @@ function Nutrition() {
             pointerEvents={day.placeholder ? 'none' : 'auto'}
             style={{ opacity: day.placeholder ? 0.5 : 1 }}
           >
-            <View style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
-              <T variant="label">{over ? 'Over your target' : 'Remaining'}</T>
-              <Row style={{ alignItems: 'baseline', gap: 6 }}>
-                <T variant="hero" color={over ? colors.miss : undefined}>
-                  {formatNumber(over ? data.summary.surplusCalories : data.summary.remainingCalories)}
-                </T>
-                <T variant="heading" muted>
-                  {over ? 'kcal over' : 'kcal'}
-                </T>
-              </Row>
-              <ProgressBar
-                height={10}
-                percent={(data.summary.calories * 100) / data.target.calories}
-                color={over ? colors.miss : undefined}
-              />
-              <T variant="label">{`Eaten ${formatNumber(data.summary.calories)} of ${formatNumber(data.target.calories)} kcal`}</T>
-
-              <View style={{ gap: 14, paddingTop: 10 }}>
-                {(
-                  [
-                    ['Protein', data.summary.protein, data.target.protein],
-                    ['Carbs', data.summary.carbs, data.target.carbs],
-                    ['Fat', data.summary.fat, data.target.fat],
-                  ] as const
-                ).map(([label, eaten, goal]) => {
-                  const exceeded = eaten > goal;
-                  return (
-                    <View key={label} style={{ gap: 6 }}>
-                      <Row style={{ justifyContent: 'space-between' }}>
-                        <T variant="strong">{label}</T>
-                        <T variant="label" color={exceeded ? colors.miss : undefined}>
-                          {`${formatNumber(eaten)} / ${formatNumber(goal)} g · ${formatNumber(Math.abs(goal - eaten))} g ${
-                            exceeded ? 'over' : 'left'
-                          }`}
-                        </T>
-                      </Row>
-                      <ProgressBar
-                        percent={goal > 0 ? (eaten * 100) / goal : eaten > 0 ? 100 : 0}
-                        color={exceeded ? colors.miss : undefined}
-                      />
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-
             <View style={{ paddingHorizontal: GUTTER, paddingTop: 12 }}>
               <Button icon={Plus} label="Log food" onPress={() => setSheet({ kind: 'food', meal: mealTypeForNow() })} />
             </View>
             <Row style={{ flexWrap: 'wrap', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12 }}>
-              <Button small variant="secondary" icon={SlidersHorizontal} label="Edit targets" onPress={() => setSheet({ kind: 'targets' })} />
               <Button small variant="secondary" icon={Copy} label="Copy Yesterday" onPress={copyYesterday} loading={copying} />
               <Button
                 small
@@ -327,7 +294,10 @@ function Nutrition() {
           onSaved={(weightLog) => day.mutate((current) => ({ ...current, weightLog }))}
           onChanged={changed}
         />
-      </Screen>
+          </ScrollView>
+        </KeyboardAvoidingView>
+        <BarFade height={barSpace + ABOVE_BAR} />
+      </View>
 
       {picking ? (
         <CalendarModal selected={dateKey} today={today} onSelect={chooseDate} onClose={() => setPicking(false)} />
@@ -337,7 +307,10 @@ function Nutrition() {
           dateKey={dateKey}
           initialMeal={sheet.meal}
           onClose={() => setSheet(null)}
-          onLogged={(log) => day.mutate((current) => withEntries(current, { logs: [...current.logs, log] }))}
+          onLogged={(log) => {
+            day.mutate((current) => withEntries(current, { logs: [...current.logs, log] }));
+            count(log.calories);
+          }}
         />
       ) : null}
       {sheet?.kind === 'meals' ? (
@@ -357,3 +330,7 @@ function Nutrition() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});
