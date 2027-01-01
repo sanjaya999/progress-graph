@@ -14,6 +14,12 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Water** rises in a body, with moving waves. They rest when they are out of sight or the phone's animations are off.
 - **Weigh in** from one row, by steps of 0.1 or typed, in kg or lb. Undo takes it back without asking, also offline.
 - **Calories and Weight** share one card: the 7-day average as a line, single days as dots, over 30 days, 90 days or all time. Your goal, what you burn and your target weight are on the graph, with a date when your weight is heading there.
+- **New Gym page**: today's split on its own color with the sets done, the week as shapes that are bright once trained, and one Start button. The same split has the same color everywhere. On a rest day any split can be trained with one tap. No new APK (runtime 1.1.33).
+- **Training, one set at a time**: big steps for weight and reps, or tap the number to type; RPE, more sets, and any set to go back to and undo. The rest fills a badge with 15 seconds less, more, or skip, and stands above the bottom bar while training is closed. The end shows the muscles you worked. Hold an RPE for a half more.
+- **A weight you change stays on the bar** for the next sets of that machine.
+- **The workout notification opens training**, where it only opened Gym.
+- **Muscles**: a body to turn with a finger, lit by the sets each muscle got this week or month. Tap a muscle to come closer and see what trained it. It takes the place of the list of muscle groups.
+- **Strength and Volume** share one card in Today's graph language: the next round number with its date when you are heading there, a ghost of the days before, this week against the last, and what the rest of the week should add.
 - **Priority** in the goal form glides, and follows your finger.
 - **Water on Today**: add or take back a glass.
 - **Reflection and Gratitude** are two pages of one card that saves by itself.
