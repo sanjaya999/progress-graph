@@ -1,5 +1,6 @@
 import { addDays, formatDateKey, getIsoWeekKey, getPeriodStartDateKey, parseDateKey } from '@progress-graph/core';
 
+const FULL_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -16,6 +17,15 @@ export function shortDate(dateKey: string): string {
 export function longDate(dateKey: string): string {
   const date = parseDateKey(dateKey);
   return `${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** "Thursday, Dec 3" */
+export function fullDate(dateKey: string): string {
+  return `${FULL_WEEKDAYS[parseDateKey(dateKey).getDay()]}, ${shortDate(dateKey)}`;
+}
+
+export function weekdayShort(dateKey: string): string {
+  return WEEKDAYS[parseDateKey(dateKey).getDay()];
 }
 
 /** "Dec 3", with the year when it isn't this one. */

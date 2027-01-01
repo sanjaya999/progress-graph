@@ -77,14 +77,16 @@ function sameChartProps<P extends object>(previous: P, next: P): boolean {
  * beat vertical travel, so the page keeps scrolling; once claimed the scrub is
  * never handed back. `onSelect` fires only when the picked index changes.
  */
-function useChartTouch(
+export function useChartTouch(
   count: number,
   plotWidth: number,
   selected: number | null,
   onSelect?: (index: number | null) => void,
+  /** Where the first slot begins. */
+  left = 0,
 ) {
-  const latest = useRef({ count, plotWidth, onSelect });
-  latest.current = { count, plotWidth, onSelect };
+  const latest = useRef({ count, plotWidth, onSelect, left });
+  latest.current = { count, plotWidth, onSelect, left };
   // Follows the parent, which may clear the selection itself (say, on a new range).
   const picked = useRef<number | null>(selected);
   picked.current = selected;
@@ -95,7 +97,7 @@ function useChartTouch(
       latest.current.onSelect?.(index);
     };
     const pick = (x: number) => {
-      const index = pickIndex(x, 0, latest.current.plotWidth, latest.current.count);
+      const index = pickIndex(x, latest.current.left, latest.current.plotWidth, latest.current.count);
       if (index >= 0) select(index);
     };
     let originX = 0;
@@ -136,7 +138,7 @@ function useChartTouch(
       if (!start || scrubbing || !latest.current.onSelect) return;
       const { pageX, pageY, locationX } = event.nativeEvent;
       if (Math.abs(pageX - start.pageX) > SCRUB_SLOP || Math.abs(pageY - start.pageY) > SCRUB_SLOP) return;
-      const index = pickIndex(locationX, 0, latest.current.plotWidth, latest.current.count);
+      const index = pickIndex(locationX, latest.current.left, latest.current.plotWidth, latest.current.count);
       if (index >= 0) select(index === picked.current ? null : index);
     };
     return { ...pan.panHandlers, onTouchStart, onTouchEnd };

@@ -21,6 +21,8 @@ export const RADIUS = {
   lg: 16,
   /** Bottom sheets and dialogs. */
   sheet: 28,
+  /** The bottom of Today's ribbon. */
+  ribbon: 32,
   /** Fully round: pills, segmented tracks, circular buttons and dots. */
   pill: 999,
 } as const;
