@@ -133,11 +133,11 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
   const theirs = ghost?.[at] ?? null;
   const lead = mine - (theirs ?? 100);
   const behind = lead < 0;
-  const long = figure.length > 4;
   const accent = behind ? colors.miss : colors.primary;
   const dateKey = data?.points[at]?.periodKey ?? today;
   const first = data?.points[0]?.periodKey;
   const figure = !graph ? '—' : count(theirs === null ? mine : Math.abs(lead));
+  const long = figure.length > 4;
   const beside = !graph
     ? ''
     : theirs !== null
