@@ -355,7 +355,7 @@ const Header = memo(function Header({ date, streakDays, accent }: { date: string
         onPress={() => router.push('/profile')}
         style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <Avatar name={account?.name} uri={account?.avatarUrl} size={30} />
+        <Avatar name={account?.name} uri={account?.avatarUrl} size={30} strong />
       </Pressable>
     </View>
   );
