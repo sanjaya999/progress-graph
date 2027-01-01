@@ -7,7 +7,7 @@ import { MATERIAL_PALETTES, PALETTES, paletteFromSeed } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
 import { tintOf } from '../tint.ts';
 
-const { FOOD, addCalories, against, faintOn, numberSize, tankLooks, weekOf } = await import('../nutritionView.ts');
+const { FOOD, addCalories, against, faintOn, numberSize, tankLooks, weekOf, yearOf } = await import('../nutritionView.ts');
 
 test('a day against its goal, as in the approved picture', () => {
   assert.deepEqual(against(1157, 1900), { gap: 743, over: false, level: 1157 / 1900, percent: 61, full: false });
@@ -43,6 +43,11 @@ test('the week runs from Monday to Sunday, across a new year, and each day has i
 test('today over its goal shows over, and a day not loaded yet shows nothing', () => {
   assert.equal(weekOf('2027-01-01', '2027-01-01', 1000, (key) => WEEK[key])[4].state, 'over');
   assert.deepEqual(weekOf('2026-06-10', '2027-01-01', 1900, () => undefined).map((day) => day.state), Array(7).fill('nothing'));
+});
+
+test('a date names its year only when it is long ago, not just across a new year', () => {
+  assert.equal(yearOf('2026-12-30', '2027-01-01'), '');
+  assert.equal(yearOf('2026-02-01', '2027-01-01'), ', 2026');
 });
 
 test('food added and deleted here changes only its day, and ends at exactly nothing', () => {

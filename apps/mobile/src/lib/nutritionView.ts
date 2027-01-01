@@ -42,6 +42,9 @@ export function against(amount: number, goal: number): Against {
 
 export const mondayOf = (dateKey: string) => getPeriodStartDateKey(getIsoWeekKey(dateKey), 'weekly');
 
+/** The year of a date, when it is so long ago that its day and month alone could mislead: "" or ", 2025". */
+export const yearOf = (dateKey: string, today: string) => (dateKey > addDays(today, -300) ? '' : `, ${dateKey.slice(0, 4)}`);
+
 /** Still to come, nothing eaten, the goal kept on a day that is over, more than the goal, or today so far. */
 export type DayState = 'ahead' | 'nothing' | 'kept' | 'over' | 'going';
 

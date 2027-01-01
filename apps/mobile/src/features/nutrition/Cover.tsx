@@ -8,7 +8,7 @@ import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { T } from '../../components/ui';
 import { formatNumber, fullDate, shortDate, weekdayShort } from '../../lib/format';
 import { haptics } from '../../lib/haptics';
-import { FOOD, against, faintOn, numberSize } from '../../lib/nutritionView';
+import { FOOD, against, faintOn, numberSize, yearOf } from '../../lib/nutritionView';
 import type { WeekDay } from '../../lib/nutritionView';
 import { useTheme, useTint } from '../../lib/theme';
 import { quietOn } from '../../lib/tint';
@@ -49,8 +49,7 @@ export const Cover = memo(function Cover({
   const ink = known && over ? colors.miss : colors.ink;
   const figure = known ? formatNumber(gap) : '—';
   const size = numberSize(figure, width - badge - 44, FIGURE);
-  const year = dateKey.slice(0, 4) === today.slice(0, 4) ? '' : `, ${dateKey.slice(0, 4)}`;
-  const name = dateKey === today ? `Today, ${fullDate(dateKey).split(',')[0]}` : `${fullDate(dateKey)}${year}`;
+  const name = dateKey === today ? `Today, ${fullDate(dateKey).split(',')[0]}` : `${fullDate(dateKey)}${yearOf(dateKey, today)}`;
 
   return (
     <View style={[styles.cover, { backgroundColor: tint.stage }]}>

@@ -11,14 +11,14 @@ import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { TextTabs } from '../../components/TextTabs';
 import { ErrorBanner, ProgressBar, T } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
-import { dateLabel, formatNumber, shortDate } from '../../lib/format';
+import { formatNumber, shortDate } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
 import type { Resource } from '../../lib/hooks';
 import { estimateMaintenance, maintenanceProgressPercent, maintenanceProgressText, suggestionText } from '../../lib/maintenance';
 import type { MaintenanceEstimate } from '../../lib/maintenance';
 import { calorieGraph, calorieHeadline, caloriePoints, inRange, joined, weightAim, weightGraph, weightHeadline, weightPoints, weightWords } from '../../lib/nutritionGraph';
 import type { BodyRange, DayPoint } from '../../lib/nutritionGraph';
-import { FOOD } from '../../lib/nutritionView';
+import { FOOD, yearOf } from '../../lib/nutritionView';
 import { usePreferences } from '../../lib/preferences';
 import { useTheme, useTint } from '../../lib/theme';
 import { quietLook, quietOn } from '../../lib/tint';
@@ -106,7 +106,7 @@ function useSelection(points: readonly DayPoint[]) {
 function axisDate(dateKey: string, today: string): string {
   if (dateKey === today) return 'Today';
   if (dateKey === addDays(today, -1)) return 'Yesterday';
-  return dateKey.slice(0, 4) === today.slice(0, 4) || dateKey > addDays(today, -300) ? shortDate(dateKey) : `${shortDate(dateKey).split(' ')[0]} ${dateKey.slice(0, 4)}`;
+  return yearOf(dateKey, today) ? `${shortDate(dateKey).split(' ')[0]} ${dateKey.slice(0, 4)}` : shortDate(dateKey);
 }
 
 function Calories({ today, trend, goal, burn }: { today: string; trend: Resource<Trend>; goal: number; burn: number | null }) {
@@ -123,7 +123,7 @@ function Calories({ today, trend, goal, burn }: { today: string; trend: Resource
   const drawn = useMemo(() => calorieGraph(inRange(points, shown), { goal, burn, width }), [points, shown, goal, burn, width]);
   const list = drawn?.points ?? points;
   const { selected, onSelect } = useSelection(list);
-  const dated = (dateKey: string) => dateLabel(dateKey, today);
+  const dated = (dateKey: string) => shortDate(dateKey) + yearOf(dateKey, today);
   // A finger reads its own day; the week at rest is counted from every day there is.
   const { figure, unit, beside } = calorieHeadline(selected === null ? points : list, selected, goal, today, dated);
   return (
@@ -236,7 +236,7 @@ function Weight({ today, weights, goal, onGoal }: { today: string; weights: Reso
   const older = range === 'all' ? all.data : null;
   const shown = range === 'all' && !older ? '90d' : range;
   const points = useMemo(() => weightPoints(joined(recent ?? NO_WEIGHTS, older)), [recent, older]);
-  const dated = useCallback((dateKey: string) => dateLabel(dateKey, today), [today]);
+  const dated = useCallback((dateKey: string) => shortDate(dateKey) + yearOf(dateKey, today), [today]);
   const aim = useMemo(() => (goal ? weightAim(points, goal, today, unit, dated) : null), [points, goal, today, unit, dated]);
   const forecast = aim?.forecast ?? null;
   const targetKg = goal?.targetWeightKg ?? null;
