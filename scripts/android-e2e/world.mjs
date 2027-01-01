@@ -1,0 +1,195 @@
+// The made-up world the Today driver runs in: one person, half a year of answers and a server on the
+// runner that answers like the real one. Nothing here belongs to anybody.
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+
+import { deterministicUuid, insertAll, localRequest, tables, wipeLocalData, write } from './backend.mjs';
+
+export const user = { id: 'river', name: 'Ari', email: 'ari@example.invalid', avatarUrl: null, createdAt: '2026-01-01T08:00:00.000Z' };
+const token = randomBytes(32).toString('hex');
+
+const DAY = 86_400_000;
+const dayKey = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+export const today = () => dayKey(0);
+
+// The index of the approved picture, day by day, and its ghost. Yesterday is 634, so that the
+// answers below bring today to 658.
+const YOU = [108, 121, 116, 131, 144, 138, 130, 150, 172, 194, 187, 212, 239, 265, 258, 285, 313, 341, 331, 360, 390, 420, 451, 440, 472, 509, 547, 586, 634];
+const GHOST = [118, 138, 159, 177, 171, 192, 214, 232, 226, 243, 259, 252, 268, 285, 301, 293, 306, 322, 337, 329, 341, 355, 368, 360, 349, 363, 377, 390, 401, 412];
+
+/** A small repeatable random number generator (mulberry32). */
+function random(seed) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+/** What a day added, for a run of days that gained `total` with some days down. */
+function walk(days, total, seed) {
+  const next = random(seed);
+  const raw = Array.from({ length: days }, () => (0.5 + next()) * (next() < 0.24 ? -0.5 : 1));
+  const scale = total / raw.reduce((sum, value) => sum + value, 0);
+  return raw.map((value) => Math.round(value * scale));
+}
+const gains = (series) => series.map((value, index) => value - (index ? series[index - 1] : 100));
+
+const SCORE = { done: 1, semi_done: 0, not_done: -1 };
+/** An answer for each goal so that the day adds exactly `gain`, with as many Done as it allows. */
+function answersFor(goals, gain, next) {
+  const order = goals.map((goal) => [next(), goal]).sort((a, b) => a[0] - b[0]).map(([, goal]) => goal);
+  const left = order.map((_, index) => order.slice(index).reduce((sum, goal) => sum + goal.weight, 0));
+  const found = [];
+  const search = (index, missing) => {
+    if (index === order.length) return missing === 0;
+    if (Math.abs(missing) > left[index]) return false;
+    for (const status of ['done', 'semi_done', 'not_done']) {
+      found[index] = status;
+      if (search(index + 1, missing - SCORE[status] * order[index].weight)) return true;
+    }
+    return false;
+  };
+  if (!search(0, gain)) throw new Error(`No answers add ${gain}`);
+  return order.map((goal, index) => ({ goal, status: found[index] }));
+}
+
+// Given up yesterday: small enough that the other goals' answers can add any number.
+const GIVEN_UP = [['Morning tea', 1], ['Cold shower', 3]];
+const GOALS = [
+  ['No phone after 10 PM', 8, null],
+  ['Vocabulary cards', 5, null],
+  ['Water the plants', 5, null],
+  ['Read 20 pages', 8, 'done'],
+  ['Mock exam', 8, 'done'],
+  ['Long run', 8, 'done'],
+  ['Journal', 2, 'semi_done'],
+  ['Morning stretch', 5, 'not_done'],
+  ['Call family', 5, 'done', 'weekly'],
+];
+
+const id = (name) => deterministicUuid(`today-${name}`);
+const at = (offset, clock = '12:00:00') => `${dayKey(offset)}T${clock}.000Z`;
+/** ISO week of a day, such as 2026-W53. */
+function weekKey(offset) {
+  const date = new Date(at(offset));
+  const thursday = new Date(date.getTime() + (4 - (date.getUTCDay() || 7)) * DAY);
+  const start = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  return `${thursday.getUTCFullYear()}-W${String(Math.floor((thursday.getTime() - start) / (7 * DAY)) + 1).padStart(2, '0')}`;
+}
+
+/** Goals that began `history.length` days ago and added `history[i]` on each of those days, then today's answers. */
+function lived(rows, history, seed = 7) {
+  const sinceMonday = (new Date(at(0)).getUTCDay() + 6) % 7;
+  const goals = rows.map(([title, weight, , cadence = 'daily'], index) => ({
+    id: id(title), collectionId: null, title, category: 'General', description: null, cadence, weight, sortOrder: index,
+    // A weekly goal scores once a week; this one starts this week, so that the days before stay exact.
+    createdAt: at(cadence === 'weekly' ? -sinceMonday : -history.length, '00:00:00'), archivedAt: null, onDate: null,
+  }));
+  const checkIn = (goal, periodKey, status, when) => ({ id: id(`${goal.id} ${periodKey}`), goalId: goal.id, periodKey, status, note: null, createdAt: when, updatedAt: when });
+  const old = history.length ? GIVEN_UP.map(([title, weight]) => ({ ...goals[0], id: id(title), title, weight, sortOrder: 99, archivedAt: at(-1) })) : [];
+  const daily = [...goals.filter((goal) => goal.cadence === 'daily'), ...old];
+  const next = random(seed);
+  const checkIns = history.flatMap((gain, index) => {
+    const offset = index - history.length;
+    return answersFor(daily, gain, next).map(({ goal, status }) => checkIn(goal, dayKey(offset), status, at(offset)));
+  });
+  rows.forEach(([, , status], index) => {
+    const goal = goals[index];
+    if (status) checkIns.push(checkIn(goal, goal.cadence === 'weekly' ? weekKey(0) : dayKey(0), status, at(0, '00:00:01')));
+  });
+  return { goals: [...goals, ...old], checkIns };
+}
+
+const fresh = (rows) => rows.map(([title, weight, , cadence]) => [title, weight, null, cadence]);
+const HISTORY = () => [...walk(90, 610, 4), ...walk(30, 190, 5), ...gains(GHOST), ...gains(YOU)];
+const WORLDS = {
+  /** The approved picture: 658, three goals left. */
+  full: () => lived(GOALS, HISTORY()),
+  /** The same person before the first answer of the day. */
+  morning: () => lived(fresh(GOALS), HISTORY()),
+  empty: () => ({ goals: [], checkIns: [] }),
+  firstDay: () => lived(GOALS.slice(0, 8), []),
+  below: () => lived(GOALS, [...walk(30, 120, 9), ...walk(29, -95, 11).map((gain) => Math.max(-40, gain))]),
+  huge: () => lived(Array.from({ length: 12 }, (_, index) => [`Habit number ${index + 1}`, 10, index < 3 ? null : 'done']), Array.from({ length: 119 }, (_, index) => (index % 9 === 4 ? 40 : 110))),
+};
+
+/** Puts one of the worlds on the server in place of what was there. */
+export async function setWorld(name, { note, gratitude } = {}) {
+  const { goals, checkIns } = WORLDS[name]();
+  await wipeLocalData();
+  await write(async (db) => {
+    await insertAll(db, tables.goals, goals);
+    await insertAll(db, tables.checkIns, checkIns);
+    await insertAll(db, tables.waterLogs, [1, 2, 3, 4].map((glass) => ({ id: id(`glass ${glass}`), dateKey: dayKey(0), amountMl: 250, createdAt: at(0, `00:00:0${glass}`) })));
+    await insertAll(db, tables.targets, [{ calories: 2200, protein: 120, carbs: 260, fat: 70, waterMl: 2500, updatedAt: at(-30) }]);
+    await insertAll(db, tables.calorieLogs, [['breakfast', 'Oats and banana', 420], ['lunch', 'Rice and lentils', 610]].map(([mealType, name, calories]) => ({ id: id(name), dateKey: dayKey(0), mealType, name, calories, protein: 20, carbs: 70, fat: 9, createdAt: at(0, '00:00:05') })));
+    await insertAll(db, tables.weightLogs, [-20, -12, -5].map((offset) => ({ id: id(`weight ${offset}`), dateKey: dayKey(offset), weightKg: 64 + offset / 20, createdAt: at(offset) })));
+    const plants = goals.find((goal) => goal.title === 'Water the plants');
+    if (plants) {
+      await insertAll(db, tables.reminders, [{
+        id: id('reminder'), goalId: plants.id, title: plants.title, message: null, channel: 'goal', timeOfDay: '21:00', daysOfWeek: [], enabled: true,
+        lastDismissedDate: null, email: false, dateKey: null, lastEmailedAt: null, createdAt: at(-20),
+      }]);
+    }
+    if (note || gratitude) await insertAll(db, tables.notes, [{ id: id('note'), dateKey: dayKey(0), content: note ?? '', gratitude: gratitude ?? null, updatedAt: at(0) }]);
+  });
+}
+
+/** What the server says now, past the phone. */
+export const ask = (path, query = {}) => localRequest({ method: 'GET', path: `/api${path}`, query });
+
+/** Everything the app wrote, as [method, path, body or query], oldest first. */
+export const writes = [];
+export const wrote = (path, test = () => true) => writes.filter(([, at, input]) => at === path && test(input));
+
+/** Milliseconds every answer waits, for what must not wait for the server. */
+export const slow = { ms: 0 };
+/** People who asked to be friends, once messages are set up. */
+export const social = { profile: null, incoming: [] };
+
+function socialAnswer(method, path, input) {
+  if (path === '/social/me') {
+    if (method === 'PUT') social.profile = { ...input, id: user.id, bio: null, avatarUrl: null, publicKey: null, keyVersion: 0 };
+    return { profile: social.profile, suggested: { username: 'ari', name: 'Ari', avatarUrl: null }, hasRecovery: Boolean(social.profile?.publicKey), badge: social.incoming.length };
+  }
+  if (path === '/social/keys') {
+    Object.assign(social.profile, { publicKey: input.publicKey, keyVersion: 1 });
+    return { version: 1, publicKey: input.publicKey };
+  }
+  if (path === '/social/links') return { links: [] };
+  if (path === '/social/friends') return { friends: [], incoming: social.incoming, outgoing: [] };
+  if (path === '/social/conversations') return { conversations: [], hasMore: false };
+  return null;
+}
+
+async function answer(method, path, query, input) {
+  if (path === '/auth/login') return { token, user };
+  if (path === '/auth/me') return { user };
+  if (path === '/auth/providers') return { googleEnabled: false };
+  if (path.startsWith('/social/')) return socialAnswer(method, path, input);
+  return localRequest({ method, path: `/api${path}`, query, body: input });
+}
+
+export const server = createServer({ key: readFileSync('local.key'), cert: readFileSync('local.crt') }, async (req, res) => {
+  const url = new URL(req.url, 'https://localhost');
+  const path = url.pathname.replace(/^\/api/, '');
+  const query = Object.fromEntries(url.searchParams);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+  if (slow.ms) await new Promise((resolve) => setTimeout(resolve, slow.ms));
+  let status = 200;
+  let data;
+  try {
+    data = await answer(req.method, path, query, input);
+    if (!data) [status, data] = [404, { error: 'Unavailable' }];
+    else if (req.method !== 'GET' && !path.startsWith('/auth/')) writes.push([req.method, path, input ?? query]);
+  } catch (error) {
+    [status, data] = [error.status ?? 500, { error: error.message }];
+  }
+  console.log('  >', req.method, path, status);
+  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
+});
