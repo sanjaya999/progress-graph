@@ -156,12 +156,11 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
     if (index !== null && (previous.current.index === null || flipped)) haptics.tap();
     previous.current = { index, sign: index === null ? 0 : sign || previous.current.sign };
   }, []);
-  useImperativeHandle(ref, () => ({
-    clearDay: () => {
-      setSelection((current) => (current.index === null ? current : { ...current, index: null }));
-      previous.current = { index: null, sign: 0 };
-    },
-  }), []);
+  const clearDay = useCallback(() => {
+    setSelection((current) => (current.index === null ? current : { ...current, index: null }));
+    previous.current = { index: null, sign: 0 };
+  }, []);
+  useImperativeHandle(ref, () => ({ clearDay }), [clearDay]);
 
   const motion = useMemo(() => {
     const fade = (from: number, to: number, [before, after]: [number, number]) =>
@@ -243,6 +242,7 @@ export const Ribbon = memo(forwardRef<RibbonHandle, RibbonProps>(function Ribbon
                   accessibilityState={{ checked: on }}
                   onPress={() => {
                     haptics.select();
+                    clearDay();
                     onRange(value);
                   }}
                   style={styles.range}
