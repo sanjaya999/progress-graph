@@ -249,10 +249,10 @@ async function offline() {
   check(!(await has(/task/i)), 'the form speaks of goals only');
   await tap('High');
   await inForm(remindMe);
-  const { y: row } = await tap(remindMe);
+  const { y: remindY } = await tap(remindMe);
   await sleep(700);
   // From the row itself: on the time wheel a swipe turns the wheel.
-  await swipe(150, row, 150, 420, 700);
+  await swipe(150, remindY, 150, 420, 700);
   await inForm('9:00 AM');
   await tap('9:00 AM');
   await sleep(700);
