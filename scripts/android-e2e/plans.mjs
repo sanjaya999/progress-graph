@@ -94,7 +94,8 @@ async function press() {
     await tap(answerOf('Buy a birthday present'));
     await lift('Status for Buy a birthday present');
     await shot('once-answers');
-    await tap('Done');
+    const { box } = await find('Status for Buy a birthday present');
+    await tap((node) => node.desc === 'Done' && node.y > box[1] && node.y < box[3]);
     await says('All goals', '2 of 3 done');
     await until('the answer on the server', () => wrote('/checkins').length === 1, 20_000);
     equal(wrote('/checkins')[0][2].periodKey, today(), 'its day');
