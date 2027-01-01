@@ -138,7 +138,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: pages-phone-apk-${{ github.ref }}
+      # A run started by hand for some pages is not stopped by pushes, which two people may do here.
+      group: pages-phone-apk-${{ github.ref }}-${{ inputs.pages }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +208,7 @@ jobs:
     name: ${{ matrix.page }} (${{ matrix.part }})
     needs: [pick, apk]
     concurrency:
-      group: pages-phone-${{ matrix.page }}-${{ matrix.part }}-${{ github.ref }}
+      group: pages-phone-${{ matrix.page }}-${{ matrix.part }}-${{ github.ref }}-${{ inputs.pages }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
