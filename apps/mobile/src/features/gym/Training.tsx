@@ -151,7 +151,7 @@ function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onC
             {place && view === 'set' ? (
               <>
                 <ScrollView
-                  style={styles.fill}
+                  style={styles.scroll}
                   contentContainerStyle={styles.middle}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
@@ -164,7 +164,7 @@ function Stage({ workout, tint, unit, resting, state: { at, peek }, onState, onC
               </>
             ) : place && rest ? (
               <>
-                <ScrollView style={styles.fill} contentContainerStyle={styles.middle} showsVerticalScrollIndicator={false} overScrollMode="never">
+                <ScrollView style={styles.scroll} contentContainerStyle={styles.middle} showsVerticalScrollIndicator={false} overScrollMode="never">
                   <View style={styles.centered}>
                     <SetBadges block={place.block} now={place.set.key} tint={tint} onGo={go} />
                   </View>
@@ -241,7 +241,7 @@ function Rise({ step, children }: { step: string; children: ReactNode }) {
     return glide(shown, 1);
   }, [shown, step]);
   return (
-    <Animated.View style={[styles.fill, { opacity: shown, transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}>
+    <Animated.View style={[styles.stage, { opacity: shown, transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}>
       {children}
     </Animated.View>
   );
@@ -426,7 +426,7 @@ function Won({ workout: { split, blocks, saved, done }, tint, unit, room }: { wo
     ['Lifted', `${volumeText(saved?.totalVolumeKg ?? 0, unit)} ${unit}`],
   ] as const;
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.middle} showsVerticalScrollIndicator={false} overScrollMode="never">
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.middle} showsVerticalScrollIndicator={false} overScrollMode="never">
       <View style={styles.won}>
         <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} maxFontSizeMultiplier={1.1} style={styles.wonName}>
           {`${split} done`}
@@ -454,6 +454,10 @@ function Won({ workout: { split, blocks, saved, done }, tint, unit, room }: { wo
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  // Never without any height, as for a moment while the keyboard comes up on a short phone: Android takes
+  // the keyboard away from a field whose parent has none.
+  scroll: { flex: 1, minHeight: 96 },
+  stage: { flex: 1, minHeight: 180 },
   header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.sm },
   corner: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   time: { flex: 1, textAlign: 'center', fontSize: 17, lineHeight: 23, fontWeight: '700' },
