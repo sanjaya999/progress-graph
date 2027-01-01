@@ -1,16 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  PLOT_BOTTOM,
-  PLOT_TOP,
-  buildTodayGraph,
-  clearOfTags,
-  gainLabel,
-  nextTarget,
-  racedGhost,
-  restingTags,
-} from '../todayGraph.ts';
+import { clearOfTags, restingTags } from '../graph.ts';
+import { PLOT_BOTTOM, PLOT_TOP, buildTodayGraph, gainLabel, nextTarget, racedGhost } from '../todayGraph.ts';
 import type { GraphInput } from '../todayGraph.ts';
 
 const climb = [108, 121, 116, 131, 144, 138, 130, 150, 172, 194, 187, 212, 239, 265, 258, 285, 313, 341, 331, 360, 390, 420, 451, 440, 472, 509, 547, 586, 624, 658];
@@ -50,10 +42,10 @@ test('every curve, line and target stays inside the band', () => {
 
 test('today is at the right end, also when it is the only day', () => {
   const full = graph();
-  assert.equal(full.x(29), full.right);
-  assert.equal(full.x(0), full.left);
+  assert.equal(full.x(29), full.box.right);
+  assert.equal(full.x(0), full.box.left);
   const first = graph({ you: [105], range: 'all' });
-  assert.equal(first.x(0), first.right);
+  assert.equal(first.x(0), first.box.right);
   assert.equal(first.paths.area, '');
 });
 
