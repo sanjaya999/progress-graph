@@ -121,7 +121,7 @@ async function reveal(query) {
 async function walkPage() {
   // From Today, so the page starts at its top and reads the list again.
   await go('');
-  await find('Overview', { timeout: 30_000 });
+  await find('Today', { timeout: 30_000 });
   await go('walk');
   // The tab keeps its place.
   for (let look = 0; look < 20 && !(await has('Start walk', 700)); look++) await swipe(360, 500, 360, 1300, 250);
@@ -166,7 +166,7 @@ async function signIn() {
   await field(1);
   await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
   await phone.key('KEYCODE_ENTER');
-  await find('Overview', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
 }
 
 /** A recorder on a real road: fast, a red light, the screen off, and a phone that closes the app on the way. */
@@ -232,7 +232,7 @@ async function ride() {
   north += 1_500;
   await stand(3);
   await launch();
-  await find('Overview', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
   await go('walk');
   await reveal('Unfinished walk recovered');
   await tap('Resume');
@@ -299,7 +299,7 @@ async function withFriends() {
   friends = [mira, tomas, ada, jon];
   await kill();
   await launch();
-  await find('Overview', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
 
   // ---- Join ----
   await walkPage();
@@ -350,7 +350,7 @@ async function withFriends() {
   check((await find(toggle('Share my steps'), { timeout: 30_000 })).checked && joined, 'leaving needs a connection, and the switch says so');
   await kill();
   await launch();
-  await find('Overview', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
   await walkPage();
   check(!(await has(GROUP, 5000)), 'opened without a connection, there is no group');
   await shot('walk-no-connection');
@@ -381,7 +381,7 @@ async function withFriends() {
   ];
   await kill();
   await launch();
-  await find('Overview', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
   await walkPage();
   await find('2,900', { timeout: 60_000 });
   check(await has('2.10 km') && !(await has('10.50 km')), 'a ride adds no steps and no distance to today');
@@ -485,7 +485,7 @@ async function map() {
   await tap('Continue offline', { timeout: 60_000 });
   await find('Use offline');
   await tap('Continue offline', { last: true });
-  await find('Collections', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
   await walkPage();
   check(!(await has('Leaderboard', 4000)), 'offline mode has no group');
   await shot('walk-offline-mode');
@@ -508,7 +508,7 @@ async function map() {
   await online(false);
   await kill();
   await launch();
-  await find('Collections', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
   await ready(NEAR);
   check(!(await line(NEAR, 25)), 'no line without internet where the tiles are on the phone');
   await shot('map-offline-with-tiles');
