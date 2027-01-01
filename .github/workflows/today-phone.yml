@@ -172,9 +172,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [use, move, looks]
+        part: [graph, page, move, colors, worlds, sizes]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

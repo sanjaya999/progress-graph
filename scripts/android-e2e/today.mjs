@@ -1,7 +1,7 @@
-// The Today page and the bottom bar on the emulator. PART=use presses everything and checks what the
-// phone shows and what it sends, PART=move records scrolling and tab changes and measures the frames,
-// PART=looks takes pictures in every look and size. Each part has its own emulator; what fails is
-// reported with a picture and the rest goes on.
+// The Today page and the bottom bar on the emulator, one part per emulator. `graph` and `page` press
+// everything and check what the phone shows and sends, `move` records scrolling and tab changes and
+// measures the frames, `colors`, `worlds` and `sizes` take pictures. What fails is reported with a
+// picture and the rest goes on.
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -214,7 +214,7 @@ async function pillOn(name) {
   check(off < 2 && pill.right - pill.left < tab.right - tab.left, `the pill stands on ${name}, ${off.toFixed(1)} dp from its middle`);
 }
 
-async function use() {
+async function graph() {
   await setScreen(780, 1688, 320);
   await signIn();
   await begin('full');
@@ -397,6 +397,12 @@ async function use() {
     await shownAs('658');
   });
 
+}
+
+async function pageAndBar() {
+  await setScreen(780, 1688, 320);
+  await signIn();
+  await begin('full');
   await step('water, one glass more and one less', async () => {
     await reveal('Add 250 ml of water');
     await find('1 of 2.5 L');
@@ -776,8 +782,8 @@ async function pictures(name, { scrub = false } = {}) {
   await shot(`${name}_end`);
 }
 
-async function looks() {
-  const words = { note: 'A good day: everything before lunch.' };
+const words = { note: 'A good day: everything before lunch.' };
+async function colors() {
   await setScreen(780, 1688, 320);
   await signIn();
   for (const you of [true, false]) {
@@ -790,6 +796,11 @@ async function looks() {
       });
     }
   }
+}
+
+async function worlds() {
+  await setScreen(780, 1688, 320);
+  await signIn();
   await setLook({ dark: true, you: true });
   const world = (name, of) => step(name, async () => { await begin(of, words); await pictures(name); });
   await world('no-goals_dark', 'empty');
@@ -814,8 +825,11 @@ async function looks() {
     await setLook({ dark: false, you: true });
     await pictures('font-1.3_light');
   });
-  await shell('settings put system font_scale 1.0');
-  await sleep(2000);
+}
+
+async function sizes() {
+  await setScreen(780, 1688, 320);
+  await signIn();
   for (const [name, ...size] of [['small-360x640', 720, 1280, 320], ['large-411x914', 1080, 2400, 420]]) {
     await step(name, async () => {
       await setScreen(...size);
@@ -844,7 +858,7 @@ try {
   await phone.startDriver();
   phone.installApp(process.env.APK);
   await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
-  await { use, move, looks }[process.env.PART]();
+  await { graph, page: pageAndBar, move, colors, worlds, sizes }[process.env.PART]();
 } catch (error) {
   results.push({ name: 'the run itself', ok: false, notes: [error.message] });
   console.log(error.stack);
