@@ -15,6 +15,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Saving a goal closes the form at once**. It waited for Android to set the reminders, up to a minute on a phone that had just started.
 ### Fixed
 - **Water added offline** shows on both Today and Nutrition before it syncs.
+- **Reflection and Gratitude never stop halfway** when you touch the card while it slides.
 - **The sync message no longer covers your goals on Today**. It takes the streak's place at the top while something waits.
 
 ## [1.7.24] - 2026-12-29

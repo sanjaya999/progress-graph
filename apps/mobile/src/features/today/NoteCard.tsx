@@ -24,6 +24,8 @@ const PILL_HEIGHT = SWITCH_HEIGHT - 2 * SWITCH_INSET;
 const PAGE_HEIGHT = 128;
 /** A finger that moves less is a tap. */
 const DRAG_SLOP = 5;
+/** Still for this long with no finger on it, the pager has stopped. */
+const STOPPED_MS = 160;
 
 /** `width` is the screen's; `version` changes when the page is refreshed. */
 export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { dateKey: string; version: number; width: number }) {
@@ -43,12 +45,38 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
 
   const pageRef = useRef(page);
   pageRef.current = page;
+  const scrollTo = useCallback((x: number, animated: boolean) => pager.current?.scrollTo({ x, animated }), []);
+
+  // A touch while the page still slides can stop it halfway, and Android leaves it there.
+  const held = useRef({ touch: false, drag: false, pill: false });
+  const stopped = useRef<ReturnType<typeof setTimeout>>();
+  const settleSoon = useCallback(() => {
+    clearTimeout(stopped.current);
+    stopped.current = setTimeout(() => {
+      const { touch, drag, pill } = held.current;
+      if (touch || drag || pill) return;
+      const x = nearestSide(at.current, pageRef.current) * pageRef.current;
+      if (Math.abs(at.current - x) >= 1) scrollTo(x, true);
+    }, STOPPED_MS);
+  }, [scrollTo]);
+  useEffect(() => () => clearTimeout(stopped.current), []);
+  const hold = useCallback(
+    (by: keyof typeof held.current, on: boolean) => {
+      // A new touch means the last drag is over, even if Android never said so.
+      if (by === 'touch' && on) held.current.drag = false;
+      held.current[by] = on;
+      if (!on) settleSoon();
+    },
+    [settleSoon],
+  );
+
   const [onScroll] = useState(() =>
     Animated.event([{ nativeEvent: { contentOffset: { x: slide } } }], {
       useNativeDriver: true,
       listener: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
         const { x } = nativeEvent.contentOffset;
         at.current = x;
+        settleSoon();
         const next = nearestSide(x, pageRef.current);
         setSide(next);
         // The keyboard stays with the page on screen, so words never land on the other one.
@@ -57,7 +85,6 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
       },
     }),
   );
-  const scrollTo = useCallback((x: number, animated: boolean) => pager.current?.scrollTo({ x, animated }), []);
 
   // A new width, such as an unfolded phone, keeps the side.
   const sideRef = useRef(side);
@@ -74,7 +101,7 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
     <>
       <ErrorBanner message={note.error} onRetry={note.reload} />
       <View style={[styles.card, { backgroundColor: surfaces.card }]}>
-        <NoteSwitch page={page} side={side} slide={slide} at={at} scrollTo={scrollTo} />
+        <NoteSwitch page={page} side={side} slide={slide} at={at} scrollTo={scrollTo} hold={hold} />
         <Animated.ScrollView
           ref={pager}
           horizontal
@@ -85,6 +112,11 @@ export const NoteCard = memo(function NoteCard({ dateKey, version, width }: { da
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={1}
           onScroll={onScroll}
+          onTouchStart={() => hold('touch', true)}
+          onTouchEnd={() => hold('touch', false)}
+          onTouchCancel={() => hold('touch', false)}
+          onScrollBeginDrag={() => hold('drag', true)}
+          onScrollEndDrag={() => hold('drag', false)}
           style={{ width: page, height: PAGE_HEIGHT }}
         >
           {SIDES.map(({ field, question }, index) => (
@@ -141,12 +173,15 @@ const NoteSwitch = memo(function NoteSwitch({
   slide,
   at,
   scrollTo,
+  hold,
 }: {
   page: number;
   side: 0 | 1;
   slide: Animated.Value;
   at: { readonly current: number };
   scrollTo: (x: number, animated: boolean) => void;
+  /** Keeps the page where the pill is dragged, until the finger lifts. */
+  hold: (by: 'pill', on: boolean) => void;
 }) {
   const { colors, surfaces } = useTheme();
   const inside = page - 2 * SWITCH_INSET;
@@ -162,10 +197,14 @@ const NoteSwitch = memo(function NoteSwitch({
   const pan = useMemo(() => {
     let from = 0;
     let to = 0;
-    const settle = () => scrollTo(nearestSide(to, size.current.page) * size.current.page, true);
+    const settle = () => {
+      hold('pill', false);
+      scrollTo(nearestSide(to, size.current.page) * size.current.page, true);
+    };
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > DRAG_SLOP && Math.abs(dx) > Math.abs(dy),
       onPanResponderGrant: () => {
+        hold('pill', true);
         from = at.current;
         to = from;
       },
@@ -177,7 +216,7 @@ const NoteSwitch = memo(function NoteSwitch({
       onPanResponderRelease: settle,
       onPanResponderTerminate: settle,
     });
-  }, [at, scrollTo]);
+  }, [at, scrollTo, hold]);
 
   return (
     <View
