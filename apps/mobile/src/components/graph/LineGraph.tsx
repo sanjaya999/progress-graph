@@ -9,7 +9,9 @@ import Svg, { Path } from 'react-native-svg';
 
 import { clearOfTags, restingTags } from '../../lib/graph';
 import type { LineGraph as Graph } from '../../lib/graph';
+import type { HexColor } from '../../lib/palette';
 import { useTheme } from '../../lib/theme';
+import { quietOn } from '../../lib/tint';
 import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
 import { usePlotTouch } from '../charts';
 
@@ -102,6 +104,7 @@ export function LineGraph({
   const view = `0 ${offset} ${width} ${height}`;
   const layer = { graph, width, height, view, ring: stage, tone, accent };
   const words = { fontSize: note, lineHeight: 20 };
+  const quiet = quietOn(stage as HexColor, colors);
 
   const mark = (value: number, { label, number }: Mark, ink: string, side: 'left' | 'right') => (
     <>
@@ -136,16 +139,16 @@ export function LineGraph({
         ) : null}
 
         {graph.levels.filter((line) => line.labelled && clear(line.y)).map((line) => (
-          <PlotText key={line.value} style={{ left: numbers, top: top(line.y) - 8 }}>
+          <PlotText key={line.value} color={quiet} style={{ left: numbers, top: top(line.y) - 8 }}>
             {level(line.value)}
           </PlotText>
         ))}
         <Animated.View style={[StyleSheet.absoluteFill, dates ? { opacity: dates } : null]}>
           {graph.stops.filter((stop) => stop.labelled && !underPair(stop.x)).map((stop) => {
             const text = date(stop.index);
-            return text ? <Stop key={stop.index} x={stop.x} top={top(bottom) + 6} text={text} /> : null;
+            return text ? <Stop key={stop.index} x={stop.x} top={top(bottom) + 6} text={text} color={quiet} /> : null;
           })}
-          {graph.end?.labelled && endDate ? <Stop x={graph.end.x} top={top(bottom) + 6} text={endDate} /> : null}
+          {graph.end?.labelled && endDate ? <Stop x={graph.end.x} top={top(bottom) + 6} text={endDate} color={quiet} /> : null}
         </Animated.View>
         {second && graph.second !== null ? mark(graph.second, second, colors.ink, 'left') : null}
         {target && graph.target !== null ? mark(graph.target, target, accent, graph.targetSide) : null}
@@ -187,8 +190,8 @@ export function PlotText({ color, style, children }: { color?: string; style?: o
 }
 
 /** A date, centered under its line. */
-export function Stop({ x, top, text, width = 60 }: { x: number; top: number; text: string; width?: number }) {
-  return <PlotText style={[styles.stop, { left: x - width / 2, top, width }]}>{text}</PlotText>;
+export function Stop({ x, top, text, width = 60, color }: { x: number; top: number; text: string; width?: number; color?: string }) {
+  return <PlotText color={color} style={[styles.stop, { left: x - width / 2, top, width }]}>{text}</PlotText>;
 }
 
 function Tag({ name, value, strong = false, style }: { name: string; value: string; strong?: boolean; style: object }) {

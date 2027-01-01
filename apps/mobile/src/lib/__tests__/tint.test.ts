@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { MATERIAL_PALETTES, PALETTES, themeTokens } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
-import { mix, openLook, quietLook, tintOf } from '../tint.ts';
+import { mix, openLook, quietLook, quietOn, tintOf } from '../tint.ts';
 import type { Look } from '../tint.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
@@ -77,6 +77,19 @@ test('badges on a card stand out from it and can be read, in every theme', () =>
       for (const [name, { fill, ink }] of looks) {
         assert.ok(apart(fill, card) >= 12, `${mode} ${source} ${name}: ${fill} on ${card}`);
         assert.ok(contrast(ink, fill) >= 4.5, `${mode} ${source} ${name}: words at ${contrast(ink, fill).toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('gray words can be read on every cover and graph card, and stay the theme\'s gray where that can', () => {
+  for (const mode of MODES) {
+    for (const theme of [PALETTES[mode], MATERIAL_PALETTES[mode]]) {
+      assert.equal(quietOn(theme.stage, theme), theme.ink2);
+      for (const hex of NAMES) {
+        const { stage } = tintOf(mode, hex, theme);
+        const gray = quietOn(stage, theme);
+        assert.ok(contrast(gray, stage) >= 4.5, `${mode} ${hex}: ${contrast(gray, stage).toFixed(2)}`);
       }
     }
   }

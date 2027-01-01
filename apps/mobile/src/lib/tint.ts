@@ -70,3 +70,21 @@ export const quietLook = (theme: Palette): Look => ({ fill: alike(theme.sunken, 
 /** A badge on a card that is not filled: the family's quiet color under its strong one. */
 export const openLook = (tint: Tint, theme: Palette): Look =>
   alike(tint.stage, cardOf(theme)) ? { fill: tint.soft, ink: tint.onSoft } : { fill: tint.stage, ink: tint.tone };
+
+function luminance(hex: HexColor): number {
+  const [r, g, b] = channels(hex).map((value) => (value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a: HexColor, b: HexColor) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};
+
+/** Secondary words on a large colored area: the theme's gray where it can be read, or the nearest to it that can. */
+export function quietOn(stage: HexColor, theme: Palette): HexColor {
+  for (let share = 0; share < 1; share += 0.2) {
+    const gray = mix(theme.ink2, theme.ink, share);
+    if (contrast(gray, stage) >= 4.5) return gray;
+  }
+  return theme.ink;
+}

@@ -92,12 +92,15 @@ export function RangeRow<Value extends string>({
   value,
   onChange,
   color,
+  quiet,
 }: {
   options: ReadonlyArray<{ value: Value; label: string; spoken: string }>;
   value: Value;
   onChange: (value: Value) => void;
   /** The short line. */
   color: string;
+  /** The words not chosen, where the theme's gray is too pale: `quietOn(stage, colors)`. */
+  quiet?: string;
 }) {
   const { colors } = useTheme();
   return (
@@ -116,7 +119,7 @@ export function RangeRow<Value extends string>({
             }}
             style={styles.range}
           >
-            <T maxFontSizeMultiplier={1.2} color={on ? colors.ink : colors.ink2} style={[styles.small14, { fontWeight: on ? '700' : '500' }]}>
+            <T maxFontSizeMultiplier={1.2} color={on ? colors.ink : (quiet ?? colors.ink2)} style={[styles.small14, { fontWeight: on ? '700' : '500' }]}>
               {option.label}
             </T>
             <View style={[styles.mark, { backgroundColor: on ? color : 'transparent' }]} />
