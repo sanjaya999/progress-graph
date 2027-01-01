@@ -1,42 +1,40 @@
-/** Where everything in the bottom bar stands for a given tab. Free of React Native, so it runs under `node --test`. */
+/** Where everything in the bottom bar stands. Free of React Native, so it runs under `node --test`. */
 
 /** A side of the square icons. */
 export const BAR_ICON = 24;
-export const BAR_HEIGHT = 64;
-/** Between the bar's edge and the pill. */
-export const BAR_INSET = 8;
-/** Between an icon and its name. */
-export const BAR_GAP = 8;
-/** Between the pill's edge and what it holds. */
-const PILL_PADDING = 15;
-/** The least a tab without its name takes, so it stays easy to hit. */
-const MIN_CELL = 44;
+export const BAR_HEIGHT = 76;
+/** Between the bar's edge and what is in it. */
+export const BAR_INSET = 6;
+export const BAR_PILL = { width: 58, height: 32 } as const;
+/** Between the pill and the name under it. */
+export const BAR_GAP = 3;
+/** The size of a name. */
+export const BAR_NAME = 12;
+
+/** The longest name, in bold at `BAR_NAME`, with air on both sides. */
+const NAME_ROOM = 57;
+/** The most a name grows with the phone's text. */
+const MOST_GROWTH = 1.3;
 
 export interface BarLayout {
-  /** The pill's edges, from the left of the bar's inside. */
-  left: number;
-  right: number;
-  /** Each icon's left edge. */
-  icons: number[];
-  /** Each tab's touch width, in order. */
-  cells: number[];
+  /** Every tab is as wide as the others. */
+  cell: number;
+  pill: number;
+  /** The pill's left edge under each tab. */
+  lefts: number[];
+  /** A name's size, smaller only where the bar is narrow, and how far it may follow the phone's text size. */
+  name: { size: number; growth: number };
 }
 
-/** The chosen tab takes its name's width; the others share what is left. */
-export function barLayout(inner: number, labels: readonly number[], active: number): BarLayout {
-  const others = labels.length - 1;
-  const wanted = BAR_ICON + BAR_GAP + labels[active] + 2 * PILL_PADDING;
-  const chosen = others === 0 ? inner : Math.min(wanted, inner - others * MIN_CELL);
-  const rest = others === 0 ? 0 : (inner - chosen) / others;
-  const cells = labels.map((_, index) => (index === active ? chosen : rest));
-  const left = active * rest;
+/** `inner` is the bar's width inside its edge. */
+export function barLayout(inner: number, count: number): BarLayout {
+  const cell = inner / count;
+  const pill = Math.min(BAR_PILL.width, cell - 2);
+  const room = cell / NAME_ROOM;
   return {
-    left,
-    right: left + chosen,
-    icons: cells.map((_, index) =>
-      index === active
-        ? left + PILL_PADDING
-        : index * rest + (index > active ? chosen - rest : 0) + (rest - BAR_ICON) / 2),
-    cells,
+    cell,
+    pill,
+    lefts: Array.from({ length: count }, (_, index) => cell * index + (cell - pill) / 2),
+    name: { size: BAR_NAME * Math.min(1, room), growth: Math.max(1, Math.min(MOST_GROWTH, room)) },
   };
 }

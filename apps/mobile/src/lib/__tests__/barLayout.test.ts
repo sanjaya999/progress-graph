@@ -1,38 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BAR_ICON, barLayout } from '../barLayout.ts';
+import { BAR_GAP, BAR_HEIGHT, BAR_ICON, BAR_INSET, BAR_NAME, BAR_PILL, barLayout } from '../barLayout.ts';
 
-const INNER = 342;
-const LABELS = [42, 37, 31, 62, 62];
+/** Phone widths, less the page's edges and the bar's own. */
+const INNER = [320, 360, 390, 411, 512].map((width) => width - 32 - 2 * BAR_INSET);
 
-test('the tabs fill the bar exactly, whichever is chosen', () => {
-  for (const active of LABELS.keys()) {
-    const { cells, left, right } = barLayout(INNER, LABELS, active);
-    assert.ok(Math.abs(cells.reduce((sum, width) => sum + width, 0) - INNER) < 1e-9);
-    assert.ok(left >= 0 && right <= INNER + 1e-9);
-    assert.ok(Math.abs(right - left - cells[active]) < 1e-9);
+test('the tabs share the bar, and the pill stands in the middle of each', () => {
+  for (const inner of INNER) {
+    for (const count of [3, 4, 5]) {
+      const { cell, pill, lefts } = barLayout(inner, count);
+      assert.ok(Math.abs(cell * count - inner) < 1e-9);
+      lefts.forEach((left, index) => {
+        assert.ok(Math.abs(left + pill / 2 - cell * (index + 0.5)) < 1e-9);
+        assert.ok(left >= 0 && left + pill <= inner);
+      });
+      for (let index = 1; index < count; index++) assert.ok(lefts[index] >= lefts[index - 1] + pill, 'pills of neighbours never touch');
+      assert.ok(pill > BAR_ICON + 16 && cell >= 48, 'room for the icon and for a thumb');
+    }
   }
 });
 
-test('the pill holds its own icon and no other', () => {
-  for (const active of LABELS.keys()) {
-    const { icons, left, right } = barLayout(INNER, LABELS, active);
-    icons.forEach((x, index) => {
-      const inside = x >= left && x + BAR_ICON <= right;
-      assert.equal(inside, index === active, `icon ${index} with tab ${active} chosen`);
-    });
+test('the longest name fits its tab, also with large text on a narrow phone', () => {
+  for (const inner of INNER) {
+    for (const count of [3, 4, 5]) {
+      const { cell, name } = barLayout(inner, count);
+      for (const phoneText of [1, 1.3, 2]) {
+        const size = name.size * Math.min(phoneText, name.growth);
+        // "Analytics" in bold is 4.5 times as wide as its letters are high.
+        assert.ok(size * 4.5 < cell, `${size} in ${cell}`);
+        assert.ok(size >= 11, 'and it stays readable');
+        assert.ok(BAR_PILL.height + BAR_GAP + (size * 16) / BAR_NAME <= BAR_HEIGHT - 2 * BAR_INSET, 'and the bar is high enough');
+      }
+    }
   }
-});
-
-test('icons keep their order and never touch', () => {
-  for (const active of LABELS.keys()) {
-    const { icons } = barLayout(INNER, LABELS, active);
-    for (let index = 1; index < icons.length; index++) assert.ok(icons[index] - icons[index - 1] > BAR_ICON);
-  }
-});
-
-test('a very long name leaves every other tab wide enough to press', () => {
-  const { cells } = barLayout(280, [400, 30, 30, 30, 30], 0);
-  for (const width of cells.slice(1)) assert.ok(width >= 44);
 });

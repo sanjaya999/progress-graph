@@ -17,9 +17,9 @@ const TABS: readonly BarTab[] = [
   { name: 'gym', title: 'Gym', icon: 'exercise' },
   { name: 'nutrition', title: 'Nutrition', icon: 'nutrition' },
   { name: 'walk', title: 'Walk', icon: 'directionsWalk' },
-  { name: 'phone', title: 'Screen time', icon: 'smartphone' },
+  { name: 'phone', title: 'Phone', icon: 'smartphone' },
   { name: 'vault', title: 'Vault', icon: 'shieldLock' },
-  { name: 'files', title: 'Documents', icon: 'folder' },
+  { name: 'files', title: 'Files', icon: 'folder' },
   { name: 'chat', title: 'Chat', icon: 'chatBubble' },
   { name: 'analytics', title: 'Analytics', icon: 'leaderboard' },
 ];
