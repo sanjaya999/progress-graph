@@ -9,6 +9,8 @@ import { WallpaperColors } from '../../modules/wallpaper-colors';
 import { colorSource, seedFrom, themeTokens } from './palette';
 import type { HexColor, Palette, Paint, SurfaceRole, ThemeMode } from './palette';
 import { STORAGE_KEYS } from './storage';
+import { tintOf } from './tint';
+import type { Tint } from './tint';
 
 interface ThemeValue {
   mode: ThemeMode;
@@ -114,4 +116,10 @@ export function useTheme(): ThemeValue {
   const value = useContext(ThemeContext);
   if (!value) throw new Error('useTheme must be used inside ThemeProvider');
   return value;
+}
+
+/** The colors of a collection, split or food from its hex; null for the theme's own. */
+export function useTint(hex?: string | null): Tint {
+  const { mode, colors } = useTheme();
+  return tintOf(mode, hex, colors);
 }
