@@ -523,8 +523,10 @@ async function switching() {
   check(true, 'by tap');
 
   const words = second.bottom + 60;
-  const there = () => shell(stroke(300, words, 90, words));
-  const back = () => shell(stroke(90, words, 300, words));
+  // The field keeps a stroke's first moves, so a slow one turns the page only when it is long.
+  const [right, left] = [view.width - 40, 40];
+  const there = () => shell(stroke(right, words, left, words, 10));
+  const back = () => shell(stroke(left, words, right, words, 10));
   for (let round = 0; round < 4; round++) {
     for (const [swipe, arrived] of [[there, thanks], [back, reflects]]) {
       await sleep(900);
@@ -537,7 +539,7 @@ async function switching() {
   let turned = 0;
   for (let round = 0; round < 5; round++) {
     await sleep(900);
-    await shell(`${stroke(300, words, 90, words)}; ${stroke(90, words, 300, words)}`);
+    await shell(`${stroke(right, words, left, words, 10)}; ${stroke(left, words, right, words, 10)}`);
     if (await reflects().then(() => true, () => false)) turned++;
     else { await shot('quick-swipes', 0); await tap(side('Reflection')); await reflects(); }
   }
