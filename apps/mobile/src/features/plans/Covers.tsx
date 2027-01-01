@@ -137,23 +137,26 @@ function CoverCard({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: front }}
-      accessibilityLabel={[name, goalCount(going.length), time, `${done} of ${total} ${repeat === 'once' ? 'done' : `done ${word}`}`].filter(Boolean).join(', ')}
+      accessibilityLabel={[name, goalCount(going.length), time, total > 0 && `${done} of ${total} ${repeat === 'once' ? 'done' : `done ${word}`}`].filter(Boolean).join(', ')}
       accessibilityHint={!front ? 'Shows its goals' : id ? 'Opens the collection' : undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.cover, { backgroundColor: tint.stage, transform: [{ scale: pressed ? 0.98 : 1 }] }]}
     >
-      <View style={styles.badge}>
-        <Badge
-          shape={total > 0 && done === total ? 'sun' : 'clover'}
-          size={BADGE}
-          fill={tint.tone}
-          ink={tint.onTone}
-          empty={{ fill: tint.soft, ink: tint.onSoft }}
-          level={levelOf(done, total)}
-          label={`${done}/${total}`}
-          sub={word}
-        />
-      </View>
+      {/* Nothing of this kind here: no score to show. */}
+      {total > 0 ? (
+        <View style={styles.badge}>
+          <Badge
+            shape={total > 0 && done === total ? 'sun' : 'clover'}
+            size={BADGE}
+            fill={tint.tone}
+            ink={tint.onTone}
+            empty={{ fill: tint.soft, ink: tint.onSoft }}
+            level={levelOf(done, total)}
+            label={`${done}/${total}`}
+            sub={word}
+          />
+        </View>
+      ) : null}
       <View style={styles.words}>
         <T numberOfLines={1} maxFontSizeMultiplier={1.2} color={colors.ink} style={styles.name}>
           {name}
