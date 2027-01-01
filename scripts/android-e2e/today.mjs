@@ -634,6 +634,9 @@ async function scrolled(name, { look, rest }, task) {
   const places = new Set(rows.map((now) => Math.round(now.foot ?? 0)));
   note(`${name}: ${rows.length} frames, ${places.size} places of the foot; compared ${JSON.stringify(compared)}`);
   note(`gfxinfo (software drawing, so only for comparison): ${gfx.trim().replace(/\s*\n\s*/g, '; ')}`);
+  // Pictures of the way, whatever the outcome: a little, halfway, just before the fold and folded.
+  const closest = (foot) => rows.reduce((best, now) => (Math.abs((now.foot ?? 0) - foot) < Math.abs((best.foot ?? 0) - foot) ? now : best));
+  await stills(file, `${name}_way`, [450, 330, 200, rest.foot - 388].map((foot) => closest(foot).index));
   if (faults.length) await stills(file, name, [faults[0], faults[Math.floor(faults.length / 2)], faults.at(-1)].flatMap(({ index }) => [Math.max(0, index - 1), index]));
   check(faults.length === 0, `nothing slips while it moves (${faults.length} of ${rows.length} frames: ${faults.slice(0, 6).map(({ index, what }) => `${index} ${what}`).join('; ')})`);
   check(compared.answers > 8 && compared.number > 4 && compared.dot > 4 && compared.folded > 8, 'enough frames show it on its way and folded');
@@ -712,6 +715,7 @@ async function move() {
       if (name && name !== resting_.name && rows.slice(now.index, now.index + 3).every((later) => near(later) === name)) visits.push({ name, between: [] });
       else if (!name) resting_.between.push(now);
     }
+    await stills(file, 'tabs_way', visits.slice(0, 6).filter(({ between }) => between.length).map(({ between }) => between[Math.floor(between.length / 2)].index));
     note(visits.map(({ name, between }) => `${name} (${between.length} on the way)`).join(' → '));
     equal(visits.map(({ name }) => name).join(' '), ['Today', ...order].join(' '), 'where the pill rested');
     const caught = visits.slice(0, -1).filter(({ between }) => between.length > 0).length;

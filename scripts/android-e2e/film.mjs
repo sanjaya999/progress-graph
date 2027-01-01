@@ -111,7 +111,8 @@ export function measureToday(frame, look) {
   const block = runs(bottom, (y) => near(semi(y), look.semi, SLACK)).find(([from, to]) => Math.abs(dp(to - from + 1) - look.semiHeight) < 3);
   const answers = block ? dp(block[0]) : null;
 
-  // The number: rows with ink left of its words. Its run of rows is as tall as the digits.
+  // The number: rows with ink left of its words. At rest its run of rows is as tall as the digits; on
+  // its way up it goes beneath the clock, so its lower edge says where it is.
   const ink = (x, y) => near(frame.at(x, y), look.ink, 40);
   const rows = (fromX, toX, until) => runs(until, (y) => {
     for (let x = px(fromX); x < px(toX); x += 2) if (ink(x, y)) return true;
@@ -122,7 +123,7 @@ export function measureToday(frame, look) {
     ? found.sort((a, b) => Math.abs(foot - place(a) - look.above[part]) - Math.abs(foot - place(b) - look.above[part]))[0]
     : found[0];
   const numberAt = ([, to]) => dp(to);
-  const number = nearest(rows(20, look.numberRight, limit).filter(([from, to]) => from > 0 && Math.abs(dp(to - from + 1) - look.numberHeight) < 4), numberAt, 'number');
+  const number = nearest(rows(20, look.numberRight, limit).filter(([from, to]) => from > 0 && (look.above ? dp(to - from + 1) > 12 : Math.abs(dp(to - from + 1) - look.numberHeight) < 4)), numberAt, 'number');
 
   // The dot at the curve's end, the only thing that tall and solid in its column.
   const end = column(width - 72);
@@ -137,7 +138,7 @@ const TRAVEL = 388;
 /** How far the parts of the ribbon may drift from each other in a frame: a pixel of scrolling and a pixel of video. */
 const DRIFT = 1.5;
 /** The number and the dot are looked for where the status bar's own icons are not. */
-const SIGHT = { number: 85, dot: 55 };
+const SIGHT = { number: 85, dot: 65 };
 
 /** Frames in which the parts of the page do not move as one piece, and how many were compared. */
 export function slips(rows, { look, rest }) {
