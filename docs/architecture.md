@@ -20,7 +20,7 @@ The Expo Router screens call the typed REST client in `apps/mobile/src/lib/api.t
 
 `app/(tabs)/index.tsx` holds the graph on its ribbon, the goals, water and the day's note, from `src/features/today`. One native-driven scroll value moves and fades the ribbon. React renders while scrolling only when the ribbon changes between open, moving and folded.
 
-- **Answers** move the graph at once. `useIndexMoves` adds up what they are worth until the chart's own numbers include them.
+- **Answers** move the graph at once. `lib/indexMoves.ts` adds what they are worth to any chart that was confirmed before the server had them, so a cached range is right offline too.
 - **The note** saves itself 800 ms after the last key, and when the field, the page, the app or the day is left. `lib/noteDrafts.ts` keeps a draft per date and entry until exactly that text is in the outbox.
 - **Goals** are ordered when the list appears: those without an answer first. An answer never moves a row.
 
