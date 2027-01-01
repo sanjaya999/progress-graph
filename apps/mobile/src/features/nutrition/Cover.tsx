@@ -6,7 +6,7 @@ import { Badge } from '../../components/Badge';
 import { useCardWidth } from '../../components/graph/GraphCard';
 import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { T } from '../../components/ui';
-import { dateLabel, formatNumber, fullDate, weekdayShort } from '../../lib/format';
+import { formatNumber, fullDate, shortDate, weekdayShort } from '../../lib/format';
 import { haptics } from '../../lib/haptics';
 import { FOOD, against, faintOn, numberSize } from '../../lib/nutritionView';
 import type { WeekDay } from '../../lib/nutritionView';
@@ -130,7 +130,7 @@ const Day = memo(function Day({ day, chosen, today, size, onPress }: { day: Week
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[dateKey === today ? 'Today' : `${name}, ${dateLabel(dateKey, today)}`, calories ? `${formatNumber(calories)} calories` : '', SAYS[state]].filter(Boolean).join(', ')}
+      accessibilityLabel={[dateKey === today ? 'Today' : `${name}, ${shortDate(dateKey)}`, calories ? `${formatNumber(calories)} calories` : '', SAYS[state]].filter(Boolean).join(', ')}
       accessibilityState={{ selected: chosen, disabled: state === 'ahead' }}
       disabled={state === 'ahead'}
       onPress={() => {

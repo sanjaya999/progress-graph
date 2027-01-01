@@ -47,8 +47,8 @@ export const Tanks = memo(function Tanks({ eaten, goal }: { eaten: Nutrients; go
               {formatNumber(eaten[key])}
               <T maxFontSizeMultiplier={GROWTH} color={ink} style={styles.goal}>{` / ${formatNumber(goal[key])} g`}</T>
             </T>
-            {/* Red words cannot be read on a full tank, so they stand on their own red. */}
-            <View style={[styles.rest, over && { backgroundColor: colors.miss }]}>
+            {/* Red words cannot be read on a full tank, so they stand on their own red. Made anew for it: Android gives a color that comes later square corners. */}
+            <View key={String(over)} style={[styles.rest, over && { backgroundColor: colors.miss }]}>
               <T numberOfLines={1} maxFontSizeMultiplier={GROWTH} color={over ? colors.canvas : ink} style={styles.left}>
                 {words}
               </T>
