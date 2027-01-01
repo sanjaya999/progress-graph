@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   workoutDraft: 'pg.workoutDraft',
   /** Today's typing and rest clock on the Gym tab; the sets themselves are saved as they are ticked. */
   gymToday: 'pg.gymToday',
+  /** Which body the muscle map and the water tank draw. This phone only. */
+  body: 'pg.body',
   outbox: 'pg.outbox',
   /** Suffixed with the account id; see useAccountValue. */
   workoutSchedule: 'pg.workoutSchedule',
