@@ -291,6 +291,43 @@ async function use() {
   });
 
   await begin('full');
+  await step('quick answers on a slow connection never jump back', async () => {
+    slow.ms = 1500;
+    await answer('No phone after 10 PM', 'Done');
+    await shownAs('666');
+    const watched = [];
+    for (const title of ['Vocabulary cards', 'Water the plants']) {
+      await sleep(700);
+      await answer(title, 'Done');
+      watched.push(...await seen(1200));
+    }
+    watched.push(...await seen(12_000));
+    slow.ms = 0;
+    const steps = watched.filter((number, index) => number !== watched[index - 1]);
+    note(`the number went ${steps.join(', ')}`);
+    equal(steps.at(-1), '676', 'the number in the end');
+    equal(await indexNow(), '676', 'the index on the server');
+    check(steps.every((number, index) => !index || Number(number) >= Number(steps[index - 1])), 'it only rises');
+  });
+
+  await begin('full');
+  await step('another range knows an answer the server does not have yet', async () => {
+    const week = (await scores('7d')).points.at(-1).index;
+    await tap('7 days');
+    await shownAs(count(week));
+    await tap('30 days');
+    await shownAs('658');
+    await disconnect();
+    await answer('No phone after 10 PM', 'Done');
+    await shownAs('666');
+    await tap('7 days');
+    await shownAs(count(week + 8), undefined, 5000);
+    await tap('30 days');
+    await shownAs('666', undefined, 5000);
+    await connect();
+  });
+
+  await begin('full');
   await step('Ghost is off, on after a press, and off again', async () => {
     equal((await find(ghost)).checked, false, 'Ghost at first');
     await tap(ghost);
