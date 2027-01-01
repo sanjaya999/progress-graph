@@ -1,7 +1,6 @@
 /** The green cover: calories left of the day, a badge that fills, and the week as shapes to go to another day. */
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 
 import { Badge } from '../../components/Badge';
 import { useCardWidth } from '../../components/graph/GraphCard';
@@ -11,16 +10,12 @@ import { dateLabel, formatNumber, fullDate, weekdayShort } from '../../lib/forma
 import { haptics } from '../../lib/haptics';
 import { FOOD, against, faintOn, numberSize } from '../../lib/nutritionView';
 import type { WeekDay } from '../../lib/nutritionView';
-import { SHAPES, SHAPE_BOX } from '../../lib/shapes';
 import { useTheme, useTint } from '../../lib/theme';
 import { quietOn } from '../../lib/tint';
 import { RADIUS, SPACE } from '../../lib/tokens';
 
 const BADGE = 124;
 const FIGURE = 62;
-/** The ring of the chosen day, in the shape's own box of 100, and how much smaller the shape is to make room for it. */
-const RING = 7;
-const INSIDE = 0.92;
 /** Words placed on a cover of fixed height may grow only this much. */
 const GROWTH = 1.15;
 
@@ -123,12 +118,10 @@ const Day = memo(function Day({ day, chosen, today, size, onPress }: { day: Week
   const tint = useTint(FOOD);
   const { dateKey, state, calories, level } = day;
   const name = weekdayShort(dateKey);
-  const inner = Math.round(size * INSIDE);
   const faint = { fill: faintOn(tint, colors), ink: colors.ink };
-  const shape = state === 'kept' ? 'sun' : 'clover';
   const look =
     state === 'over'
-      ? { fill: colors.miss, ink: colors.canvas, icon: (ink: string) => <T allowFontScaling={false} color={ink} style={styles.alert}>!</T> }
+      ? { fill: colors.miss, ink: colors.canvas, label: '!' }
       : state === 'kept'
         ? { fill: tint.tone, ink: tint.onTone }
         : state === 'going'
@@ -146,15 +139,8 @@ const Day = memo(function Day({ day, chosen, today, size, onPress }: { day: Week
       }}
       style={({ pressed }) => [styles.day, { opacity: pressed ? 0.6 : 1 }]}
     >
-      <View style={[styles.shape, { width: size, height: size }]}>
-        {chosen ? (
-          <Svg width={size} height={size} viewBox={SHAPE_BOX} style={styles.ring}>
-            <Path d={SHAPES[shape]} fill="none" stroke={colors.ink} strokeWidth={RING} scale={INSIDE} />
-          </Svg>
-        ) : null}
-        {/* Made anew with its state, so a level never runs from one day's shape to another's. */}
-        <Badge key={state} shape={shape} size={inner} {...look} />
-      </View>
+      {/* Made anew with its state, so a level never runs from one day's shape to another's. */}
+      <Badge key={state} shape={state === 'kept' ? 'sun' : 'clover'} size={size} type={19} ring={chosen ? colors.ink : undefined} {...look} />
       <T numberOfLines={1} maxFontSizeMultiplier={1.1} color={chosen ? colors.ink : quietOn(tint.stage, colors)} style={[styles.weekday, { fontWeight: chosen ? '700' : '500' }]}>
         {name}
       </T>
@@ -182,8 +168,5 @@ const styles = StyleSheet.create({
   badge: { position: 'absolute', right: SPACE.lg, top: SPACE.lg },
   week: { position: 'absolute', left: SPACE.sm, right: SPACE.sm, bottom: 10, flexDirection: 'row' },
   day: { flex: 1, height: 78, alignItems: 'center', justifyContent: 'center', gap: SPACE.xs },
-  shape: { alignItems: 'center', justifyContent: 'center' },
-  ring: { position: 'absolute', left: 0, top: 0 },
-  alert: { fontSize: 19, lineHeight: 23, fontWeight: '700' },
   weekday: { fontSize: 13, lineHeight: 16 },
 });
