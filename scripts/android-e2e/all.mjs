@@ -13,6 +13,8 @@ const { APP, adb, find, gone, has, kill, openLink, shell, shot, sleep, tap } = p
 
 /** A page's own title, which stands at the top. */
 const titled = (name) => (node) => node.text === name && inDp(node).bottom < 140;
+/** One of these stands on the screen wherever All was left. */
+const ON_ALL = /^(Body|Progress|People|Private|Help|More)$/;
 const count = (value) => Math.round(value).toLocaleString('en-US');
 
 // ---- The phone, as somebody's who uses everything ----
@@ -168,8 +170,7 @@ async function tiles() {
         await find('Goals');
         return;
       }
-      await find('Edit bar', { optional: true });
-      await find(/^(Body|Progress|People|Private|Help)$/);
+      await find(ON_ALL);
       await find(isTab('Plans'));
       check(true, `back from ${name}`);
     });
@@ -179,7 +180,7 @@ async function tiles() {
     await openTile('Analytics');
     await find('90-day consistency');
     await tap('Back');
-    await find(/^(Body|Progress)$/);
+    await find(ON_ALL);
     await gone('90-day consistency');
     await openTile('Analytics');
     await find('90-day consistency');
@@ -191,9 +192,9 @@ async function tiles() {
   await step('the rest has a line each', async () => {
     // The last one is the scanner, which asks for the camera as it opens.
     await shell(`pm grant ${APP} android.permission.CAMERA`);
-    // Some are sheets with All still behind them, so their own title is what tells that they came.
-    for (const [name, title] of [['Compare with friends', /^Compare/], ['People', /^People$/], ['Home screen widgets', /^Home screen widgets$/], ['Sign in on a computer', /computer/]]) {
-      const there = (node) => title.test(node.text) && inDp(node).bottom < 150;
+    // Some are sheets with All still behind them, and All has a heading People too: something only the page has tells that it came.
+    const top = (words) => (node) => words.test(node.text) && inDp(node).bottom < 150;
+    for (const [name, there] of [['Compare with friends', top(/^Compare/)], ['People', 'New group'], ['Home screen widgets', top(/^Home screen widgets$/)], ['Sign in on a computer', top(/computer/)]]) {
       await openAll();
       const line = (node) => node.desc === name && node.clickable;
       await reveal(line, { top: 190 });
@@ -201,6 +202,7 @@ async function tiles() {
       await find(there);
       await sleep(900);
       await phone.back();
+      await find(line);
       await gone(there);
       await find(isTab('Plans'));
       check(true, name);
@@ -324,7 +326,7 @@ async function switches() {
     await shot('walk-first-use');
     await phone.back();
     if (await has(/^While using the app$/)) await phone.back();
-    await find(/^(Body|Progress)$/);
+    await find(ON_ALL);
     await turnOn('Screen time');
     await says('Screen time', 'No access open it to allow it');
   });
@@ -382,7 +384,8 @@ async function links() {
     await pillOn('All');
     await shot('cold-analytics');
     await phone.back();
-    await find('Edit bar');
+    await find(ON_ALL);
+    await gone('90-day consistency');
   });
   await step('Gym and Nutrition out of the bar', async () => {
     await editBar(['Walk', 'Analytics']);
@@ -552,7 +555,7 @@ async function worlds() {
     await openTile('Analytics');
     await find('90-day consistency');
     await phone.back();
-    await find(/^(Body|Progress)$/);
+    await find(ON_ALL);
     await connect();
   });
 }
@@ -583,7 +586,7 @@ async function pictures(name) {
   await sleep(1200);
   await shot(`${name}_page`);
   await phone.back();
-  await find(/^(Body|Progress)$/);
+  await find(ON_ALL);
 }
 
 const looks = (you) => async () => {
