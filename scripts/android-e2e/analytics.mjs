@@ -3,7 +3,7 @@
 // went, the collections and what was written, `worlds` are the accounts with little in them. `you`, `plain`,
 // `sizes` and `text` take the pictures. Every number is compared with what the server answers.
 import { localRequest } from './backend.mjs';
-import { check, connect, disconnect, equal, finger, inDp, isTab, note, open, restart, run, setLook, setScreen, signIn, step as part, stroke, until, view } from './driver.mjs';
+import { check, connect, disconnect, equal, finger, inDp, isTab, note, open, restart, reveal as revealOnToday, run, setLook, setScreen, signIn, step as part, stroke, until, view } from './driver.mjs';
 import * as phone from './phone.mjs';
 import { WRITTEN, ask, dayKey, slow, today } from './world.mjs';
 
@@ -86,6 +86,8 @@ const step = (name, task) => part(name, async () => {
   await toTop();
   await task();
 });
+/** Brought clear of the bar, and tapped. */
+const press = async (query) => { await reveal(query); await tap(query); };
 const chooseTab = (name) => tap((node) => node.desc === name && node.clickable && !isTab(name)(node));
 /** All the time on a graph is in its description, so a part of it is enough to know the rest. */
 const graph = (start) => (node) => node.desc.startsWith(start) && inDp(node).bottom - inDp(node).top > 150;
@@ -104,6 +106,7 @@ async function placeOf(key) {
   return { x: box.left + 18 + Math.floor(slot / 7) * (size + 3) + size / 2, y: box.top + (slot % 7) * (size + 3) + size / 2 };
 }
 async function tapDay(key) {
+  await reveal(MAP);
   const { x, y } = await placeOf(key);
   await phone.tapAt(x * view.scale, y * view.scale);
 }
@@ -115,14 +118,14 @@ const scoreOf = (points) => percent(sum(points, (point) => point.totalWeight) ? 
 
 /** The card says what the server says about these days. */
 async function says(name, points, { food, weights, mode = 'day' } = {}) {
-  await find(name);
+  await reveal(name);
   for (const words of [worth(points), ...counts(points)]) await find(words);
   await until(`${scoreOf(points)} on the badge`, () => has(scoreOf(points)));
   if (food) {
     const eaten = mean(food.filter((day) => day.calories > 0).map((day) => day.calories));
     const weight = weights.at(-1)?.weightKg;
     const words = [eaten === null ? null : `${mode === 'week' ? 'Average ' : ''}${count(eaten)} kcal`, weight === undefined ? null : `${Number(weight.toFixed(1))} kg`].filter(Boolean).join(', ');
-    if (words) await find(words);
+    if (words) await reveal(words);
   }
   check(true, `${name}: ${scoreOf(points)}, ${worth(points)}, ${counts(points).join(', ')}`);
 }
@@ -137,7 +140,7 @@ const saysDay = async (answer, key, name = fullDate(key)) => {
 const saysWeek = async (answer, key, name) => {
   const monday = mondayOf(key);
   const { points, food, weights } = within(answer, monday, plus(monday, 6));
-  await says(name ?? `${shortDate(monday)} to ${shortDate(plus(monday, 6))}`, points, { food, weights, mode: 'week' });
+  await says(name ?? (monday === mondayOf(today()) ? 'This week' : `${shortDate(monday)} to ${shortDate(plus(monday, 6))}`), points, { food, weights, mode: 'week' });
 };
 /** The three facts, held against the server's numbers for everything or one collection. */
 async function facts(collectionId) {
@@ -179,7 +182,7 @@ async function map() {
     await saysDay(all, today(), 'Today');
     await find('3 open');
     await find('A good day: everything before lunch.');
-    await tap('Close this day');
+    await press('Close this day');
     await find(/^Average: /);
   });
 
@@ -202,9 +205,9 @@ async function map() {
     await shot('sliding', 0);
     await finger('UP', end.x, end.y);
     await sleep(600);
-    await saysDay(all, last);
     equal(inDp(await find(MAP)).top, before.top, 'where the map stands');
-    await tap('Close this day');
+    await saysDay(all, last);
+    await press('Close this day');
   });
 
   await step('a finger that goes up over the map scrolls the page', async () => {
@@ -220,7 +223,7 @@ async function map() {
   await step('the whole week, its days, and back to one', async () => {
     const key = dayKey(-12);
     await tapDay(key);
-    await tap('Whole week');
+    await press('Whole week');
     await saysWeek(all, key);
     const monday = mondayOf(key);
     for (let index = 0; index < 7; index++) {
@@ -228,18 +231,18 @@ async function map() {
       await find(`${weekday(day).slice(0, 3)}, ${shortDate(day)}, ${percent(all.points.find((point) => point.periodKey === day).completionRate)}`);
     }
     for (const [ago, text] of WRITTEN) if (mondayOf(dayKey(-ago)) === monday) await find(text);
-    await find(`${all.heatmap.filter((cell) => cell.level > 0).length} of 90 days with progress`);
+    await reveal(`${all.heatmap.filter((cell) => cell.level > 0).length} of 90 days with progress`);
     await shot('week');
     const other = plus(monday, 2);
     await tap((node) => node.desc.startsWith(`${weekday(other).slice(0, 3)}, ${shortDate(other)}, `));
     await saysDay(all, other);
-    await tap('Whole week');
-    await tap('Just the day');
+    await press('Whole week');
+    await press('Just the day');
     await saysDay(all, other);
     await tapDay(today());
-    await tap('Whole week');
+    await press('Whole week');
     await saysWeek(all, today(), 'This week');
-    await tap('Close this week');
+    await press('Close this week');
   });
 
   await step('a note older than the newest ones comes from the server', async () => {
@@ -248,12 +251,12 @@ async function map() {
     await tapDay(key);
     await saysDay(all, key);
     await find('Wrote everything down for once.');
-    await tap('Close this day');
+    await press('Close this day');
   });
 
   await step('the calendar: a day, a week, and far before the map', async () => {
     const key = dayKey(-3);
-    await tap('Pick a day or week');
+    await press('Pick a day or week');
     await find('Jump to Today');
     await shot('calendar');
     if (!(await has(sheetDay(key)))) await tap('Previous month');
@@ -261,14 +264,14 @@ async function map() {
     await saysDay(all, key);
     await find('Grateful for: Soup from the neighbours');
 
-    await tap('Pick a day or week');
+    await press('Pick a day or week');
     await tap('Week');
     await tap(/^Inspect /);
     await saysWeek(all, key);
     await shot('calendar-week');
 
     const old = dayKey(-140);
-    await tap('Pick a day or week');
+    await press('Pick a day or week');
     await tap('Day');
     for (let month = 0; month < 7 && !(await has(sheetDay(old))); month++) { await tap('Previous month'); await sleep(300); }
     await tap(sheetDay(old));
@@ -277,16 +280,16 @@ async function map() {
     await find('The first weeks are the hardest.');
     check(!then.points.every((point) => point.periodKey >= dayKey(-89)), 'it is older than the map');
     await shot('calendar-old');
-    await tap('Whole week');
+    await press('Whole week');
     const monday = mondayOf(old);
     await saysWeek(await figures('30d', { dateKey: plus(monday, 7) }), old);
 
-    await tap('Pick a day or week');
+    await press('Pick a day or week');
     await tap('Jump to Today');
     await find('This week');
-    await tap('Just the day');
+    await press('Just the day');
     await find('Today');
-    await tap('Close this day');
+    await press('Close this day');
   });
 
   await step('pounds, and without Nutrition no food or weight', async () => {
@@ -419,12 +422,14 @@ async function graphs() {
       equal(new Set(seen).size, 7, 'weekdays under the finger');
       await find('your best day');
     }
+    await reveal((node) => node.desc === 'Momentum' && node.clickable, { top: 60 });
     await chooseTab('Momentum');
   });
 
   await step('an answer without a connection counts, as on Today', async () => {
     await tap(isTab('Today'));
-    await until('Today', () => has('Vocabulary cards: done'));
+    // Clear of the bar, which would take the tap.
+    await revealOnToday('Vocabulary cards: done');
     await disconnect();
     await sleep(600);
     await tap('Vocabulary cards: done');
@@ -509,7 +514,7 @@ async function restOfPage() {
     await saysDay(await figures('90d', { collectionId: feel.id }), key);
     await chooseTab('Language study');
     await saysDay(await figures('90d', { collectionId: study.id }), key);
-    await tap('Close this day');
+    await press('Close this day');
     await facts(study.id);
     await chooseTab('All goals');
     await facts();
@@ -570,14 +575,18 @@ async function restOfPage() {
 
   await step('a slow server: what is there stays until the rest has come', async () => {
     await analytics();
-    await reveal(graph('Momentum, 30 days. 658, '), { top: 200 });
-    await reveal('All time', { top: 200 });
+    const { id } = (await collectionsOf('30d'))[1];
+    const [before, after] = await Promise.all(['30d', '7d'].map((range) => figures(range, { collectionId: id })));
+    await chooseTab('Language study');
+    const old = graph(`Momentum, 30 days. ${count(before.points.at(-1).index)}, `);
+    await reveal(old, { top: 200 });
+    // A range of it that the phone has never seen.
+    await reveal('7 days', { top: 200 });
     slow.ms = 2500;
-    await tap('All time');
+    await tap('7 days');
     await sleep(500);
-    check(await has(graph('Momentum, 30 days. 658, ')), 'the graph of before');
-    const { points } = await figures('all');
-    await find(graph(`Momentum, All time. ${count(points.at(-1).index)}, `));
+    check(await has(old), 'the graph of before');
+    await find(graph(`Momentum, 7 days. ${count(after.points.at(-1).index)}, `));
     slow.ms = 0;
   });
 }
@@ -600,7 +609,7 @@ async function worlds() {
     await tapDay(dayKey(-10));
     await find('Nothing scored');
     await shot('new-day');
-    await tap('Close this day');
+    await press('Close this day');
     await reveal('Nothing scored in 30 days');
     await shot('new-graph');
     await chooseTab('Weekdays');
@@ -673,7 +682,7 @@ async function pictures(name, { all = true } = {}) {
   await shot(`${name}_day`);
   if (all) {
     await reveal('Whole week');
-    await tap('Whole week');
+    await press('Whole week');
     await sleep(900);
     await shot(`${name}_week`);
     await reveal('Just the day');
@@ -715,7 +724,7 @@ const looks = (you) => async () => {
       await wear({ dark, you });
       await analytics(...FULL);
       await pictures(name);
-      await tap('Pick a day or week');
+      await press('Pick a day or week');
       await find('Jump to Today');
       await shot(`${name}_date`);
       await tap('Close calendar');
