@@ -62,9 +62,9 @@ async function toTop() {
   throw new Error('The top of the page does not come');
 }
 /** Scrolls until it stands between `top` and the bar. */
-async function reveal(query, { top = 130 } = {}) {
+async function reveal(query, { top = 130, up = false } = {}) {
   const floor = view.height - 104;
-  let way = -1;
+  let way = up ? 1 : -1;
   let last = '';
   for (let look = 0; look < 34; look++) {
     const node = await has(query, look ? 0 : 1500);
@@ -765,7 +765,9 @@ async function pictures(name, { all = true } = {}) {
       await sleep(1500);
     }
   }
+  // With large text the meals are taller than the screen, and Snacks pushes Breakfast off the top.
   await reveal(/^Snacks, /);
+  await reveal(/^Breakfast, /, { up: true });
   await tap(/^Breakfast, /);
   await sleep(600);
   await shot(`${name}_meal`);
