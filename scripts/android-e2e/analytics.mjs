@@ -699,6 +699,8 @@ async function pictures(name, { all = true } = {}) {
   await shot(`${name}_weekdays`);
   await reveal(/^Monthly, /);
   await shot(`${name}_went`);
+  await reveal(/^Language study, .+ streak$/);
+  await shot(`${name}_collections`);
   await reveal(/Left the phone in the kitchen\. It works\.$/);
   await shot(`${name}_words`);
   await reveal((node) => node.desc === 'Momentum' && node.clickable, { top: 50 });
