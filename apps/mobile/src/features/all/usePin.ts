@@ -14,8 +14,11 @@ export function usePin(): (tab: Choice) => void {
     (tab) => {
       const { name } = FEATURES[tab];
       haptics.select();
-      // Nothing that is switched off can stand in the bar.
-      if (modules[tab] === 'off') turnOn(tab);
+      // Nothing that is switched off can stand in the bar. Chats need a name first, which is a page of its own.
+      if (modules[tab] === 'off') {
+        turnOn(tab);
+        if (tab === 'messages') return;
+      }
       const out = swap(tab);
       toast(tabs.includes(tab) ? `${name} left your bar` : `${name} is in your bar${out ? `, ${FEATURES[out].name} is out` : ''}`);
     },
