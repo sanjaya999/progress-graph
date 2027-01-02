@@ -18,12 +18,13 @@ declare class ShareModule extends NativeModule<{ onShare: () => void }> {
 
 const share = requireOptionalNativeModule<ShareModule>('DocumentShare');
 
-export function useDocumentShare() {
+/** While `isHeld`, files shared to the app stay where they are. */
+export function useDocumentShare(isHeld: boolean) {
   const { status, account } = useAuth();
   const { preferences, ready } = usePreferences();
   const enabled = preferences.documentsEnabled;
   useEffect(() => {
-    if (!share || status === 'loading' || (status === 'signedIn' && !ready)) return;
+    if (!share || isHeld || status === 'loading' || (status === 'signedIn' && !ready)) return;
     let active = true;
     let busy = false;
     let upload: UploadHandle | undefined;
@@ -80,5 +81,5 @@ export function useDocumentShare() {
       upload?.cancel();
       subscription.remove();
     };
-  }, [status, account?.id, ready, enabled]);
+  }, [status, account?.id, ready, enabled, isHeld]);
 }

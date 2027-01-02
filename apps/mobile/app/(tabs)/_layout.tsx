@@ -9,6 +9,7 @@ import type { TabName } from '../../src/lib/navTabs';
 import { usePreferences } from '../../src/lib/preferences';
 import { useBarTabs } from '../../src/lib/useBarTabs';
 import { useTheme } from '../../src/lib/theme';
+import { useTabsHeld } from '../../src/lib/welcome/session';
 
 /** Every tab in bar order; `useBarTabs` picks which are shown. */
 const TABS: readonly BarTab[] = [
@@ -30,6 +31,7 @@ const UNDER_BAR: ReadonlySet<TabName> = new Set<TabName>(['index', 'plans', 'gym
 export default function TabsLayout() {
   const { status } = useAuth();
   const { ready } = usePreferences();
+  const held = useTabsHeld();
   const shown = useBarTabs();
   const { surfaces } = useTheme();
   const barSpace = useBarSpace();
@@ -38,7 +40,7 @@ export default function TabsLayout() {
   const barTabs = useMemo(() => TABS.filter((tab) => shown.includes(tab.name)), [shown]);
   if (!inSession(status)) return <Redirect href="/login" />;
   // One storage read: avoids showing a tab that is switched off.
-  if (!ready) return null;
+  if (!ready || held) return null;
 
   return (
     <Tabs
