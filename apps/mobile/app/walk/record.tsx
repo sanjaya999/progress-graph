@@ -178,7 +178,7 @@ export default function WalkRecordScreen() {
               {showMap ? big(false) : null}
               <StepsTank
                 steps={formatWalkSteps(figures.steps, figures.distanceM, counted)}
-                word={isEstimate ? 'from your distance' : goalWord(daySteps, goal)}
+                word={isEstimate ? 'estimated' : goalWord(daySteps, goal)}
                 level={isEstimate ? 0 : againstGoal(daySteps, goal).level}
                 small={isSmall}
               />
