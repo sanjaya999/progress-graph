@@ -15,15 +15,20 @@ import { useSwitch } from './over';
 import { Moving, Say, Stroke, follow, useLoop, useScene } from './parts';
 
 const GAP = 8;
+/** Phones on which a card has little room beside its buttons. */
+const NARROW = 350;
 const SIDE = 16;
+
+/** On a narrow phone the words of a card get smaller before they are cut. */
+const LEAST = 0.72;
 
 function Two({ title, note, color, size = 17, lines = 1 }: { title: string; note: string; color?: string; size?: number; lines?: number }) {
   const { look, frame } = useScene();
   const { cardText } = frame;
   return (
     <View style={styles.two}>
-      <Say numberOfLines={lines} style={{ fontSize: size * cardText, lineHeight: Math.max(18, size * 1.3) * cardText, fontWeight: '700' }}>{title}</Say>
-      <Say numberOfLines={1} color={color ?? look.quiet} style={{ fontSize: 14 * cardText, lineHeight: 19 * cardText, fontWeight: '500' }}>{note}</Say>
+      <Say numberOfLines={lines} adjustsFontSizeToFit={lines === 1} minimumFontScale={LEAST} style={{ fontSize: size * cardText, lineHeight: Math.max(18, size * 1.3) * cardText, fontWeight: '700' }}>{title}</Say>
+      <Say numberOfLines={1} adjustsFontSizeToFit minimumFontScale={LEAST} color={color ?? look.quiet} style={{ fontSize: 14 * cardText, lineHeight: 19 * cardText, fontWeight: '500' }}>{note}</Say>
     </View>
   );
 }
@@ -33,12 +38,12 @@ function Two({ title, note, color, size = 17, lines = 1 }: { title: string; note
 const NUDGE_MS = 1900;
 
 function GoalCard({ isDone, onTick }: { isDone: boolean; onTick: () => void }) {
-  const { look, isAwake, front } = useScene();
+  const { look, isAwake, front, frame } = useScene();
   const nudge = useLoop(NUDGE_MS, isAwake && front === 'goal' && !isDone);
   const ring = useMemo(() => ({ opacity: follow(nudge, [0, 0, 0.15, 0.9, 0.7, 0, 1, 0]), transform: [{ scale: follow(nudge, [0, 1, 0.7, 1.42, 1, 1.42]) }] }), [nudge]);
   return (
-    <View style={styles.row}>
-      <Badge shape={isDone ? 'sun' : 'clover'} size={48} fill={isDone ? look.tone : look.open} ink={isDone ? look.onTone : look.ink} label={isDone ? undefined : '+8'} icon={isDone ? (ink) => <Stroke name="tick" color={ink} size={23} width={3} /> : undefined} />
+    <View style={[styles.row, frame.width < NARROW && styles.tight]}>
+      <Badge shape={isDone ? 'sun' : 'clover'} size={frame.width < NARROW ? 40 : 48} fill={isDone ? look.tone : look.open} ink={isDone ? look.onTone : look.ink} label={isDone ? undefined : '+8'} icon={isDone ? (ink) => <Stroke name="tick" color={ink} size={23} width={3} /> : undefined} />
       <Two title="Read a book" note={isDone ? 'Today' : 'Tap the tick'} />
       <Pressable
         accessibilityRole="button"
@@ -98,11 +103,11 @@ function Plate({ color }: { color: string }) {
 }
 
 function FoodCard({ meal, onEat }: { meal: number; onEat: () => void }) {
-  const { look } = useScene();
+  const { look, frame } = useScene();
   const { left, level, next } = MEALS[meal];
   const isLast = meal === MEALS.length - 1;
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, frame.width < NARROW && styles.tight]}>
       <View style={styles.plate}>
         <Plate color={look.food.soft} />
         <Rising height={PLATE} level={level}><Plate color={look.food.tone} /></Rising>
@@ -134,12 +139,13 @@ const WEEK = HABIT.map((value, day) => `M${day * 13.6} 40V${(43 - value * 40).to
 const BEST_DAY = HABIT.indexOf(Math.max(...HABIT) as (typeof HABIT)[number]);
 
 function DaysCard({ day }: { day: Day | null }) {
-  const { look } = useScene();
+  const { look, frame } = useScene();
+  const week = frame.width < NARROW ? 62 : 92;
   const { title, text } = day ? dayWords(day) : { title: 'Best: Tuesday', text: '91% done' };
   return (
     <View style={[styles.row, styles.wide]}>
       <Two title={title} note={text} />
-      <Svg width={92} height={40} viewBox="0 0 92 40">
+      <Svg width={week} height={40} viewBox="0 0 92 40" preserveAspectRatio="none">
         <Path d={WEEK.filter((_, index) => index !== BEST_DAY).join('')} fill={look.tone} fillOpacity={0.38} />
         <Path d={WEEK[BEST_DAY]} fill={look.tone} />
       </Svg>
@@ -265,6 +271,7 @@ const styles = StyleSheet.create({
   page: { position: 'absolute', top: 0, bottom: 0 },
   next: { borderRadius: RADIUS.sheet, alignItems: 'center', justifyContent: 'center' },
   row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 14, paddingRight: 12 },
+  tight: { gap: 7, paddingLeft: 10, paddingRight: 8 },
   wide: { paddingLeft: 18, paddingRight: 14 },
   facts: { justifyContent: 'space-between', paddingLeft: 22, paddingRight: 22 },
   two: { flex: 1, minWidth: 0 },

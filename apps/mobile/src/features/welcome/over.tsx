@@ -42,13 +42,15 @@ const GoalOver = memo(function GoalOver({ isDone }: { isDone: boolean }) {
   const { look, drive, frame } = useScene();
   const { k, at, type } = useBoard();
   const { boardText } = frame;
-  const number = { fontSize: 76 * boardText, lineHeight: 84 * boardText, fontWeight: '700', letterSpacing: -3.4 * boardText } as const;
+  // It ends above the words on the target.
+  const size = Math.min(boardText, 1.04 * k);
+  const number = { fontSize: 76 * size, lineHeight: 84 * size, fontWeight: '700', letterSpacing: -3.4 * size } as const;
   return (
     <Moving by={drive.intro} pointerEvents="none" style={StyleSheet.absoluteFill} moves={{ opacity: [0.55, 0, 0.85, 1] }}>
       <Moving page="goal" style={[styles.row, { left: 24, gap: 10 }]} moves={{ opacity: [0, 1, 0.8, 0], x: [0, 0, 1, -60] }}>
         <View accessible accessibilityLabel={isDone ? '165, 65 more so far' : '157, 57 more so far'} style={styles.baseline}>
           <Either value={drive.tick} first={<Say numberOfLines={1} style={number}>157</Say>} second={<Say numberOfLines={1} style={number}>165</Say>} />
-          <View style={{ marginBottom: 14 * boardText, marginLeft: 10 }}>
+          <View style={{ marginBottom: 14 * size, marginLeft: 10 }}>
             <Either value={drive.tick} first={<Say numberOfLines={1} color={look.tone} style={type(18, 24)}>+57 so far</Say>} second={<Say numberOfLines={1} color={look.tone} style={type(18, 24)}>+65 so far</Say>} />
           </View>
         </View>
@@ -195,7 +197,7 @@ const FriendsOver = memo(function FriendsOver({ isLocked, onFlip }: { isLocked: 
           accessibilityLabel={isLocked ? `On our server: ${TALK[index].locked}` : TALK[index].plain}
           accessibilityHint="Shows what our server gets"
           onPress={onFlip}
-          style={[styles.bubble, corners(big, big, isMine ? small : big, isMine ? big : small), { minHeight: 48 * Math.max(k, frame.boardText * 0.95), paddingHorizontal: 17 * k, backgroundColor: isMine ? look.tone : look.tile }]}
+          style={[styles.bubble, corners(big, big, isMine ? small : big, isMine ? big : small), { minHeight: Math.min(58 * k, 48 * Math.max(k, frame.boardText * 0.95)), paddingHorizontal: 17 * k, backgroundColor: isMine ? look.tone : look.tile }]}
         >
           <Animated.View style={{ opacity: Animated.subtract<number>(new Animated.Value(1), locked) }}>
             <Say numberOfLines={1} color={color} style={words}>{TALK[index].plain}</Say>
