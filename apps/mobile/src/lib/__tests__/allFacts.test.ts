@@ -81,7 +81,7 @@ test('analytics: the average of the last 30 days that were scored', () => {
 });
 
 test('analytics: the small map has the same days in the same levels', () => {
-  const cells = Array.from({ length: 90 }, (_, index) => ({ dateKey: addDays(today, index - 89), level: index % 5 })) as Parameters<typeof mapPaths>[0];
+  const cells = Array.from({ length: 90 }, (_, index) => ({ dateKey: addDays(today, index - 89), level: index % 5 })) as unknown as Parameters<typeof mapPaths>[0];
   const { levels, width, height } = mapPaths(cells, 15);
   assert.deepEqual(levels.map((path) => path.split('M').length - 1), [18, 18, 18, 18, 18]);
   assert.ok(width > 13 * 15 - 3 && width < 14 * 15);
