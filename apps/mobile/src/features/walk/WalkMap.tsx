@@ -1,10 +1,10 @@
 /**
  * OpenFreeMap vector map via MapLibre React Native v10 (old architecture).
- * Supports light (`positron`) and dark (`dark`) styles, draws multi-segment
- * polylines with dashes across pauses, start/end/current markers, and keeps
- * OpenFreeMap / OpenStreetMap attribution visible at all times.
+ * Supports light (`positron`) and dark (`dark`) styles painted in the theme's colors, draws
+ * multi-segment polylines with dashes across pauses, earlier walks, what was new, kilometres and
+ * the start, end and current place, and keeps OpenFreeMap / OpenStreetMap attribution visible at all times.
  */
-import { Camera, CircleLayer, LineLayer, MapView, ShapeSource } from '@maplibre/maplibre-react-native';
+import { Camera, CircleLayer, LineLayer, MapView, ShapeSource, SymbolLayer } from '@maplibre/maplibre-react-native';
 import type { CameraRef, MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 import { RADIUS, SPACE } from '../../lib/tokens';
+import { mapLook, paintMap } from '../../lib/walk/mapLook';
 import { OPENFREEMAP_DARK, OPENFREEMAP_LIGHT, isMapServerReachable, loadMapStyle } from '../../lib/walk/mapStyles';
 import { segmentBreaks, simplifyForDrawing } from '../../lib/walk/math';
 import { buildFallbackMapStyle, tileLayerIds } from '../../lib/walk/offlineMath';
@@ -53,6 +54,8 @@ async function drawsTiles(map: MapViewRef | null, size: { width: number; height:
   }
 }
 
+type Lines = ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+
 export interface WalkMapHandle {
   takeSnapshot: () => Promise<string | null>;
 }
@@ -63,8 +66,17 @@ export interface WalkMapProps {
   current?: { lat: number; lng: number } | null;
   /** Follow `current` while recording instead of fitting the whole route. */
   followCurrent?: boolean;
-  /** Draw start (green) and end (ink) markers for completed walks. */
+  /** Draw a ring where it began and a dot where it ended, for completed walks. */
   showEndpoints?: boolean;
+  /** Where the finger is along a completed walk; the dot stands there instead of at the end. */
+  spot?: { lat: number; lng: number } | null;
+  /** Lines of [lng, lat]: earlier walks, faint and under everything, and the parts of this one that are new. */
+  past?: Lines;
+  fresh?: Lines;
+  /** Full kilometres, by their number. */
+  kilometres?: ReadonlyArray<{ km: number; lat: number; lng: number }>;
+  /** How far the attribution stands above the lower edge, where something covers that. */
+  creditAbove?: number;
   /** Show centered waiting label when no fix has arrived yet (set false when caller shows a banner). */
   showWaitingLabel?: boolean;
   /**
@@ -118,6 +130,18 @@ function buildBreaksGeoJson(points: readonly CleanPoint[]): GeoJSON.FeatureColle
   };
 }
 
+const linesShape = (lines: Lines): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features: lines.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines as unknown as number[][][] } }] : [],
+});
+
+const placeShape = (places: ReadonlyArray<{ lat: number; lng: number; km?: number }>): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features: places.map(({ lat, lng, km }) => ({ type: 'Feature', properties: km === undefined ? {} : { km: String(km) }, geometry: { type: 'Point', coordinates: [lng, lat] } })),
+});
+
+const NO_LINES: Lines = [];
+
 function boundsOf(points: readonly CleanPoint[]): { ne: [number, number]; sw: [number, number] } | null {
   if (points.length === 0) return null;
   let minLat = points[0].lat;
@@ -140,7 +164,7 @@ function boundsOf(points: readonly CleanPoint[]): { ne: [number, number]; sw: [n
 }
 
 export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
-  { points, current, followCurrent = false, showEndpoints = false, showWaitingLabel = true, onMapUnavailable, interactive = true, style },
+  { points, current, followCurrent = false, showEndpoints = false, spot, past = NO_LINES, fresh = NO_LINES, kilometres, creditAbove = SPACE.sm, showWaitingLabel = true, onMapUnavailable, interactive = true, style },
   ref,
 ) {
   const { mode, colors } = useTheme();
@@ -236,33 +260,16 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
     [bounds],
   );
 
-  const startShape = useMemo<GeoJSON.FeatureCollection>(() => {
-    if (!showEndpoints || points.length === 0) return { type: 'FeatureCollection', features: [] };
-    const first = points[0];
-    return {
-      type: 'FeatureCollection',
-      features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [first.lng, first.lat] } }],
-    };
-  }, [showEndpoints, points]);
+  const startShape = useMemo(() => placeShape(showEndpoints ? points.slice(0, 1) : []), [showEndpoints, points]);
+  const end = showEndpoints && points.length > 1 ? (spot ?? points[points.length - 1]) : null;
+  const endShape = useMemo(() => placeShape(end ? [end] : []), [end]);
+  const currentShape = useMemo(() => placeShape(current ? [current] : []), [current]);
+  const pastShape = useMemo(() => linesShape(past), [past]);
+  const freshShape = useMemo(() => linesShape(fresh), [fresh]);
+  const kmShape = useMemo(() => placeShape(kilometres ?? []), [kilometres]);
 
-  const endShape = useMemo<GeoJSON.FeatureCollection>(() => {
-    if (!showEndpoints || points.length < 2) return { type: 'FeatureCollection', features: [] };
-    const last = points[points.length - 1];
-    return {
-      type: 'FeatureCollection',
-      features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [last.lng, last.lat] } }],
-    };
-  }, [showEndpoints, points]);
-
-  const currentShape = useMemo<GeoJSON.FeatureCollection>(() => {
-    if (!current) return { type: 'FeatureCollection', features: [] };
-    return {
-      type: 'FeatureCollection',
-      features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [current.lng, current.lat] } }],
-    };
-  }, [current]);
-
-  const lineColor = colors.primary;
+  const look = useMemo(() => mapLook(mode, colors), [mode, colors]);
+  const painted = useMemo(() => (styleState.style ? paintMap(styleState.style, look) : null), [styleState.style, look]);
 
   // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.
   if (!current && !bounds) {
@@ -270,7 +277,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
       <View
         style={[
           styles.container,
-          { backgroundColor: colors.sunken, alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
+          { backgroundColor: look.land, alignItems: 'center', justifyContent: 'center', gap: SPACE.sm },
           style,
         ]}
       >
@@ -286,24 +293,24 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   // Wait until the style JSON is resolved before mounting MapView so MapLibre never swaps
   // styles on an already-mounted view (which drops ShapeSource route layers).
-  if (!styleState.style) {
-    return <View style={[styles.container, { backgroundColor: colors.sunken }, style]} />;
+  if (!painted) {
+    return <View style={[styles.container, { backgroundColor: look.land }, style]} />;
   }
 
   return (
     <View
       // Its own view: React would reuse the waiting one above, which has been laid out already and never says its size.
       key="map"
-      style={[styles.container, { backgroundColor: colors.sunken }, style]}
+      style={[styles.container, { backgroundColor: look.land }, style]}
       onLayout={({ nativeEvent: { layout } }) => {
         sizeRef.current = { width: layout.width, height: layout.height };
       }}
     >
       <MapView
-        key={`${mode}-${styleState.usingFallback ? 'plain' : 'tiles'}-${styleState.epoch}`}
+        key={`${look.land}-${look.trail}-${styleState.usingFallback ? 'plain' : 'tiles'}-${styleState.epoch}`}
         ref={mapRef}
         style={StyleSheet.absoluteFill}
-        mapStyle={styleState.style}
+        mapStyle={painted}
         logoEnabled={false}
         attributionEnabled={false}
         compassEnabled={false}
@@ -350,80 +357,53 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
             )
           ) : null}
 
+          <ShapeSource id="walk-past" shape={pastShape}>
+            <LineLayer id="walk-past-line" style={{ lineColor: look.trail, lineWidth: 4, lineOpacity: 0.34, lineCap: 'round', lineJoin: 'round' }} />
+          </ShapeSource>
           <ShapeSource id="walk-breaks" shape={breaksShape}>
             <LineLayer
               id="walk-breaks-line"
-              style={{ lineColor, lineWidth: 3.5, lineOpacity: 0.7, lineCap: 'round', lineDasharray: [0.2, 2] }}
+              style={{ lineColor: look.trail, lineWidth: 3.5, lineOpacity: 0.7, lineCap: 'round', lineDasharray: [0.2, 2] }}
             />
           </ShapeSource>
           <ShapeSource id="walk-route" shape={routeShape}>
-            <LineLayer
-              id="walk-route-casing"
-              style={{
-                lineColor: colors.canvas,
-                lineWidth: 7,
-                lineCap: 'round',
-                lineJoin: 'round',
-                lineOpacity: 0.75,
-              }}
-            />
-            <LineLayer
-              id="walk-route-line"
-              style={{
-                lineColor,
-                lineWidth: 4.5,
-                lineCap: 'round',
-                lineJoin: 'round',
-              }}
-            />
+            <LineLayer id="walk-route-casing" style={{ lineColor: look.under, lineWidth: 9, lineCap: 'round', lineJoin: 'round' }} />
+            <LineLayer id="walk-route-line" style={{ lineColor: look.trail, lineWidth: 5, lineCap: 'round', lineJoin: 'round' }} />
+          </ShapeSource>
+          <ShapeSource id="walk-fresh" shape={freshShape}>
+            <LineLayer id="walk-fresh-line" style={{ lineColor: look.fresh, lineWidth: 5, lineCap: 'round', lineJoin: 'round' }} />
           </ShapeSource>
 
           {showEndpoints ? (
             <>
               <ShapeSource id="walk-start" shape={startShape}>
-                <CircleLayer
-                  id="walk-start-dot"
+                <CircleLayer id="walk-start-dot" style={{ circleRadius: 4.5, circleColor: colors.canvas, circleStrokeColor: look.trail, circleStrokeWidth: 3 }} />
+              </ShapeSource>
+              <ShapeSource id="walk-km" shape={kmShape}>
+                <CircleLayer id="walk-km-dot" style={{ circleRadius: 12, circleColor: look.under }} />
+                <SymbolLayer
+                  id="walk-km-number"
                   style={{
-                    circleRadius: 6,
-                    circleColor: colors.done,
-                    circleStrokeColor: colors.canvas,
-                    circleStrokeWidth: 2.5,
+                    // The plain canvas has no letters of its own.
+                    textField: styleState.usingFallback ? '' : ['get', 'km'],
+                    textFont: ['Noto Sans Bold'],
+                    textSize: 13,
+                    textColor: colors.ink,
+                    textAllowOverlap: true,
+                    textIgnorePlacement: true,
                   }}
                 />
               </ShapeSource>
               <ShapeSource id="walk-end" shape={endShape}>
-                <CircleLayer
-                  id="walk-end-dot"
-                  style={{
-                    circleRadius: 6,
-                    circleColor: colors.ink,
-                    circleStrokeColor: colors.canvas,
-                    circleStrokeWidth: 2.5,
-                  }}
-                />
+                <CircleLayer id="walk-end-dot" style={{ circleRadius: 7.5, circleColor: colors.ink, circleStrokeColor: look.under, circleStrokeWidth: 4 }} />
               </ShapeSource>
             </>
           ) : null}
 
           {current ? (
             <ShapeSource id="walk-current" shape={currentShape}>
-              <CircleLayer
-                id="walk-current-halo"
-                style={{
-                  circleRadius: 14,
-                  circleColor: colors.primary,
-                  circleOpacity: 0.18,
-                }}
-              />
-              <CircleLayer
-                id="walk-current-dot"
-                style={{
-                  circleRadius: 7,
-                  circleColor: colors.primary,
-                  circleStrokeColor: colors.canvas,
-                  circleStrokeWidth: 3,
-                }}
-              />
+              <CircleLayer id="walk-current-halo" style={{ circleRadius: 26, circleColor: look.trail, circleOpacity: 0.28 }} />
+              <CircleLayer id="walk-current-dot" style={{ circleRadius: 9, circleColor: colors.ink, circleStrokeColor: look.under, circleStrokeWidth: 5 }} />
             </ShapeSource>
           ) : null}
         </MapView>
@@ -433,7 +413,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
         pointerEvents="none"
         style={[
           styles.attribution,
-          { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.68)' : 'rgba(255,255,255,0.82)' },
+          { bottom: creditAbove, backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.68)' : 'rgba(255,255,255,0.82)' },
         ]}
       >
         <T variant="caption" style={{ fontSize: 10, lineHeight: 13 }}>
@@ -452,7 +432,6 @@ const styles = StyleSheet.create({
   attribution: {
     position: 'absolute',
     right: SPACE.sm,
-    bottom: SPACE.sm,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: RADIUS.sm,
