@@ -20,6 +20,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **The workout notification opens training**, where it only opened Gym.
 - **Muscles**: a body to turn with a finger, lit by the sets each muscle got this week or month. Tap a muscle to come closer and see what trained it. It takes the place of the list of muscle groups.
 - **Strength and Volume** share one card in Today's graph language: the next round number with its date when you are heading there, a ghost of the days before, this week against the last, and what the rest of the week should add.
+- **New Analytics page**: your collections are words at the top, and the one you choose gives the page its color. The 90-day map stays as it was; now a finger can slide over it, and a chosen day or week shows its score, points, done, semi and missed, what you wrote, calories and weight. The calendar still reaches any older day or week. No new APK (runtime 1.1.33).
+- **Momentum and Weekdays** share one card over 7, 30, 90 days or all time: the next big round number with its date when you are heading there, your pace, your best weekday and the one that costs you the most.
+- **How it went**: done, semi and missed at a glance, then daily, weekly and monthly. Tap one of them for the numbers behind it.
+- **In your words**: reflections and now also gratitude, each with the score of its day. Tap one to see that day.
+- **Calories and weight over time** left Analytics, as they are in Nutrition.
 - **Priority** in the goal form glides, and follows your finger.
 - **Water on Today**: add or take back a glass.
 - **Reflection and Gratitude** are two pages of one card that saves by itself.
