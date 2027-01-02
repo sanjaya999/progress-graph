@@ -53,14 +53,14 @@ const CollectionRow = memo(function CollectionRow({ collection, streak, onOpen }
     >
       <Badge shape={isPerfect(score) ? 'sun' : 'clover'} size={BADGE} type={16} fill={tint.tone} ink={tint.onTone} empty={paleLook(tint, colors)} level={(score ?? 0) / 100} label={percentText(score)} />
       <View style={styles.words}>
-        <T numberOfLines={2} maxFontSizeMultiplier={1.3} style={styles.name}>
+        <T numberOfLines={2} maxFontSizeMultiplier={1.15} style={styles.name}>
           {name}
         </T>
-        <T numberOfLines={1} maxFontSizeMultiplier={1.3} color={colors.ink2} style={styles.sub}>
+        <T numberOfLines={2} maxFontSizeMultiplier={1.15} color={colors.ink2} style={styles.sub}>
           {sub}
         </T>
       </View>
-      <T numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.gain}>
+      <T numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.gain}>
         {signedCount(netDelta)}
       </T>
       <ChevronRight size={20} color={colors.ink2} strokeWidth={2.4} />

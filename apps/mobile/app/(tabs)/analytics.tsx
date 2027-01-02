@@ -142,7 +142,7 @@ export default function AnalyticsPage() {
               places.current.map = nativeEvent.layout.y;
             }}
           >
-            <T accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.heading, styles.fill]}>
+            <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.3} style={[styles.heading, styles.fill]}>
               90-day consistency
             </T>
             <Pressable accessibilityRole="button" accessibilityLabel="Pick a day or week" onPress={() => setPicking(true)} style={({ pressed }) => [styles.calendar, { opacity: pressed ? 0.6 : 1 }]}>

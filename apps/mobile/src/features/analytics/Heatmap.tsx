@@ -83,7 +83,8 @@ export const Heatmap = memo(function Heatmap({
 
   return (
     <View style={{ gap: 10 }}>
-      <T variant="label">
+      {/* One line always, so that the map never moves under the finger. */}
+      <T variant="label" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {picked
           ? `${longDate(picked.dateKey)} · ${
               picked.completionRate === null
