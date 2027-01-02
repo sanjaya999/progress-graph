@@ -27,7 +27,7 @@ import { newRecord, pagesOf, placeOf } from '../../lib/welcome/record';
 import type { PageId, WelcomeRecord } from '../../lib/welcome/record';
 import { MEALS, WATER, drunk, headlineOf, litBy, tappedSet } from '../../lib/welcome/scenes';
 import type { Day, Sets } from '../../lib/welcome/scenes';
-import { closeWelcome, keepWelcome, leaveWelcome } from '../../lib/welcome/session';
+import { closeWelcome, keepWelcome, leaveWelcome, standOn } from '../../lib/welcome/session';
 import type { OpenWelcome } from '../../lib/welcome/session';
 import { scheduleWidgetRefresh } from '../../widgets/refreshWidgets';
 import { ribbonHeight } from '../today/Ribbon';
@@ -331,6 +331,11 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
     return () => subscription.remove();
   }, [front, step, finish]);
 
+  // The phone's own bar below is part of the page, which ends in the app's canvas.
+  useEffect(() => {
+    if (!isAgain) standOn(page === 'start' ? 'canvas' : 'stage');
+  }, [isAgain, page]);
+
   const headline = headlineOf(page, { hasAccount, hasInternet });
   const spoken = useRef(false);
   const words = headline.filter(Boolean).join(' ');
@@ -423,7 +428,7 @@ const Headlines = memo(function Headlines({ hasInternet }: { hasInternet: boolea
   const away = (0.92 * width) / k;
   const big = { fontSize: title, lineHeight: titleLine, fontWeight: '700', letterSpacing: -0.02 * title } as const;
   return (
-    <Moving by={drive.intro} pointerEvents="none" style={[styles.heads, { top: head }]} moves={{ opacity: [0.1, 0, 0.4, 1] }}>
+    <Moving by={drive.intro} pointerEvents="none" style={[styles.heads, { top: head, height: 2 * titleLine + noteLine + 5 }]} moves={{ opacity: [0.1, 0, 0.4, 1] }}>
       {story.pages.map((page) => {
         if (!isBuilt(page)) return null;
         const [one, two, three] = headlineOf(page, { ...edition, hasInternet });
@@ -477,7 +482,7 @@ const MiniLine = memo(function MiniLine({ onPage }: { onPage: (page: number) => 
     <Animated.View style={{ opacity: motion.shown }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Part ${front + 1} of ${story.pages.length}`}
+        accessibilityLabel={`Part ${story.pages.indexOf(front) + 1} of ${story.pages.length}`}
         accessibilityHint="Tap to go to another"
         onPress={({ nativeEvent }) => onPage(pageAt(story, mini, nativeEvent.locationX))}
         style={{ width: MINI.width, height: MINI.height }}

@@ -35,7 +35,8 @@ export function useOpenness(): Motion {
   return useMemo(() => Animated.multiply<number>(follow(drive.tick, [0, 1, 1, 0]), follow(drive.s, [0, 1, 0.1, 0])), [drive]);
 }
 
-const scaled = (box: Box, k: number) => ({ width: box.width * k, height: box.height * k, viewBox: `${box.x} ${box.y} ${box.width} ${box.height}` });
+/** A picture of a part of the board. Its sides may be rounded to whole pixels apart from each other, so it fills them as they are. */
+const scaled = (box: Box, k: number) => ({ width: box.width * k, height: box.height * k, viewBox: `${box.x} ${box.y} ${box.width} ${box.height}`, preserveAspectRatio: 'none' });
 export { scaled as pictureOf };
 
 /** Where the line ends on the phone. */

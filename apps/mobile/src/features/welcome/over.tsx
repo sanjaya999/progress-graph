@@ -44,7 +44,7 @@ const GoalOver = memo(function GoalOver({ isDone }: { isDone: boolean }) {
   const { boardText } = frame;
   const number = { fontSize: 76 * boardText, lineHeight: 84 * boardText, fontWeight: '700', letterSpacing: -3.4 * boardText } as const;
   return (
-    <Moving by={drive.intro} moves={{ opacity: [0.55, 0, 0.85, 1] }}>
+    <Moving by={drive.intro} pointerEvents="none" style={StyleSheet.absoluteFill} moves={{ opacity: [0.55, 0, 0.85, 1] }}>
       <Moving page="goal" style={[styles.row, { left: 24, gap: 10 }]} moves={{ opacity: [0, 1, 0.8, 0], x: [0, 0, 1, -60] }}>
         <View accessible accessibilityLabel={isDone ? '165, 65 more so far' : '157, 57 more so far'} style={styles.baseline}>
           <Either value={drive.tick} first={<Say numberOfLines={1} style={number}>157</Say>} second={<Say numberOfLines={1} style={number}>165</Say>} />
@@ -53,7 +53,7 @@ const GoalOver = memo(function GoalOver({ isDone }: { isDone: boolean }) {
           </View>
         </View>
       </Moving>
-      <Moving page="goal" style={styles.layer} moves={{ opacity: [0, 1, 0.7, 0] }}>
+      <Moving page="goal" style={StyleSheet.absoluteFill} moves={{ opacity: [0, 1, 0.7, 0] }}>
         <Say numberOfLines={1} color={look.tone} style={[styles.note, type(14, 20), { left: 24, top: 130 * k - type(14, 20).lineHeight! - 5 * k }]}>
           {`${isDone ? 35 : 43} more to reach 200`}
         </Say>
@@ -398,7 +398,7 @@ const TruthOver = memo(function TruthOver({ hasInternet }: { hasInternet: boolea
   const places = moving ? ([['left', 0], ['right', 0], ['right', 1]] as const) : ([['left', 0], ['right', 0], ['left', 1], ['right', 1]] as const);
   return (
     <>
-      <Moving page="truth" pointerEvents="none" style={styles.layer} moves={{ opacity: [-0.5, 0, 0, 1, 0.5, 0] }}>
+      <Moving page="truth" pointerEvents="none" style={StyleSheet.absoluteFill} moves={{ opacity: [-0.5, 0, 0, 1, 0.5, 0] }}>
         {label(above, 0)}
         {label(below, 280)}
       </Moving>

@@ -221,7 +221,7 @@ export const Foot = memo(function Foot({ isLast, onNext, ...card }: CardState & 
         <View style={[styles.card, { width, backgroundColor: look.slot }]}>
           <Moving page="food" style={[StyleSheet.absoluteFill, { backgroundColor: look.food.stage }]} moves={{ opacity: [-1, 0, 0, 1, 1, 0] }} />
           {pages.includes('walk') ? <Moving page="walk" style={[StyleSheet.absoluteFill, { backgroundColor: look.tile }]} moves={{ opacity: [-1, 0, 0, 1, 1, 0] }} /> : null}
-          <Animated.View style={[styles.strip, { transform: [{ translateX: strip }] }]}>
+          <Animated.View style={[styles.strip, { width: pages.length * width, transform: [{ translateX: strip }] }]}>
             {pages.map((page, at) => (
               <View
                 key={page}

@@ -152,7 +152,14 @@ export function PageLayer({ page, children }: { page: PageId; children: ReactNod
   const { story, frame, front, isBuilt, drive } = useScene();
   const at = story.pages.indexOf(page);
   const { width } = frame;
-  const translateX = useMemo(() => follow(drive.s, [-1, width, 1, -width], at), [drive.s, at, width]);
+  const moving = useMemo(
+    () => ({
+      // What comes from further off than the phone's edge must not look in while another page is in front.
+      opacity: follow(drive.s, [-1, 0, -0.995, 1, 0.995, 1, 1, 0], at),
+      transform: [{ translateX: follow(drive.s, [-1, width, 1, -width], at) }],
+    }),
+    [drive.s, at, width],
+  );
   if (at < 0 || !isBuilt(page)) return null;
   const isFront = front === page;
   return (
@@ -160,7 +167,7 @@ export function PageLayer({ page, children }: { page: PageId; children: ReactNod
       pointerEvents={isFront ? 'box-none' : 'none'}
       importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
       accessibilityElementsHidden={!isFront}
-      style={[styles.layer, { width, height: frame.height, transform: [{ translateX }] }]}
+      style={[styles.layer, { width, height: frame.height }, moving]}
     >
       {children}
     </Animated.View>
