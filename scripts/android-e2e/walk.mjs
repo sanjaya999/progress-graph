@@ -538,8 +538,8 @@ async function throughPage() {
     await phone.key('KEYCODE_HOME');
     await sleep(1000);
     await launch();
-    await until('the answer on the server', () => [...kept.walks.values()].some(({ title, confirmedWalk }) => title === 'Evening ride' && confirmedWalk), 90_000);
-    await back(/^Evening ride, /);
+    await until('the answer on the server', () => [...kept.walks.values()].some(({ title, confirmedWalk }) => title === 'Evening walk' && confirmedWalk), 90_000);
+    await back(/^Evening walk, 5\.\d\d km, \d+ min$/);
     check(!(await has(ride)), 'it is a walk now');
     await press(/^Lunch walk, /);
     await find('No GPS on this walk, so no route.');
