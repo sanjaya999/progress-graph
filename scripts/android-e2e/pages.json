@@ -31,6 +31,10 @@
     "welcome": {
       "parts": ["turn", "who", "goals", "looks", "sizes", "smooth"],
       "paths": ["apps/mobile/app/_layout.tsx", "apps/mobile/src/features/welcome/", "apps/mobile/src/lib/welcome/", "apps/mobile/src/lib/firstLook.ts", "apps/mobile/src/lib/auth.tsx", "apps/mobile/src/lib/body.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/welcome.mjs"]
+    },
+    "walk": {
+      "parts": ["record", "offline", "page", "first", "many", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/walk.tsx", "apps/mobile/app/walk/", "apps/mobile/app/leaderboard.tsx", "apps/mobile/src/features/walk/", "apps/mobile/src/features/stepBoard/", "apps/mobile/src/lib/walk/", "apps/mobile/src/lib/stepBoard/", "apps/mobile/modules/walk-tracker/", "scripts/android-e2e/walk.mjs", "scripts/android-e2e/stroll.mjs"]
     }
   },
   "shared": [

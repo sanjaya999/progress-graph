@@ -229,7 +229,12 @@ function socialAnswer(method, path, input) {
 /** Who makes an account here, and what goes wrong: `fail` refuses a request, `lose` does it and never answers. Each gets (method, path, input). */
 export const door = { google: false, fail: () => false, lose: () => false };
 
+/** Answers a page's own script gives, asked first: `answer(method, path, query, input)`. */
+export const extra = { answer: null };
+
 async function answer(method, path, query, input) {
+  const own = extra.answer?.(method, path, query, input);
+  if (own) return own;
   if (path === '/auth/login' || path === '/auth/register') return { token, user };
   if (path === '/auth/me') return { user };
   if (path === '/auth/providers') return { googleEnabled: door.google };

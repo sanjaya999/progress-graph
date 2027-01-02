@@ -61,17 +61,19 @@ test('nutrition: what is left or over, in whole calories', () => {
 
 test('walk: the larger of the counters for each day, and nothing for a day nobody counted', () => {
   const week = weekSteps({ today, walks: [], health: new Map([[today, { steps: 5000, distanceM: 3000 }]]), sensor: { [today]: 5420, [addDays(today, -1)]: 6300 } });
-  assert.deepEqual(week, [null, null, null, null, null, 6300, 5420]);
+  assert.deepEqual(week, [null, 6300, 5420, null, null, null, null], 'from Monday to Sunday, like the Walk page');
   const own = weekSteps({ today, walks: [{ dateKey: today, steps: 900, distanceM: 700, deletedAt: null, source: 'app', movingMs: 600_000 } as unknown as WalkRecord], health: null, sensor: null });
-  assert.equal(own.at(-1), 900);
+  assert.equal(own[2], 900);
+  const sunday = weekSteps({ today: '2026-12-13', walks: [], health: null, sensor: { '2026-12-13': 7, '2026-12-07': 1, '2026-12-06': 9 } });
+  assert.deepEqual(sunday, [1, null, null, null, null, null, 7]);
 });
 
 test('walk: how far the goal is, and no invented zero', () => {
-  assert.deepEqual(stepsFact([null, 5420], 8000, true), { big: '5,420 steps', sub: '2,580 to go' });
-  assert.deepEqual(stepsFact([8100], 8000, true).sub, 'goal reached');
-  assert.deepEqual(stepsFact([1], 8000, true).big, '1 step');
-  assert.deepEqual(stepsFact([null], 8000, true).big, '0 steps');
-  assert.deepEqual(stepsFact([null], 8000, false).big, 'No steps yet');
+  assert.deepEqual(stepsFact(5420, 8000, true), { big: '5,420 steps', sub: '2,580 to go' });
+  assert.deepEqual(stepsFact(8100, 8000, true).sub, 'goal reached');
+  assert.deepEqual(stepsFact(1, 8000, true).big, '1 step');
+  assert.deepEqual(stepsFact(null, 8000, true).big, '0 steps');
+  assert.deepEqual(stepsFact(null, 8000, false).big, 'No steps yet');
 });
 
 const point = (completionRate: number | null) => ({ completionRate }) as MomentumPoint;
@@ -164,5 +166,6 @@ test('columns: one for each known day, today apart, never higher than the card',
   const { before, today: last } = columns([100, null, 0, 50, 400], 200, { width: 150, height: 76 });
   assert.equal(before.split('M').length - 1, 2);
   assert.match(last, /V5\.0q/);
+  assert.match(columns([100, 50, null], 200, { width: 150, height: 76 }, 0).today, /^M0\.0 /);
   assert.deepEqual(columns([null, null], 0, { width: 150, height: 76 }), { before: '', today: '' });
 });

@@ -536,6 +536,9 @@ async function requests() {
 /** Colors and places of the page at rest, which the frames are measured against. */
 async function restingLook() {
   await toTop();
+  // The graph is there first; the goals come after it.
+  await find(answers('No phone after 10 PM'));
+  await phone.settled('Semi');
   const screenNodes = await phone.nodes();
   const box = inDp(screenNodes.find((node) => node.desc === answers('No phone after 10 PM')));
   const semi = inDp(screenNodes.find((node) => node.desc === 'Semi'));
