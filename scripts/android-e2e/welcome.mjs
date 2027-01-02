@@ -223,10 +223,25 @@ async function turn() {
   });
 
   await step('flicks go one page, each way', async () => {
-    await swipeBy(0.62, 4);
+    await swipeBy(0.7, 10);
     await on('rest');
     await sleep(900);
-    await swipeBy(-0.62, 4);
+    await swipeBy(-0.7, 10);
+    await on('friends');
+    await sleep(900);
+  });
+
+  await step('a short quick flick is enough', async () => {
+    // Sent by one process, so that it is as quick as a finger. A busy emulator may still miss it.
+    const y = Math.round(view.height * 0.3 * view.scale);
+    for (let left = 2; ; left--) {
+      await shell(`input swipe ${Math.round(view.width * 0.7 * view.scale)} ${y} ${Math.round(view.width * 0.35 * view.scale)} ${y} 90`);
+      if (await has(titled('rest'), 5000)) break;
+      if (!left) throw new Error('A short flick does not turn the page');
+      console.log('The flick was missed; once more');
+    }
+    await sleep(900);
+    await phone.back();
     await on('friends');
     await sleep(900);
   });
