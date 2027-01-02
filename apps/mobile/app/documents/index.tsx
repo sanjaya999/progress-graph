@@ -316,7 +316,7 @@ function Documents() {
           <Button small variant="ghost" label="Clear" icon={X} onPress={() => setQuery('')} />
         </Row>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: SPACE.xs, alignItems: 'center', paddingVertical: SPACE.sm }} style={{ flexGrow: 0 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: SPACE.xs, alignItems: 'center', paddingVertical: SPACE.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
           {[{ id: null as string | null, name: 'All documents' }, ...path].map((crumb, index, all) => {
             const last = index === all.length - 1;
             return (
