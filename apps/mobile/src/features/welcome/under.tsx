@@ -80,8 +80,7 @@ const WalkUnder = memo(function WalkUnder() {
 const DaysUnder = memo(function DaysUnder() {
   const { look, frame } = useScene();
   const { k, pad } = frame;
-  // Turned around the middle of the board, so as wide on either side of it.
-  const box = { x: -130, width: 650 };
+  const box = { x: -130, width: 1040 };
   return (
     <>
       <Moving page="days" style={[styles.layer, { left: (pad + box.x) * k, width: box.width * k, height: BOARD.height * k }]} moves={{ opacity: [-1, 0, -0.35, 1, 1, 1, 1.6, 0], turn: [-1, 9, -0.1, 0] }}>
