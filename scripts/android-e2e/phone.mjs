@@ -37,12 +37,13 @@ async function http(method, path, body) {
 export async function startDriver() {
   const folder = join(dirname(createRequire(import.meta.url).resolve('appium-uiautomator2-server/package.json')), 'apks');
   for (const file of readdirSync(folder).filter((name) => name.endsWith('.apk'))) await adbTimeout(90_000, 'install', '-r', '-g', join(folder, file));
-  await adb('forward', `tcp:${PORT}`, `tcp:${PORT}`);
   await connect();
 }
 
-async function connect() {
+async function openSession() {
   session = null;
+  // Gone whenever adb on the phone starts anew.
+  await adb('forward', `tcp:${PORT}`, `tcp:${PORT}`);
   spawn('adb', ['shell', 'am instrument -w -e disableAnalytics true io.appium.uiautomator2.server.test/androidx.test.runner.AndroidJUnitRunner'], { stdio: 'ignore' }).unref();
   for (let attempt = 0; attempt < 60; attempt++) {
     await sleep(1000);
@@ -50,6 +51,19 @@ async function connect() {
   }
   session = (await http('POST', '/session', { capabilities: { alwaysMatch: {}, firstMatch: [{}] } })).sessionId;
   await http('POST', `/session/${session}/appium/settings`, { settings: { waitForIdleTimeout: 0, waitForSelectorTimeout: 0, actionAcknowledgmentTimeout: 200, ignoreUnimportantViews: false } });
+}
+
+/** A driver that is just going down still answers that it is there, and then hangs up on the session. */
+async function connect() {
+  for (let left = 2; ; left--) {
+    try {
+      return await openSession();
+    } catch (error) {
+      if (!left) throw error;
+      console.log(`driver: ${error.message}; once more`);
+      await sleep(3000);
+    }
+  }
 }
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
