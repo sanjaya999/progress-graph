@@ -7,14 +7,14 @@
  * Messages and calls post here as well, at once and on channels of their own. They are never part
  * of the schedule, so rebuilding or cancelling it leaves them alone.
  */
-import { getPeriodEndDateKey, goalPeriodKey } from '@progress-graph/core';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { api, getSessionKey } from './api';
 import { todayKey } from './format';
+import { goalStates } from './goalStates';
 import { planReminders } from './reminderPlan';
-import type { AndroidChannelId, GoalState } from './reminderPlan';
+import type { AndroidChannelId } from './reminderPlan';
 import { callNoticeId, isSocialNotice, noticeId } from './social/notice';
 import type { MessageNotice } from './social/notice';
 
@@ -135,18 +135,7 @@ export function syncReminders(options: { prompt?: boolean } = {}): Promise<SyncR
     await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID);
     if (!permitted) return { permitted, scheduled: 0 };
 
-    const goalStates: GoalState[] = goals.filter((goal) => goal.onDate || !goal.archivedAt).map((goal) => {
-      const periodKey = goalPeriodKey(goal, today);
-      return {
-        id: goal.id,
-        title: goal.title,
-        cadence: goal.cadence,
-        status: checkIns.find((row) => row.goalId === goal.id && row.periodKey === periodKey)?.status,
-        periodEnd: goal.onDate ?? getPeriodEndDateKey(today, goal.cadence),
-        onDate: goal.onDate,
-      };
-    });
-    const planned = planReminders({ reminders: enabled, goals: goalStates, now: new Date() });
+    const planned = planReminders({ reminders: enabled, goals: goalStates(goals, checkIns, today), now: new Date() });
     for (const { identifier, date, channelId, data, ...content } of planned) {
       await Notifications.scheduleNotificationAsync({
         identifier,

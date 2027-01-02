@@ -67,13 +67,49 @@ export async function disconnect() {
   server.closeAllConnections();
 }
 
-export const TABS = ['Today', 'Plans', 'Gym', 'Nutrition', 'Analytics'];
+/** The bar of somebody who has Gym and Nutrition and never changed it. */
+export const TABS = ['Today', 'Plans', 'Gym', 'Nutrition', 'All'];
 export const tabIn = (screenNodes, name) => screenNodes.filter((node) => node.desc === name && node.clickable && node.y > (view.height - 110) * view.scale).at(-1);
 export const isTab = (name) => (node) => node.desc === name && node.clickable && node.y > (view.height - 110) * view.scale;
 /** The top edge of the bar; its tabs stand 6 dp inside. */
 export const barTop = async () => inDp(await find(isTab('Plans'))).top - 6;
 /** From a tab's top to a line through its pill, above the icon. */
 export const PILL_ROW = 8.5;
+
+/** A tile on All, by its name and whatever it says. */
+export const isTile = (name) => (node) => node.clickable && (node.desc === name || node.desc.startsWith(`${name}, `)) && !isTab(name)(node);
+/** All, where it was left. */
+export async function openAll() {
+  await tap(isTab('All'));
+  await find(/^(Body|Progress|People|Private|Help|More)$/);
+  await sleep(400);
+}
+/** A page by its tile on All, as somebody gets there who does not have it in the bar. */
+export async function openTile(name) {
+  await openAll();
+  await reveal(isTile(name), { top: 70 });
+  await tap(isTile(name));
+}
+/** Puts these in the bar, in this order, and nothing else. A name is the one on the tile. */
+export async function editBar(names, whileEditing) {
+  const floor = view.height - 128;
+  await openAll();
+  await reveal('Edit bar', { top: 40 });
+  await tap('Edit bar');
+  await find('Choose 2 for the bar below');
+  const held = (node) => /^Take .+ out of the bar$/.test(node.desc) && inDp(node).y > floor;
+  for (let left = 3; left && (await has(held, 600)); left--) { await tap(held); await sleep(500); }
+  for (const name of names) {
+    await reveal(`Put ${name} in the bar`, { top: 60, bottom: floor });
+    await tap(`Put ${name} in the bar`);
+    await find(`Take ${name} out of the bar`);
+  }
+  await whileEditing?.();
+  await reveal('Done', { top: 40, bottom: floor });
+  await tap('Done');
+  await find(isTab('Plans'));
+  await sleep(900);
+}
 
 export async function restart() {
   await kill();

@@ -130,6 +130,14 @@ export async function unlock(): Promise<void> {
 
 let writes = Promise.resolve();
 
+/** What the vault's folder tells without the key: whether anything was ever kept, and how many photos there are. Never unlocks. */
+export async function vaultFolder(): Promise<{ used: boolean; photos: number }> {
+  const files = await FileSystem.readDirectoryAsync(DIR).catch((): string[] => []);
+  const sealed = files.filter((name) => name.endsWith('.bin'));
+  const used = sealed.includes('data.bin');
+  return { used, photos: sealed.length - (used ? 1 : 0) };
+}
+
 /** Saves the whole vault; writes run one after another in call order. */
 export function save(data: VaultData): Promise<void> {
   if (state.status !== 'open' || !key) return Promise.reject(new Error('Vault is locked'));

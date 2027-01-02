@@ -2,7 +2,7 @@ name: iOS CI
 
 on:
   pull_request:
-    branches: [main, staging]
+    branches: [main, staging, ui-v2]
     paths:
       - 'packages/core/**'
       - 'apps/mobile/**'

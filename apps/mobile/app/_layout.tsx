@@ -22,6 +22,7 @@ import { social } from '../src/lib/social';
 import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
+import { BarProvider } from '../src/lib/useBarTabs';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -157,7 +158,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <AuthProvider>
           <PreferencesProvider>
-            <Navigator />
+            <BarProvider>
+              <Navigator />
+            </BarProvider>
           </PreferencesProvider>
         </AuthProvider>
       </ThemeProvider>
