@@ -12,6 +12,8 @@ import { motionOff } from '../../lib/motion';
 
 /** Still for this long with no finger on it, the pages have stopped. Android leaves them between two if a touch stopped them there. */
 const STOPPED_MS = 160;
+/** A page that was let go turns by itself, and says when it is done. A busy phone pauses on the way, which is no end, but not this long. */
+const TURNING_MS = 900;
 /** The scroll view says when it is there, but a busy phone says it late. What it was asked for before this is done by then. */
 const LANDED_MS = 250;
 /** A finger that went this far, in dp, turned the page. */
@@ -46,14 +48,15 @@ export function usePages({ width, count, first }: Options) {
   const isSprung = useRef(false);
   const run = useRef(0);
   const landing = useRef<number | null>(null);
-  const held = useRef({ touch: false, drag: false });
+  const held = useRef({ touch: false, drag: false, turning: false });
   const dragFrom = useRef(0);
-  const timers = useRef<{ stopped?: ReturnType<typeof setTimeout>; landed?: ReturnType<typeof setTimeout> }>({});
+  const timers = useRef<{ stopped?: ReturnType<typeof setTimeout>; landed?: ReturnType<typeof setTimeout>; turned?: ReturnType<typeof setTimeout> }>({});
   useEffect(() => {
     const { current } = timers;
     return () => {
       clearTimeout(current.stopped);
       clearTimeout(current.landed);
+      clearTimeout(current.turned);
     };
   }, []);
 
@@ -127,7 +130,8 @@ export function usePages({ width, count, first }: Options) {
   const settleSoon = useCallback(() => {
     clearTimeout(timers.current.stopped);
     timers.current.stopped = setTimeout(() => {
-      if (held.current.touch || held.current.drag || isSprung.current) return;
+      const { touch, drag, turning } = held.current;
+      if (touch || drag || turning || isSprung.current) return;
       const page = nearest(at.current);
       if (Math.abs(at.current - page * width) >= 1) return goTo(page);
       sync();
@@ -173,6 +177,11 @@ export function usePages({ width, count, first }: Options) {
     });
   }, [values, land, count, width]);
 
+  const turned = () => {
+    held.current.turning = false;
+    settleSoon();
+  };
+
   const pages = {
     ref,
     onScroll,
@@ -186,10 +195,11 @@ export function usePages({ width, count, first }: Options) {
     contentOffset: { x: first * width, y: 0 },
     onTouchStart: () => {
       // A new touch means the last drag is over, even if Android never said so.
-      held.current = { touch: true, drag: false };
+      held.current = { touch: true, drag: false, turning: false };
       // iPhone's scroll view counts a drag from where the touch began.
       if (Platform.OS === 'ios') catchSpring();
     },
+    onMomentumScrollEnd: turned,
     onTouchEnd: () => {
       held.current.touch = false;
       settleSoon();
@@ -205,6 +215,9 @@ export function usePages({ width, count, first }: Options) {
     },
     onScrollEndDrag: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       held.current.drag = false;
+      held.current.turning = true;
+      clearTimeout(timers.current.turned);
+      timers.current.turned = setTimeout(turned, TURNING_MS);
       const way = nativeEvent.contentOffset.x - dragFrom.current;
       // Gone again before the spring was caught: the flick counts all the same.
       if (isSprung.current && Math.abs(way) > FLICK) goTo(goal.current + Math.sign(way));
