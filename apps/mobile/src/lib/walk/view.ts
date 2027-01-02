@@ -233,3 +233,15 @@ export function stepFacts(days: StepDays, goal: number, today: string): Array<{ 
     { name: 'Goal reached', value: count(reached), sub: 'of the last 30' },
   ];
 }
+
+// ---- Words of a walk ----
+
+/** "11:51" for a pace in seconds a km; a dash when there is none worth saying. */
+export function paceClock(secPerKm: number | null): string {
+  if (secPerKm === null || !Number.isFinite(secPerKm) || secPerKm <= 0 || secPerKm > 3600) return '–';
+  const whole = Math.round(secPerKm);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** What the day still needs, beside the steps of the walk that is being recorded. */
+export const goalWord = (daySteps: number, goal: number) => (goal <= 0 ? '' : daySteps >= goal ? 'goal reached' : `${formatNumber(goal - daySteps)} to goal`);

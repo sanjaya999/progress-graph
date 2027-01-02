@@ -64,6 +64,8 @@ export interface WalkMapProps {
   points: readonly CleanPoint[];
   /** Current live GPS coordinate (shown as a pulsing-style dot while recording). */
   current?: { lat: number; lng: number } | null;
+  /** Shown, without a dot, until `current` is known. */
+  around?: { lat: number; lng: number } | null;
   /** Follow `current` while recording instead of fitting the whole route. */
   followCurrent?: boolean;
   /** Draw a ring where it began and a dot where it ended, for completed walks. */
@@ -164,7 +166,7 @@ function boundsOf(points: readonly CleanPoint[]): { ne: [number, number]; sw: [n
 }
 
 export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
-  { points, current, followCurrent = false, showEndpoints = false, spot, past = NO_LINES, fresh = NO_LINES, kilometres, creditAbove = SPACE.sm, showWaitingLabel = true, onMapUnavailable, interactive = true, style },
+  { points, current, around = null, followCurrent = false, showEndpoints = false, spot, past = NO_LINES, fresh = NO_LINES, kilometres, creditAbove = SPACE.sm, showWaitingLabel = true, onMapUnavailable, interactive = true, style },
   ref,
 ) {
   const { mode, colors } = useTheme();
@@ -210,7 +212,8 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 
   const sizeRef = useRef({ width: 0, height: 0 });
   const tileLayers = useMemo(() => (styleState.style && !styleState.usingFallback ? tileLayerIds(styleState.style) : []), [styleState]);
-  const isMapShown = Boolean(current || points.length > 0);
+  const center = current ?? around;
+  const isMapShown = Boolean(center || points.length > 0);
 
   // MapLibre does not say that tiles are missing, so look whether any are drawn. Only with nothing
   // drawn and no answer from the map server is the map offline; else it is still loading.
@@ -272,7 +275,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
   const painted = useMemo(() => (styleState.style ? paintMap(styleState.style, look) : null), [styleState.style, look]);
 
   // Before the first GPS fix arrives, show a calm waiting surface instead of a zoomed-out world map.
-  if (!current && !bounds) {
+  if (!center && !bounds) {
     return (
       <View
         style={[
@@ -330,10 +333,10 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
         }}
       >
           {appActive ? (
-            followCurrent && current ? (
+            followCurrent && center ? (
               <Camera
                 ref={cameraRef}
-                centerCoordinate={[current.lng, current.lat]}
+                centerCoordinate={[center.lng, center.lat]}
                 zoomLevel={16}
                 animationDuration={0}
               />

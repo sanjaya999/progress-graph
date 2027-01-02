@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { addDays } from '../../../../../packages/core/src/periods.ts';
-import { againstGoal, dated, dayFigures, dayWord, inThousands, isCalm, monthHeadline, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, stepWeek, weekRace, withLive } from '../walk/view.ts';
+import { againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, stepWeek, weekRace, withLive } from '../walk/view.ts';
 import type { StepDays } from '../walk/view.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { WalkRecord } from '../walk/types.ts';
@@ -155,4 +155,9 @@ describe('thirty days', () => {
     assert.deepEqual(stepFacts({ ...DAYS, [FRIDAY]: 20_000 }, 8000, FRIDAY).map(({ value, sub }) => `${value}, ${sub}`), ['4 days, today included', '20,000, today', '16 days, of the last 30']);
     assert.deepEqual(stepFacts({}, 8000, FRIDAY).map(({ value, sub }) => `${value}, ${sub}`), ['0 days, reach your goal', '0, so far', '0 days, of the last 30']);
   });
+});
+
+test('words while walking', () => {
+  assert.deepEqual([711, 659.6, null, 0, 4000, Infinity].map(paceClock), ['11:51', '11:00', '–', '–', '–', '–']);
+  assert.deepEqual([goalWord(7677, 8000), goalWord(8000, 8000), goalWord(0, 0)], ['323 to goal', 'goal reached', '']);
 });

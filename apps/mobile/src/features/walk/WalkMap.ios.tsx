@@ -18,6 +18,7 @@ export interface WalkMapHandle {
 export interface WalkMapProps {
   points: readonly CleanPoint[];
   current?: { lat: number; lng: number } | null;
+  around?: { lat: number; lng: number } | null;
   followCurrent?: boolean;
   showEndpoints?: boolean;
   spot?: { lat: number; lng: number } | null;
