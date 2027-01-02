@@ -4,7 +4,7 @@
  * multi-segment polylines with dashes across pauses, earlier walks, what was new, kilometres and
  * the start, end and current place, and keeps OpenFreeMap / OpenStreetMap attribution visible at all times.
  */
-import { Camera, CircleLayer, LineLayer, MapView, ShapeSource, SymbolLayer } from '@maplibre/maplibre-react-native';
+import { Camera, CircleLayer, LineLayer, MapView, MarkerView, ShapeSource } from '@maplibre/maplibre-react-native';
 import type { CameraRef, MapViewRef } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -137,9 +137,9 @@ const linesShape = (lines: Lines): GeoJSON.FeatureCollection => ({
   features: lines.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines as unknown as number[][][] } }] : [],
 });
 
-const placeShape = (places: ReadonlyArray<{ lat: number; lng: number; km?: number }>): GeoJSON.FeatureCollection => ({
+const placeShape = (places: ReadonlyArray<{ lat: number; lng: number }>): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
-  features: places.map(({ lat, lng, km }) => ({ type: 'Feature', properties: km === undefined ? {} : { km: String(km) }, geometry: { type: 'Point', coordinates: [lng, lat] } })),
+  features: places.map(({ lat, lng }) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lng, lat] } })),
 });
 
 const NO_LINES: Lines = [];
@@ -384,25 +384,23 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
               </ShapeSource>
               <ShapeSource id="walk-km" shape={kmShape}>
                 <CircleLayer id="walk-km-dot" style={{ circleRadius: 12, circleColor: look.under }} />
-                <SymbolLayer
-                  id="walk-km-number"
-                  style={{
-                    // The plain canvas has no letters of its own.
-                    textField: styleState.usingFallback ? '' : ['get', 'km'],
-                    // Without `literal` the phone reads a list as a formula and draws no number.
-                    textFont: ['literal', ['Noto Sans Bold']] as unknown as string[],
-                    textSize: 13,
-                    textColor: colors.ink,
-                    textAllowOverlap: true,
-                    textIgnorePlacement: true,
-                  }}
-                />
               </ShapeSource>
               <ShapeSource id="walk-end" shape={endShape}>
                 <CircleLayer id="walk-end-dot" style={{ circleRadius: 7.5, circleColor: colors.ink, circleStrokeColor: look.under, circleStrokeWidth: 4 }} />
               </ShapeSource>
             </>
           ) : null}
+
+          {/* Words of the app's own, as the map's letters are not there without internet. */}
+          {showEndpoints ? kilometres?.map(({ km, lat, lng }) => (
+            <MarkerView key={km} coordinate={[lng, lat]} allowOverlap>
+              <View collapsable={false} pointerEvents="none" style={styles.km}>
+                <T allowFontScaling={false} style={styles.kmNumber}>
+                  {km}
+                </T>
+              </View>
+            </MarkerView>
+          )) : null}
 
           {current ? (
             <ShapeSource id="walk-current" shape={currentShape}>
@@ -429,6 +427,8 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
 });
 
 const styles = StyleSheet.create({
+  km: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  kmNumber: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
   container: {
     overflow: 'hidden',
     position: 'relative',
