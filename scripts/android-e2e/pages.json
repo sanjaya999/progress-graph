@@ -1,0 +1,44 @@
+{
+  "pages": {
+    "today": {
+      "parts": ["graph", "page", "move", "colors", "worlds", "sizes"],
+      "paths": ["apps/mobile/app/(tabs)/index.tsx", "apps/mobile/src/features/today/", "apps/mobile/src/features/goals/", "apps/mobile/src/lib/todayGraph.ts", "apps/mobile/src/lib/goalList.ts", "apps/mobile/src/lib/indexMoves.ts", "apps/mobile/src/lib/notePill.ts", "scripts/android-e2e/today.mjs"]
+    },
+    "plans": {
+      "parts": ["press", "looks", "sizes"],
+      "paths": ["apps/mobile/app/(tabs)/plans.tsx", "apps/mobile/src/features/plans/", "apps/mobile/src/features/collections/", "apps/mobile/src/features/goals/", "apps/mobile/src/features/GoalEditor.tsx", "apps/mobile/src/lib/plansView.ts", "scripts/android-e2e/plans.mjs"]
+    },
+    "bar": {
+      "parts": ["tabs"],
+      "paths": ["apps/mobile/app/(tabs)/_layout.tsx", "apps/mobile/src/components/BottomBar.tsx", "apps/mobile/src/lib/barLayout.ts", "apps/mobile/src/lib/navTabs.ts", "scripts/android-e2e/bar.mjs"]
+    },
+    "all-tab": {
+      "parts": ["tiles", "edit", "switch", "links", "worlds", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/all.tsx", "apps/mobile/app/(tabs)/messages.tsx", "apps/mobile/app/(tabs)/_layout.tsx", "apps/mobile/src/features/all/", "apps/mobile/src/lib/allFacts.ts", "apps/mobile/src/lib/useBarTabs.tsx", "apps/mobile/src/lib/useModules.ts", "scripts/android-e2e/all.mjs"]
+    },
+    "gym": {
+      "parts": ["train", "offline", "page", "fresh", "body", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/gym.tsx", "apps/mobile/app/training.tsx", "apps/mobile/src/features/gym/", "apps/mobile/src/lib/workoutSchedule.ts", "apps/mobile/src/lib/gymView.ts", "apps/mobile/src/lib/muscles.ts", "apps/mobile/src/lib/strength.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/gym.mjs"]
+    },
+    "nutrition": {
+      "parts": ["food", "water", "graphs", "offline", "you", "plain", "sizes", "text", "fresh"],
+      "paths": ["apps/mobile/app/(tabs)/nutrition.tsx", "apps/mobile/src/features/nutrition/", "apps/mobile/src/lib/maintenance.ts", "apps/mobile/src/lib/water.ts", "apps/mobile/src/lib/weightGoal.ts", "apps/mobile/src/lib/weighIns.ts", "apps/mobile/src/lib/eatAgain.ts", "apps/mobile/src/lib/nutritionView.ts", "apps/mobile/src/lib/nutritionGraph.ts", "scripts/android-e2e/nutrition.mjs"]
+    },
+    "analytics": {
+      "parts": ["map", "graphs", "page", "worlds", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/analytics.tsx", "apps/mobile/src/features/analytics/", "apps/mobile/src/lib/analyticsView.ts", "apps/mobile/src/lib/momentum.ts", "scripts/android-e2e/analytics.mjs"]
+    },
+    "welcome": {
+      "parts": ["turn", "who", "goals", "looks", "sizes", "smooth"],
+      "paths": ["apps/mobile/app/_layout.tsx", "apps/mobile/src/features/welcome/", "apps/mobile/src/lib/welcome/", "apps/mobile/src/lib/firstLook.ts", "apps/mobile/src/lib/auth.tsx", "apps/mobile/src/lib/body.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/welcome.mjs"]
+    },
+    "walk": {
+      "parts": ["record", "offline", "page", "first", "many", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/walk.tsx", "apps/mobile/app/walk/", "apps/mobile/app/leaderboard.tsx", "apps/mobile/src/features/walk/", "apps/mobile/src/features/stepBoard/", "apps/mobile/src/lib/walk/", "apps/mobile/src/lib/stepBoard/", "apps/mobile/modules/walk-tracker/", "scripts/android-e2e/walk.mjs", "scripts/android-e2e/stroll.mjs"]
+    }
+  },
+  "shared": [
+    ".github/workflows/pages-phone.yml", "scripts/android-e2e/driver.mjs", "scripts/android-e2e/film.mjs", "scripts/android-e2e/life.mjs", "scripts/android-e2e/mock/", "scripts/android-e2e/page.sh", "scripts/android-e2e/pages.json",
+    "scripts/android-e2e/phone.mjs", "scripts/android-e2e/pick.mjs", "scripts/android-e2e/world.mjs", "apps/mobile/src/components/", "apps/mobile/src/lib/", "packages/core/src/"
+  ]
+}

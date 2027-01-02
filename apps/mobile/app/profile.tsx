@@ -2,6 +2,7 @@
 import { Redirect, router } from 'expo-router';
 import {
   Bell,
+  Compass,
   Dumbbell,
   FileText,
   FolderOpen,
@@ -21,7 +22,7 @@ import {
 import { useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
 
-import { ModalScreen } from '../src/components/ModalScreen';
+import { closeModal, ModalScreen } from '../src/components/ModalScreen';
 import { Avatar, Divider, GUTTER, IconButton, ListRow, Row, Section, Segmented, T, Toggle } from '../src/components/ui';
 import { AppUpdateSection } from '../src/features/AppUpdate';
 import { OfflineDataSection } from '../src/features/offline/OfflineDataSection';
@@ -35,6 +36,7 @@ import { useResource, useToday } from '../src/lib/hooks';
 import { usePreferences } from '../src/lib/preferences';
 import { useTheme } from '../src/lib/theme';
 import { RADIUS } from '../src/lib/tokens';
+import { openWelcomeAgain } from '../src/lib/welcome/session';
 
 const UNITS = [
   { value: 'kg', label: 'kg' },
@@ -204,7 +206,7 @@ export default function Profile() {
           }
         />
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
-          Modules you turn on get a bottom tab, up to five.
+          Everything is on All. Choose two for the bottom bar there.
         </T>
       </Section>
       <Divider />
@@ -315,6 +317,15 @@ export default function Profile() {
       ) : null}
       <Divider inset={GUTTER} />
       <AppUpdateSection />
+      <Divider inset={GUTTER} />
+      <ListRow
+        icon={Compass}
+        title="See the tour again"
+        onPress={() => {
+          closeModal();
+          openWelcomeAgain();
+        }}
+      />
       {offline ? null : (
         <>
           <Divider inset={GUTTER} />

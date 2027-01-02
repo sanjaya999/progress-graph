@@ -29,6 +29,33 @@ export function waterLabel(amountMl: number): string {
   return amountMl >= 1_000 && amountMl % 100 === 0 ? `${amountMl / 1_000} L` : `${amountMl} ml`;
 }
 
+/** "1.25" for 1250 ml: litres to the centilitre, without trailing zeros. */
+export function litres(amountMl: number): string {
+  return String(Math.round(amountMl / 10) / 100);
+}
+
+/** How many of `count` marks are filled. The last one waits until the target is reached. */
+export function filledTicks(waterMl: number, targetMl: number, count: number): number {
+  if (waterMl >= targetMl) return count;
+  return Math.min(count - 1, Math.round((waterMl * count) / targetMl));
+}
+
+/** Height of the body drawing, and where its feet and the top of its head stand in it. */
+const DRAWING = 412;
+const FEET = 408;
+const HEAD = 4;
+
+/** How far down the drawing the water's surface stands for `level`, from 0 to 1. With none it is out of sight, waves and all. */
+export function surfaceAt(level: number): number {
+  return level > 0 ? FEET - Math.min(1, level) * (FEET - HEAD) : DRAWING + 12;
+}
+
+/** Widths of the body and of the numbers and buttons beside it, on a card `width` wide. On narrow phones the body makes room. */
+export function tankSizes(width: number): { body: number; column: number } {
+  const column = Math.max(134, width - 208);
+  return { body: Math.min(184, width - column - 24), column };
+}
+
 export interface Hydration {
   ml: number;
   /** Null when the target is unknown. */

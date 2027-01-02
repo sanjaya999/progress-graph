@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 
 import { ApiError, errorMessage } from './api';
 import { todayKey } from './format';
@@ -22,6 +22,20 @@ export function useToday(): string {
     };
   }, []);
   return today;
+}
+
+/** Whether the keyboard is on screen. */
+export function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setUp(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setUp(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return up;
 }
 
 export interface ResourceOptions {
@@ -177,12 +191,20 @@ export function useResource<T>(
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
+      // Another tab may have changed the same data. While that waits to sync, `reload` leaves it out.
+      const cached = outbox.hasUnsentWrites() ? readCache.peek<T>(key) : null;
+      if (cached) {
+        setState((previous) =>
+          previous.key !== key || previous.data === undefined || previous.data === cached.data
+            ? previous
+            : { ...previous, data: cached.data, syncedAt: cached.syncedAt, persist: false },
+        );
+      }
       reload();
       return () => {
         focused.current = false;
       };
-      // `key` is the reload trigger; `reload` reads the latest loader through a ref.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // A new `key` loads again; `reload` reads the latest loader through a ref.
     }, [key, reload]),
   );
 
@@ -220,4 +242,9 @@ export function useResource<T>(
     refresh,
     mutate,
   };
+}
+
+/** Loaded only while `key` is not null. */
+export function useWhen<T>(key: string | null, ask: () => Promise<T>): Resource<T | null> {
+  return useResource<T | null>(key ?? 'nothing', () => (key ? ask() : Promise.resolve(null)));
 }

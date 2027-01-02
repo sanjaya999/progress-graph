@@ -1,15 +1,16 @@
 /** What the Walk page and Compare share of the weekly steps. */
+import type { StepBoard } from '@progress-graph/core';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { AppState, PermissionsAndroid, Platform, View } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
-import { Button, Row, T } from '../../components/ui';
+import { T } from '../../components/ui';
 import { stepBoard } from '../../lib/stepBoard';
-import { useTheme } from '../../lib/theme';
-import { GUTTER, RADIUS, SPACE } from '../../lib/tokens';
+import { useTheme, useTint } from '../../lib/theme';
+import { quietLook } from '../../lib/tint';
+import { RADIUS, SPACE } from '../../lib/tokens';
 import { ordinal } from '../social/compare/standing';
-import { Face } from '../social/Face';
 
 export const SHARES_STEPS = 'Everyone sees your first name, last initial and weekly steps.';
 
@@ -53,37 +54,45 @@ export async function joinBoard(): Promise<void> {
 
 export const placeLabel = ({ name, steps: count, rank, isMe }: Placed) => `${ordinal(rank)}, ${isMe ? 'You' : name}, ${steps(count)} steps`;
 
-export function StepRow({ row }: { row: Placed }) {
-  const { colors, surfaces } = useTheme();
-  const { isMe } = row;
-  const background = isMe ? surfaces.sunken : 'transparent';
+/** Friends as rows. */
+export const friendRows = (rows: StepBoard['thisWeek'], myId: string): Placed[] =>
+  rows.map(({ person, steps: count, rank }) => ({ name: person.name, avatarUrl: person.avatarUrl, steps: count, rank, isMe: person.id === myId }));
+
+/** A card's button, strong or quiet. */
+export function CardButton({ label, isBusy = false, isQuiet = false, onPress }: { label: string; isBusy?: boolean; isQuiet?: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  const tint = useTint();
+  const quiet = quietLook(colors);
   return (
-    <View accessible accessibilityLabel={placeLabel(row)} style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm + 2, backgroundColor: background }}>
-      <Row style={{ gap: SPACE.md }}>
-        <T variant="strong" color={row.rank === 1 ? colors.ink : colors.ink2} maxFontSizeMultiplier={1.4} style={{ minWidth: 20, fontSize: 17, textAlign: 'center' }}>
-          {row.rank}
-        </T>
-        {/* A photo's circle has the reader's row color, so a ring keeps it a circle there. */}
-        <View style={{ margin: -2, borderWidth: 2, borderColor: isMe ? surfaces.canvas : 'transparent', borderRadius: RADIUS.pill }}>
-          <Face person={row} size={40} />
-        </View>
-        <T variant="strong" numberOfLines={1} style={{ flex: 1, fontSize: 16 }}>
-          {isMe ? 'You' : row.name}
-        </T>
-        <T variant="strong" style={{ fontSize: 17 }}>
-          {steps(row.steps)}
-        </T>
-      </Row>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isBusy, busy: isBusy }}
+      disabled={isBusy}
+      onPress={onPress}
+      style={({ pressed }) => [styles.button, { backgroundColor: isQuiet ? quiet.fill : tint.tone, opacity: pressed || isBusy ? 0.7 : 1 }]}
+    >
+      <T maxFontSizeMultiplier={1.2} color={isQuiet ? quiet.ink : tint.onTone} style={styles.buttonName}>
+        {label}
+      </T>
+    </Pressable>
   );
 }
 
 /** Joined, and nobody else to see yet. */
 export function NobodyElse({ hasFriends, onAdd }: { hasFriends: boolean; onAdd: () => void }) {
   return (
-    <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.sm, paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
-      <T variant="label">{hasFriends ? 'No friend has joined yet' : 'No friends yet'}</T>
-      {hasFriends ? null : <Button small variant="secondary" label="Add friends" onPress={onAdd} />}
-    </Row>
+    <View style={styles.nobody}>
+      <T maxFontSizeMultiplier={1.3} style={styles.words}>
+        {hasFriends ? 'No friend has joined yet' : 'No friends yet'}
+      </T>
+      {hasFriends ? null : <CardButton isQuiet label="Add friends" onPress={onAdd} />}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  button: { minHeight: 52, paddingHorizontal: SPACE.xxl, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  buttonName: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  nobody: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.md },
+  words: { flexShrink: 1, fontSize: 16, lineHeight: 23 },
+});

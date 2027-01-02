@@ -164,7 +164,7 @@ describe('widget look', () => {
 
   test('Material You uses the wallpaper seed, else the static Material palette', () => {
     const seeded = resolveLook(config({ theme: 'materialYou' }), { systemDark: true, seed: '#B3261E' });
-    assert.deepEqual(seeded.colors, paletteFromSeed('dark', '#B3261E').colors);
+    assert.deepEqual(seeded.colors, paletteFromSeed('dark', '#B3261E'));
     const fallback = resolveLook(config({ theme: 'materialYou' }), { systemDark: false, seed: null });
     assert.equal(fallback.colors, MATERIAL_PALETTES.light);
   });

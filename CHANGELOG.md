@@ -5,6 +5,58 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.26] - 2027-01-02
+### Added
+- **A walkthrough for new accounts**: one line that runs through nine short pages and moves with your finger, with things to try on each: tick a goal, log a set, drink a glass, tap a day. It says what stays on your phone and what our server can read. The iPhone and offline mode have their own, with only what they can do.
+- **First goals in a few taps**: the last page offers six and room for your own. Each is saved once, also after a failed try or without internet. Skip works at any time, and closing the app half way brings you back to the same page.
+- **See the tour again** in Profile.
+### Changed
+- **A new install on Android 12 or later starts in your wallpaper's colors**. Phones the app was used on before keep the look they have; the switch stays in Profile.
+- **New Today page**: the graph on a colored ribbon with today's number, the next target and a Ghost button. It scrolls up and stays as a small graph. Under it only today's goals, water and your note. No new APK (runtime 1.1.33).
+- **Goals on Today** wear their collection's color and weight, with "4 of 9 done, 83%" above them. A tick on every open goal marks it done in one tap; tap the goal for Done, Semi and Miss with their points. An answer opens the next one and the graph moves at once.
+- **New Plans page**: slide through your collections as covers, each filling up with what is done today, this week or this month. Daily, Weekly, Monthly and Once are words to tap or swipe between, and + adds a goal to the collection in front. Tap the cover in front to open its page.
+- **New Nutrition page**: a green cover with the calories left or over and a badge that fills, the week as shapes to tap (a sun for a day that kept the goal, "!" for one over it), and protein, carbs and fat as tanks. Tap the date for any other day, the pencil for your targets. No new APK (runtime 1.1.33).
+- **Eat again**: yesterday's food, a saved meal or a favorite in one tap. Works offline, and a double tap adds it once.
+- **Meals** are one row each and open to their foods.
+- **Water** rises in a body, with moving waves. They rest when they are out of sight or the phone's animations are off.
+- **Weigh in** from one row, by steps of 0.1 or typed, in kg or lb. Undo takes it back without asking, also offline.
+- **Calories and Weight** share one card: the 7-day average as a line, single days as dots, over 30 days, 90 days or all time. Your goal, what you burn and your target weight are on the graph, with a date when your weight is heading there.
+- **New Gym page**: today's split on its own color with the sets done, the week as shapes that are bright once trained, and one Start button. The same split has the same color everywhere. On a rest day any split can be trained with one tap. No new APK (runtime 1.1.33).
+- **Training, one set at a time**: big steps for weight and reps, or tap the number to type; RPE, more sets, and any set to go back to and undo. The rest fills a badge with 15 seconds less, more, or skip, and stands above the bottom bar while training is closed. The end shows the muscles you worked. Hold an RPE for a half more.
+- **A weight you change stays on the bar** for the next sets of that machine.
+- **The workout notification opens training**, where it only opened Gym.
+- **Muscles**: a body to turn with a finger, lit by the sets each muscle got this week or month. Tap a muscle to come closer and see what trained it. It takes the place of the list of muscle groups.
+- **Strength and Volume** share one card in Today's graph language: the next round number with its date when you are heading there, a ghost of the days before, this week against the last, and what the rest of the week should add.
+- **New Analytics page**: your collections are words at the top, and the one you choose gives the page its color. The 90-day map stays as it was; now a finger can slide over it, and a chosen day or week shows its score, points, done, semi and missed, what you wrote, calories and weight. The calendar still reaches any older day or week. No new APK (runtime 1.1.33).
+- **Momentum and Weekdays** share one card over 7, 30, 90 days or all time: the next big round number with its date when you are heading there, your pace, your best weekday and the one that costs you the most.
+- **How it went**: done, semi and missed at a glance, then daily, weekly and monthly. Tap one of them for the numbers behind it.
+- **In your words**: reflections and now also gratitude, each with the score of its day. Tap one to see that day.
+- **New Walk page**: today's steps with a badge that fills toward your goal, the week from Monday to Sunday (tap a day for its steps, distance, time and calories), and one Start walk button. Once the week's goal is done the page turns gray and quiet. No new APK (runtime 1.1.33).
+- **Steps as a race**: this week climbs beside last week, with what is left to the goal and the day you will likely reach it, when there are enough days to say so. Or thirty days as bars, and your streak, best day and days that reached the goal.
+- **Your ground**: every walk drawn over the others, so a street you walk often gets bright. It counts the kilometres of streets that were new to you, and a tap on a line walks that walk again. Walks in far apart places have a drawing each. It is made on your phone and stays there.
+- **Recording** has the map in your theme's colors with your earlier walks on it, and distance, time, steps to the goal, pace and calories in one place. Warnings share one strip, the most important first.
+- **A finished walk** shows what was new to you on the map. Slide a finger along pace or height and the dot walks with it; every kilometre has its own bar, and your pace is held against your usual one.
+- **Friends on the Walk page**: the first places of this week. The leaderboard draws everyone as lanes and opens with Friends; Global, last week and both switches are still there.
+- **Offline maps** moved to the end of the Walk page, and show your walks under the frame.
+- **Calories and weight over time** left Analytics, as they are in Nutrition.
+- **Priority** in the goal form glides, and follows your finger.
+- **Water on Today**: add or take back a glass.
+- **Reflection and Gratitude** are two pages of one card that saves by itself.
+- **All, a new last tab**: every feature as a tile with one true fact: today's split, calories left, steps, the month's score, time on the phone, new messages, your place on the leaderboard, photos in the locked Vault, files, the next reminder. What is off says in one line what it does, with "Turn on". No new APK (runtime 1.1.33).
+- **The bottom bar is yours**: Today, Plans, two tabs you choose, All. "Edit bar" on All swaps the two, and the choice stays on the phone for each account. Your bar starts with the two it showed. Analytics and Chats can be one of them.
+- **Pages that are not in the bar** open with an arrow back. Android's back leads to where you came from.
+- **Analytics** left its fixed place in the bar and is on All.
+- **Screen time, the Vault, Documents and Chats** run on under the bar. Their shortcuts to Walk, the Assistant, Documents and Reminders moved from the header to All.
+- **Floating bottom bar** with the name of every tab, and a pill that slides behind the chosen icon. Screen time and Documents are called Phone and Files there.
+- **Red is no longer offered for new collections**, as it means missed. Collections that are red stay red.
+- **Collections, faces, score, calories and weight** left Today. Collections are in Plans, chats behind the button at the top, the rest in Nutrition and Analytics.
+### Fixed
+- **A saved walk no longer comes back as an unfinished one** after a busy phone closed the recorder late. It was saved all along.
+- **Water added offline** shows on both Today and Nutrition before it syncs.
+- **An answer given offline** shows on Today, in Plans and in its collection before it syncs.
+- **Reflection and Gratitude never stop halfway** when you touch the card while it slides.
+- **The sync message no longer covers your goals on Today**. It takes the streak's place at the top while something waits.
+
 ## [1.7.25] - 2026-12-29
 ### Changed
 - **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).

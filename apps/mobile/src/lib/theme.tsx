@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
 import * as SystemUI from 'expo-system-ui';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -6,9 +7,12 @@ import { AppState, Appearance, Platform, PlatformColor } from 'react-native';
 import type { ColorValue } from 'react-native';
 
 import { WallpaperColors } from '../../modules/wallpaper-colors';
+import { startsWithWallpaper } from './firstLook';
 import { colorSource, seedFrom, themeTokens } from './palette';
 import type { HexColor, Palette, Paint, SurfaceRole, ThemeMode } from './palette';
 import { STORAGE_KEYS } from './storage';
+import { tintOf } from './tint';
+import type { Tint } from './tint';
 
 interface ThemeValue {
   mode: ThemeMode;
@@ -41,6 +45,29 @@ function readSeed(): HexColor | null {
   return swatches ? seedFrom([swatches.primary, swatches.secondary, swatches.tertiary]) : null;
 }
 
+/** What the app left on this phone before this start: keys it stored, and the folders of messages and of offline mode. */
+async function traces(): Promise<string[] | null> {
+  try {
+    const folders = await Promise.all(
+      ['SQLite', 'offline'].map(async (name) => ((await FileSystem.getInfoAsync(`${FileSystem.documentDirectory}${name}`)).exists ? [name] : [])),
+    );
+    const keys = await AsyncStorage.getAllKeys();
+    return [...keys.filter((key) => key.startsWith('pg.')), ...folders.flat()];
+  } catch {
+    return null;
+  }
+}
+
+/** The switch as stored. The first start without one decides, and writes it down, so later starts only read it. */
+async function wallpaperOn(stored: string | null): Promise<boolean> {
+  const phone = { os: SOURCE_PLATFORM.os, apiLevel: SOURCE_PLATFORM.apiLevel, stored };
+  if (stored !== null || phone.os !== 'android') return startsWithWallpaper({ ...phone, traces: null });
+  const left = await traces();
+  const on = startsWithWallpaper({ ...phone, traces: left });
+  if (left) AsyncStorage.setItem(STORAGE_KEYS.materialYou, String(on)).catch(() => {});
+  return on;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode | null>(null);
   const [materialYou, setMaterialYouState] = useState(false);
@@ -49,11 +76,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     AsyncStorage.multiGet([STORAGE_KEYS.theme, STORAGE_KEYS.materialYou])
       .catch(() => [])
-      .then((entries) => {
+      .then(async (entries) => {
         const stored = new Map(entries);
         const initial: ThemeMode = stored.get(STORAGE_KEYS.theme) === 'dark' ? 'dark' : 'light';
         Appearance.setColorScheme(initial);
-        const materialYouOn = stored.get(STORAGE_KEYS.materialYou) === 'true';
+        // Unreadable storage is no new phone.
+        const materialYouOn = entries.length > 0 && (await wallpaperOn(stored.get(STORAGE_KEYS.materialYou) ?? null));
         // Seeded in the same render as the first frame, so it never flashes the fallback palette.
         if (materialYouOn && Platform.OS === 'android') setSeed(readSeed());
         setMaterialYouState(materialYouOn);
@@ -114,4 +142,10 @@ export function useTheme(): ThemeValue {
   const value = useContext(ThemeContext);
   if (!value) throw new Error('useTheme must be used inside ThemeProvider');
   return value;
+}
+
+/** The colors of a collection, split or food from its hex; null for the theme's own. */
+export function useTint(hex?: string | null): Tint {
+  const { mode, colors } = useTheme();
+  return tintOf(mode, hex, colors);
 }

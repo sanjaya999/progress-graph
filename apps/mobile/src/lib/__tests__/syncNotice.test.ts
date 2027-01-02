@@ -33,6 +33,7 @@ describe('sync notice', () => {
   test('offline shows at once, with or without pending changes', () => {
     assert.deepEqual(syncNotice(status({ offline: true, pending: 2 })), {
       label: 'Offline · 2 pending sync',
+      short: 'Offline, 2 waiting',
       actions: [],
       urgent: true,
     });
@@ -42,6 +43,7 @@ describe('sync notice', () => {
   test('refused changes show at once with Retry and Discard, even offline', () => {
     assert.deepEqual(syncNotice(status({ offline: true, blocked: [blockedEntry] })), {
       label: '1 change couldn’t sync',
+      short: '1 couldn’t sync',
       actions: ['retry', 'discard'],
       urgent: true,
     });

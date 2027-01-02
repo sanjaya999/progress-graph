@@ -108,7 +108,8 @@ export function CollectionEditor({
     }
   };
 
-  const swatches = COLLECTION_COLORS.includes(color) ? COLLECTION_COLORS : [...COLLECTION_COLORS, color];
+  // A color that is no longer offered stays there for the collection that has it.
+  const swatches = [...new Set([...COLLECTION_COLORS, collection?.color ?? color, color])];
 
   return (
     <Sheet

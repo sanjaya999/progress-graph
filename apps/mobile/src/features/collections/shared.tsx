@@ -8,7 +8,8 @@ import type { Palette } from '../../lib/palette';
 import { useTheme } from '../../lib/theme';
 import { RADIUS } from '../../lib/tokens';
 
-export const COLLECTION_COLORS = ['#111111', '#5E6C84', '#2F6F8F', '#3F7D5C', '#9A6B2F', '#9B4D4D', '#6B5B95'];
+/** Offered for a collection. Red is left out: it means missed. Collections made with it keep it. */
+export const COLLECTION_COLORS = ['#111111', '#5E6C84', '#2F6F8F', '#3F7D5C', '#9A6B2F', '#6B5B95'];
 
 /** Near-black follows the theme's ink so it never vanishes on a black canvas. */
 export function collectionColor(color: string, palette: Palette): string {
@@ -48,7 +49,7 @@ export function sprintLabel(sprint: Sprint, startDate?: string | null, targetDat
   const { daysTotal, daysElapsed } = sprint;
   if (daysTotal !== null && daysElapsed !== null) {
     if (daysElapsed === 0 && startDate) return `Starts ${shortDate(startDate)} · ${daysTotal} days`;
-    return `Day ${daysElapsed} / ${daysTotal}`;
+    return `Day ${daysElapsed} of ${daysTotal}`;
   }
   if (targetDate) return `Target ${shortDate(targetDate)}`;
   return startDate ? `Since ${shortDate(startDate)}` : null;

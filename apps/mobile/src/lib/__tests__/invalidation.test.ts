@@ -11,7 +11,7 @@ test('a check-in reloads goals, scores and streaks but never food, weight, notes
   for (const key of ['goals:2026-12-03', 'plans', 'collections:2026-12-03', 'collection:c1:2026-12-03', 'chart:2026-12-03:30d:all:all', 'streak:2026-12-03']) {
     assert.equal(invalidates([checkIn], key), true, key);
   }
-  for (const key of ['nutrition:2026-12-03', 'overview-nutrition:2026-12-03:true', 'weight:30d', 'note:2026-12-03', 'gym:2026-12-03:30d', 'gym-workouts', 'nutrition-foods', 'reminders']) {
+  for (const key of ['nutrition:2026-12-03', 'weight:30d', 'note:2026-12-03', 'gym:2026-12-03:30d', 'gym-workouts', 'nutrition-foods', 'reminders']) {
     assert.equal(invalidates([checkIn], key), false, key);
   }
 });
@@ -23,9 +23,12 @@ test('water reloads the nutrition day and the summaries that report it, not goal
 });
 
 test('a weigh-in also reloads the nutrition day, which carries it', () => {
-  const weight: OutboxOp = { kind: 'weight.save', dateKey: '2026-12-03', weightKg: 80 };
-  assert.equal(invalidates([weight], 'weight:30d'), true);
-  assert.equal(invalidates([weight], 'nutrition:2026-12-03'), true);
+  const saved: OutboxOp = { kind: 'weight.save', dateKey: '2026-12-03', weightKg: 80 };
+  const removed: OutboxOp = { kind: 'weight.remove', dateKey: '2026-12-03' };
+  for (const weight of [saved, removed]) {
+    assert.equal(invalidates([weight], 'weight:90d'), true);
+    assert.equal(invalidates([weight], 'nutrition:2026-12-03'), true);
+  }
 });
 
 test('a batch reloads what any of its ops touch', () => {
