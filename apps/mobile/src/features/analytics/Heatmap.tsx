@@ -15,7 +15,8 @@ import { RADIUS } from '../../lib/tokens';
 
 const LABEL_WIDTH = 18;
 const GAP = 3;
-const LEVEL_OPACITY = [1, 0.28, 0.5, 0.74, 1];
+/** How strong the green of each level is; level 0 is a day without progress. */
+export const LEVEL_OPACITY = [1, 0.28, 0.5, 0.74, 1];
 const DAY_LABELS: Array<[row: number, label: string]> = [
   [0, 'M'],
   [2, 'W'],

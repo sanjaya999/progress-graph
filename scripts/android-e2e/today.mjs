@@ -459,9 +459,9 @@ async function switching() {
 async function tabs() {
   await toTop();
   await pillOn('Today');
-  const LANDMARKS = { Plans: /^Daily, \d+$/, Gym: 'Gym', Nutrition: 'Nutrition', Analytics: 'Analytics', Today: answers('No phone after 10 PM') };
+  const LANDMARKS = { Plans: /^Daily, \d+$/, Gym: 'Gym', Nutrition: 'Nutrition', All: 'Edit bar', Today: answers('No phone after 10 PM') };
   const top = await barTop();
-  for (const name of ['Plans', 'Gym', 'Nutrition', 'Analytics', 'Today']) {
+  for (const name of ['Plans', 'Gym', 'Nutrition', 'All', 'Today']) {
     await tap(isTab(name));
     await find((node) => node.y < top * view.scale && (LANDMARKS[name] instanceof RegExp ? LANDMARKS[name].test(node.text) || LANDMARKS[name].test(node.desc) : node.text === LANDMARKS[name] || node.desc === LANDMARKS[name]));
     await sleep(1800);
@@ -624,12 +624,12 @@ async function move() {
 
   await step('the pill slides between the tabs', async () => {
     const { look } = resting;
-    const order = ['Plans', 'Gym', 'Nutrition', 'Analytics', 'Today', 'Nutrition', 'Plans', 'Analytics', 'Gym', 'Today'];
+    const order = ['Plans', 'Gym', 'Nutrition', 'All', 'Today', 'Nutrition', 'Plans', 'All', 'Gym', 'Today'];
     const centers = {};
     const first = inDp(tabIn(await phone.nodes(), 'Today'));
     centers.Today = first.x;
     const places = { Today: await tabPlaces() };
-    for (const name of ['Plans', 'Gym', 'Nutrition', 'Analytics']) {
+    for (const name of ['Plans', 'Gym', 'Nutrition', 'All']) {
       await tap(isTab(name));
       await sleep(1500);
       places[name] = await tabPlaces();
@@ -670,7 +670,7 @@ async function move() {
   });
 
   await step('quick taps end on the last tab', async () => {
-    for (const name of ['Plans', 'Analytics', 'Gym', 'Nutrition']) {
+    for (const name of ['Plans', 'All', 'Gym', 'Nutrition']) {
       const tab = tabIn(await phone.nodes(), name);
       await tapAt(tab.x, tab.y);
     }

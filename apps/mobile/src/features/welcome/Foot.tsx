@@ -210,7 +210,7 @@ export const Foot = memo(function Foot({ isLast, onNext, ...card }: CardState & 
       case 'friends': return <SwitchCard title="Our server’s view" note={card.isLocked ? 'Who and when, never what' : 'Tap to see it'} label="See it as our server does" isOn={card.isLocked} onFlip={card.onFlip} />;
       case 'rest': return (
         <View style={[styles.row, styles.wide]}>
-          {card.isVaultOpen ? <Two title="Opens with your lock" note="Shuts a minute after you leave" /> : <Two title="Turn on what you want" note="In Profile, any time" />}
+          {card.isVaultOpen ? <Two title="Opens with your lock" note="Shuts a minute after you leave" /> : <Two title="Turn on what you want" note={edition.hasAccount ? 'On All, any time' : 'On All and in Profile'} />}
         </View>
       );
       case 'truth': return edition.hasAccount

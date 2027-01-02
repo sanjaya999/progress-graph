@@ -1,33 +1,18 @@
-// The bottom bar on the emulator with the tabs people can choose, on narrow phones and with large text:
-// every name must fit its tab, and the pill must stand on the chosen one.
-import { PILL_ROW, check, inDp, isTab, note, open, page, pillOn, reveal, run, setLook, setScreen, signIn, step, until, view } from './driver.mjs';
+// The bottom bar on the emulator with tabs people can choose, on narrow phones and with large text: every
+// name must fit its tab, and the pill must stand on the chosen one.
+import { PILL_ROW, check, editBar, inDp, isTab, note, open, pillOn, run, setLook, setScreen, signIn, step } from './driver.mjs';
 import * as phone from './phone.mjs';
 
 const { find, shell, shot, sleep, tap } = phone;
 
-const SWITCHES = ['Gym Tracker', 'Nutrition Tracker', 'Walk Tracker', 'Screen Time', 'Vault', 'Assistant', 'Documents'];
-/** Switches that are on, and the tabs they give. */
+/** What is chosen on All, and the tabs it gives. */
 const CHOICES = {
-  three: [[], ['Today', 'Plans', 'Analytics']],
-  'walk-phone': [['Walk Tracker', 'Screen Time'], ['Today', 'Plans', 'Walk', 'Phone', 'Analytics']],
-  'vault-files': [['Vault', 'Documents'], ['Today', 'Plans', 'Vault', 'Files', 'Analytics']],
-  'nutrition-chat': [['Nutrition Tracker', 'Assistant'], ['Today', 'Plans', 'Nutrition', 'Chat', 'Analytics']],
-  'gym-nutrition': [['Gym Tracker', 'Nutrition Tracker'], ['Today', 'Plans', 'Gym', 'Nutrition', 'Analytics']],
+  three: [[], ['Today', 'Plans', 'All']],
+  'walk-phone': [['Walk', 'Screen time'], ['Today', 'Plans', 'Walk', 'Phone', 'All']],
+  'vault-files': [['Vault', 'Documents'], ['Today', 'Plans', 'Vault', 'Files', 'All']],
+  'analytics-assistant': [['Analytics', 'Assistant'], ['Today', 'Plans', 'Analytics', 'Assistant', 'All']],
+  'gym-nutrition': [['Gym', 'Nutrition'], ['Today', 'Plans', 'Gym', 'Nutrition', 'All']],
 };
-
-async function choose(on) {
-  await page('profile', 'Sign in on a computer');
-  for (const name of SWITCHES) {
-    const toggle = (node) => node.desc === name && node.type.endsWith('Switch');
-    const node = await reveal(toggle, { top: 90, bottom: view.height - 40 });
-    if (node.checked === on.includes(name)) continue;
-    await tap(toggle);
-    await until(`${name} switched`, async () => (await find(toggle)).checked === on.includes(name));
-  }
-  await phone.back();
-  await find(isTab('Plans'));
-  await sleep(800);
-}
 
 /** Every name inside its own tab, whole. */
 async function fits(tabs) {
@@ -46,12 +31,13 @@ async function tabs() {
   await signIn();
   await setLook({ dark: true, you: true });
   await open('full');
-  for (const [name, [on, shown]] of Object.entries(CHOICES)) {
+  for (const [name, [chosen, shown]] of Object.entries(CHOICES)) {
     await step(name, async () => {
       await setScreen(780, 1688, 320);
-      await choose(on);
+      await editBar(chosen);
       await fits(shown);
-      for (const tab of shown.slice(1, 2).concat(shown.at(-1), 'Today')) {
+      // Not the Vault, which would ask for the phone's lock.
+      for (const tab of shown.slice(1).filter((one) => one !== 'Vault').concat('Today')) {
         await tap(isTab(tab));
         await sleep(1200);
         await pillOn(tab);

@@ -27,7 +27,7 @@ import { useAuth } from '../../src/lib/auth';
 import { haptics } from '../../src/lib/haptics';
 import { useResource } from '../../src/lib/hooks';
 import { useTheme } from '../../src/lib/theme';
-import { useInTab } from '../../src/lib/useBarTabs';
+import { useInTab, useTabBack } from '../../src/lib/useBarTabs';
 import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 export default function AssistantScreen() {
@@ -84,11 +84,12 @@ function Shell({ children, model, onNewChat, local = false }: { local?: boolean;
   const { surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const inTab = useInTab();
+  const tabBack = useTabBack();
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        {inTab ? null : (
-          <IconButton icon={ChevronLeft} label="Back" plain onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        {inTab && !tabBack ? null : (
+          <IconButton icon={ChevronLeft} label="Back" plain onPress={tabBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))} />
         )}
         <View style={{ flex: 1 }}>
           <T variant="strong" accessibilityRole="header" style={{ fontSize: 17 }}>

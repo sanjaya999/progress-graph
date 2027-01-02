@@ -38,6 +38,8 @@ export const STORAGE_KEYS = {
   screenTimeGoal: 'pg.screenTimeGoal',
   /** Modules switched on for this phone only: Screen time, the Vault and the assistant. See DeviceModules. */
   deviceModules: 'pg.deviceModules',
+  /** Suffixed with the account id: the two tabs chosen for the bottom bar. */
+  barTabs: 'pg.barTabs',
   /** The account whose messages this phone holds, so another account's sign-in can delete them. */
   socialOwner: 'pg.socialOwner',
   emojiRecents: 'pg.emojiRecents',

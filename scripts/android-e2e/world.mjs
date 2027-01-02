@@ -197,6 +197,8 @@ export async function setWorld(name, { note, gratitude, plan, written } = {}) {
 /** What the server says now, past the phone. */
 export const ask = (path, query = {}) => localRequest({ method: 'GET', path: `/api${path}`, query });
 
+/** Everything the app asked, as [path, query], oldest first. */
+export const reads = [];
 /** Everything the app wrote, as [method, path, body or query], oldest first. */
 export const writes = [];
 export const wrote = (path, test = () => true) => writes.filter(([, at, input]) => at === path && test(input));
@@ -204,7 +206,9 @@ export const wrote = (path, test = () => true) => writes.filter(([, at, input]) 
 /** Milliseconds every answer waits, for what must not wait for the server. */
 export const slow = { ms: 0 };
 /** People who asked to be friends, once messages are set up. */
-export const social = { profile: null, incoming: [] };
+export const social = { profile: null, incoming: [], friends: [] };
+/** What only the tiles of All ask for. Without them the server says, as an older one would, that it has none. */
+export const extras = { board: null, documents: null, assistant: null };
 
 function socialAnswer(method, path, input) {
   if (path === '/social/me') {
@@ -216,7 +220,8 @@ function socialAnswer(method, path, input) {
     return { version: 1, publicKey: input.publicKey };
   }
   if (path === '/social/links') return { links: [] };
-  if (path === '/social/friends') return { friends: [], incoming: social.incoming, outgoing: [] };
+  if (path === '/social/friends') return { friends: social.friends, incoming: social.incoming, outgoing: [] };
+  if (path === '/social/step-board' && method === 'GET' && !input) return extras.board;
   if (path === '/social/conversations') return { conversations: [], hasMore: false };
   return null;
 }
@@ -228,6 +233,9 @@ async function answer(method, path, query, input) {
   if (path === '/auth/login' || path === '/auth/register') return { token, user };
   if (path === '/auth/me') return { user };
   if (path === '/auth/providers') return { googleEnabled: door.google };
+  if (path === '/docs') return extras.documents;
+  if (path === '/assistant/settings') return extras.assistant;
+  if (path === '/assistant/conversations') return extras.assistant && { conversations: [] };
   if (path.startsWith('/social/')) return socialAnswer(method, path, input);
   return localRequest({ method, path: `/api${path}`, query, body: input });
 }
@@ -240,6 +248,7 @@ export const server = createServer({ key: readFileSync('local.key'), cert: readF
   for await (const chunk of req) chunks.push(chunk);
   const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
   if (slow.ms) await new Promise((resolve) => setTimeout(resolve, slow.ms));
+  if (req.method === 'GET') reads.push([path, query]);
   let status = 200;
   let data;
   try {

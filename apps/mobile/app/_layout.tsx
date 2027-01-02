@@ -22,6 +22,7 @@ import { social } from '../src/lib/social';
 import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
+import { BarProvider } from '../src/lib/useBarTabs';
 import { useWelcome } from '../src/lib/welcome/session';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
@@ -171,7 +172,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <AuthProvider>
           <PreferencesProvider>
-            <Navigator />
+            <BarProvider>
+              <Navigator />
+            </BarProvider>
           </PreferencesProvider>
         </AuthProvider>
       </ThemeProvider>

@@ -33,6 +33,11 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Priority** in the goal form glides, and follows your finger.
 - **Water on Today**: add or take back a glass.
 - **Reflection and Gratitude** are two pages of one card that saves by itself.
+- **All, a new last tab**: every feature as a tile with one true fact: today's split, calories left, steps, the month's score, time on the phone, new messages, your place on the leaderboard, photos in the locked Vault, files, the next reminder. What is off says in one line what it does, with "Turn on". No new APK (runtime 1.1.33).
+- **The bottom bar is yours**: Today, Plans, two tabs you choose, All. "Edit bar" on All swaps the two, and the choice stays on the phone for each account. Your bar starts with the two it showed. Analytics and Chats can be one of them.
+- **Pages that are not in the bar** open with an arrow back. Android's back leads to where you came from.
+- **Analytics** left its fixed place in the bar and is on All.
+- **Screen time, the Vault, Documents and Chats** run on under the bar. Their shortcuts to Walk, the Assistant, Documents and Reminders moved from the header to All.
 - **Floating bottom bar** with the name of every tab, and a pill that slides behind the chosen icon. Screen time and Documents are called Phone and Files there.
 - **Red is no longer offered for new collections**, as it means missed. Collections that are red stay red.
 - **Collections, faces, score, calories and weight** left Today. Collections are in Plans, chats behind the button at the top, the rest in Nutrition and Analytics.
