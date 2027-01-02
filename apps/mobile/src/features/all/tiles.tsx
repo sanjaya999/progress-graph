@@ -116,7 +116,7 @@ const Walk = switched('walk', function WalkTile(props) {
   const width = columnsWidth(props.place);
   const walked = steps?.week.some(Boolean);
   const art = useMemo(
-    () => (steps && walked ? { node: <Columns values={steps.week} target={steps.target} tone={tint.tone} width={width} />, width, right: 16, bottom: 16 } : undefined),
+    () => (steps && walked ? { node: <Columns values={steps.week} now={steps.now} target={steps.target} tone={tint.tone} width={width} />, width, right: 16, bottom: 16 } : undefined),
     [steps, walked, tint, width],
   );
   return <Tile {...props} id="walk" tint={tint} fact={steps?.fact} art={art} />;

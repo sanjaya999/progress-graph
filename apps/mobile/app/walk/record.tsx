@@ -1,1089 +1,243 @@
 /**
- * Full-screen live GPS walk recording screen.
- * - Live OpenFreeMap route + current position dot + visible attribution.
- * - Large moving time, distance, current & average pace, steps and est. calories.
- * - Pause, Resume, Auto-pause toggle, Hold-to-Finish (120Hz Animated.spring),
- *   and Discard only while nobody has walked yet.
- * - Handles weak GPS, location off, approximate-only permission, mid-walk
- *   permission loss, and battery saver.
- * - Receives incremental point deltas while foregrounded (nothing in background),
- *   recalculates the track only when points are added, and saves before clearing
- *   native in-progress files so a failed save never loses a walk.
+ * The page a walk is recorded on: the live map with the route, and under it distance, time, steps
+ * toward the day's goal, pace and calories, with Pause and Hold to finish. What it does is in
+ * `useRecorder`; here is only how it looks. Before the start it looks for GPS.
  */
-import * as Linking from 'expo-linking';
-import { router, useLocalSearchParams } from 'expo-router';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  BatteryLow,
-  Check,
-  Download,
-  EyeOff,
-  Footprints,
-  Map as MapIcon,
-  MapPinOff,
-  Pause,
-  Play,
-  SignalLow,
-  Trash2,
-} from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Animated,
-  AppState,
-  PermissionsAndroid,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { router } from 'expo-router';
+import { ChevronDown, Map as MapIcon, Trash2 } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { WalkTracker } from '../../modules/walk-tracker';
-import type { ActiveWalkMetaSnapshot, ActiveWalkSnapshot, WalkPermissionsStatus } from '../../modules/walk-tracker';
-import { Button, Divider, IconButton, Row, T, Toggle } from '../../src/components/ui';
-import { finishWalk } from '../../src/features/walk/finishWalk';
-import { countedAtStart, noteCounting } from '../../src/features/walk/stepCounting';
+import { T } from '../../src/components/ui';
+import { AutoPause, StartButtons, WalkButtons } from '../../src/features/walk/record/Controls';
+import { DistanceAndTime, StepsTank } from '../../src/features/walk/record/Figures';
+import { Strip } from '../../src/features/walk/record/Strip';
+import { useDaySteps } from '../../src/features/walk/record/useDaySteps';
+import { useRecorder } from '../../src/features/walk/record/useRecorder';
+import { Tiles } from '../../src/features/walk/Tiles';
 import { WalkMap } from '../../src/features/walk/WalkMap';
-import { api } from '../../src/lib/api';
-import { useAuth } from '../../src/lib/auth';
-import { haptics, toast } from '../../src/lib/haptics';
 import { useTheme } from '../../src/lib/theme';
-import { CONTROL, GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
-import { generateUuid } from '../../src/lib/uuid';
-import {
-  computeWalkMetrics,
-  createLiveElevationGain,
-  createLiveTrack,
-  formatCaloriesEstimate,
-  formatDistanceKm,
-  formatPace,
-  formatWalkClock,
-  formatWalkSteps,
-  rollingPaceSecPerKm,
-} from '../../src/lib/walk/math';
-import {
-  READY_FRESH_WINDOW_MS,
-  READY_OFFER_NO_GPS_MS,
-  hasWalked,
-  isUsableReadyFix,
-} from '../../src/lib/walk/ready';
-import type { ReadyFixCandidate } from '../../src/lib/walk/ready';
-import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
-import type { RawTrackPoint } from '../../src/lib/walk/types';
+import { RADIUS, SPACE } from '../../src/lib/tokens';
+import { previewLines } from '../../src/lib/walk/ground';
+import { formatWalkSteps } from '../../src/lib/walk/math';
+import { noticeOf, recorderWord } from '../../src/lib/walk/notices';
+import type { Notice } from '../../src/lib/walk/notices';
+import { realWalks } from '../../src/lib/walk/ride';
+import { updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
+import { againstGoal, goalWord, paceClock } from '../../src/lib/walk/view';
 
-const HOLD_FINISH_MS = 1200;
-const SPRING_CONFIG = { stiffness: 260, damping: 2 * Math.sqrt(260), mass: 1, useNativeDriver: true };
-/** Tracks notification finish tokens already handled so each deep link triggers at most once. */
-const handledFinishTokens = new Set<string>();
-
-function exitRecordScreen(): void {
-  if (router.canGoBack()) router.back();
-  else router.replace('/(tabs)/walk');
-}
+/** How far the sheet with the figures lies over the map. */
+const OVERLAP = RADIUS.ribbon;
+const HEADER = 48;
+/** The header's fade into the map. */
+const FADE = 84;
 
 export default function WalkRecordScreen() {
-  const { finish: finishParam } = useLocalSearchParams<{ finish?: string }>();
-  const { account } = useAuth();
+  const rec = useRecorder();
+  const { isReady, isPaused, meta, figures, permissions, startedWithoutGps, hasPoints, showMap, mapUnavailable } = rec;
   const { colors, surfaces } = useTheme();
-  const { settings } = useWalkStore();
+  const { settings, walks } = useWalkStore();
   const insets = useSafeAreaInsets();
-  const { width, height, fontScale } = useWindowDimensions();
-  const isLandscape = width > height;
-  const isCompact = height < 680;
-  const isLargeText = fontScale >= 1.5;
-  const accountId = account?.id ?? null;
+  const { width, height } = useWindowDimensions();
+  const isWide = width > height;
+  const isSmall = height < 700;
+  const panelWidth = isWide && showMap ? Math.min(380, Math.round(width * 0.5)) : width;
 
-  const [phase, setPhase] = useState<'ready' | 'recording'>(() => {
-    if (typeof finishParam === 'string' && finishParam) return 'recording';
-    if (accountId && WalkTracker.available && WalkTracker.getActiveWalk(accountId)) return 'recording';
-    return 'ready';
-  });
-  const [readyFix, setReadyFix] = useState<{ lat: number; lng: number } | null>(null);
-  const [readyPerm, setReadyPerm] = useState<WalkPermissionsStatus | null>(null);
-  const [offerNoGps, setOfferNoGps] = useState(false);
-  const [startedWithoutGps, setStartedWithoutGps] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [mapUnavailable, setMapUnavailable] = useState(false);
-  /** Whether this walk's steps are counted, so a 0 is shown as one. Null while that is not known. */
-  const [countsSteps, setCountsSteps] = useState<boolean | null>(null);
-  const showMap = settings.showMapOnRecord;
-  const openedAtRef = useRef(Date.now());
-  const readyFixAtRef = useRef<number | null>(null);
-  const previewSubRef = useRef<{ remove: () => void } | null>(null);
-
-  const [meta, setMeta] = useState<ActiveWalkMetaSnapshot | null>(null);
-  const [points, setPoints] = useState<RawTrackPoint[]>([]);
-  const pointsRef = useRef<RawTrackPoint[]>([]);
-  const metaRef = useRef<ActiveWalkMetaSnapshot | null>(null);
-  const [weightKg, setWeightKg] = useState<number | null>(settings.lastKnownWeightKg);
-  const [finishing, setFinishing] = useState(false);
-  const [holding, setHolding] = useState(false);
-  const holdAnim = useRef(new Animated.Value(0)).current;
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const finishingRef = useRef(false);
-  const autoPauseInitialRef = useRef(settings.autoPauseEnabled);
-  const finishActionRef = useRef<() => void>(() => {});
-  const initialFinishRef = useRef<string | undefined>(typeof finishParam === 'string' ? finishParam : undefined);
-
-  const applyFullSnapshot = useCallback((snap: ActiveWalkSnapshot | null) => {
-    if (!snap) return;
-    const { points: pts, ...rest } = snap;
-    metaRef.current = rest;
-    pointsRef.current = pts;
-    setMeta(rest);
-    setPoints(pts);
-  }, []);
-
-  // Load latest body weight for live calorie estimate, falling back to last known per-account weight offline.
-  useEffect(() => {
-    api.weight
-      .history('90d')
-      .then(({ weightLogs }) => {
-        const apiWeight = weightLogs.length > 0 ? weightLogs[0].weightKg : null;
-        const effective = resolveWalkWeight(apiWeight, settings.lastKnownWeightKg);
-        setWeightKg(effective);
-        if (apiWeight !== null && apiWeight !== settings.lastKnownWeightKg) {
-          void updateWalkSettings({ lastKnownWeightKg: apiWeight }).catch(() => {});
-        }
-      })
-      .catch(() => {
-        setWeightKg((prev) => resolveWalkWeight(prev, settings.lastKnownWeightKg));
-      });
-  }, [settings.lastKnownWeightKg]);
-
-  const commitFinish = useCallback(async () => {
-    if (!accountId || finishingRef.current) return;
-    finishingRef.current = true;
-    setFinishing(true);
-    try {
-      const walk = await finishWalk(
-        accountId,
-        metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null,
-        weightKg,
-      );
-      if (!walk) {
-        exitRecordScreen();
-        return;
-      }
-      haptics.success();
-      router.replace(`/walk/${walk.id}`);
-    } catch {
-      toast('Could not save walk. Your recording is still kept — try Finish again.', { alert: true });
-      finishingRef.current = false;
-      setFinishing(false);
+  // ---- What is said above the map ----
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const facts = {
+    isReady,
+    permissions,
+    walk: meta,
+    hasNoRoute: startedWithoutGps && !hasPoints,
+    isMapMissing: showMap && mapUnavailable,
+    isMapNew: showMap && !settings.mapNoticeSeen,
+  };
+  const notice = noticeOf(facts, closed);
+  const act = ({ id, act: what }: Notice) => {
+    if (what === 'allowLocation') rec.allowLocation();
+    else if (what === 'openLocation') WalkTracker.openLocationSettings();
+    else if (what === 'openApp') WalkTracker.openAppSettings();
+    else if (what === 'allowSteps') rec.allowSteps();
+    else if (what === 'openMaps') router.push('/walk/offline-maps');
+    else {
+      setClosed((ids) => new Set([...ids, id]));
+      if (id === 'credit') void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {});
     }
-  }, [accountId, weightKg]);
-
-  const finishAndSave = useCallback(() => {
-    if (!accountId || finishingRef.current) return;
-    const current =
-      WalkTracker.getActiveWalk(accountId) ??
-      (metaRef.current ? { ...metaRef.current, points: pointsRef.current } : null);
-    if (current && !hasWalked(current)) {
-      WalkTracker.pauseRecording();
-      Alert.alert(
-        'No walk yet',
-        'Discard it?',
-        [
-          { text: 'Keep walking', style: 'cancel', onPress: () => WalkTracker.resumeRecording() },
-          { text: 'Save anyway', onPress: () => void commitFinish() },
-          {
-            text: 'Discard',
-            style: 'destructive',
-            onPress: () => {
-              WalkTracker.discardActiveWalk(accountId);
-              exitRecordScreen();
-            },
-          },
-        ],
-      );
-      return;
-    }
-    void commitFinish();
-  }, [accountId, commitFinish]);
-
-  finishActionRef.current = finishAndSave;
-
-  const stopGpsPreview = useCallback(() => {
-    if (!previewSubRef.current) return;
-    previewSubRef.current.remove();
-    previewSubRef.current = null;
-    WalkTracker.stopGpsPreview();
-  }, []);
-
-  const startGpsPreview = useCallback(() => {
-    if (!WalkTracker.available || !accountId || previewSubRef.current) return;
-    previewSubRef.current = WalkTracker.addGpsPreviewListener((fix) => {
-      const now = Date.now();
-      const candidate: ReadyFixCandidate = {
-        lat: fix.lat,
-        lng: fix.lng,
-        accuracyM: typeof fix.accuracyM === 'number' ? fix.accuracyM : 0,
-        timestampMs: typeof fix.timestampMs === 'number' ? fix.timestampMs : now,
-      };
-      if (isUsableReadyFix(candidate, openedAtRef.current, now)) {
-        readyFixAtRef.current = now;
-        setReadyFix({ lat: candidate.lat, lng: candidate.lng });
-      }
-    });
-    WalkTracker.startGpsPreview(accountId);
-  }, [accountId]);
-
-  // In ready phase, watch for a fresh usable GPS fix (<= 35 m), pause preview in background,
-  // check permissions/location-on status, and drop back to "Finding GPS…" after 15 s without a fix.
-  useEffect(() => {
-    if (phase !== 'ready' || !WalkTracker.available) return;
-    openedAtRef.current = Date.now();
-    readyFixAtRef.current = null;
-    setReadyFix(null);
-    setOfferNoGps(false);
-
-    const refreshPerm = () => {
-      void WalkTracker.getPermissionsStatus()
-        .then((p) => setReadyPerm(p))
-        .catch(() => {});
-    };
-    refreshPerm();
-    if (AppState.currentState === 'active') {
-      startGpsPreview();
-    }
-
-    const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        refreshPerm();
-        startGpsPreview();
-      } else {
-        stopGpsPreview();
-      }
-    });
-
-    const staleAndPermInterval = setInterval(() => {
-      refreshPerm();
-      const lastAt = readyFixAtRef.current;
-      if (lastAt !== null && Date.now() - lastAt > READY_FRESH_WINDOW_MS) {
-        readyFixAtRef.current = null;
-        setReadyFix(null);
-      }
-    }, 2_000);
-
-    const offerTimer = setTimeout(() => {
-      setOfferNoGps(true);
-    }, READY_OFFER_NO_GPS_MS);
-
-    return () => {
-      clearTimeout(offerTimer);
-      clearInterval(staleAndPermInterval);
-      appSub.remove();
-    };
-  }, [phase, startGpsPreview, stopGpsPreview]);
-
-  // Keep GPS preview running across the Start transition until the recorder has its first point,
-  // so GPS never goes cold between pressing Start and the first recorded fix.
-  useEffect(() => {
-    if (phase === 'recording' && points.length > 0) {
-      stopGpsPreview();
-    }
-  }, [phase, points.length, stopGpsPreview]);
-
-  // Always stop GPS preview if the screen unmounts.
-  useEffect(() => () => stopGpsPreview(), [stopGpsPreview]);
-
-  const beginRecording = useCallback(
-    async (withoutGps: boolean) => {
-      if (!accountId || !WalkTracker.available || starting) return;
-      haptics.tap();
-      setStarting(true);
-      try {
-        const id = generateUuid();
-        const started = await WalkTracker.startRecording({
-          id,
-          accountId,
-          autoPauseEnabled: settings.autoPauseEnabled,
-          notificationUrl: Linking.createURL('walk/record'),
-        });
-        if (!started) {
-          stopGpsPreview();
-          toast('Location permission is needed to record a walk', { alert: true });
-          exitRecordScreen();
-          return;
-        }
-        await noteCounting(id);
-        setStartedWithoutGps(withoutGps);
-        setPhase('recording');
-        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-      } finally {
-        setStarting(false);
-      }
-    },
-    [accountId, applyFullSnapshot, settings.autoPauseEnabled, starting, stopGpsPreview],
-  );
-
-  // Attach to the foreground walk recording service ONLY when in recording phase.
-  useEffect(() => {
-    if (phase !== 'recording' || !accountId || !WalkTracker.available) return;
-    let active = true;
-    WalkTracker.setForeground(true);
-
-    (async () => {
-      const existing = WalkTracker.getActiveWalk(accountId);
-      const finishToken = initialFinishRef.current;
-
-      // Opened via notification Finish deep link: never start a new recording if none exists.
-      if (finishToken) {
-        if (!existing || handledFinishTokens.has(finishToken)) {
-          exitRecordScreen();
-          return;
-        }
-        handledFinishTokens.add(finishToken);
-        WalkTracker.pauseRecording();
-        applyFullSnapshot(existing);
-        finishActionRef.current();
-        return;
-      }
-
-      if (existing) {
-        const started = await WalkTracker.startRecording({
-          id: existing.id,
-          accountId,
-          autoPauseEnabled: autoPauseInitialRef.current,
-          notificationUrl: Linking.createURL('walk/record'),
-        });
-        if (!active) return;
-        if (!started) {
-          toast('Location permission is needed to record a walk', { alert: true });
-          exitRecordScreen();
-          return;
-        }
-        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-      }
-    })();
-
-    const subUpdate = WalkTracker.addUpdateListener((delta) => {
-      if (!delta || delta.accountId !== accountId || finishingRef.current) return;
-      const { pointsFromIndex, newPoints, totalPoints, ...rest } = delta;
-      const prevMeta = metaRef.current;
-      if (prevMeta && prevMeta.id !== rest.id) {
-        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-        return;
-      }
-      metaRef.current = rest;
-      setMeta(rest);
-
-      if (newPoints.length > 0) {
-        setStartedWithoutGps(false);
-        if (pointsFromIndex === pointsRef.current.length) {
-          const nextPts = [...pointsRef.current, ...newPoints];
-          pointsRef.current = nextPts;
-          setPoints(nextPts);
-        } else if (totalPoints !== pointsRef.current.length) {
-          applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-        }
-      } else if (totalPoints !== pointsRef.current.length) {
-        applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-      }
-    });
-
-    const subAction = WalkTracker.addActionListener((action) => {
-      if (action === 'finish') finishActionRef.current();
-    });
-
-    const subAppState = AppState.addEventListener('change', (state) => {
-      const isFg = state === 'active';
-      WalkTracker.setForeground(isFg);
-      if (isFg) {
-        // Fetch only new points since we backgrounded instead of re-serializing multi-hour point arrays.
-        const existingId = metaRef.current?.id;
-        const delta = existingId ? WalkTracker.getActiveWalkDelta(accountId, pointsRef.current.length) : null;
-        if (delta && delta.id === existingId && delta.pointsFromIndex === pointsRef.current.length) {
-          const { pointsFromIndex: _from, newPoints, totalPoints: _total, ...rest } = delta;
-          metaRef.current = rest;
-          setMeta(rest);
-          if (newPoints.length > 0) {
-            setStartedWithoutGps(false);
-            const nextPts = [...pointsRef.current, ...newPoints];
-            pointsRef.current = nextPts;
-            setPoints(nextPts);
-          }
-        } else {
-          applyFullSnapshot(WalkTracker.getActiveWalk(accountId));
-        }
-      }
-    });
-
-    return () => {
-      active = false;
-      WalkTracker.setForeground(false);
-      subUpdate.remove();
-      subAction.remove();
-      subAppState.remove();
-    };
-  }, [phase, accountId, applyFullSnapshot]);
-
-  const recordingId = meta?.id ?? null;
-  useEffect(() => {
-    if (!recordingId) return;
-    let active = true;
-    void countedAtStart(recordingId).then((counts) => {
-      if (active) setCountsSteps(counts);
-    });
-    return () => {
-      active = false;
-    };
-  }, [recordingId]);
-
-  // Handle a notification Finish deep link arriving while the record screen is already open.
-  useEffect(() => {
-    if (!accountId || typeof finishParam !== 'string' || !finishParam) return;
-    if (handledFinishTokens.has(finishParam)) return;
-    const existing = WalkTracker.getActiveWalk(accountId);
-    handledFinishTokens.add(finishParam);
-    if (!existing) {
-      exitRecordScreen();
-      return;
-    }
-    WalkTracker.pauseRecording();
-    applyFullSnapshot(existing);
-    finishActionRef.current();
-  }, [finishParam, accountId, applyFullSnapshot]);
-
-  // Recalculate cleaned track and bounded incremental elevation gain ONLY when points are added,
-  // so live calories include climbing and match saved calories with O(1) per-fix work.
-  const [liveTrack] = useState(createLiveTrack);
-  const [liveElevationGain] = useState(createLiveElevationGain);
-  const cleanedPoints = useMemo(() => liveTrack(points), [liveTrack, points]);
-  const liveElevationGainM = useMemo(() => liveElevationGain(cleanedPoints), [liveElevationGain, cleanedPoints]);
-  const currentPace = useMemo(() => rollingPaceSecPerKm(cleanedPoints, 20), [cleanedPoints]);
-
-  const liveStats = useMemo(() => {
-    const metrics = computeWalkMetrics({
-      cleanedPoints: [],
-      serviceDistanceM: meta?.distanceM ?? 0,
-      serviceMovingMs: meta?.movingMs ?? 0,
-      elevationGainM: liveElevationGainM,
-      steps: meta?.steps ?? 0,
-      weightKg,
-      startedAt: meta?.startedAt ?? Date.now(),
-      endedAt: Date.now(),
-    });
-    return {
-      distanceM: metrics.distanceM,
-      movingMs: metrics.movingMs,
-      avgPace: metrics.avgPaceSecPerKm,
-      currentPace,
-      steps: metrics.steps,
-      caloriesKcal: metrics.caloriesKcal,
-    };
-  }, [currentPace, liveElevationGainM, meta?.distanceM, meta?.movingMs, meta?.steps, meta?.startedAt, weightKg]);
-
-  const currentCoord = useMemo(() => {
-    if (phase === 'ready') return readyFix;
-    if (points.length === 0) return readyFix;
-    const last = points[points.length - 1];
-    return { lat: last.lat, lng: last.lng };
-  }, [phase, points, readyFix]);
-
-  const isReady = phase === 'ready';
-  const isPaused = meta?.status === 'paused' || meta?.status === 'auto_paused';
-  const statusLabel = isReady
-    ? readyFix
-      ? 'GPS ready'
-      : 'Finding GPS…'
-    : meta?.status === 'auto_paused'
-      ? 'Auto-paused'
-      : meta?.status === 'paused'
-        ? 'Paused'
-        : meta?.status === 'permission_lost'
-          ? 'Permission needed'
-          : 'Recording';
-
-  const handleTogglePause = () => {
-    haptics.tap();
-    if (isPaused) WalkTracker.resumeRecording();
-    else WalkTracker.pauseRecording();
   };
+  const word = recorderWord(facts);
 
-  const handleToggleAutoPause = (on: boolean) => {
-    void updateWalkSettings({ autoPauseEnabled: on }).catch(() => {});
-    if (!isReady) WalkTracker.setAutoPause(on);
-  };
+  // ---- The figures ----
+  const counted = rec.countsSteps === true;
+  const daySteps = useDaySteps(isReady ? 0 : figures.steps);
+  const goal = settings.dailyStepTarget;
+  // Estimated steps are not in the day's count, so nothing is said about the goal.
+  const isEstimate = figures.steps === 0 && !counted;
+  const pace = isPaused ? '–' : paceClock(figures.currentPace);
+  const average = paceClock(figures.avgPace);
+  const tiles = [
+    { name: 'Pace now', value: pace, unit: pace === '–' ? undefined : 'a km', spoken: pace === '–' ? 'none' : undefined },
+    { name: 'Average', value: average, unit: average === '–' ? undefined : 'a km', spoken: average === '–' ? 'none' : undefined },
+    figures.caloriesKcal === null
+      ? { name: 'Calories', value: '–', spoken: 'not known without your weight' }
+      : { name: 'Calories', value: `~${Math.round(figures.caloriesKcal)}`, unit: 'kcal' },
+  ];
+  const room = panelWidth - 2 * SPACE.lg - 12;
+  const big = (tall: boolean) => <DistanceAndTime distanceM={figures.distanceM} movingMs={figures.movingMs} isStill={isPaused} room={room} tall={tall} small={isSmall} />;
 
-  const handleToggleMap = () => {
-    haptics.tap();
-    const next = !showMap;
-    if (!next) setMapUnavailable(false);
-    void updateWalkSettings({ showMapOnRecord: next }).catch(() => {});
-  };
+  // Where you walked before, faint under the route.
+  const past = useMemo(() => realWalks(walks).flatMap(previewLines), [walks]);
+  // Until GPS answers, the streets where the last walk began, without a dot.
+  const around = useMemo(() => {
+    const start = realWalks(walks).map(previewLines).find((lines) => lines.length)?.[0][0];
+    return start ? { lng: start[0], lat: start[1] } : null;
+  }, [walks]);
 
-  const handleDiscard = () => {
-    if (!accountId) return;
-    Alert.alert('Discard this walk?', undefined, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          WalkTracker.discardActiveWalk(accountId);
-          exitRecordScreen();
-        },
-      },
-    ]);
-  };
-
-  const handleHoldStart = () => {
-    if (finishing) return;
-    haptics.tap();
-    setHolding(true);
-    Animated.spring(holdAnim, { toValue: 1, ...SPRING_CONFIG }).start();
-    holdTimer.current = setTimeout(() => {
-      holdTimer.current = null;
-      void finishAndSave();
-    }, HOLD_FINISH_MS);
-  };
-
-  const handleHoldCancel = () => {
-    if (holdTimer.current) {
-      clearTimeout(holdTimer.current);
-      holdTimer.current = null;
-    }
-    setHolding(false);
-    Animated.spring(holdAnim, { toValue: 0, ...SPRING_CONFIG }).start();
-  };
-
-  const handleRegrantLocation = async () => {
-    if (Platform.OS !== 'android') return;
-    const res = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-    ]);
-    const granted =
-      res[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED ||
-      res[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED;
-    if (granted) WalkTracker.resumeRecording();
-    else WalkTracker.openAppSettings();
-  };
-
-  const handleAllowSteps = async () => {
-    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION);
-    // Android no longer asks after two refusals; only the settings page helps then.
-    if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) WalkTracker.openAppSettings();
-    void WalkTracker.getPermissionsStatus().then(setReadyPerm).catch(() => {});
-  };
-
-  const topControlsAndBanners = (
-    <View
-      style={
-        showMap
-          ? {
-              position: 'absolute',
-              top: insets.top + SPACE.sm,
-              left: GUTTER,
-              right: GUTTER,
-              gap: SPACE.xs,
-            }
-          : {
-              paddingTop: insets.top + SPACE.sm,
-              paddingHorizontal: GUTTER,
-              paddingBottom: SPACE.xs,
-              gap: SPACE.xs,
-            }
-      }
-    >
-      <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-        <IconButton icon={ArrowLeft} label="Back to Walk" onPress={exitRecordScreen} />
-        <View
-          accessible
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={`Walk status: ${statusLabel}`}
-          style={{
-            paddingHorizontal: SPACE.md,
-            paddingVertical: 6,
-            borderRadius: RADIUS.pill,
-            backgroundColor: surfaces.raised,
-            borderWidth: HAIRLINE,
-            borderColor: colors.hairline,
-            flexShrink: 1,
-          }}
-        >
-          <T
-            variant="caption"
-            color={isReady ? (readyFix ? colors.done : colors.ink2) : isPaused ? colors.semi : colors.done}
-            numberOfLines={1}
-            style={{ fontWeight: '700' }}
-          >
-            {statusLabel}
-          </T>
-        </View>
-        <Row style={{ gap: SPACE.xs }}>
-          <IconButton
-            icon={showMap ? EyeOff : MapIcon}
-            label={showMap ? 'Hide map' : 'Show map'}
-            onPress={handleToggleMap}
-          />
-          {!isReady && meta && !hasWalked(meta) ? (
-            <IconButton icon={Trash2} label="Discard walk" color={colors.miss} onPress={handleDiscard} />
+  const top = (
+    <View style={[styles.top, showMap && styles.over, { paddingTop: insets.top + SPACE.xs }]}>
+      <View style={styles.header}>
+        <HeaderButton label="Back to Walk" onPress={rec.leave}>
+          <ChevronDown size={26} color={colors.ink} strokeWidth={2.2} />
+        </HeaderButton>
+        <View style={styles.space} />
+        <View pointerEvents="none" style={styles.word}>
+          {word ? (
+            <T accessibilityLiveRegion="polite" accessibilityLabel={`Walk status: ${word}`} numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.status}>
+              {word}
+            </T>
           ) : null}
-        </Row>
-      </Row>
-
-      {/* Status banners for location off, missing/approximate permission, weak GPS, battery saver */}
-      {(isReady && readyPerm && !readyPerm.locationEnabled) || (!isReady && meta && !meta.locationEnabled) ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Location is off. Tap to turn it on."
-          onPress={WalkTracker.openLocationSettings}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-        >
-          <MapPinOff size={15} color={colors.miss} />
-          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-            Location is off. Tap to turn it on.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {isReady && readyPerm?.location === 'none' ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Location permission is off. Tap to allow."
-          onPress={handleRegrantLocation}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-        >
-          <AlertTriangle size={15} color={colors.miss} />
-          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-            Location permission is off. Tap to allow.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {isReady && readyPerm && readyPerm.location !== 'none' && readyPerm.hasStepSensor && !readyPerm.activityRecognition ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Step counter is off. Tap to allow."
-          onPress={() => void handleAllowSteps()}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
-        >
-          <Footprints size={15} color={colors.semi} />
-          <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
-            Step counter is off. Tap to allow.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {meta?.status === 'permission_lost' ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Location permission removed. Tap to allow again."
-          onPress={handleRegrantLocation}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-        >
-          <AlertTriangle size={15} color={colors.miss} />
-          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-            Location permission removed. Tap to allow again.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {(isReady && readyPerm?.location === 'coarse') || meta?.approximateOnly ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Approximate location only. Tap for precise."
-          onPress={WalkTracker.openAppSettings}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
-        >
-          <AlertTriangle size={15} color={colors.semi} />
-          <T variant="caption" color={colors.semi} style={{ flex: 1 }}>
-            Approximate location only. Tap for precise.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {!isReady && startedWithoutGps && points.length === 0 ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel="No route yet"
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          <SignalLow size={15} color={colors.semi} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            No route yet
-          </T>
         </View>
-      ) : !isReady && meta && meta.locationEnabled && meta.gpsQuality !== 'good' ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          <SignalLow size={15} color={colors.semi} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            {meta.gpsQuality === 'none' ? 'Waiting for GPS signal' : 'Weak GPS signal'}
-          </T>
-        </View>
-      ) : null}
-
-      {meta?.batterySaver ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel="Battery saver is on; GPS may be slower."
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          <BatteryLow size={15} color={colors.ink2} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            Battery saver is on; GPS may be slower.
-          </T>
-        </View>
-      ) : null}
-
-      {meta?.backgroundRestricted ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Background use is restricted. Tap to allow in settings."
-          onPress={WalkTracker.openAppSettings}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.semi }]}
-        >
-          <AlertTriangle size={15} color={colors.semi} />
-          <T variant="caption" color={colors.semi} style={{ flex: 1, fontWeight: '600' }}>
-            Background use is restricted. Tap to allow in settings.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {meta?.usingGpsFallback ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel="No Play services; using phone GPS."
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          <SignalLow size={15} color={colors.ink2} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            No Play services; using phone GPS.
-          </T>
-        </View>
-      ) : null}
-
-      {meta?.storageFull ? (
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel="Storage is full. Free space to save."
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.miss }]}
-        >
-          <AlertTriangle size={15} color={colors.miss} />
-          <T variant="caption" color={colors.miss} style={{ flex: 1, fontWeight: '600' }}>
-            Storage is full. Free space to save.
-          </T>
-        </View>
-      ) : null}
-
-      {showMap && mapUnavailable ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Map unavailable offline. Tap for Offline maps."
-          onPress={() => router.push('/walk/offline-maps')}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          {/* 16, not 15: a fraction of a pixel beside it makes Android measure one line and draw two, without "maps." */}
-          <Download size={16} color={colors.ink2} />
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            Map offline. Tap to manage Offline maps.
-          </T>
-        </Pressable>
-      ) : null}
-
-      {showMap && !settings.mapNoticeSeen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Map from OpenFreeMap. Tap to dismiss."
-          onPress={() => void updateWalkSettings({ mapNoticeSeen: true }).catch(() => {})}
-          style={[styles.banner, { backgroundColor: surfaces.raised, borderColor: colors.hairline }]}
-        >
-          <T variant="caption" color={colors.ink2} style={{ flex: 1 }}>
-            Map from OpenFreeMap. Tap to dismiss.
-          </T>
-        </Pressable>
-      ) : null}
+        {rec.canDiscard ? (
+          <HeaderButton label="Discard walk" onPress={rec.discard}>
+            <Trash2 size={22} color={colors.miss} strokeWidth={2} />
+          </HeaderButton>
+        ) : null}
+        <HeaderButton label={showMap ? 'Hide map' : 'Show map'} onPress={rec.toggleMap}>
+          <MapIcon size={23} color={showMap ? colors.ink : colors.ink3} strokeWidth={1.9} />
+        </HeaderButton>
+      </View>
+      {notice ? <Strip notice={notice} onPress={act} /> : null}
     </View>
   );
 
   return (
-    <View style={{ flex: 1, flexDirection: showMap && isLandscape ? 'row' : 'column', backgroundColor: surfaces.canvas }}>
-      {/* Live full-screen map (unmounted completely when map is toggled off) */}
+    <View style={{ flex: 1, flexDirection: showMap && isWide ? 'row' : 'column', backgroundColor: surfaces.canvas }}>
       {showMap ? (
-        <View style={{ flex: 1, minHeight: isLandscape ? undefined : 150, position: 'relative' }}>
+        <View style={styles.map}>
           <WalkMap
-            points={cleanedPoints}
-            current={currentCoord}
-            followCurrent={!finishing}
+            points={rec.route}
+            current={rec.current}
+            followCurrent={!rec.finishing}
             showWaitingLabel={false}
-            onMapUnavailable={setMapUnavailable}
+            onMapUnavailable={rec.setMapUnavailable}
+            around={around}
+            past={past}
+            creditAbove={SPACE.sm + (isWide ? insets.bottom : OVERLAP)}
             style={StyleSheet.absoluteFill}
           />
-          {topControlsAndBanners}
+          <Fade height={insets.top + FADE} width={width} />
+          {top}
         </View>
       ) : (
-        topControlsAndBanners
+        <>
+          {top}
+          {/* Without a map the two figures that matter take its place. */}
+          <View style={styles.middle}>{isReady ? null : big(true)}</View>
+        </>
       )}
 
-      {/* Live metrics & controls panel (gets full room when map is off) */}
       <View
-        style={{
-          backgroundColor: surfaces.canvas,
-          ...(!showMap
-            ? { flex: 1 }
-            : isLandscape
-              ? {
-                  width: Math.min(340, Math.round(width * 0.5)),
-                  borderLeftWidth: HAIRLINE,
-                  borderLeftColor: colors.hairline,
-                  paddingTop: Math.max(SPACE.sm, insets.top),
-                }
-              : {
-                  maxHeight: Math.round(height * (isLargeText ? 0.72 : 0.62)),
-                  borderTopWidth: HAIRLINE,
-                  borderTopColor: colors.hairline,
-                }),
-        }}
+        style={[
+          styles.panel,
+          {
+            backgroundColor: surfaces.canvas,
+            paddingTop: showMap ? (isSmall ? SPACE.md : 18) : SPACE.sm,
+            paddingBottom: Math.max(isSmall ? SPACE.lg : SPACE.xxl, insets.bottom + SPACE.md),
+          },
+          showMap && (isWide ? { width: panelWidth, justifyContent: 'center', paddingTop: insets.top + SPACE.lg } : styles.sheet),
+          // Very large text on a low screen scrolls; the buttons under it always stay.
+          showMap && !isWide && { maxHeight: Math.round(height * 0.78) },
+        ]}
       >
-        <ScrollView
-          bounces={false}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingHorizontal: GUTTER,
-            paddingTop: isCompact ? SPACE.sm : SPACE.md,
-            paddingBottom: SPACE.sm,
-            gap: isCompact ? SPACE.sm : SPACE.md,
-          }}
-        >
-          {/* Hero time & distance — stacks vertically at large font scale so nothing clips */}
-          {isLargeText ? (
-            <View style={{ gap: SPACE.xs }}>
-              <View accessible accessibilityLabel={`Time: ${formatWalkClock(liveStats.movingMs)}`}>
-                <T variant="caption">Time</T>
-                <T variant="title">{formatWalkClock(liveStats.movingMs)}</T>
-              </View>
-              <View accessible accessibilityLabel={`Distance: ${formatDistanceKm(liveStats.distanceM)}`}>
-                <T variant="caption">Distance</T>
-                <T variant="title">{formatDistanceKm(liveStats.distanceM)}</T>
-              </View>
+        <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={styles.figures}>
+          {isReady ? (
+            <View style={styles.ready}>
+              <T accessibilityRole="header" accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.15} style={styles.title}>
+                {rec.hasFix ? 'Ready' : 'Looking for GPS'}
+              </T>
+              <T maxFontSizeMultiplier={1.3} color={colors.ink2} style={styles.sub}>
+                {rec.hasFix ? 'Time starts when you press Start' : 'It works best under open sky'}
+              </T>
             </View>
           ) : (
-            <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: SPACE.md }}>
-              <View accessible accessibilityLabel={`Time: ${formatWalkClock(liveStats.movingMs)}`} style={{ flexShrink: 1 }}>
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  Time
-                </T>
-                <T variant="hero" numberOfLines={1} adjustsFontSizeToFit>
-                  {formatWalkClock(liveStats.movingMs)}
-                </T>
-              </View>
-              <View
-                accessible
-                accessibilityLabel={`Distance: ${formatDistanceKm(liveStats.distanceM)}`}
-                style={{ alignItems: 'flex-end', flexShrink: 1 }}
-              >
-                <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                  Distance
-                </T>
-                <T variant="title" numberOfLines={1} adjustsFontSizeToFit>
-                  {formatDistanceKm(liveStats.distanceM)}
-                </T>
-              </View>
-            </Row>
+            <>
+              {showMap ? big(false) : null}
+              <StepsTank
+                steps={formatWalkSteps(figures.steps, figures.distanceM, counted)}
+                word={isEstimate ? 'estimated' : goalWord(daySteps, goal)}
+                level={isEstimate ? 0 : againstGoal(daySteps, goal).level}
+                small={isSmall}
+              />
+              <Tiles facts={tiles} ends="right" inset={false} />
+            </>
           )}
-
-          <Divider />
-
-          {/* Secondary metrics — stacks cleanly into key-value rows at fontScale >= 1.5 */}
-          {isLargeText ? (
-            <View style={{ gap: SPACE.xs }}>
-              {[
-                { label: 'Pace', value: formatPace(liveStats.currentPace) },
-                { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
-                { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
-              ].map((stat) => (
-                <View
-                  key={stat.label}
-                  accessible
-                  accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
-                >
-                  <T variant="caption">{stat.label}</T>
-                  <T variant="strong">{stat.value}</T>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <View style={{ gap: isCompact ? SPACE.xs : SPACE.sm }}>
-              <Row>
-                {[
-                  { label: 'Pace', value: formatPace(liveStats.currentPace) },
-                  { label: 'Avg pace', value: formatPace(liveStats.avgPace) },
-                ].map((stat, idx) => (
-                  <View
-                    key={stat.label}
-                    accessible
-                    accessibilityLabel={`${stat.label}: ${stat.value}`}
-                    style={[
-                      { flex: 1, gap: 2 },
-                      idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                    ]}
-                  >
-                    <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                      {stat.label}
-                    </T>
-                    <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                      {stat.value}
-                    </T>
-                  </View>
-                ))}
-              </Row>
-              <Row>
-                {[
-                  { label: 'Steps', value: formatWalkSteps(liveStats.steps, liveStats.distanceM, countsSteps === true) },
-                  { label: 'Est. calories', value: formatCaloriesEstimate(liveStats.caloriesKcal) },
-                ].map((stat, idx) => (
-                  <View
-                    key={stat.label}
-                    accessible
-                    accessibilityLabel={`${stat.label}: ${stat.value}`}
-                    style={[
-                      { flex: 1, gap: 2 },
-                      idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                    ]}
-                  >
-                    <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                      {stat.label}
-                    </T>
-                    <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                      {stat.value}
-                    </T>
-                  </View>
-                ))}
-              </Row>
-            </View>
-          )}
-
-          {/* Auto-pause row */}
-          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-            <T
-              variant="label"
-              style={{ flex: 1 }}
-              numberOfLines={isLargeText ? undefined : 1}
-              importantForAccessibility="no"
-            >
-              Auto-pause when still
-            </T>
-            <Toggle
-              label="Auto-pause when still"
-              value={meta?.autoPauseEnabled ?? settings.autoPauseEnabled}
-              onChange={handleToggleAutoPause}
-            />
-          </Row>
+          <AutoPause value={rec.autoPause} onChange={rec.setAutoPause} />
         </ScrollView>
-
-        {/* Pinned Start (ready phase) OR Pause / Resume + Hold to finish (recording phase) */}
         {isReady ? (
-          <View
-            style={{
-              gap: SPACE.sm,
-              paddingHorizontal: GUTTER,
-              paddingTop: SPACE.xs,
-              paddingBottom: Math.max(SPACE.md, insets.bottom + SPACE.sm),
-            }}
-          >
-            <Button
-              icon={Play}
-              label="Start"
-              loading={starting}
-              disabled={!readyFix || starting}
-              onPress={() => void beginRecording(false)}
-            />
-            {offerNoGps && !readyFix ? (
-              <Button
-                variant="secondary"
-                label="Start without GPS"
-                disabled={starting}
-                onPress={() => void beginRecording(true)}
-              />
-            ) : null}
-          </View>
+          <StartButtons isReady={rec.hasFix} isStarting={rec.starting} offersNoGps={rec.offersNoGps} onStart={rec.start} small={isSmall} />
         ) : (
-          <View
-            style={{
-              flexDirection: isLargeText ? 'column' : 'row',
-              gap: SPACE.sm,
-              paddingHorizontal: GUTTER,
-              paddingTop: SPACE.xs,
-              paddingBottom: Math.max(SPACE.md, insets.bottom + SPACE.sm),
-            }}
-          >
-            <Button
-              variant="secondary"
-              icon={isPaused ? Play : Pause}
-              label={isPaused ? 'Resume' : 'Pause'}
-              onPress={handleTogglePause}
-              style={isLargeText ? undefined : { flex: 1 }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Hold to finish walk"
-              accessibilityHint="Press and hold for one second to finish and save"
-              accessibilityState={{ disabled: finishing, busy: finishing }}
-              disabled={finishing}
-              onPressIn={handleHoldStart}
-              onPressOut={handleHoldCancel}
-              style={{
-                ...(isLargeText ? {} : { flex: 1.25 }),
-                minHeight: CONTROL.button,
-                paddingHorizontal: SPACE.sm,
-                paddingVertical: isLargeText ? SPACE.sm : 0,
-                borderRadius: RADIUS.md,
-                backgroundColor: surfaces.primary,
-                overflow: 'hidden',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Animated.View
-                pointerEvents="none"
-                style={{
-                  ...StyleSheet.absoluteFillObject,
-                  backgroundColor: colors.done,
-                  transform: [{ scaleX: holdAnim }],
-                  opacity: holding ? 0.9 : 0,
-                }}
-              />
-              <Row style={{ gap: SPACE.xs }}>
-                <Check size={17} color={colors.onPrimary} strokeWidth={2.4} />
-                <T variant="strong" color={colors.onPrimary} numberOfLines={isLargeText ? 2 : 1} adjustsFontSizeToFit>
-                  {finishing ? 'Saving…' : holding ? 'Keep holding…' : 'Hold to finish'}
-                </T>
-              </Row>
-            </Pressable>
-          </View>
+          <WalkButtons isPaused={isPaused} isFinishing={rec.finishing} onPause={rec.togglePause} onFinish={rec.finish} small={isSmall} />
         )}
       </View>
     </View>
   );
 }
 
+function HeaderButton({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.icon, { opacity: pressed ? 0.6 : 1 }]}>
+      {children}
+    </Pressable>
+  );
+}
+
+/** The header's ground, so that its words can be read on any street. */
+function Fade({ width, height }: { width: number; height: number }) {
+  const { colors } = useTheme();
+  return (
+    <View pointerEvents="none" style={styles.fade}>
+      <Svg width={width} height={height}>
+        <Defs>
+          <LinearGradient id="walkFade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0.3" stopColor={colors.canvas} stopOpacity={1} />
+            <Stop offset="1" stopColor={colors.canvas} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width={width} height={height} fill="url(#walkFade)" />
+      </Svg>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.sm,
-    paddingHorizontal: SPACE.md,
-    paddingVertical: SPACE.sm,
-    borderRadius: RADIUS.md,
-    borderWidth: HAIRLINE,
-  },
+  map: { flex: 1, minHeight: 150 },
+  top: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.sm, gap: SPACE.sm },
+  over: { position: 'absolute', left: 0, right: 0, top: 0 },
+  header: { height: HEADER, flexDirection: 'row', alignItems: 'center', marginHorizontal: -SPACE.sm },
+  space: { flex: 1 },
+  word: { ...StyleSheet.absoluteFillObject, left: 2 * HEADER, right: 2 * HEADER, alignItems: 'center', justifyContent: 'center' },
+  status: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
+  icon: { width: HEADER, height: HEADER, alignItems: 'center', justifyContent: 'center' },
+  fade: { position: 'absolute', left: 0, top: 0 },
+  middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  panel: { paddingHorizontal: SPACE.lg },
+  sheet: { marginTop: -OVERLAP, borderTopLeftRadius: RADIUS.ribbon, borderTopRightRadius: RADIUS.ribbon },
+  figures: { flexGrow: 0, flexShrink: 1 },
+  ready: { paddingHorizontal: 6, paddingBottom: SPACE.xs },
+  title: { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -0.68 },
+  sub: { fontSize: 16, lineHeight: 22 },
 });

@@ -1,14 +1,13 @@
 /**
  * Pure GPS track cleaning, elevation smoothing, splits, pace, simplification,
- * privacy trimming, streaks and best-effort math.
+ * privacy trimming and streak math.
  * Free of React and native code so every edge case is unit-tested under node --test.
  */
 import { addDays } from '../../../../../packages/core/src/periods.ts';
 import { estimateWalkCalories } from './calories.ts';
 import { encodeRoute } from './codec.ts';
-import { realWalks } from './ride.ts';
 import { smoothStretch } from './smooth.ts';
-import type { CleanPoint, KmSplit, RawTrackPoint, WalkRecord, WalkSummary } from './types.ts';
+import type { CleanPoint, KmSplit, RawTrackPoint, WalkSummary } from './types.ts';
 
 const EARTH_RADIUS_M = 6_371_000;
 const DEG_TO_RAD = Math.PI / 180;
@@ -731,47 +730,6 @@ export function evaluateShareRoute(
   return { points: trimmed, trimmed: true, hiddenBecauseShort: false };
 }
 
-export interface BestEfforts {
-  longestWalkM: number | null;
-  fastestKmSec: number | null;
-  mostStepsDay: number | null;
-}
-
-/** Computes all-time best efforts from the walk index and daily step history (never decodes full routes). */
-export function bestEfforts(
-  walks: readonly WalkRecord[],
-  dailySteps: Readonly<Record<string, number>>,
-): BestEfforts {
-  let longestWalkM: number | null = null;
-  let fastestKmSec: number | null = null;
-
-  for (const walk of realWalks(walks)) {
-    if (walk.distanceM > 0 && (longestWalkM === null || walk.distanceM > longestWalkM)) {
-      longestWalkM = walk.distanceM;
-    }
-    if (walk.distanceM >= 1000) {
-      const candidate =
-        walk.fastestKmSec != null && walk.fastestKmSec > 0
-          ? walk.fastestKmSec
-          : walk.avgPaceSecPerKm !== null && walk.avgPaceSecPerKm > 0
-            ? walk.avgPaceSecPerKm
-            : null;
-      if (candidate !== null && (fastestKmSec === null || candidate < fastestKmSec)) {
-        fastestKmSec = candidate;
-      }
-    }
-  }
-
-  let mostStepsDay: number | null = null;
-  for (const steps of Object.values(dailySteps)) {
-    if (steps > 0 && (mostStepsDay === null || steps > mostStepsDay)) {
-      mostStepsDay = steps;
-    }
-  }
-
-  return { longestWalkM, fastestKmSec, mostStepsDay };
-}
-
 /**
  * Consecutive days meeting `targetSteps` ending today, or ending yesterday if
  * today has not hit the target yet.
@@ -806,14 +764,6 @@ export function formatWalkClock(ms: number): string {
   const s = totalSec % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
-export function formatWalkDurationShort(ms: number): string {
-  const totalMin = Math.max(0, Math.round(ms / 60_000));
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  return `${m}m`;
 }
 
 export function formatPace(secPerKm: number | null): string {

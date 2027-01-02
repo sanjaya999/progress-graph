@@ -49,12 +49,12 @@ export const Level = memo(function Level({ level, tint }: { level: number; tint:
 });
 
 export const COLUMNS = { width: 150, height: 76 } as const;
-/** The last seven days, today strong. `target` is a dashed line at its own height. */
-export const Columns = memo(function Columns({ values, target, tone, width }: { values: ReadonlyArray<number | null>; target?: number; tone: string; width: number }) {
+/** Seven days, today strong: the last one unless `now` says another. `target` is a dashed line at its own height. */
+export const Columns = memo(function Columns({ values, now, target, tone, width }: { values: ReadonlyArray<number | null>; now?: number; target?: number; tone: string; width: number }) {
   const most = Math.max(...values.map((value) => value ?? 0));
   // The highest day stays a little under the name, and the target always shows.
   const high = Math.max(most * 1.16, (target ?? 0) * 1.16);
-  const { before, today } = useMemo(() => columns(values, high, { width, height: COLUMNS.height }), [values, high, width]);
+  const { before, today } = useMemo(() => columns(values, high, { width, height: COLUMNS.height }, now), [values, high, width, now]);
   const line = target ? (COLUMNS.height * (1 - target / high)).toFixed(1) : null;
   return (
     <Svg width={width} height={COLUMNS.height}>

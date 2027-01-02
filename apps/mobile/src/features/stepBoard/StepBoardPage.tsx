@@ -3,10 +3,10 @@ import type { ReactNode } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MenuHost } from '../../components/Dropdown';
+import { BackHeader } from '../../components/BackHeader';
 import { useTheme } from '../../lib/theme';
 import { SPACE } from '../../lib/tokens';
-import { Page, PageHeader } from '../social/kit';
+import { Page } from '../social/kit';
 import { reloadBoard } from './parts';
 import { StepBoardList } from './StepBoardList';
 
@@ -21,17 +21,16 @@ export function StepBoardPage({ title, myId, withEveryone, above }: { title: str
     setRefreshing(false);
   };
   return (
-    <MenuHost>
-      <Page>
-        <PageHeader title={title} />
-        <ScrollView
-          contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
-        >
-          {above}
-          <StepBoardList myId={myId} withEveryone={withEveryone} />
-        </ScrollView>
-      </Page>
-    </MenuHost>
+    <Page>
+      <BackHeader title={title} />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
+      >
+        {above}
+        <StepBoardList myId={myId} withEveryone={withEveryone} />
+      </ScrollView>
+    </Page>
   );
 }
