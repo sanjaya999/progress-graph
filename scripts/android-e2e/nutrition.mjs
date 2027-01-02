@@ -505,6 +505,8 @@ async function graphs() {
     await lift();
     await find('kcal a day, this week');
     for (const [name, spoken] of [['90 days', '90 days'], ['All time', 'All time'], ['30 days', '30 days']]) {
+      // Not through the bar that lies above the page.
+      await reveal(name);
       await tap(name);
       await find((node) => node.desc.startsWith(`${CALORIES}, ${spoken}.`));
       check((await find(name)).checked, `${name} is chosen`);
