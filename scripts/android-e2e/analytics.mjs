@@ -629,6 +629,7 @@ async function worlds() {
     await reveal((node) => node.desc === 'Weekdays' && node.clickable, { top: 60 });
     await chooseTab('Weekdays');
     await find('the only day so far');
+    await reveal('One weekday so far');
     await reveal(graph('Weekdays, '), { top: 200 });
     await shot('first-weekdays');
     await reveal(/It begins\.$/);

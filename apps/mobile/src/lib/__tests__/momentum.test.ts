@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { MomentumPoint } from '@progress-graph/core';
 
 const { addDays } = await import('@progress-graph/core');
-const { bigTarget, gainText, momentumHeadline, momentumOf, paceText, targetSentence, weeklyPace } = await import('../momentum.ts');
+const { axisNumber, bigTarget, gainText, momentumHeadline, momentumOf, paceText, targetSentence, weeklyPace } = await import('../momentum.ts');
 
 const TODAY = '2027-01-01';
 const dated = (dateKey: string) => dateKey.slice(5);
@@ -97,6 +97,10 @@ test('the sentence fits beside the number of the target', () => {
   assert.equal(targetSentence(view, dated, 250, 15), '342 more to 1,000, around 01-20');
   assert.equal(targetSentence(view, dated, 180, 14), '342 more, around 01-20');
   assert.equal(targetSentence({ ...view, reaches: null }, dated, 250, 15), '342 more to reach 1,000');
+});
+
+test('numbers beside the plot stay short', () => {
+  assert.deepEqual([0, 250, 9_000, 10_000, 15_000, 12_500, 120_000, -400].map(axisNumber), ['0', '250', '9,000', '10k', '15k', '12.5k', '120k', '−400']);
 });
 
 test('the graph holds for a first day, one range and a long life, on every width', () => {

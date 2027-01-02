@@ -13,7 +13,7 @@ import { TextTabs } from '../../components/TextTabs';
 import { T } from '../../components/ui';
 import { percentText, weekdayGraph, weekdayHeadline, weekdaysOf } from '../../lib/analyticsView';
 import { formatNumber, shortDate } from '../../lib/format';
-import { gainText, momentumHeadline, momentumOf, paceText, targetSentence } from '../../lib/momentum';
+import { axisNumber, gainText, momentumHeadline, momentumOf, paceText, targetSentence } from '../../lib/momentum';
 import { yearOf } from '../../lib/nutritionView';
 import { useTheme } from '../../lib/theme';
 import { quietOn } from '../../lib/tint';
@@ -35,7 +35,7 @@ const spoken = (range: AnalyticsRange) => RANGES.find((option) => option.value =
 
 /** A card without a graph holds only its headline and the ranges. */
 const BARE = 148;
-const WEEKDAYS_HEIGHT = 396;
+const WEEKDAYS_HEIGHT = 404;
 /** On narrower cards the sentence on the target's line is set a little smaller. */
 const ROOMY = 350;
 
@@ -85,7 +85,6 @@ function Momentum(props: LoadedProps) {
   const { figure, unit, beside } = momentumHeadline(view, points, selected, dated);
   const note = width < ROOMY ? 14 : 15;
   const sentence = targetSentence(view, dated, width - 70, note);
-  const count = (value: number) => formatNumber(Math.round(value));
   return (
     <>
       <GraphCard label="Momentum graph" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={beside} ranges={ranges}>
@@ -97,9 +96,9 @@ function Momentum(props: LoadedProps) {
           spoken={`Momentum, ${spoken(span.range)}. ${figure}, ${beside}. ${sentence}.`}
           tone={tint.tone}
           stage={tint.stage}
-          level={count}
+          level={axisNumber}
           date={(index) => axisDate(points[index].periodKey, today)}
-          target={{ label: sentence, number: count(view.target) }}
+          target={{ label: sentence, number: axisNumber(view.target) }}
           endDate={view.reaches ? shortDate(view.reaches) : undefined}
           note={note}
         />
@@ -121,6 +120,7 @@ function Weekdays(props: LoadedProps) {
   if (!view || !graph) return null;
   const { figure, unit, beside } = weekdayHeadline(view, selected);
   const { costs } = view;
+  const several = view.days.filter((day) => day.score !== null).length > 1;
   return (
     <>
       <GraphCard label="Weekdays graph" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={beside} height={WEEKDAYS_HEIGHT} ranges={ranges}>
@@ -137,9 +137,13 @@ function Weekdays(props: LoadedProps) {
           number={percentText(view.average)}
         />
       </GraphCard>
-      <Foot title={costs ? `${costs.name} costs you the most` : 'No day costs you points'}>
-        {costs ? `About ${formatNumber(costs.points)} ${costs.points === 1 ? 'point' : 'points'} every ${costs.name}` : 'Everything was done'}
-      </Foot>
+      {!several ? (
+        <Foot title="One weekday so far">More days show which is the hardest</Foot>
+      ) : costs ? (
+        <Foot title={`${costs.name} costs you the most`}>{`About ${formatNumber(costs.points)} ${costs.points === 1 ? 'point' : 'points'} every ${costs.name}`}</Foot>
+      ) : (
+        <Foot title="No day costs you points">Everything was done</Foot>
+      )}
     </>
   );
 }
@@ -163,7 +167,7 @@ function Bare({ tab, ...props }: GraphsProps & { tab: string }) {
         ranges={ranges}
       />
       <Foot title={!span ? 'Nothing loaded yet' : `Nothing scored ${span.range === 'all' ? 'yet' : `in ${spoken(span.range)}`}`}>
-        {span ? 'The graph begins with your first answer' : 'Pull down to try again'}
+        {span ? 'An answer on Today starts the graph' : 'Pull down to try again'}
       </Foot>
     </>
   );

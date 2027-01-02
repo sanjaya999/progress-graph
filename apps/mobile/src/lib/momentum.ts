@@ -13,6 +13,9 @@ import type { GraphRange } from './todayGraph.ts';
 
 const count = (value: number) => formatNumber(Math.round(value));
 
+/** A number beside the plot, which has room for five signs: "1,000", "15k". */
+export const axisNumber = (value: number) => (Math.abs(value) < 10_000 ? count(value) : `${formatNumber(Math.round(value / 100) / 10, value % 1_000 ? 1 : 0)}k`);
+
 // ---- The target ----
 
 /** Where every range starts. */
