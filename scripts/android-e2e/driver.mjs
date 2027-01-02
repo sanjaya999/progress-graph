@@ -167,11 +167,19 @@ export async function signIn() {
 }
 
 /** Dark mode and Material You, by their switches in Profile. */
-export async function setLook({ dark, you }) {
+export const setLook = (look) => chooseLook(look).catch(async (error) => {
+  // Only prepares the pictures: a busy phone that scrolled on gets one more try.
+  console.log(`${error.message}; once more`);
+  await restart();
+  await chooseLook(look);
+});
+async function chooseLook({ dark, you }) {
   await page('profile', 'Sign in on a computer');
   for (const [name, on] of [['Dark mode', dark], ['Material You', you]]) {
     const toggle = (node) => node.desc === name && node.type.endsWith('Switch');
-    const node = await reveal(toggle, { top: 90, bottom: view.height - 40 });
+    await reveal(toggle, { top: 90, bottom: view.height - 40 });
+    // The page may still be moving.
+    const node = await phone.settled(toggle);
     if (node.checked !== on) {
       await tap(toggle);
       await until(`${name} ${on ? 'on' : 'off'}`, async () => (await find(toggle)).checked === on);
