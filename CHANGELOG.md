@@ -5,6 +5,10 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.27] - 2027-01-02
+### Fixed
+- **The leaderboard lines up**: place, face, name and steps stand in the same columns for everybody, with a bar underneath. Names no longer jump in and out of the bars. The same on the Walk page. No new APK (runtime 1.1.33).
+
 ## [1.7.26] - 2027-01-02
 ### Added
 - **A walkthrough for new accounts**: one line that runs through nine short pages and moves with your finger, with things to try on each: tick a goal, log a set, drink a glass, tap a day. It says what stays on your phone and what our server can read. The iPhone and offline mode have their own, with only what they can do.

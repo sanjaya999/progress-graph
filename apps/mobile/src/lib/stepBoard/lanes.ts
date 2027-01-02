@@ -1,4 +1,4 @@
-/** The leaderboard as lanes: how long each is, where its name fits, and the reader's place in words. No React Native in here. */
+/** The leaderboard: how long each bar is, who is on the Walk page, and the reader's place in words. No React Native in here. */
 import { formatNumber } from '../numbers.ts';
 
 export interface LaneRow {
@@ -8,25 +8,8 @@ export interface LaneRow {
   isMe: boolean;
 }
 
-/** The least a lane shows: its face in its round end. */
-const SHORTEST = 44;
-/** Room beside the longest lane for its number. */
-const NUMBER = 78;
-/** The face, and the free room around the name. */
-const AROUND = 62;
-const LETTER = 9;
-
-export interface Lane {
-  width: number;
-  /** The name stands in the lane, or beside it. */
-  isInside: boolean;
-}
-
-/** `width` is what a row has; `most` the steps of whoever leads. */
-export function laneOf({ name, steps, rank }: LaneRow, most: number, width: number): Lane {
-  const lane = Math.round(Math.max(SHORTEST, most > 0 ? (steps / most) * (width - NUMBER) : 0));
-  return { width: lane, isInside: lane >= AROUND + (String(rank).length + 1 + name.length) * LETTER };
-}
+/** How much of the bar somebody's steps fill, from 0 to 1. `most` are the steps of whoever leads. */
+export const shareOf = (steps: number, most: number): number => (most > 0 ? Math.max(0, Math.min(1, steps / most)) : 0);
 
 /** The first few rows, with the reader among them. */
 export function lanesAtHome<Row extends LaneRow>(rows: readonly Row[], count = 3): Row[] {
