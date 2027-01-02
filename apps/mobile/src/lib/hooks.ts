@@ -243,3 +243,8 @@ export function useResource<T>(
     mutate,
   };
 }
+
+/** Loaded only while `key` is not null. */
+export function useWhen<T>(key: string | null, ask: () => Promise<T>): Resource<T | null> {
+  return useResource<T | null>(key ?? 'nothing', () => (key ? ask() : Promise.resolve(null)));
+}

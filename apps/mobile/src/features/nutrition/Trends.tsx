@@ -1,5 +1,4 @@
 /** Calories and weight over time, in one card with two tabs, and under it what you burn or the weight you aim for. */
-import { addDays } from '@progress-graph/core';
 import type { NutritionTarget, WeightPoint } from '@progress-graph/core';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -7,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { GraphCard, RangeRow, useCardWidth } from '../../components/graph/GraphCard';
 import { LineGraph } from '../../components/graph/LineGraph';
+import { axisDate, useSelection } from '../../components/graph/shared';
 import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { TextTabs } from '../../components/TextTabs';
 import { ErrorBanner, ProgressBar, T } from '../../components/ui';
@@ -17,7 +17,7 @@ import type { Resource } from '../../lib/hooks';
 import { estimateMaintenance, maintenanceProgressPercent, maintenanceProgressText, suggestionText } from '../../lib/maintenance';
 import type { MaintenanceEstimate } from '../../lib/maintenance';
 import { calorieGraph, calorieHeadline, caloriePoints, inRange, joined, weightAim, weightGraph, weightHeadline, weightPoints, weightWords } from '../../lib/nutritionGraph';
-import type { BodyRange, DayPoint } from '../../lib/nutritionGraph';
+import type { BodyRange } from '../../lib/nutritionGraph';
 import { FOOD, yearOf } from '../../lib/nutritionView';
 import { usePreferences } from '../../lib/preferences';
 import { useTheme, useTint } from '../../lib/theme';
@@ -87,27 +87,6 @@ export const Trends = memo(function Trends({
     </View>
   );
 });
-
-/** The point under the finger, forgotten as soon as other points are drawn. */
-function useSelection(points: readonly DayPoint[]) {
-  const [selection, setSelection] = useState<{ points: readonly DayPoint[]; index: number | null }>({ points, index: null });
-  const selected = selection.points === points ? selection.index : null;
-  const onSelect = useCallback(
-    (index: number | null) => {
-      if (index !== null && selected === null) haptics.tap();
-      setSelection({ points, index });
-    },
-    [points, selected],
-  );
-  return { selected, onSelect };
-}
-
-/** A day on the axis, short enough for its line. */
-function axisDate(dateKey: string, today: string): string {
-  if (dateKey === today) return 'Today';
-  if (dateKey === addDays(today, -1)) return 'Yesterday';
-  return yearOf(dateKey, today) ? `${shortDate(dateKey).split(' ')[0]} ${dateKey.slice(0, 4)}` : shortDate(dateKey);
-}
 
 function Calories({ today, trend, goal, burn }: { today: string; trend: Resource<Trend>; goal: number; burn: number | null }) {
   const { colors } = useTheme();

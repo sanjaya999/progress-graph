@@ -4,7 +4,7 @@ import type { AnalyticsRange, WeightPoint } from '@progress-graph/core';
 
 import { api } from '../../lib/api';
 import type { NutritionTrendPoint } from '../../lib/api';
-import { useResource } from '../../lib/hooks';
+import { useResource, useWhen } from '../../lib/hooks';
 import type { Resource } from '../../lib/hooks';
 import { mondayOf } from '../../lib/nutritionView';
 
@@ -23,11 +23,6 @@ const load = async (range: AnalyticsRange, dateKey: string): Promise<Trend> => {
 /** The last 90 days: the week on the cover, the graphs and what you burn. The key makes food, water and weight reload it. */
 export function useTrend(today: string): Resource<Trend> {
   return useResource(`analytics:nutrition:${today}`, () => load('90d', today));
-}
-
-/** Loaded only while `key` is not null. */
-export function useWhen<T>(key: string | null, ask: () => Promise<T>): Resource<T | null> {
-  return useResource<T | null>(key ?? 'nothing', () => (key ? ask() : Promise.resolve(null)));
 }
 
 /** Everything ever logged, once it is asked for. */

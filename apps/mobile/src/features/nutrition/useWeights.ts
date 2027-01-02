@@ -2,9 +2,8 @@
 import type { WeightPoint } from '@progress-graph/core';
 
 import { api } from '../../lib/api';
-import { useResource } from '../../lib/hooks';
+import { useResource, useWhen } from '../../lib/hooks';
 import type { Resource } from '../../lib/hooks';
-import { useWhen } from './useTrend';
 
 const load = (range: '90d' | 'all') => api.weight.history(range).then(({ series }) => series);
 
