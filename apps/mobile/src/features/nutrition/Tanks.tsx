@@ -26,8 +26,8 @@ export const Tanks = memo(function Tanks({ eaten, goal }: { eaten: Nutrients; go
   const { colors, mode } = useTheme();
   const tint = useTint(FOOD);
   const looks = tankLooks(tint, mode, colors);
-  // One size for all three, from the longest.
-  const room = (useCardWidth() - 2 * JOINT) / 3 - 20;
+  // One size for all three, from the longest, with a little to spare: the widths are an estimate.
+  const room = (useCardWidth() - 2 * JOINT) / 3 - 20 - SPACE.xs;
   const fit = fitOf(MACROS.map(({ key }) => [{ text: formatNumber(eaten[key]), size: AMOUNT }, { text: ` / ${formatNumber(goal[key])} g`, size: GOAL }]), room);
   const grows = Math.max(1, Math.min(GROWTH, fit));
   const shrinks = Math.min(1, fit);
