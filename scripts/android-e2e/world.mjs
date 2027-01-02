@@ -226,15 +226,18 @@ function socialAnswer(method, path, input) {
   return null;
 }
 
+/** Who makes an account here, and what goes wrong: `fail` refuses a request, `lose` does it and never answers. Each gets (method, path, input). */
+export const door = { google: false, fail: () => false, lose: () => false };
+
 /** Answers a page's own script gives, asked first: `answer(method, path, query, input)`. */
 export const extra = { answer: null };
 
 async function answer(method, path, query, input) {
   const own = extra.answer?.(method, path, query, input);
   if (own) return own;
-  if (path === '/auth/login') return { token, user };
+  if (path === '/auth/login' || path === '/auth/register') return { token, user };
   if (path === '/auth/me') return { user };
-  if (path === '/auth/providers') return { googleEnabled: false };
+  if (path === '/auth/providers') return { googleEnabled: door.google };
   if (path === '/docs') return extras.documents;
   if (path === '/assistant/settings') return extras.assistant;
   if (path === '/assistant/conversations') return extras.assistant && { conversations: [] };
@@ -254,6 +257,7 @@ export const server = createServer({ key: readFileSync('local.key'), cert: readF
   let status = 200;
   let data;
   try {
+    if (door.fail(req.method, path, input)) throw Object.assign(new Error('Broken on purpose'), { status: 500 });
     data = await answer(req.method, path, query, input);
     if (!data) [status, data] = [404, { error: 'Unavailable' }];
     else if (req.method !== 'GET' && !path.startsWith('/auth/')) writes.push([req.method, path, input ?? query]);
@@ -261,5 +265,6 @@ export const server = createServer({ key: readFileSync('local.key'), cert: readF
     [status, data] = [error.status ?? 500, { error: error.message }];
   }
   console.log('  >', req.method, path, status);
+  if (door.lose(req.method, path, input)) return req.socket.destroy();
   res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
 });

@@ -14,6 +14,7 @@ import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
 import { TabPage, WayProvider, useBar } from '../../src/lib/useBarTabs';
 import type { Way } from '../../src/lib/useBarTabs';
+import { useTabsHeld } from '../../src/lib/welcome/session';
 
 const ofFeature = (name: Choice): BarTab => ({ name, title: FEATURES[name].short, icon: FEATURES[name].icon });
 const TABS: readonly BarTab[] = [
@@ -32,10 +33,11 @@ const pageOf: ComponentProps<typeof Tabs>['screenLayout'] = ({ route, children }
 export default function TabsLayout() {
   const { status } = useAuth();
   const { ready } = usePreferences();
+  const held = useTabsHeld();
   const bar = useBar();
   if (!inSession(status)) return <Redirect href="/login" />;
   // Storage reads: they avoid showing a tab that is switched off or was not chosen.
-  if (!ready || !bar.ready) return null;
+  if (!ready || !bar.ready || held) return null;
   return <AllTabs />;
 }
 

@@ -51,6 +51,8 @@ export const STORAGE_KEYS = {
   walkCounting: 'pg.walkCounting',
   /** Account-scoped: whether this account shares its weekly steps with friends. */
   stepBoard: 'pg.stepBoard',
+  /** Account-scoped: how far a new account's walkthrough is. Gone once it is over. */
+  welcome: 'pg.welcome',
 } as const;
 
 export async function readJson<T>(key: string): Promise<T | null> {
