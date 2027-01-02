@@ -180,9 +180,8 @@ const DaysOver = memo(function DaysOver({ day, onDay }: { day: Day | null; onDay
 const LOCKED = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 const FriendsOver = memo(function FriendsOver({ isLocked, onFlip }: { isLocked: boolean; onFlip: () => void }) {
-  const { look } = useScene();
-  const { at, type, k, x } = useBoard();
-  const { frame } = useScene();
+  const { look, frame } = useScene();
+  const { type, k, x } = useBoard();
   const locked = useSwitch(isLocked);
   const words = type(16, 23);
   const bubble = (index: 0 | 1, top: number, from: number, place: object) => {
