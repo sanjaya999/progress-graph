@@ -1,6 +1,6 @@
 /** The walks, newest first: a few, and the rest when asked for. */
 import { memo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { useCardWidth } from '../../../components/graph/GraphCard';
 import { TonalGroup } from '../../../components/TonalGroup';
@@ -10,7 +10,7 @@ import { SPACE } from '../../../lib/tokens';
 import { formatTime12h } from '../../../lib/walk/math';
 import { isRide } from '../../../lib/walk/ride';
 import type { WalkRecord } from '../../../lib/walk/types';
-import { NARROW_CARD, dayWord, minutesWord, shortDay } from '../../../lib/walk/view';
+import { dayWord, isNarrowCard, minutesWord, shortDay } from '../../../lib/walk/view';
 import { RoutePreview } from '../RoutePreview';
 
 const FEW = 4;
@@ -40,7 +40,7 @@ export const WalkRows = memo(function WalkRows({ walks, today, onOpen }: { walks
 
 const WalkRow = memo(function WalkRow({ walk, today, onOpen }: { walk: WalkRecord; today: string; onOpen: (id: string) => void }) {
   const { colors } = useTheme();
-  const isNarrow = useCardWidth() < NARROW_CARD;
+  const isNarrow = isNarrowCard(useCardWidth(), useWindowDimensions().fontScale);
   const ride = isRide(walk);
   const far = (walk.distanceM / 1000).toFixed(2);
   const time = minutesWord(walk.movingMs);

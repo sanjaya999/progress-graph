@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { addDays } from '../../../../../packages/core/src/periods.ts';
-import { NARROW_CARD, againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, keptWords, minutesWord, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, shortDay, stepFacts, stepMonth, stepWeek, walkTime, weekRace, withLive } from '../walk/view.ts';
+import { againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, isNarrowCard, keptWords, minutesWord, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, shortDay, stepFacts, stepMonth, stepWeek, walkTime, weekRace, withLive } from '../walk/view.ts';
 import type { StepDays } from '../walk/view.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { WalkRecord } from '../walk/types.ts';
@@ -158,7 +158,8 @@ describe('thirty days', () => {
 });
 
 test('short words on a narrow phone', () => {
-  assert.ok(320 - 32 < NARROW_CARD && 360 - 32 > NARROW_CARD);
+  assert.deepEqual([[288, 1], [328, 1], [328, 1.3], [358, 1.3], [288, 0.85]].map(([width, text]) => isNarrowCard(width, text)), [true, false, true, false, true]);
+  assert.equal(shortBeside('Sunday is your best day', true), 'best on Sunday');
   assert.deepEqual(['2,500 behind last week', '2,990 ahead of last week', '0:23 quicker than usual', 'level with last week', 'starts today'].map((words) => shortBeside(words, true)), ['2,500 behind', '2,990 ahead', '0:23 quicker', 'level', 'starts today']);
   assert.equal(shortBeside('2,500 behind last week', false), '2,500 behind last week');
   assert.deepEqual(['Wednesday, Dec 30', 'Today', 'Yesterday'].map((words) => shortDay(words, true)), ['Wed, Dec 30', 'Today', 'Yesterday']);

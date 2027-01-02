@@ -236,10 +236,11 @@ export function stepFacts(days: StepDays, goal: number, today: string): Array<{ 
 
 // ---- On a narrow phone ----
 
-/** A card narrower than this has room for short words only. */
-export const NARROW_CARD = 310;
+/** A card narrower than this has room for short words only, and a little sooner with large text. */
+const NARROW = 310;
+export const isNarrowCard = (width: number, fontScale: number) => width < NARROW * Math.min(1.15, Math.max(1, fontScale));
 /** "2,500 behind" for "2,500 behind last week". */
-export const shortBeside = (words: string, isNarrow: boolean) => (isNarrow ? words.replace(/( of| with)? last week$| than usual$/, '') : words);
+export const shortBeside = (words: string, isNarrow: boolean) => (isNarrow ? words.replace(/( of| with)? last week$| than usual$/, '').replace(/^(\w+) is your best day$/, 'best on $1') : words);
 /** "Wed, Dec 30" for "Wednesday, Dec 30". */
 export const shortDay = (words: string, isNarrow: boolean) => (isNarrow ? words.replace(/^(\w{3})\w*day,/, '$1,') : words);
 

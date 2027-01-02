@@ -1,6 +1,6 @@
 /** Steps over time: the week as a race against the one before, or thirty days against the goal, with three facts under it. */
 import { memo, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { usePlotTouch } from '../../../components/charts';
@@ -13,7 +13,7 @@ import type { GraphBox } from '../../../lib/graph';
 import { useTheme, useTint } from '../../../lib/theme';
 import { quietOn } from '../../../lib/tint';
 import { GUTTER, RADIUS } from '../../../lib/tokens';
-import { NARROW_CARD, dated, inThousands, monthHeadline, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, stepFacts, stepMonth, weekRace } from '../../../lib/walk/view';
+import { dated, inThousands, isNarrowCard, monthHeadline, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, stepFacts, stepMonth, weekRace } from '../../../lib/walk/view';
 import type { StepDays, WeekRace } from '../../../lib/walk/view';
 import { Tiles } from '../Tiles';
 
@@ -32,6 +32,7 @@ export const StepsCard = memo(function StepsCard({ days, goal, today }: { days: 
   const { colors } = useTheme();
   const tint = useTint();
   const width = useCardWidth();
+  const { fontScale } = useWindowDimensions();
   const [span, setSpan] = useState<Span>('week');
   const quiet = quietOn(tint.stage, colors);
   const box = useMemo(() => cardBox(width), [width]);
@@ -55,7 +56,7 @@ export const StepsCard = memo(function StepsCard({ days, goal, today }: { days: 
         tone={tint.tone}
         figure={figure}
         unit={unit}
-        beside={shortBeside(beside, width < NARROW_CARD)}
+        beside={shortBeside(beside, isNarrowCard(width, fontScale))}
         ranges={<RangeRow options={SPANS} value={span} onChange={setSpan} color={tint.tone} quiet={quiet} />}
       >
         {isWeek ? (

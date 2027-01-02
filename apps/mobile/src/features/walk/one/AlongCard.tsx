@@ -1,6 +1,6 @@
 /** What happened along a walk: pace or speed, height, and every kilometre, under one row of words. */
 import { memo, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { GraphCard, useCardWidth } from '../../../components/graph/GraphCard';
 import { LineGraph } from '../../../components/graph/LineGraph';
@@ -13,7 +13,7 @@ import { RADIUS, SPACE } from '../../../lib/tokens';
 import { ALONG_HEIGHT, alongGraph, alongValue, alongWords, kmAt, seriesOf, splitRows } from '../../../lib/walk/along';
 import type { Along, Way } from '../../../lib/walk/along';
 import type { KmSplit } from '../../../lib/walk/types';
-import { NARROW_CARD, paceClock, shortBeside } from '../../../lib/walk/view';
+import { isNarrowCard, paceClock, shortBeside } from '../../../lib/walk/view';
 
 /** A card without a graph holds only its headline. */
 const BARE = 104;
@@ -34,6 +34,7 @@ export const AlongCard = memo(function AlongCard({ way, ride, pace, climbM, usua
 }) {
   const tint = useTint();
   const width = useCardWidth();
+  const { fontScale } = useWindowDimensions();
   const [card, setCard] = useState<Card>('rate');
   const tabs = useMemo(
     () => [{ value: 'rate' as Card, label: ride ? 'Speed' : 'Pace' }, { value: 'height' as Card, label: 'Height' }, ...(splits.length ? [{ value: 'splits' as Card, label: 'Every km' }] : [])],
@@ -61,7 +62,7 @@ export const AlongCard = memo(function AlongCard({ way, ride, pace, climbM, usua
         {card === 'splits' ? (
           <Splits splits={splits} ride={ride} />
         ) : (
-          <GraphCard label="Along the way" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={shortBeside(beside, width < NARROW_CARD)} height={drawn ? ALONG_HEIGHT : BARE}>
+          <GraphCard label="Along the way" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={shortBeside(beside, isNarrowCard(width, fontScale))} height={drawn ? ALONG_HEIGHT : BARE}>
             {drawn ? (
               <LineGraph
                 graph={drawn.graph}
