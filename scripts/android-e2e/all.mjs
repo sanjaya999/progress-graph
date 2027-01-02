@@ -159,7 +159,7 @@ async function tiles() {
       await openTile(name);
       await gone('Edit bar');
       await find(landmark);
-      await sleep(900);
+      await sleep(1200);
       await shot(`page-${name.toLowerCase().replace(' ', '-')}`, 0);
       if (!['Gym', 'Nutrition', 'Leaderboard', 'Reminders'].includes(name)) await pillOn('All');
       await phone.back();
@@ -189,21 +189,24 @@ async function tiles() {
   });
 
   await step('the rest has a line each', async () => {
-    for (const [name, landmark] of [['Compare with friends', /Compare/], ['People', 'People'], ['Home screen widgets', /widget/i], ['Sign in on a computer', /computer|code/i]]) {
+    // Some are sheets with All still behind them, so their own title is what tells that they came.
+    for (const [name, title] of [['Compare with friends', /^Compare/], ['People', /^People$/], ['Home screen widgets', /^Home screen widgets$/], ['Sign in on a computer', /computer/]]) {
+      const there = (node) => title.test(node.text) && inDp(node).bottom < 150;
       await openAll();
       const line = (node) => node.desc === name && node.clickable;
-      await reveal(line, { top: 70 });
+      await reveal(line, { top: 190 });
       await tap(line);
-      // The page of one of them is called the same.
-      await gone('More');
-      await find(landmark);
+      await find(there);
+      await sleep(900);
       await phone.back();
+      await gone(there);
       await find(isTab('Plans'));
       check(true, name);
     }
   });
 
   await step('the page does not draw itself again while it scrolls', async () => {
+    await openAll();
     await toTop();
     await shell(`dumpsys gfxinfo ${APP} reset`);
     for (let round = 0; round < 4; round++) {
@@ -262,17 +265,20 @@ async function edit() {
     check(!(await has(isTab('Gym'))), 'and nothing else');
     await tap(isTab('Analytics'));
     await find('90-day consistency');
+    await sleep(1200);
     await pillOn('Analytics');
     check(!(await has('Back')), 'a page of the bar has no arrow');
     await tap(isTab('Files'));
     await find('Paper 1.pdf');
+    await sleep(1200);
     await pillOn('Files');
     await shot('files-tab');
   });
   await step('chats can be a tab', async () => {
     await editBar(['Chats', 'Gym']);
     await tap(isTab('Chats'));
-    await find('People');
+    await find('New group');
+    await sleep(1200);
     await pillOn('Chats');
     await shot('chats-tab');
     await restart();
@@ -280,7 +286,8 @@ async function edit() {
   });
   await step('Gym is there again, with its workout', async () => {
     await tap(isTab('Gym'));
-    await find('Muscles', { optional: true });
+    await find(titled('Gym'));
+    await sleep(1200);
     await pillOn('Gym');
   });
 }
