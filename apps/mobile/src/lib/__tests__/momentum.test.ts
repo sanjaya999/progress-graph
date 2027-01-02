@@ -51,7 +51,8 @@ test('no date without four scored days, when it goes the other way, or when it i
   assert.equal(of(days([...Array.from({ length: 27 }, () => null), 20, 20, 20])).reaches, null);
   assert.ok(of(days([...Array.from({ length: 26 }, () => null), 20, 20, 20, 20])).reaches);
   assert.equal(of(steady(30, -3)).reaches, null);
-  assert.equal(of(steady(30, 1)).reaches, null, '120 more at 1 a day is a little too far');
+  assert.equal(of(steady(30, 1)).reaches, '2027-05-01', '120 more at 1 a day, the last date that is said');
+  assert.equal(of(steady(29, 1)).reaches, null, 'a day further');
   assert.equal(of(steady(30, 2)).reaches, '2027-02-15', '90 more at 2 a day');
   assert.equal(of(days(Array.from({ length: 30 }, (_, at) => at % 2))).reaches, null);
 });
