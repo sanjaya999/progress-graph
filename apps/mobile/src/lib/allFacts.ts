@@ -4,7 +4,7 @@
  * so it runs under `node --test`.
  */
 import type { DocumentListing, HeatmapCell, MomentumPoint, StepBoard, WorkoutVariation } from '@progress-graph/core';
-import { addDays, parseDateKey } from '@progress-graph/core';
+import { parseDateKey } from '@progress-graph/core';
 
 import { setsOf, todayBlocks, todayMachines } from '../features/gym/today.ts';
 import type { TodayLocal } from '../features/gym/today.ts';
