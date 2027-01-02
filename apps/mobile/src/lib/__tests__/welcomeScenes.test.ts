@@ -8,9 +8,10 @@ import type { HexColor, Palette, ThemeMode } from '../palette.ts';
 const { BODIES } = await import('../body.ts');
 const { PALETTES, paletteFromSeed } = await import('../palette.ts');
 const { bigTarget } = await import('../momentum.ts');
+const { estimateWalkCalories } = await import('../walk/calories.ts');
 const { nextTarget } = await import('../todayGraph.ts');
 const { welcomeLook } = await import('../welcome/look.ts');
-const { LIFTS, MEALS, WATER, WEEKS, dayAt, dayWords, drunk, headlineOf, isToCome, levelOf, litBy, tappedSet, truthOf } = await import('../welcome/scenes.ts');
+const { LIFTS, MEALS, WALK_FACTS, WATER, WEEKS, dayAt, dayWords, drunk, headlineOf, isToCome, levelOf, litBy, tappedSet, truthOf } = await import('../welcome/scenes.ts');
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((at) => {
@@ -84,6 +85,13 @@ test('the meals add up', () => {
   const left = (text: string) => Number(text.match(/\d+/)?.[0] ?? 0);
   MEALS.slice(0, -1).forEach((meal, at) => assert.equal(left(meal.left) - left(meal.next), left(MEALS[at + 1].left)));
   MEALS.forEach(({ left: text, level }) => assert.ok(Math.abs(level - (1900 - left(text)) / 1900) < 0.01, text));
+});
+
+test('the calories of the walk are the ones the app would estimate', () => {
+  const [[km], [time], [kcal]] = WALK_FACTS;
+  const [minutes, seconds] = time.split(':').map(Number);
+  const movingMs = (minutes * 60 + seconds) * 1000;
+  assert.equal(`~${estimateWalkCalories({ distanceM: Number(km) * 1000, movingMs, elevationGainM: 0, weightKg: 70 })}`, kcal);
 });
 
 test('a tap on a square finds its day', () => {

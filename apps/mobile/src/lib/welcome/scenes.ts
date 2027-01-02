@@ -213,4 +213,5 @@ export const MAP = {
   park: `${along([[216, 334], [271, 319], [287, 219], [300, 126], [204, 142], [196, 244]])}Z`,
   river: 'M-170 596C-60 520 40 566 120 520S300 486 370 430S480 396 560 306',
 } as const;
-export const WALK_FACTS = [['1.72', 'km'], ['21:04', 'time'], ['~94', 'kcal']] as const;
+/** What the app would say of such a walk at 70 kg. */
+export const WALK_FACTS = [['1.72', 'km'], ['21:04', 'time'], ['~60', 'kcal']] as const;
