@@ -160,8 +160,15 @@ async function train() {
   const moves = async (taps, by, start) => {
     const began = Date.now();
     for (let tapped = 0; tapped < taps; tapped++) await tap(by < 0 ? '15 seconds less' : '15 seconds more');
-    const now = await left();
-    const due = start + taps * by - (Date.now() - began) / 1000;
+    // A busy phone shows a tap a moment late.
+    let now;
+    let due;
+    for (let look = 0; look < 8; look++) {
+      now = await left();
+      due = start + taps * by - (Date.now() - began) / 1000;
+      if (Math.abs(now - due) <= 4) break;
+      await sleep(500);
+    }
     check(Math.abs(now - due) <= 4, `${taps} × ${by}: ${start} to ${now}, due ${due.toFixed(0)}`);
     return now;
   };
