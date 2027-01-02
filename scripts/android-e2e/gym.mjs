@@ -156,20 +156,21 @@ async function train() {
     equal(wrote('/gym/workouts').length, 1, 'workouts begun');
   });
 
+  // The phone's own seconds go on meanwhile.
+  const moves = async (taps, by, start) => {
+    const began = Date.now();
+    for (let tapped = 0; tapped < taps; tapped++) await tap(by < 0 ? '15 seconds less' : '15 seconds more');
+    const now = await left();
+    const due = start + taps * by - (Date.now() - began) / 1000;
+    check(Math.abs(now - due) <= 4, `${taps} × ${by}: ${start} to ${now}, due ${due.toFixed(0)}`);
+    return now;
+  };
+
   await part('the rest goes down, takes 15 seconds less and more, and can be skipped', async () => {
     await find(/^Barbell Row, set 2$/);
     const from = await left();
     check(from > 50 && from <= 90, `${from} seconds left`);
     await shot('rest');
-    // The phone's own seconds go on meanwhile.
-    const moves = async (taps, by, start) => {
-      const began = Date.now();
-      for (let tapped = 0; tapped < taps; tapped++) await tap(by < 0 ? '15 seconds less' : '15 seconds more');
-      const now = await left();
-      const due = start + taps * by - (Date.now() - began) / 1000;
-      check(Math.abs(now - due) <= 4, `${taps} × ${by}: ${start} to ${now}, due ${due.toFixed(0)}`);
-      return now;
-    };
     const less = await moves(1, -15, await left());
     await moves(2, 15, less);
     await skip();
@@ -235,7 +236,6 @@ async function train() {
   });
 
   await part('closed while resting, the rest stands above the bar', async () => {
-    const from = await left();
     await phone.back();
     await find('Back to training');
     await find('4 of 13 sets done');
@@ -245,8 +245,7 @@ async function train() {
     const tabs = inDp(await find(isTab('Gym'))).top;
     check(bar.bottom <= tabs, 'above the bottom bar');
     await shot('rest-above-the-bar');
-    await tap('15 seconds more');
-    check((await left()) > from - 15, 'and can be made longer there');
+    await moves(1, 15, await left());
     await tap('Back to training');
     await find('Back to Gym');
     await find(RESTING);
