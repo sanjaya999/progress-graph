@@ -25,7 +25,7 @@ import { isChoice } from '../../src/lib/navTabs';
 import { stepBoard, useStepBoard } from '../../src/lib/stepBoard';
 import { useTheme } from '../../src/lib/theme';
 import { GUTTER, JOINT, SPACE } from '../../src/lib/tokens';
-import { useBar, useBarEdit } from '../../src/lib/useBarTabs';
+import { useBar, useBarEdit, useOpenTab } from '../../src/lib/useBarTabs';
 import { useTurnOn } from '../../src/lib/useModules';
 
 /** Above the bar: where the fade begins. */
@@ -92,7 +92,8 @@ export default function AllPage() {
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const barSpace = useBarSpace();
-  const { tabs, modules, open } = useBar();
+  const { tabs, modules } = useBar();
+  const open = useOpenTab();
   const [on, setEditing] = useBarEdit();
   const pin = usePin();
   const turnOn = useTurnOn();
