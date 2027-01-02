@@ -16,7 +16,8 @@ export async function record(name, task) {
   await sleep(1500);
   try {
     await task();
-    await sleep(700);
+    // What a busy machine has not written yet is lost when the recorder stops.
+    await sleep(3000);
   } finally {
     await shell('pkill -INT screenrecord || true');
     await ended;
