@@ -204,7 +204,7 @@ export default function Profile() {
           }
         />
         <T variant="caption" style={{ paddingHorizontal: GUTTER, paddingBottom: 12 }}>
-          Modules you turn on get a bottom tab, up to five.
+          Everything is on All. Choose two for the bottom bar there.
         </T>
       </Section>
       <Divider />

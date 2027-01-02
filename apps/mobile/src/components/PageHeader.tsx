@@ -1,6 +1,6 @@
 /** The top of a tab: its name, what still waits to be sent, and the way to chats and the profile. */
 import { router } from 'expo-router';
-import { MessageCircle } from 'lucide-react-native';
+import { ArrowLeft, MessageCircle } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useSyncLine } from '../features/SyncStatusStrip';
@@ -8,12 +8,20 @@ import { useAuth } from '../lib/auth';
 import { useSocialBadge, useSocialStatus } from '../lib/social';
 import { useTheme } from '../lib/theme';
 import { GUTTER, RADIUS, SPACE } from '../lib/tokens';
+import { useTabBack } from '../lib/useBarTabs';
 import { Avatar, T } from './ui';
 
-/** Used instead of `Screen`'s header by pages that scroll under the floating bar. */
+/** A page that is not in the bar begins with an arrow, back to where it was opened. */
 export function PageHeader({ title }: { title: string }) {
+  const { colors } = useTheme();
+  const back = useTabBack();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, back && styles.withBack]}>
+      {back ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} style={({ pressed }) => [styles.button, { opacity: pressed ? 0.6 : 1 }]}>
+          <ArrowLeft size={24} color={colors.ink} strokeWidth={2} />
+        </Pressable>
+      ) : null}
       <View style={styles.words}>
         <T accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.title}>
           {title}
@@ -79,6 +87,8 @@ export function HeaderButtons({ accent }: { accent?: string }) {
 
 const styles = StyleSheet.create({
   header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: GUTTER, paddingRight: SPACE.sm },
+  /** The arrow's own room takes the place of the gutter. */
+  withBack: { paddingLeft: SPACE.xs },
   words: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   title: { fontSize: 28, lineHeight: 36, fontWeight: '700', letterSpacing: -0.3 },
   line: { flexShrink: 1, fontSize: 14, lineHeight: 20 },

@@ -21,4 +21,5 @@ as_root() {
 as_root
 # The made-up days are UTC days, so the phone's have to be too.
 adb shell 'setprop persist.sys.timezone UTC; settings put secure show_ime_with_hard_keyboard 1'
-SCRIPT="$PAGE" exec bash "$(dirname "$0")/tasks.sh"
+# `all` means every page, so the page All is called all-tab.
+SCRIPT="${PAGE%-tab}" exec bash "$(dirname "$0")/tasks.sh"

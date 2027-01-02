@@ -12,6 +12,10 @@
       "parts": ["tabs"],
       "paths": ["apps/mobile/app/(tabs)/_layout.tsx", "apps/mobile/src/components/BottomBar.tsx", "apps/mobile/src/lib/barLayout.ts", "apps/mobile/src/lib/navTabs.ts", "scripts/android-e2e/bar.mjs"]
     },
+    "all-tab": {
+      "parts": ["tiles", "edit", "switch", "links", "worlds", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/all.tsx", "apps/mobile/app/(tabs)/messages.tsx", "apps/mobile/app/(tabs)/_layout.tsx", "apps/mobile/src/features/all/", "apps/mobile/src/lib/allFacts.ts", "apps/mobile/src/lib/useBarTabs.tsx", "apps/mobile/src/lib/useModules.ts", "scripts/android-e2e/all.mjs"]
+    },
     "gym": {
       "parts": ["train", "offline", "page", "fresh", "body", "you", "plain", "sizes", "text"],
       "paths": ["apps/mobile/app/(tabs)/gym.tsx", "apps/mobile/app/training.tsx", "apps/mobile/src/features/gym/", "apps/mobile/src/lib/workoutSchedule.ts", "apps/mobile/src/lib/gymView.ts", "apps/mobile/src/lib/muscles.ts", "apps/mobile/src/lib/strength.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/gym.mjs"]

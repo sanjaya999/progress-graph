@@ -40,6 +40,8 @@ import {
   Sheet,
   T,
 } from '../../src/components/ui';
+import { useBarSpace } from '../../src/components/BottomBar';
+import { BarFade } from '../../src/features/today/BarFade';
 import { DocumentRow, FolderRow } from '../../src/features/documents/DocumentRows';
 import type { DocTarget } from '../../src/features/documents/DocumentRows';
 import { openDocumentElsewhere } from '../../src/features/documents/download';
@@ -52,7 +54,7 @@ import { haptics, toast } from '../../src/lib/haptics';
 import { useResource } from '../../src/lib/hooks';
 import { usePreferences } from '../../src/lib/preferences';
 import { useTheme } from '../../src/lib/theme';
-import { useInTab } from '../../src/lib/useBarTabs';
+import { useInTab, useTabBack } from '../../src/lib/useBarTabs';
 import { GUTTER, SPACE } from '../../src/lib/tokens';
 
 type Item = { key: string; folder: DocFolder } | { key: string; document: DocumentRecord };
@@ -82,6 +84,8 @@ function Documents() {
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const inTab = useInTab();
+  const tabBack = useTabBack();
+  const barSpace = useBarSpace();
   const [folderId, setFolderId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -257,15 +261,16 @@ function Documents() {
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
       <Row style={{ paddingHorizontal: GUTTER - 4, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-        {/* As a tab there is nothing to go back to from the top folder. */}
-        {inTab && !search && !query && !folderId ? null : (
+        {/* In the bar there is nothing to go back to from the top folder. */}
+        {inTab && !tabBack && !search && !query && !folderId ? null : (
           <IconButton
             icon={ChevronLeft}
             label={search || query ? 'Clear search' : folderId ? 'Up a folder' : 'Back'}
             plain
             onPress={() => {
               if (!stepBack()) {
-                if (router.canGoBack()) router.back();
+                if (tabBack) tabBack();
+                else if (router.canGoBack()) router.back();
                 else router.replace('/');
               }
             }}
@@ -311,7 +316,7 @@ function Documents() {
           <Button small variant="ghost" label="Clear" icon={X} onPress={() => setQuery('')} />
         </Row>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: SPACE.xs, alignItems: 'center', paddingVertical: SPACE.sm }} style={{ flexGrow: 0 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: SPACE.xs, alignItems: 'center', paddingVertical: SPACE.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
           {[{ id: null as string | null, name: 'All documents' }, ...path].map((crumb, index, all) => {
             const last = index === all.length - 1;
             return (
@@ -377,7 +382,7 @@ function Documents() {
           initialNumToRender={16}
           windowSize={7}
           removeClippedSubviews
-          contentContainerStyle={{ paddingBottom: (inTab ? 0 : insets.bottom) + 40 }}
+          contentContainerStyle={{ paddingBottom: (inTab ? barSpace : insets.bottom) + SPACE.xxl + SPACE.sm }}
           refreshControl={
             <RefreshControl
               refreshing={listing.refreshing}
@@ -398,6 +403,8 @@ function Documents() {
           }
         />
       )}
+
+      {inTab ? <BarFade height={barSpace + SPACE.xxl + SPACE.sm} /> : null}
 
       {sheet ? (
         <DocSheet

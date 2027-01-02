@@ -15,6 +15,7 @@ import { haptics, toast } from '../../lib/haptics';
 import { useSocialStatus } from '../../lib/social';
 import { useTheme } from '../../lib/theme';
 import { GUTTER, HAIRLINE, SPACE } from '../../lib/tokens';
+import { useInTab, useTabBack } from '../../lib/useBarTabs';
 
 /** Critically damped, for small things that appear and move. */
 export const SNAP = { stiffness: 420, damping: 2 * Math.sqrt(420), mass: 1, useNativeDriver: true } as const;
@@ -36,19 +37,23 @@ export function PageHeader({
   pressLabel?: string;
 }) {
   const { colors } = useTheme();
+  const inTab = useInTab();
+  const tabBack = useTabBack();
+  // In the bar there is nothing to go back to.
+  const isHome = inTab && !tabBack;
   return (
     <Row
       style={{
         minHeight: 56,
         gap: SPACE.xs,
-        paddingLeft: SPACE.sm,
+        paddingLeft: isHome ? GUTTER : SPACE.sm,
         paddingRight: GUTTER - SPACE.xs,
         paddingVertical: SPACE.xs,
         borderBottomWidth: HAIRLINE,
         borderBottomColor: colors.hairline,
       }}
     >
-      <IconButton icon={ChevronLeft} label="Back" size={44} plain onPress={closeModal} />
+      {isHome ? null : <IconButton icon={ChevronLeft} label="Back" size={44} plain onPress={tabBack ?? closeModal} />}
       <Pressable
         disabled={!onPress}
         onPress={onPress}
