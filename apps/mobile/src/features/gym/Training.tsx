@@ -473,7 +473,8 @@ const styles = StyleSheet.create({
   set: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   add: { height: 48, paddingHorizontal: 10, justifyContent: 'center' },
   addLabel: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
-  figure: { marginTop: -6, marginRight: SPACE.xs, marginBottom: SPACE.md },
+  // Not above the top: what scrolls is cut off there, and with it the head.
+  figure: { marginRight: SPACE.xs, marginBottom: 6 },
   centered: { alignItems: 'center' },
   rest: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: SPACE.xl, paddingVertical: SPACE.sm },
   adjust: { flexDirection: 'row', gap: SPACE.sm },
