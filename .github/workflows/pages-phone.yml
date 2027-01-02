@@ -1,6 +1,6 @@
 name: Pages on a phone
 
-# Every page with a script of its own in scripts/android-e2e (today, plans, bar; gym and nutrition next)
+# Every page with a script of its own in scripts/android-e2e (today, plans, bar, gym, nutrition, analytics)
 # on emulators, against a local server on the runner with made-up data: no account, no live server.
 # One build, then the parts of the pages side by side. A push walks through the pages whose files
 # changed since the last run that was all green; shared code walks through all of them. Started by hand
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       pages:
-        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition'
+        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition analytics'
         default: all
   push:
     branches: [ui-v2]

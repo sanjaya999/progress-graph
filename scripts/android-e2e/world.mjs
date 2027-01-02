@@ -134,6 +134,11 @@ const WORLDS = {
   /** Somebody who just came: nothing anywhere. */
   empty: () => ({ goals: [], checkIns: [] }),
   firstDay: () => lived(GOALS.slice(0, 8), []),
+  /** Everything given up 40 days ago: a past, and nothing scored since. */
+  stopped: () => {
+    const { goals, checkIns } = lived(GOALS.slice(0, 8), HISTORY());
+    return { goals: goals.map((goal) => ({ ...goal, archivedAt: at(-40) })), checkIns: checkIns.filter(({ periodKey }) => periodKey <= dayKey(-40)) };
+  },
   below: () => lived(GOALS, [...walk(30, 120, 9), ...walk(29, -95, 11).map((gain) => Math.max(-40, gain))]),
   huge: () => lived(Array.from({ length: 12 }, (_, index) => [`Habit number ${index + 1}`, 10, index < 3 ? null : 'done']), Array.from({ length: 119 }, (_, index) => (index % 9 === 4 ? 40 : 110))),
 };
@@ -143,8 +148,16 @@ const REMINDERS = [['Water the plants', '21:00'], ['Read 20 pages', '22:00', 'pl
 /** The week's plan with today as a rest day, or none at all. */
 const PLANS = { rest: () => SCHEDULE.map((day, weekday) => (weekday === new Date().getUTCDay() ? { label: '', isRest: true } : day)), none: () => null };
 
-/** Puts one of the worlds on the server in place of what was there. Gym and food are the same in all but `empty`. */
-export async function setWorld(name, { note, gratitude, plan } = {}) {
+/** What was written on the days before: how long ago, the reflection, and what for they were grateful. More than the server sends at once. */
+export const WRITTEN = [
+  [1, 'Slept badly, still read my pages.'], [3, 'Too much on the list for a Monday.', 'Soup from the neighbours'], [6, 'Left the phone in the kitchen. It works.'],
+  [12, 'Long run in the rain. Worth it.'], [13, 'Mock exam went better than I thought.'], [16, '', 'A quiet morning'], [19, 'Cards on the train, both ways.'], [22, 'Skipped the run, walked instead.'],
+  [26, 'Short day, short list.'], [30, 'Water, plants, sleep. That was it.'], [33, 'Two chapters in one evening.'], [37, 'Called home.'], [41, 'Started over after a bad week.'], [45, 'The list fits on one page now.'],
+  [58, 'Wrote everything down for once.'], [140, 'The first weeks are the hardest.'],
+];
+
+/** Puts one of the worlds on the server in place of what was there. Gym and food are the same in all but `empty`. `written` is true for all of WRITTEN, or the days ago to keep of it. */
+export async function setWorld(name, { note, gratitude, plan, written } = {}) {
   const { goals, checkIns } = WORLDS[name]();
   const days = { id, dayKey, at, exercise: findStarterExercise };
   await wipeLocalData();
@@ -176,6 +189,7 @@ export async function setWorld(name, { note, gratitude, plan } = {}) {
       id: id(`reminder ${goal.title}`), goalId: goal.id, title: goal.title, message: null, channel: 'goal', timeOfDay, daysOfWeek: [], enabled: true,
       lastDismissedDate: null, email: false, dateKey: goal.onDate, lastEmailedAt: null, createdAt: at(-20),
     })));
+    if (written) await insertAll(db, tables.notes, WRITTEN.filter(([ago]) => written === true || written.includes(ago)).map(([ago, content, thanks]) => ({ id: id(`note ${ago}`), dateKey: dayKey(-ago), content, gratitude: thanks ?? null, updatedAt: at(-ago) })));
     if (note || gratitude) await insertAll(db, tables.notes, [{ id: id('note'), dateKey: dayKey(0), content: note ?? '', gratitude: gratitude ?? null, updatedAt: at(0) }]);
   });
 }

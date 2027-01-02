@@ -19,6 +19,10 @@
     "nutrition": {
       "parts": ["food", "water", "graphs", "offline", "you", "plain", "sizes", "text", "fresh"],
       "paths": ["apps/mobile/app/(tabs)/nutrition.tsx", "apps/mobile/src/features/nutrition/", "apps/mobile/src/lib/maintenance.ts", "apps/mobile/src/lib/water.ts", "apps/mobile/src/lib/weightGoal.ts", "apps/mobile/src/lib/weighIns.ts", "apps/mobile/src/lib/eatAgain.ts", "apps/mobile/src/lib/nutritionView.ts", "apps/mobile/src/lib/nutritionGraph.ts", "scripts/android-e2e/nutrition.mjs"]
+    },
+    "analytics": {
+      "parts": ["map", "graphs", "page", "worlds", "you", "plain", "sizes", "text"],
+      "paths": ["apps/mobile/app/(tabs)/analytics.tsx", "apps/mobile/src/features/analytics/", "apps/mobile/src/lib/analyticsView.ts", "apps/mobile/src/lib/momentum.ts", "scripts/android-e2e/analytics.mjs"]
     }
   },
   "shared": [
