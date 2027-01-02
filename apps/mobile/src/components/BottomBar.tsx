@@ -40,6 +40,8 @@ const PILL_TOP = (INSIDE - BAR_PILL.height - BAR_GAP - 16) / 2;
 /** How far the bar rises while it is put together, and the line around it then. */
 const LIFT = 6;
 const EDGE = 2;
+/** In a narrower tab the dashes keep to its edge, off its name. */
+const ROOMY = 66;
 
 /** What the bar covers at the bottom of the screen, with the gap above it. */
 export function useBarSpace(): number {
@@ -104,7 +106,7 @@ export function BottomBar({ state, navigation, tabs }: Pick<TabBarProps, 'state'
         <Animated.View pointerEvents="none" style={[styles.slots, moves.shown]}>
           {slots.map((slot) => (
             <View key={slot.name} style={[styles.slot, { width: layout.cell }]}>
-              {isTab(slot) && !isChoice(slot.name) ? null : <View style={[styles.dashes, { borderColor: colors.primary }]} />}
+              {isTab(slot) && !isChoice(slot.name) ? null : <View style={[styles.dashes, layout.cell < ROOMY && styles.tight, { borderColor: colors.primary }]} />}
             </View>
           ))}
         </Animated.View>
@@ -189,8 +191,9 @@ const styles = StyleSheet.create({
   bar: { height: BAR_HEIGHT, borderRadius: RADIUS.bar },
   edge: { position: 'absolute', left: -EDGE, right: -EDGE, top: -EDGE, bottom: -EDGE, borderWidth: EDGE, borderRadius: RADIUS.bar + EDGE },
   slots: { position: 'absolute', left: BAR_INSET, top: BAR_INSET, flexDirection: 'row', height: INSIDE },
-  slot: { paddingVertical: 2, paddingHorizontal: 3 },
-  dashes: { flex: 1, borderWidth: EDGE, borderStyle: 'dashed', borderRadius: RADIUS.add },
+  slot: { paddingVertical: 2 },
+  dashes: { flex: 1, marginHorizontal: 3, borderWidth: EDGE, borderStyle: 'dashed', borderRadius: RADIUS.add },
+  tight: { marginHorizontal: -1, borderRadius: RADIUS.lg },
   pill: { position: 'absolute', left: BAR_INSET, top: BAR_INSET + PILL_TOP },
   icons: { flexDirection: 'row', height: BAR_PILL.height },
   resting: { position: 'absolute', left: BAR_INSET, top: BAR_INSET + PILL_TOP },
