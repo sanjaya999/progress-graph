@@ -76,15 +76,17 @@ export const SmallMap = memo(function SmallMap({ cells, step }: { cells: readonl
   );
 });
 
-export const STAND = 80;
+/** The width of a step: less where the tile is narrow. */
+export const STEP = { wide: 24, narrow: 19 } as const;
+export const standWidth = (step: number) => 3 * step + 2 * 4;
 /** The winners' stand, with the own place on the strong color. */
-export const Stand = memo(function Stand({ rank, players, tint }: { rank: number; players: number; tint: Tint }) {
+export const Stand = memo(function Stand({ rank, players, tint, step }: { rank: number; players: number; tint: Tint; step: number }) {
   const { colors } = useTheme();
   const quiet = quietLook(colors);
   return (
     <View style={styles.stand}>
       {stand(rank, players).map(({ place, height, mine }) => (
-        <View key={place} style={[styles.step, { height, backgroundColor: mine ? tint.tone : quiet.fill }]}>
+        <View key={place} style={[styles.step, { width: step, height, backgroundColor: mine ? tint.tone : quiet.fill }]}>
           <T allowFontScaling={false} numberOfLines={1} color={mine ? tint.onTone : colors.ink2} style={styles.place}>
             {place}
           </T>
@@ -114,7 +116,7 @@ const styles = StyleSheet.create({
   filled: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   floor: { position: 'absolute', left: 0, bottom: 0 },
   stand: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
-  step: { width: 24, borderTopLeftRadius: RADIUS.sm, borderTopRightRadius: RADIUS.sm, borderBottomLeftRadius: RADIUS.mark, borderBottomRightRadius: RADIUS.mark },
+  step: { borderTopLeftRadius: RADIUS.sm, borderTopRightRadius: RADIUS.sm, borderBottomLeftRadius: RADIUS.mark, borderBottomRightRadius: RADIUS.mark },
   place: { fontSize: 13, lineHeight: 24, fontWeight: '700', textAlign: 'center' },
   faces: { flexDirection: 'row' },
   face: { borderWidth: 2, borderRadius: RADIUS.pill },

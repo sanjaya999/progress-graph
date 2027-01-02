@@ -72,7 +72,7 @@ export const Tile = memo(function Tile({
   const isIn = on && editing.isIn(id);
   const line = alert ? colors.miss : tint.tone;
   // A picture that would stand on the words stays away.
-  const room = place.width - 2 * SPACE.lg - (art && !off ? art.width + art.right - SPACE.lg + SPACE.sm : 0);
+  const room = place.width - 2 * SPACE.lg - (art && !off ? art.width + art.right - SPACE.lg + SPACE.xs : 0);
   const says = off ? `${name}, ${pitch}` : fact ? `${name}, ${fact.big} ${fact.sub}` : name;
   const label = on && choice ? `${isIn ? `Take ${name} out of` : `Put ${name} in`} the bar` : off ? `${says} ${off}` : says;
   const quiet = quietLook(colors);
@@ -115,7 +115,7 @@ export const Tile = memo(function Tile({
           <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.3} style={styles.big}>
             {fact === undefined ? ' ' : (fact?.big ?? '—')}
           </T>
-          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.3} color={line} style={styles.sub}>
+          <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.3} color={line} style={styles.sub}>
             {fact === undefined ? ' ' : (fact?.sub ?? 'no connection')}
           </T>
         </View>
@@ -125,8 +125,8 @@ export const Tile = memo(function Tile({
           <Badge
             shape={isIn ? 'sun' : 'circle'}
             size={PIN}
-            fill={isIn ? tint.tone : staged ? tint.soft : quiet.fill}
-            ink={isIn ? tint.onTone : staged ? tint.onSoft : quiet.ink}
+            fill={isIn ? tint.tone : quiet.fill}
+            ink={isIn ? tint.onTone : quiet.ink}
             icon={isIn ? Tick : Plus}
           />
         </Animated.View>

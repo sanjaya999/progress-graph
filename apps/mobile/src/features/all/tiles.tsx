@@ -20,7 +20,7 @@ import { useBar } from '../../lib/useBarTabs';
 import { restoreLocal } from '../gym/today';
 import type { TodayLocal } from '../gym/today';
 import { useSchedule } from '../gym/useSchedule';
-import { COLUMNS, Columns, FACES, Faces, LEVEL, Level, STAND, SmallMap, Stand, WEEK, Week } from './art';
+import { COLUMNS, Columns, FACES, Faces, LEVEL, Level, STEP, SmallMap, Stand, WEEK, Week, standWidth } from './art';
 import { Tile } from './Tile';
 import type { Editing, Place, TileId } from './Tile';
 import { useScreenWeek, useVaultFolder, useWeekSteps } from './useDevice';
@@ -171,6 +171,9 @@ const Chats = memo(function ChatsTile(props: TileProps) {
 const BOARD_MS = 30 * 60_000;
 let boardAt = 0;
 
+/** Half of a phone that is 360 wide. */
+const NARROW = 172;
+
 const Board = memo(function BoardTile(props: TileProps) {
   const tint = useTint();
   const id = useAuth().account?.id;
@@ -183,9 +186,10 @@ const Board = memo(function BoardTile(props: TileProps) {
     }, []),
   );
   const fact = useMemo(() => (board && id ? boardFact(board, id) : status === 'failed' ? null : undefined), [board, id, status]);
+  const step = props.place.width < NARROW ? STEP.narrow : STEP.wide;
   const art = useMemo(
-    () => (fact?.rank ? { node: <Stand rank={fact.rank} players={fact.players} tint={tint} />, width: STAND, right: 14, bottom: 16 } : undefined),
-    [fact, tint],
+    () => (fact?.rank ? { node: <Stand rank={fact.rank} players={fact.players} tint={tint} step={step} />, width: standWidth(step), right: 14, bottom: 16 } : undefined),
+    [fact, tint, step],
   );
   return <Tile {...props} id="board" tint={tint} fact={fact} art={art} />;
 });
