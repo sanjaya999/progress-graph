@@ -1,4 +1,4 @@
-/** The Vault tab, shown when Vault is switched on in Profile and fits the bar. */
+/** The Vault tab. */
 import { Screen } from '../../src/components/Screen';
 import { VaultContent } from '../../src/features/vault/VaultContent';
 

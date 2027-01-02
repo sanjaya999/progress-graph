@@ -1,41 +1,30 @@
-import { router } from 'expo-router';
-import { Bell, FolderOpen, Footprints, MessageCircle } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SyncStatusStrip } from '../features/SyncStatusStrip';
-import { useAuth } from '../lib/auth';
-import { usePreferences } from '../lib/preferences';
-import { useBarTabs } from '../lib/useBarTabs';
+import { BarFade } from '../features/today/BarFade';
 import { useTheme } from '../lib/theme';
-import { GUTTER } from '../lib/tokens';
-import { Avatar, IconButton, Row, T } from './ui';
+import { SPACE } from '../lib/tokens';
+import { useBarSpace } from './BottomBar';
+import { PageHeader } from './PageHeader';
 
-/**
- * Scrolling tab screen with a large title and the Bell and Avatar shortcuts.
- * `assistant` shows the Assistant shortcut beside the Bell (on by default, so every tab can open the chat).
- * The Assistant and Documents shortcuts show only while their module is on and has no tab of its own
- * in the bottom bar. Offline mode shows neither.
- */
+/** Above the bar: where the fade begins. */
+const ABOVE_BAR = SPACE.xxl + SPACE.sm;
+
+/** A scrolling tab under a large title. It runs on under the floating bar. */
 export function Screen({
   title,
-  assistant = true,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  assistant?: boolean;
   children: ReactNode;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const { status, account } = useAuth();
-  const online = status === 'signedIn';
-  const { preferences, deviceModules } = usePreferences();
-  const tabs = useBarTabs();
+  const barSpace = useBarSpace();
   // Plain padding from the provider's metrics lays out with the right insets on the first frame.
   const insets = useSafeAreaInsets();
   return (
@@ -51,8 +40,7 @@ export function Screen({
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          // Room for the floating sync notice, so it never covers the last row.
-          contentContainerStyle={{ paddingBottom: 96 }}
+          contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -62,41 +50,11 @@ export function Screen({
             />
           }
         >
-          <Row style={{ paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <T
-                variant="title"
-                accessibilityRole="header"
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-              >
-                {title}
-              </T>
-            </View>
-            {Platform.OS === 'android' && deviceModules.walkEnabled && !tabs.includes('walk') ? (
-              <IconButton icon={Footprints} label="Walk" onPress={() => router.push('/walk')} />
-            ) : null}
-            {assistant && online && deviceModules.assistantEnabled && !tabs.includes('chat') ? (
-              <IconButton icon={MessageCircle} label="Assistant" onPress={() => router.push('/assistant')} />
-            ) : null}
-            {online && preferences.documentsEnabled && !tabs.includes('files') ? (
-              <IconButton icon={FolderOpen} label="Documents" onPress={() => router.push('/documents')} />
-            ) : null}
-            <IconButton icon={Bell} label="Reminders" onPress={() => router.push('/reminders')} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Profile and settings"
-              onPress={() => router.push('/profile')}
-              hitSlop={8}
-            >
-              <Avatar name={account?.name} uri={account?.avatarUrl} />
-            </Pressable>
-          </Row>
+          <PageHeader title={title} />
           {children}
         </ScrollView>
       </KeyboardAvoidingView>
-      <SyncStatusStrip />
+      <BarFade height={barSpace + ABOVE_BAR} />
     </View>
   );
 }
