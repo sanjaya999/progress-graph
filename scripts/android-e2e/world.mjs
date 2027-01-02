@@ -221,7 +221,12 @@ function socialAnswer(method, path, input) {
   return null;
 }
 
+/** Answers a page's own script gives, asked first: `answer(method, path, query, input)`. */
+export const extra = { answer: null };
+
 async function answer(method, path, query, input) {
+  const own = extra.answer?.(method, path, query, input);
+  if (own) return own;
   if (path === '/auth/login') return { token, user };
   if (path === '/auth/me') return { user };
   if (path === '/auth/providers') return { googleEnabled: false };
