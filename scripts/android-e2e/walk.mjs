@@ -184,14 +184,19 @@ async function record() {
     await find('Saved');
     await shot('saved');
     nearly(Number(/[\d.]+/.exec((await find(/^Distance: /)).desc)[0]) * 1000, metres, 0.06, 'saved');
+    // At once closed for good: what was saved must not come back as a walk the phone cut off.
+    await kill();
+    await launch();
+    await find(isTab('Today'), { timeout: 60_000 });
+    await walkTab();
+    check(!(await has('Your walk was kept', 3000)), 'nothing is left of the recording');
+    await reveal('Walks');
     await until('the walk on the server', () => kept.sent.length > 0, 90_000);
     await sleep(3000);
     equal(arrived().size, 1, 'walks on the server');
     equal(kept.sent.length, 1, 'times it was sent');
     check(kept.sent[0].route.length > 200, 'with its route');
     name = kept.sent[0].title;
-    await back();
-    await reveal('Walks');
     await reveal(new RegExp(`^${name}, `));
     equal((await phone.nodes()).filter(({ desc }) => desc.startsWith(`${name}, `)).length, 1, 'rows in the list');
     check(!(await has(/Your walk was kept|Walking now/)), 'and nothing is left of the recording');
@@ -236,16 +241,17 @@ async function record() {
 
   await step('the share sheet makes its picture, with and without the ends', async () => {
     await tap('Share walk');
+    const HIDE = (node) => node.desc === 'Hide start and end' && node.type.endsWith('Switch');
     const picture = /^Walk share card preview for Round the pond/;
     await find(picture, { timeout: 30_000 });
     await find('200 m hidden at each end');
     await shot('share');
-    await tap('Hide start and end');
+    await tap(HIDE);
     await gone('200 m hidden at each end');
     await find(picture, { timeout: 30_000 });
     await sleep(2500);
     await shot('share-whole');
-    await tap('Hide start and end');
+    await tap(HIDE);
     await sleep(2500);
     await tap('Share image');
     await until('the system’s own share sheet', async () => (await phone.nodes()).some(({ pkg }) => pkg && pkg !== APP && /resolver|android|chooser|intent/i.test(pkg) && pkg !== 'com.android.systemui'), 30_000);
@@ -527,6 +533,11 @@ async function throughPage() {
     await shot('ride');
     await tap('It was a walk');
     await gone('It was a walk');
+    // The app sends what waits when it comes to the front.
+    await sleep(32_000);
+    await phone.key('KEYCODE_HOME');
+    await sleep(1000);
+    await launch();
     await until('the answer on the server', () => [...kept.walks.values()].some(({ title, confirmedWalk }) => title === 'Evening ride' && confirmedWalk), 90_000);
     await back(/^Evening ride, /);
     check(!(await has(ride)), 'it is a walk now');
@@ -779,6 +790,7 @@ async function pictures(name, me, { all = true } = {}) {
   await sleep(1500);
   await restart();
   await walkTab();
+  check(!(await has('Your walk was kept')), 'the saved walk does not come back');
 }
 const wear = async (look) => {
   await setLook(look);
