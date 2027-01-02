@@ -4,12 +4,15 @@
 // `you`, `plain`, `sizes` and `text` take the pictures.
 import { writeFileSync } from 'node:fs';
 
-import { check, connect, disconnect, editBar, equal, inDp, isTab, isTile, note, open, openAll, openTile, page, pillOn, restart, reveal, run, setLook, setScreen, signIn, step, until, view } from './driver.mjs';
+import { localRequest } from './backend.mjs';
+import { check, connect, disconnect, editBar, equal, inDp, isTab, isTile, keyboard, note, open, openAll, openTile, page, pillOn, restart, reveal, run, setLook, setScreen, signIn, step, until, view } from './driver.mjs';
 import * as phone from './phone.mjs';
-import { ask, dayKey, extras, reads, social, today, user } from './world.mjs';
+import { ask, dayKey, extras, reads, setWorld, social, today, user } from './world.mjs';
 
 const { APP, adb, find, gone, has, kill, openLink, shell, shot, sleep, tap } = phone;
 
+/** A page's own title, which stands at the top. */
+const titled = (name) => (node) => node.text === name && inDp(node).bottom < 140;
 const count = (value) => Math.round(value).toLocaleString('en-US');
 
 // ---- The phone, as somebody's who uses everything ----
@@ -54,16 +57,22 @@ function fillServer() {
 
 const SWITCHED = ['Walk', 'Screen time', 'Vault', 'Documents'];
 /** Turned on by its tile. The next tap would open it. */
-async function turnOn(name) {
+async function turnOn(name, said) {
   await openAll();
   await reveal(isTile(name), { top: 70 });
   const off = (node) => isTile(name)(node) && / Turn on$/.test(node.desc);
   if (!(await has(off))) return;
   await tap(off);
+  // It goes again after two seconds.
+  if (said) await find(said);
   await gone(off);
 }
+/** To the title, however long the page is with large text. */
 async function toTop() {
-  for (let look = 0; look < 5; look++) await phone.swipe(...[[view.width / 2, view.height * 0.35], [view.width / 2, view.height * 0.75]].flat().map((dp) => Math.round(dp * view.scale)), 250);
+  const title = (node) => /^(All|Your bar)$/.test(node.text) && inDp(node).top > 24 && inDp(node).bottom < 140;
+  for (let look = 0; look < 16 && !(await has(title)); look++) await phone.swipe(...[view.width / 2, view.height * 0.35, view.width / 2, view.height * 0.75].map((dp) => Math.round(dp * view.scale)), 250);
+  // Pulled past the top it loads once more.
+  await phone.settled(title);
   await sleep(900);
 }
 /** Signed in on a phone with everything switched on. */
@@ -85,6 +94,8 @@ async function everything() {
   await restart();
   for (const name of SWITCHED) await turnOn(name);
   await open('full');
+  // A world of its own, with Documents off on the server.
+  await turnOn('Documents');
 }
 
 // ---- What the tiles say ----
@@ -183,7 +194,8 @@ async function tiles() {
       const line = (node) => node.desc === name && node.clickable;
       await reveal(line, { top: 70 });
       await tap(line);
-      await gone(line);
+      // The page of one of them is called the same.
+      await gone('More');
       await find(landmark);
       await phone.back();
       await find(isTab('Plans'));
@@ -294,8 +306,7 @@ async function switches() {
     await shot('off-more');
   });
   await step('turned on, a page begins with its own first use', async () => {
-    await turnOn('Walk');
-    await find('Walk is on');
+    await turnOn('Walk', 'Walk is on');
     await sleep(1200);
     await says('Walk', 'No steps yet open it to count them');
     await openTile('Walk');
@@ -343,7 +354,7 @@ async function links() {
   await everything();
   const link = (path) => openLink(`progressgraph-staging:///${path}`);
   await step('a page outside the bar, from a link, leads back to where you were', async () => {
-    for (const [path, landmark] of [['analytics', '90-day consistency'], ['phone', 'Screen time'], ['files', 'Paper 1.pdf'], ['chat', 'Assistant'], ['messages', 'Chats']]) {
+    for (const [path, landmark] of [['analytics', '90-day consistency'], ['phone', 'Screen time'], ['files', 'Paper 1.pdf'], ['walk', titled('Walk')], ['chat', 'Assistant'], ['messages', 'Chats']]) {
       await tap(isTab('Plans'));
       await find(/^Daily, \d+$/);
       await page(path, landmark);
@@ -386,11 +397,60 @@ async function links() {
     check(true, 'the workout’s notification leads into training');
     await restart();
   });
-  await step('the links of Walk and the Vault keep their own sheets', async () => {
-    await page('walk', 'Walk');
-    await shot('link-walk');
+  await step('a notification opens a page outside the bar, and back leads to where you were', async () => {
+    const at = new Date(Date.now() + 2 * 60_000);
+    const timeOfDay = at.toISOString().slice(11, 16);
+    await localRequest({ method: 'POST', path: '/api/reminders', query: {}, body: { channel: 'nutrition', title: 'Time to log dinner', message: null, timeOfDay, daysOfWeek: [], enabled: true } });
+    // The app sets its alarms as it opens.
+    await restart();
+    await tap(isTab('Plans'));
+    await find(/^Daily, \d+$/);
+    const waiting = async () => (await shell('dumpsys notification --noredact')).split('NotificationRecord(').some((record) => record.includes(`pkg=${APP}`) && record.includes('Time to log dinner'));
+    await until('the reminder', waiting, 300_000);
+    await shell('cmd statusbar expand-notifications');
+    await sleep(1500);
+    await tap('Time to log dinner');
+    await find('Add food');
+    await sleep(900);
+    await pillOn('All');
+    await shot('from-a-notification');
+    await phone.back();
+    await find(/^Daily, \d+$/);
+    await pillOn('Plans');
+  });
+  await step('the bar makes way for the keyboard and the way back is kept', async () => {
+    await tap(isTab('Plans'));
+    await find(/^Daily, \d+$/);
+    await page('files', 'Paper 1.pdf');
+    await tap('Search all documents');
+    await until('the keyboard', keyboard);
+    await gone(isTab('Plans'));
+    await shot('typing');
     await phone.back();
     await find(isTab('Plans'));
+    await pillOn('All');
+    await phone.back();
+    await find(/^Daily, \d+$/);
+  });
+  await step('from Profile a page leads back to Profile', async () => {
+    await editBar(['Gym', 'Nutrition']);
+    for (const where of ['outside the bar', 'in the bar']) {
+      if (where === 'in the bar') await editBar(['Walk', 'Nutrition']);
+      await page('profile', 'Sign in on a computer');
+      const words = 'Routes, daily steps and Health Connect';
+      await reveal(words, { top: 90, bottom: view.height - 40 });
+      await tap(words);
+      await find(titled('Walk'));
+      await sleep(900);
+      await shot(`from-profile-${where === 'in the bar' ? 'in' : 'out'}`);
+      await phone.back();
+      await find(words);
+      await phone.back();
+      await find(isTab('Plans'));
+      check(true, `Walk ${where}`);
+    }
+  });
+  await step('the leaderboard has its own page', async () => {
     await page('leaderboard', 'Leaderboard');
     await phone.back();
     await find(isTab('Plans'));
@@ -446,8 +506,14 @@ async function worlds() {
     extras.board = { joined: false, thisWeek: [], lastWeek: [] };
     extras.documents = { ...extras.documents, documents: [] };
     extras.assistant = { settings: { ...extras.assistant.settings, configured: false } };
-    await open('empty');
-    await editBar(['Gym', 'Nutrition']);
+    await kill();
+    await setWorld('empty');
+    // A phone that never had the app: nothing kept, nobody signed in.
+    await shell(`pm clear ${APP}`);
+    await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+    await signIn();
+    for (const name of ['Today', 'Plans', 'Gym', 'Nutrition', 'All']) await find(isTab(name));
+    await openAll();
     await turnOn('Documents');
     await toTop();
     for (const [name, words] of [['Gym', 'No plan plan your week'], ['Nutrition', /^Nutrition, [\d,]+ kcal left$/], ['Analytics', 'No score answer a goal first'], ['Leaderboard', 'Join in with your steps'], ['Documents', 'None yet add a file'], ['Assistant', 'Connect a model first'], ['Reminders', 'None yet add a nudge']]) {
