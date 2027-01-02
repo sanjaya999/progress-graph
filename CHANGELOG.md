@@ -4,7 +4,12 @@ All notable changes to **Progress Graph** are documented in this file.
 Versioning follows [Semantic Versioning](VERSIONING.md).
 
 ## [Unreleased]
+### Added
+- **A walkthrough for new accounts**: one line that runs through nine short pages and moves with your finger, with things to try on each: tick a goal, log a set, drink a glass, tap a day. It says what stays on your phone and what our server can read. The iPhone and offline mode have their own, with only what they can do.
+- **First goals in a few taps**: the last page offers six and room for your own. Each is saved once, also after a failed try or without internet. Skip works at any time, and closing the app half way brings you back to the same page.
+- **See the tour again** in Profile.
 ### Changed
+- **A new install on Android 12 or later starts in your wallpaper's colors**. Phones the app was used on before keep the look they have; the switch stays in Profile.
 - **New Today page**: the graph on a colored ribbon with today's number, the next target and a Ghost button. It scrolls up and stays as a small graph. Under it only today's goals, water and your note. No new APK (runtime 1.1.33).
 - **Goals on Today** wear their collection's color and weight, with "4 of 9 done, 83%" above them. A tick on every open goal marks it done in one tap; tap the goal for Done, Semi and Miss with their points. An answer opens the next one and the graph moves at once.
 - **New Plans page**: slide through your collections as covers, each filling up with what is done today, this week or this month. Daily, Weekly, Monthly and Once are words to tap or swipe between, and + adds a goal to the collection in front. Tap the cover in front to open its page.
