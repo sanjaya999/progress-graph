@@ -4,7 +4,7 @@
 // refuses at first, `many` has 300 walks and two far apart places. `you`, `plain`, `sizes` and `text`
 // take the pictures. The emulator has no step counter; what one kept before is put on it as a file.
 import { localRequest } from './backend.mjs';
-import { check, equal, inDp, isTab, note, open, restart, run, setLook, setScreen, signIn, step as part, until, view } from './driver.mjs';
+import { check, editBar, equal, inDp, isTab, isTile, note, open, openAll, openTile, restart, run, setLook, setScreen, signIn, step as part, until, view } from './driver.mjs';
 import * as phone from './phone.mjs';
 import * as life from './stroll.mjs';
 
@@ -429,6 +429,24 @@ async function throughPage() {
       await tap(/^Today, [\d,]+ steps/);
       await find('5,960');
     }
+  });
+
+  await step('the tile on All says the same, and outside the bar an arrow leads back to it', async () => {
+    const tile = (node) => isTile('Walk')(node) && /5,960 steps.*2,040 to go/.test(node.desc);
+    await openAll();
+    await until('the same steps on the tile', () => has(tile), 20_000);
+    await shot('tile');
+    await editBar(['Gym', 'Analytics']);
+    await openTile('Walk');
+    await find('5,960');
+    await shot('outside-the-bar');
+    await reveal('Walks stay private to your account.');
+    await toTop();
+    await tap('Back');
+    await until('All again', () => has(isTile('Walk')));
+    await life.switchOn();
+    await walkTab();
+    await toTop();
   });
 
   await step('the goal is changed in its sheet', async () => {

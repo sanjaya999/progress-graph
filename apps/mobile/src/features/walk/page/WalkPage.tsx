@@ -1,6 +1,6 @@
 /**
  * Walk: the day's steps and the week, start or return to a walk, steps over time, friends, your
- * ground, the walks, and maps and health. A tab when it fits the bottom bar, else a page of its own.
+ * ground, the walks, and maps and health.
  */
 import { router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -9,7 +9,6 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WalkTracker } from '../../../../modules/walk-tracker';
-import { BackHeader } from '../../../components/BackHeader';
 import { useBarSpace } from '../../../components/BottomBar';
 import { PageHeader } from '../../../components/PageHeader';
 import { Loading, T } from '../../../components/ui';
@@ -40,25 +39,23 @@ import { WalkRows } from './WalkRows';
 const ABOVE_BAR = SPACE.xxl + SPACE.sm;
 const openWalk = (id: string) => router.push(`/walk/${id}`);
 
-export function WalkPage({ isTab }: { isTab: boolean }) {
+export function WalkPage() {
   const data = useWalkData();
   const { colors, surfaces } = useTheme();
   const insets = useSafeAreaInsets();
   const barSpace = useBarSpace();
-  const floor = isTab ? barSpace + ABOVE_BAR : insets.bottom + SPACE.xxl;
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      {isTab ? null : <BackHeader title="Walk" />}
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: floor }}
+        contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
         refreshControl={<RefreshControl refreshing={data.refreshing} onRefresh={() => void data.reload()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
       >
-        {isTab ? <PageHeader title="Walk" /> : null}
+        <PageHeader title="Walk" />
         {!data.available ? <Elsewhere /> : data.loading ? <Loading /> : <Content data={data} />}
       </ScrollView>
-      {isTab ? <BarFade height={barSpace + ABOVE_BAR} /> : null}
+      <BarFade height={barSpace + ABOVE_BAR} />
     </View>
   );
 }

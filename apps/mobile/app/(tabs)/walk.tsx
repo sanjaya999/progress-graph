@@ -1,6 +1,6 @@
-/** The Walk tab, shown when Walk Tracker is switched on in Profile and fits the bar. */
+/** The Walk tab: in the bar when it was chosen there, and else with an arrow back. */
 import { WalkPage } from '../../src/features/walk/page/WalkPage';
 
 export default function WalkTab() {
-  return <WalkPage isTab />;
+  return <WalkPage />;
 }

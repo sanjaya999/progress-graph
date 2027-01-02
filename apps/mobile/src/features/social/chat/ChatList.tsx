@@ -6,11 +6,14 @@ import { memo, useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBarSpace } from '../../../components/BottomBar';
 import { Button, EmptyState, ErrorBanner, IconButton, Loading, Row, T } from '../../../components/ui';
 import { useChats, usePeople } from '../../../lib/social';
 import type { Chat } from '../../../lib/social';
 import { useTheme } from '../../../lib/theme';
 import { GUTTER, SPACE } from '../../../lib/tokens';
+import { useInTab } from '../../../lib/useBarTabs';
+import { BarFade } from '../../today/BarFade';
 import { ChatFace, Count, firstName } from '../Face';
 import { openChat, openCompare, Page, PageHeader } from '../kit';
 import { shareUsername } from '../people/invite';
@@ -22,6 +25,8 @@ const renderChat = ({ item }: { item: Chat }) => <ChatRow chat={item} />;
 export function ChatList({ me }: { me: SocialProfile }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const inTab = useInTab();
+  const barSpace = useBarSpace();
   const { chats, loading, error, refresh } = useChats();
   const { friends } = usePeople();
   const [refreshing, setRefreshing] = useState(false);
@@ -52,7 +57,7 @@ export function ChatList({ me }: { me: SocialProfile }) {
         renderItem={renderChat}
         initialNumToRender={12}
         windowSize={9}
-        contentContainerStyle={{ paddingVertical: SPACE.xs, paddingBottom: insets.bottom + SPACE.xxl }}
+        contentContainerStyle={{ paddingVertical: SPACE.xs, paddingBottom: (inTab ? barSpace + SPACE.sm : insets.bottom) + SPACE.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
         ListEmptyComponent={
           loading ? (
@@ -72,6 +77,7 @@ export function ChatList({ me }: { me: SocialProfile }) {
           )
         }
       />
+      {inTab ? <BarFade height={barSpace + SPACE.xxl + SPACE.sm} /> : null}
     </Page>
   );
 }

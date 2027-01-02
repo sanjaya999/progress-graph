@@ -1,6 +1,6 @@
 // What the walk scripts share: made-up walks in Central Park, a public place, what the server keeps of
 // them, friends who walk too, and a person who walks with the phone. None of it belongs to anybody.
-import { check, connect, disconnect, isTab, page, restart, reveal, until, view } from './driver.mjs';
+import { check, connect, disconnect, editBar, isTab, restart, until } from './driver.mjs';
 import * as phone from './phone.mjs';
 import { extra, today, user } from './world.mjs';
 
@@ -151,19 +151,8 @@ export async function countSteps(days) {
   await shell(`mkdir -p ${home}/shared_prefs; echo ${phone.quoted(`<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>${rows}</map>`)} > ${file}; chown $(stat -c %u:%g ${home}) ${home}/shared_prefs ${file}; chmod 660 ${file}; restorecon -R ${home}/shared_prefs`);
 }
 
-/** The switch in Profile. With Nutrition off, Walk has its place in the bar. */
-export async function switchOn() {
-  await page('profile', 'Sign in on a computer');
-  const toggle = (node) => node.desc === 'Walk Tracker' && node.type.endsWith('Switch');
-  await reveal(toggle, { top: 90, bottom: view.height - 40 });
-  const node = await phone.settled(toggle);
-  if (!node.checked) {
-    await tap(toggle);
-    await until('Walk Tracker on', async () => (await find(toggle)).checked);
-  }
-  await phone.back();
-  await sleep(800);
-}
+/** Walk turned on and in the bar, where All puts it. */
+export const switchOn = () => editBar(['Gym', 'Walk']);
 export async function walkTab() {
   await tap(isTab('Walk'));
   await find(/^(Start walk|Walk anyway|Walking now|Paused|Paused by itself|Your walk was kept|Count your steps)$/, { timeout: 30_000 });

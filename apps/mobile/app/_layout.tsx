@@ -22,6 +22,7 @@ import { social } from '../src/lib/social';
 import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
+import { BarProvider } from '../src/lib/useBarTabs';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -107,7 +108,6 @@ function Navigator() {
           <Stack.Screen name="signin" options={DRAWER_ROUTE} />
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
-          <Stack.Screen name="walk/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="walk/record" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="walk/offline-maps" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="walk/[id]" options={{ animation: 'slide_from_right' }} />
@@ -157,7 +157,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <AuthProvider>
           <PreferencesProvider>
-            <Navigator />
+            <BarProvider>
+              <Navigator />
+            </BarProvider>
           </PreferencesProvider>
         </AuthProvider>
       </ThemeProvider>
