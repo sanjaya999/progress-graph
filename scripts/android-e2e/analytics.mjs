@@ -3,7 +3,7 @@
 // went, the collections and what was written, `worlds` are the accounts with little in them. `you`, `plain`,
 // `sizes` and `text` take the pictures. Every number is compared with what the server answers.
 import { localRequest } from './backend.mjs';
-import { check, connect, disconnect, equal, finger, inDp, isTab, note, open, restart, reveal as revealOnToday, run, setLook, setScreen, signIn, step as part, stroke, until, view } from './driver.mjs';
+import { check, connect, disconnect, equal, finger, inDp, isTab, note, open, openTile, restart, reveal as revealOnToday, run, setLook, setScreen, signIn, step as part, stroke, until, view } from './driver.mjs';
 import * as phone from './phone.mjs';
 import { WRITTEN, ask, dayKey, slow, today } from './world.mjs';
 
@@ -33,7 +33,7 @@ async function analytics(world = 'full', notes) {
   await show();
 }
 async function show() {
-  await tap(isTab('Analytics'));
+  await openTile('Analytics');
   await find('90-day consistency');
   await find(MAP);
   await sleep(1200);
@@ -82,7 +82,7 @@ const prepare = (task) => task().catch(async (error) => {
 const wear = (look) => prepare(() => setLook(look));
 /** A step that starts at the top of Analytics, whatever the one before left behind. */
 const step = (name, task) => part(name, async () => {
-  if (!(await has(/^(Pick a day or week|In your words|How it went|Momentum)$/))) await tap(isTab('Analytics'));
+  if (!(await has(/^(Pick a day or week|In your words|How it went|Momentum)$/))) await openTile('Analytics');
   await toTop();
   await task();
 });
@@ -435,7 +435,7 @@ async function graphs() {
     await sleep(600);
     await tap('Vocabulary cards: done');
     await until('663 on Today', () => has('663'));
-    await tap(isTab('Analytics'));
+    await openTile('Analytics');
     await reveal(graph('Momentum, 30 days. 663, '), { top: 200 });
     await shot('momentum-offline');
     await connect();
@@ -567,7 +567,7 @@ async function restOfPage() {
     await localRequest({ method: 'DELETE', path: `/api/collections/${feel.id}`, query: {} });
     await tap(isTab('Plans'));
     await sleep(1500);
-    await tap(isTab('Analytics'));
+    await openTile('Analytics');
     await gone('Feel better');
     await facts();
     check(!(await has(/not found/i)), 'and no error');
