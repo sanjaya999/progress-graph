@@ -4,7 +4,7 @@ name: One-day goals on a phone
 on:
   workflow_dispatch:
   push:
-    branches: [feat/one-goal-list, ui-v2]
+    branches: [feat/one-goal-list, ui-v2, 'ui-v2-*']
     paths: ['.github/workflows/tasks-phone.yml', 'scripts/android-e2e/tasks.*', 'apps/mobile/src/features/**', 'apps/mobile/src/lib/**', 'apps/mobile/app/(tabs)/**', 'packages/core/src/**']
 permissions:
   contents: read

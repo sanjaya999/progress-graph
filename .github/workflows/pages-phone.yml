@@ -14,7 +14,7 @@ on:
         description: 'all, or pages apart from each other by a space: today plans bar gym nutrition analytics'
         default: all
   push:
-    branches: [ui-v2]
+    branches: [ui-v2, 'ui-v2-*']
     paths: ['.github/workflows/pages-phone.yml', 'scripts/android-e2e/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/src/**', 'packages/core/src/**', '!scripts/android-e2e/tasks.mjs', '!scripts/android-e2e/steps.mjs', '!**/__tests__/**']
 permissions:
   contents: read
