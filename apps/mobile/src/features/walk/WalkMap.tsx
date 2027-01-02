@@ -361,7 +361,7 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
           ) : null}
 
           <ShapeSource id="walk-past" shape={pastShape}>
-            <LineLayer id="walk-past-line" style={{ lineColor: look.trail, lineWidth: 4, lineOpacity: 0.34, lineCap: 'round', lineJoin: 'round' }} />
+            <LineLayer id="walk-past-line" style={{ lineColor: look.trail, lineWidth: 3.5, lineOpacity: 0.22, lineCap: 'round', lineJoin: 'round' }} />
           </ShapeSource>
           <ShapeSource id="walk-breaks" shape={breaksShape}>
             <LineLayer
@@ -389,7 +389,8 @@ export const WalkMap = forwardRef<WalkMapHandle, WalkMapProps>(function WalkMap(
                   style={{
                     // The plain canvas has no letters of its own.
                     textField: styleState.usingFallback ? '' : ['get', 'km'],
-                    textFont: ['Noto Sans Bold'],
+                    // Without `literal` the phone reads a list as a formula and draws no number.
+                    textFont: ['literal', ['Noto Sans Bold']] as unknown as string[],
                     textSize: 13,
                     textColor: colors.ink,
                     textAllowOverlap: true,

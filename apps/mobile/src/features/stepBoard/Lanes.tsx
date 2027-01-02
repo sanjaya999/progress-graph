@@ -20,6 +20,7 @@ export const Lanes = memo(function Lanes({ rows, width, isOnStage = false }: { r
   const { colors } = useTheme();
   const tint = useTint();
   const most = Math.max(0, ...rows.map((row) => row.steps));
+  const disc = isOnStage ? mix(tint.stage, tint.tone, 0.38) : mix(quietLook(colors).fill, colors.ink, 0.14);
   const others = isOnStage ? mix(tint.stage, tint.tone, 0.22) : quietLook(colors).fill;
   return (
     <View style={styles.lanes}>
@@ -40,9 +41,15 @@ export const Lanes = memo(function Lanes({ rows, width, isOnStage = false }: { r
           <View key={index} accessible accessibilityLabel={placeLabel(row)} style={styles.row}>
             <View style={[styles.lane, { width: lane.width, backgroundColor: fill }]}>
               <View style={styles.inside}>{lane.isInside ? words(ink) : null}</View>
-              <View style={[styles.face, { borderColor: row.isMe ? tint.onTone : 'transparent' }]}>
+              {row.avatarUrl ? (
                 <Face person={row} size={FACE} />
-              </View>
+              ) : (
+                <View style={[styles.face, { backgroundColor: row.isMe ? tint.onTone : disc }]}>
+                  <T allowFontScaling={false} color={row.isMe ? tint.tone : colors.ink} style={styles.letter}>
+                    {[...row.name.trim()][0]?.toUpperCase() ?? '·'}
+                  </T>
+                </View>
+              )}
             </View>
             {lane.isInside ? null : <View style={styles.beside}>{words(colors.ink)}</View>}
             <T numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.steps}>
@@ -58,9 +65,10 @@ export const Lanes = memo(function Lanes({ rows, width, isOnStage = false }: { r
 const styles = StyleSheet.create({
   lanes: { gap: 6 },
   row: { height: 48, flexDirection: 'row', alignItems: 'center' },
-  lane: { height: LANE, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingRight: 4, borderRadius: RADIUS.pill },
+  lane: { height: LANE, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingRight: 5, borderRadius: RADIUS.pill },
   inside: { flex: 1, paddingLeft: 16 },
-  face: { borderWidth: 1, borderRadius: RADIUS.pill },
+  face: { width: FACE, height: FACE, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  letter: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
   name: { fontSize: 16, lineHeight: 24, fontWeight: '500' },
   rank: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
   beside: { flexShrink: 1, marginLeft: 10 },

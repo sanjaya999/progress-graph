@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { addDays } from '../../../../../packages/core/src/periods.ts';
-import { againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, keptWords, minutesWord, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, stepWeek, walkTime, weekRace, withLive } from '../walk/view.ts';
+import { NARROW_CARD, againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, keptWords, minutesWord, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, shortDay, stepFacts, stepMonth, stepWeek, walkTime, weekRace, withLive } from '../walk/view.ts';
 import type { StepDays } from '../walk/view.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { WalkRecord } from '../walk/types.ts';
@@ -100,7 +100,7 @@ describe('the week', () => {
   test('behind, level, and the first week', () => {
     assert.match(raceHeadline(weekRace({ ...DAYS, [FRIDAY]: 100 }, 8000, FRIDAY), null).beside, /^2,870 behind last week$/);
     const same = until(FRIDAY, Array.from({ length: 12 }, () => 5000));
-    assert.equal(raceHeadline(weekRace(same, 8000, FRIDAY), null).beside, 'the same as last week');
+    assert.equal(raceHeadline(weekRace(same, 8000, FRIDAY), null).beside, 'level with last week');
     assert.equal(raceHeadline(weekRace({}, 8000, FRIDAY), null).beside, 'starts today');
     assert.equal(raceHeadline(weekRace({ [FRIDAY]: 900 }, 8000, FRIDAY), null).beside, 'your first week here');
   });
@@ -155,6 +155,13 @@ describe('thirty days', () => {
     assert.deepEqual(stepFacts({ ...DAYS, [FRIDAY]: 20_000 }, 8000, FRIDAY).map(({ value, sub }) => `${value}, ${sub}`), ['4 days, today included', '20,000, today', '16 days, of the last 30']);
     assert.deepEqual(stepFacts({}, 8000, FRIDAY).map(({ value, sub }) => `${value}, ${sub}`), ['0 days, reach your goal', '0, so far', '0 days, of the last 30']);
   });
+});
+
+test('short words on a narrow phone', () => {
+  assert.ok(320 - 32 < NARROW_CARD && 360 - 32 > NARROW_CARD);
+  assert.deepEqual(['2,500 behind last week', '2,990 ahead of last week', '0:23 quicker than usual', 'level with last week', 'starts today'].map((words) => shortBeside(words, true)), ['2,500 behind', '2,990 ahead', '0:23 quicker', 'level', 'starts today']);
+  assert.equal(shortBeside('2,500 behind last week', false), '2,500 behind last week');
+  assert.deepEqual(['Wednesday, Dec 30', 'Today', 'Yesterday'].map((words) => shortDay(words, true)), ['Wed, Dec 30', 'Today', 'Yesterday']);
 });
 
 test('words while walking', () => {

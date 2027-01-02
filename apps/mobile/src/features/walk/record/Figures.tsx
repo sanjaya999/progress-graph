@@ -62,7 +62,7 @@ export const StepsTank = memo(function StepsTank({ steps, word, level, small }: 
       ) : null}
       <T numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.steps}>
         {steps}
-        <T maxFontSizeMultiplier={1.15} style={styles.small}>
+        <T maxFontSizeMultiplier={1.15} style={[styles.small, styles.inNumber]}>
           {' steps'}
         </T>
       </T>
@@ -94,5 +94,7 @@ const styles = StyleSheet.create({
   },
   steps: { fontSize: 28, lineHeight: 36, fontWeight: '700', letterSpacing: -0.56 },
   small: { fontSize: 15, lineHeight: 20, fontWeight: '500', letterSpacing: 0 },
+  /** The line of the number around it: Android would cut that one's top off. */
+  inNumber: { lineHeight: 36 },
   word: { flexShrink: 1 },
 });

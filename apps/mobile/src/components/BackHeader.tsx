@@ -40,7 +40,7 @@ export function HeaderIcon({ label, onPress, children }: { label: string; onPres
 }
 
 const styles = StyleSheet.create({
-  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.sm },
+  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.sm, paddingBottom: SPACE.xs },
   words: { flex: 1 },
   title: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24 },
   small: { fontSize: 21, lineHeight: 27, fontWeight: '700', letterSpacing: -0.2 },

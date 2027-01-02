@@ -4,7 +4,8 @@ import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { useTint } from '../../lib/theme';
+import { useTheme, useTint } from '../../lib/theme';
+import { openLook } from '../../lib/tint';
 import { RADIUS } from '../../lib/tokens';
 import { decodeRoute } from '../../lib/walk/codec';
 import { segmentBreaks, simplifyForDrawing } from '../../lib/walk/math';
@@ -15,10 +16,12 @@ const ROOM = 42;
 
 export const RoutePreview = memo(function RoutePreview({ routeEncoded, isOwn }: { routeEncoded: string | null; isOwn: boolean }) {
   const tint = useTint();
+  // In the plain theme the row has the card's own gray, so the picture takes a stronger one.
+  const look = openLook(tint, useTheme().colors);
   const paths = useMemo(() => pathsOf(routeEncoded), [routeEncoded]);
   const Icon = isOwn ? Footprints : Watch;
   return (
-    <View style={[styles.picture, { backgroundColor: tint.stage }]}>
+    <View style={[styles.picture, { backgroundColor: look.fill }]}>
       {paths ? (
         <Svg width={SIZE} height={SIZE}>
           {paths.breaks ? <Path d={paths.breaks} fill="none" stroke={tint.tone} strokeOpacity={0.7} strokeWidth={1.8} strokeDasharray="1 4" strokeLinecap="round" /> : null}

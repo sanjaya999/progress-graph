@@ -2,6 +2,7 @@
 import { memo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { useCardWidth } from '../../../components/graph/GraphCard';
 import { TonalGroup } from '../../../components/TonalGroup';
 import { T } from '../../../components/ui';
 import { useTheme } from '../../../lib/theme';
@@ -9,7 +10,7 @@ import { SPACE } from '../../../lib/tokens';
 import { formatTime12h } from '../../../lib/walk/math';
 import { isRide } from '../../../lib/walk/ride';
 import type { WalkRecord } from '../../../lib/walk/types';
-import { dayWord, minutesWord } from '../../../lib/walk/view';
+import { NARROW_CARD, dayWord, minutesWord, shortDay } from '../../../lib/walk/view';
 import { RoutePreview } from '../RoutePreview';
 
 const FEW = 4;
@@ -39,6 +40,7 @@ export const WalkRows = memo(function WalkRows({ walks, today, onOpen }: { walks
 
 const WalkRow = memo(function WalkRow({ walk, today, onOpen }: { walk: WalkRecord; today: string; onOpen: (id: string) => void }) {
   const { colors } = useTheme();
+  const isNarrow = useCardWidth() < NARROW_CARD;
   const ride = isRide(walk);
   const far = (walk.distanceM / 1000).toFixed(2);
   const time = minutesWord(walk.movingMs);
@@ -56,7 +58,7 @@ const WalkRow = memo(function WalkRow({ walk, today, onOpen }: { walk: WalkRecor
           {walk.title}
         </T>
         <T numberOfLines={2} maxFontSizeMultiplier={1.3} color={colors.ink2} style={styles.sub}>
-          {`${dayWord(walk.dateKey, today)}, ${formatTime12h(walk.startedAt)}${walk.source === 'health_connect' && walk.sourceApp ? `, ${walk.sourceApp}` : ''}`}
+          {`${shortDay(dayWord(walk.dateKey, today), isNarrow)}, ${formatTime12h(walk.startedAt)}${walk.source === 'health_connect' && walk.sourceApp ? `, ${walk.sourceApp}` : ''}`}
         </T>
       </View>
       <View style={styles.side}>
@@ -79,7 +81,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 14, lineHeight: 19 },
   side: { alignItems: 'flex-end' },
   far: { fontSize: 18, lineHeight: 23, fontWeight: '700' },
-  unit: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
+  unit: { fontSize: 14, lineHeight: 23, fontWeight: '500' },
   more: { minHeight: 60, alignItems: 'center', justifyContent: 'center' },
   moreName: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
 });

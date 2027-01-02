@@ -13,7 +13,7 @@ import { RADIUS, SPACE } from '../../../lib/tokens';
 import { ALONG_HEIGHT, alongGraph, alongValue, alongWords, kmAt, seriesOf, splitRows } from '../../../lib/walk/along';
 import type { Along, Way } from '../../../lib/walk/along';
 import type { KmSplit } from '../../../lib/walk/types';
-import { paceClock } from '../../../lib/walk/view';
+import { NARROW_CARD, paceClock, shortBeside } from '../../../lib/walk/view';
 
 /** A card without a graph holds only its headline. */
 const BARE = 104;
@@ -61,7 +61,7 @@ export const AlongCard = memo(function AlongCard({ way, ride, pace, climbM, usua
         {card === 'splits' ? (
           <Splits splits={splits} ride={ride} />
         ) : (
-          <GraphCard label="Along the way" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={beside} height={drawn ? ALONG_HEIGHT : BARE}>
+          <GraphCard label="Along the way" stage={tint.stage} tone={tint.tone} figure={figure} unit={unit} beside={shortBeside(beside, width < NARROW_CARD)} height={drawn ? ALONG_HEIGHT : BARE}>
             {drawn ? (
               <LineGraph
                 graph={drawn.graph}

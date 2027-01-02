@@ -144,7 +144,7 @@ export function raceHeadline({ run, before, today, total }: WeekRace, picked: nu
   return {
     figure: formatNumber(run[at]),
     unit: at === today ? 'steps this week' : `steps by ${WEEKDAYS[(at + 1) % 7]}`,
-    beside: !before ? (total ? 'your first week here' : 'starts today') : lead === 0 ? 'the same as last week' : `${formatNumber(Math.abs(lead))} ${lead > 0 ? 'ahead of' : 'behind'} last week`,
+    beside: !before ? (total ? 'your first week here' : 'starts today') : lead === 0 ? 'level with last week' : `${formatNumber(Math.abs(lead))} ${lead > 0 ? 'ahead of' : 'behind'} last week`,
   };
 }
 
@@ -233,6 +233,15 @@ export function stepFacts(days: StepDays, goal: number, today: string): Array<{ 
     { name: 'Goal reached', value: count(reached), sub: 'of the last 30' },
   ];
 }
+
+// ---- On a narrow phone ----
+
+/** A card narrower than this has room for short words only. */
+export const NARROW_CARD = 310;
+/** "2,500 behind" for "2,500 behind last week". */
+export const shortBeside = (words: string, isNarrow: boolean) => (isNarrow ? words.replace(/( of| with)? last week$| than usual$/, '') : words);
+/** "Wed, Dec 30" for "Wednesday, Dec 30". */
+export const shortDay = (words: string, isNarrow: boolean) => (isNarrow ? words.replace(/^(\w{3})\w*day,/, '$1,') : words);
 
 // ---- Words of a walk ----
 

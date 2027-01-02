@@ -196,7 +196,7 @@ export default function WalkDetailScreen() {
       </BackHeader>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}>
-        {saved ? <Saved steps={walk.steps} word={walk.dateKey === today ? goalWord(data.days.steps[today] ?? 0, data.settings.dailyStepTarget) : ''} /> : null}
+        {saved ? <Saved steps={walk.steps} word={walk.dateKey === today && walk.steps > 0 ? goalWord(data.days.steps[today] ?? 0, data.settings.dailyStepTarget) : ''} /> : null}
 
         {hasMap || isReading ? (
           <View style={[styles.map, { backgroundColor: look.land }]}>
@@ -328,7 +328,8 @@ const styles = StyleSheet.create({
   savedWord: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
   savedSteps: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '500' },
   map: { height: MAP, marginHorizontal: SPACE.lg, overflow: 'hidden', ...top, borderBottomLeftRadius: RADIUS.sm, borderBottomRightRadius: RADIUS.sm },
-  new: { position: 'absolute', left: SPACE.md, bottom: 10, minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, borderRadius: RADIUS.md },
+  // Above, so that it never covers the map's credit.
+  new: { position: 'absolute', left: SPACE.lg, top: 14, minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, borderRadius: RADIUS.md },
   newMark: { width: 18, height: 5, borderRadius: RADIUS.pill },
   newText: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
   ride: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, marginHorizontal: SPACE.lg, marginTop: JOINT, paddingVertical: SPACE.sm, paddingLeft: SPACE.xl, paddingRight: 10, borderRadius: RADIUS.sm },

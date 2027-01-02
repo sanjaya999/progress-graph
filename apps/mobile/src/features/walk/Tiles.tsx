@@ -72,6 +72,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 14, lineHeight: 19 },
   value: { fontSize: 24, lineHeight: 31, fontWeight: '700', letterSpacing: -0.24 },
   action: { fontSize: 16, lineHeight: 31, fontWeight: '700' },
-  unit: { fontSize: 15, lineHeight: 20, fontWeight: '500', letterSpacing: 0 },
+  // The line of the value around it: Android gives both the smaller one and cuts the value's top off.
+  unit: { fontSize: 15, lineHeight: 31, fontWeight: '500', letterSpacing: 0 },
   sub: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
 });

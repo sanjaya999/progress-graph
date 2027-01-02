@@ -13,7 +13,7 @@ import type { GraphBox } from '../../../lib/graph';
 import { useTheme, useTint } from '../../../lib/theme';
 import { quietOn } from '../../../lib/tint';
 import { GUTTER, RADIUS } from '../../../lib/tokens';
-import { dated, inThousands, monthHeadline, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, weekRace } from '../../../lib/walk/view';
+import { NARROW_CARD, dated, inThousands, monthHeadline, raceDay, raceGraph, raceHeadline, raceSentence, shortBeside, stepFacts, stepMonth, weekRace } from '../../../lib/walk/view';
 import type { StepDays, WeekRace } from '../../../lib/walk/view';
 import { Tiles } from '../Tiles';
 
@@ -55,7 +55,7 @@ export const StepsCard = memo(function StepsCard({ days, goal, today }: { days: 
         tone={tint.tone}
         figure={figure}
         unit={unit}
-        beside={beside}
+        beside={shortBeside(beside, width < NARROW_CARD)}
         ranges={<RangeRow options={SPANS} value={span} onChange={setSpan} color={tint.tone} quiet={quiet} />}
       >
         {isWeek ? (

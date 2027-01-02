@@ -101,6 +101,9 @@ export function usualPace(walks: readonly WalkRecord[], except: string): number 
 /** A card of this height, without ranges under it. */
 export const ALONG_HEIGHT = 316;
 
+/** The room "Your usual" takes. */
+const WORDS = { width: 72, height: 22 };
+
 /** Pace is drawn upside down, the quicker the higher. */
 export const isFlipped = (kind: Along) => kind === 'pace';
 
@@ -114,10 +117,14 @@ export function alongGraph(series: readonly number[], kind: Along, { width, dist
   const every = distanceM > 30_000 ? 10_000 : distanceM > 12_000 ? 5_000 : distanceM > 5_500 ? 2_000 : 1_000;
   const stops: number[] = [];
   for (let metres = every; metres < distanceM - 60; metres += every) stops.push(Math.round((metres / distanceM) * (series.length - 1)));
-  return {
-    values,
-    graph: buildLineGraph({ box: cardBox(width, { top: 124, bottom: 268 }), values, scale, target, stops: stops.reverse(), stopGap: 42, dots: { every: 0, size: 0 }, rest: 0 }),
-  };
+  const graph = buildLineGraph({ box: cardBox(width, { top: 124, bottom: 268 }), values, scale, target, stops: stops.reverse(), stopGap: 42, dots: { every: 0, size: 0 }, rest: 0 });
+  if (target !== null) {
+    // The words on the dashed line go to the side where the curve crosses them least.
+    const words = graph.y(target) - WORDS.height;
+    const inWay = (from: number, to: number) => values.filter((value, index) => graph.x(index) >= from && graph.x(index) <= to && graph.y(value) > words - 4 && graph.y(value) < words + WORDS.height + 2).length;
+    graph.targetSide = inWay(graph.box.left, 20 + WORDS.width) <= inWay(graph.box.right - 8 - WORDS.width, graph.box.right) ? 'left' : 'right';
+  }
+  return { values, graph };
 }
 
 /** The kilometre under a line of the graph. */
