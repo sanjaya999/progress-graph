@@ -42,6 +42,8 @@ export function SyncLine({ otherwise }: { otherwise?: string }) {
   return (
     <T
       numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.7}
       maxFontSizeMultiplier={1.2}
       accessibilityLiveRegion={sync ? 'polite' : undefined}
       accessibilityRole={sync?.onPress ? 'button' : undefined}
