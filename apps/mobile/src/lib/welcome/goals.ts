@@ -36,10 +36,16 @@ export const stillToSave = ({ own, picks }: Choice, there: readonly string[]): s
 
 export const goalOf = (title: string): GoalInput => ({ title, category: 'General', cadence: 'daily', weight: PICKED_WEIGHT });
 
+interface Listed {
+  id: string;
+  title: string;
+}
+
 interface Goals {
-  /** The titles of every goal the account has. */
-  titles: () => Promise<string[]>;
+  /** Every goal the account has. */
+  list: () => Promise<readonly Listed[]>;
   create: (goal: GoalInput) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
 }
 
 export interface Saved {
@@ -49,18 +55,27 @@ export interface Saved {
   error: unknown;
 }
 
+/** The second and later copies of a picked goal. */
+export function copiesOf(picks: readonly string[], there: readonly Listed[]): Listed[] {
+  return picks.flatMap((title) => there.filter((goal) => same(title)(goal.title)).slice(1));
+}
+
 /**
  * Saves the picked goals one by one. The server cannot tell a second try from a second goal, so it is asked
  * first what is there: an answer lost on the way back then counts as saved. Stops at the first that fails.
+ *
+ * Android sends a request again by itself when the connection breaks before the answer, which also makes
+ * two of one goal. So it is asked once more at the end, and what there is twice goes.
  */
 export async function savePicks(choice: Choice, goals: Goals): Promise<Saved> {
-  let there: string[];
+  if (!choice.picks.length) return { saved: [], error: null };
+  let there: readonly Listed[];
   try {
-    there = choice.picks.length ? await goals.titles() : [];
+    there = await goals.list();
   } catch (error) {
     return { saved: [], error };
   }
-  const missing = stillToSave(choice, there);
+  const missing = stillToSave(choice, there.map(({ title }) => title));
   const saved = choice.picks.filter((title) => !missing.includes(title));
   for (const title of missing) {
     try {
@@ -69,6 +84,11 @@ export async function savePicks(choice: Choice, goals: Goals): Promise<Saved> {
       return { saved, error };
     }
     saved.push(title);
+  }
+  try {
+    for (const { id } of copiesOf(choice.picks, await goals.list())) await goals.remove(id);
+  } catch {
+    // All are saved. A copy, if there is one, can be taken away in Plans.
   }
   return { saved, error: null };
 }

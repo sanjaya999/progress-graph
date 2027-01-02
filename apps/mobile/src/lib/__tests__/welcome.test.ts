@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { newRecord, pagesOf, placeOf, readRecord, wasJustMade } from '../welcome/record.ts';
 
 const { createGoalSchema } = await import('@progress-graph/core');
-const { IDEAS, failureText, goalOf, offered, savePicks, startText, stillToSave, toggled, withOwn } = await import('../welcome/goals.ts');
+const { IDEAS, copiesOf, failureText, goalOf, offered, savePicks, startText, stillToSave, toggled, withOwn } = await import('../welcome/goals.ts');
 
 const NOW = Date.parse('2027-01-02T09:00:00.000Z');
 const MINUTE = 60_000;
@@ -73,18 +73,22 @@ test('the server takes every goal the page can offer', () => {
 });
 
 /** An account that keeps what it is sent; `fail` decides what goes wrong with a goal. */
-function account(there: string[] = [], fail: (title: string) => 'refuse' | 'lose the answer' | null = () => null) {
+function account(fail: (title: string) => 'refuse' | 'lose the answer' | 'send it twice' | null = () => null) {
+  const there: Array<{ id: string; title: string }> = [];
   const sent: string[] = [];
+  const keep = (title: string) => there.push({ id: `${title} ${there.length}`, title });
   return {
-    there,
     sent,
-    titles: async () => [...there],
+    titles: () => there.map(({ title }) => title),
+    list: async () => [...there],
     create: async ({ title }: { title: string }) => {
       sent.push(title);
       const wrong = fail(title);
-      if (wrong !== 'refuse') there.push(title);
-      if (wrong) throw new Error(wrong);
+      if (wrong !== 'refuse') keep(title);
+      if (wrong === 'send it twice') keep(title);
+      else if (wrong) throw new Error(wrong);
     },
+    remove: async (id: string) => void there.splice(there.findIndex((goal) => goal.id === id), 1),
   };
 }
 const choice = { own: ['Call mum'], picks: ['Call mum', IDEAS[2], IDEAS[0]] };
@@ -93,14 +97,14 @@ const PICKED = [IDEAS[0], IDEAS[2], 'Call mum'];
 test('the picks are saved once each, in the order of the page', async () => {
   const goals = account();
   assert.deepEqual(await savePicks(choice, goals), { saved: PICKED, error: null });
-  assert.deepEqual(goals.there, PICKED);
+  assert.deepEqual(goals.titles(), PICKED);
   await savePicks(choice, goals);
-  assert.deepEqual(goals.there, PICKED);
+  assert.deepEqual(goals.titles(), PICKED);
 });
 
 test('when one fails the rest wait, and another try saves only those', async () => {
   let broken = true;
-  const goals = account([], (title) => (broken && title === IDEAS[2] ? 'refuse' : null));
+  const goals = account((title) => (broken && title === IDEAS[2] ? 'refuse' : null));
   const first = await savePicks(choice, goals);
   assert.deepEqual(first.saved, [IDEAS[0]]);
   assert.match(String(first.error), /refuse/);
@@ -108,20 +112,31 @@ test('when one fails the rest wait, and another try saves only those', async () 
   const second = await savePicks(choice, goals);
   assert.deepEqual([...second.saved].sort(), [...PICKED].sort());
   assert.equal(second.error, null);
-  assert.deepEqual(goals.there, PICKED);
+  assert.deepEqual(goals.titles(), PICKED);
 });
 
 test('a goal whose answer was lost on the way is not saved again', async () => {
   let broken = true;
-  const goals = account([], () => (broken ? 'lose the answer' : null));
+  const goals = account(() => (broken ? 'lose the answer' : null));
   await savePicks(choice, goals);
   broken = false;
   await savePicks(choice, goals);
-  assert.deepEqual(goals.there, PICKED);
+  assert.deepEqual(goals.titles(), PICKED);
+});
+
+test('a goal the phone sent twice by itself is there once', async () => {
+  const goals = account((title) => (title === IDEAS[2] ? 'send it twice' : null));
+  assert.deepEqual(await savePicks(choice, goals), { saved: PICKED, error: null });
+  assert.deepEqual(goals.titles(), PICKED);
+});
+
+test('a goal that is not picked is never touched, also if there are two', () => {
+  const twins = ['Gym', 'Gym', IDEAS[0]].map((title, index) => ({ id: String(index), title }));
+  assert.deepEqual(copiesOf([IDEAS[0]], twins), []);
 });
 
 test('with no internet nothing is sent and the reason is kept', async () => {
-  const goals = { ...account(), titles: async () => { throw new Error('no internet'); } };
+  const goals = { ...account(), list: async () => { throw new Error('no internet'); } };
   const { saved, error } = await savePicks(choice, goals);
   assert.deepEqual(saved, []);
   assert.match(String(error), /no internet/);
@@ -129,7 +144,7 @@ test('with no internet nothing is sent and the reason is kept', async () => {
 });
 
 test('no picks ask for nothing', async () => {
-  const goals = { ...account(), titles: async () => assert.fail('asked') };
+  const goals = { ...account(), list: async () => assert.fail('asked') };
   assert.deepEqual(await savePicks({ own: [], picks: [] }, goals), { saved: [], error: null });
   assert.deepEqual(stillToSave(choice, ['call  MUM']), [IDEAS[0], IDEAS[2]]);
 });
