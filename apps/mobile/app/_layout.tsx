@@ -2,8 +2,8 @@ import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import type { Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef } from 'react';
-import { AppState, View } from 'react-native';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { AppState, StyleSheet, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../src/components/ui';
@@ -23,7 +23,11 @@ import { useSocialEngine } from '../src/lib/social/hooks';
 import { chatLink } from '../src/lib/social/notice';
 import { ThemeProvider, useTheme } from '../src/lib/theme';
 import { BarProvider } from '../src/lib/useBarTabs';
+import { useWelcome } from '../src/lib/welcome/session';
 import { refreshWidgets } from '../src/widgets/refreshWidgets';
+
+/** Only loaded for a new account, and from Profile. */
+const Welcome = lazy(() => import('../src/features/welcome/Welcome'));
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -81,8 +85,10 @@ function Navigator() {
   const { status, account } = useAuth();
   const { colors, surfaces, mode } = useTheme();
   const signedIn = inSession(status);
-  useDocumentShare();
-  useReminderLinks(signedIn);
+  const welcome = useWelcome();
+  // Shared files and tapped notifications wait until the walkthrough is over.
+  useDocumentShare(welcome !== null);
+  useReminderLinks(signedIn && !welcome);
   useForegroundSync(account?.id);
   useSocialEngine();
 
@@ -94,52 +100,60 @@ function Navigator() {
           <Loading />
         </View>
       ) : (
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: surfaces.canvas },
-            navigationBarColor: colors.canvas,
-          }}
-        >
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
-          <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
-          <Stack.Screen name="profile" options={DRAWER_ROUTE} />
-          <Stack.Screen name="signin" options={DRAWER_ROUTE} />
-          <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
-          <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
-          <Stack.Screen name="walk/record" options={{ animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="walk/offline-maps" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="walk/[id]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="vault" options={DRAWER_ROUTE} />
-          <Stack.Screen
-            name="vault-photo"
-            options={{ animation: 'none', contentStyle: { backgroundColor: '#000000' }, navigationBarColor: '#000000' }}
-          />
-          <Stack.Screen name="training" options={{ animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
-          <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
-          <Stack.Screen name="documents/index" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="documents/[id]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="social-setup" options={DRAWER_ROUTE} />
-          <Stack.Screen name="people/index" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="people/me" options={DRAWER_ROUTE} />
-          <Stack.Screen name="people/[id]" options={DRAWER_ROUTE} />
-          <Stack.Screen name="chats" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="chat/new" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="chat/[id]/index" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="chat/[id]/info" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="compare" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="leaderboard" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
-        </Stack>
+        // Nothing under the walkthrough is read out.
+        <View style={{ flex: 1 }} importantForAccessibility={welcome ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={welcome !== null}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: surfaces.canvas },
+              navigationBarColor: welcome && !welcome.isLeaving ? (welcome.ground ?? colors.stage) : colors.canvas,
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
+            <Stack.Screen name="reminders" options={DRAWER_ROUTE} />
+            <Stack.Screen name="profile" options={DRAWER_ROUTE} />
+            <Stack.Screen name="signin" options={DRAWER_ROUTE} />
+            <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
+            <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
+            <Stack.Screen name="walk/record" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="walk/offline-maps" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="walk/[id]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="vault" options={DRAWER_ROUTE} />
+            <Stack.Screen
+              name="vault-photo"
+              options={{ animation: 'none', contentStyle: { backgroundColor: '#000000' }, navigationBarColor: '#000000' }}
+            />
+            <Stack.Screen name="training" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="collection/[id]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="assistant/index" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="assistant/history" options={DRAWER_ROUTE} />
+            <Stack.Screen name="assistant-settings" options={DRAWER_ROUTE} />
+            <Stack.Screen name="documents/index" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="documents/[id]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="social-setup" options={DRAWER_ROUTE} />
+            <Stack.Screen name="people/index" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="people/me" options={DRAWER_ROUTE} />
+            <Stack.Screen name="people/[id]" options={DRAWER_ROUTE} />
+            <Stack.Screen name="chats" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="chat/new" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="chat/[id]/index" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="chat/[id]/info" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="compare" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="leaderboard" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
+          </Stack>
+        </View>
       )}
+      {welcome && signedIn ? (
+        <Suspense fallback={<View style={[StyleSheet.absoluteFill, { backgroundColor: colors.stage }]} />}>
+          <Welcome welcome={welcome} hasAccount={status === 'signedIn'} />
+        </Suspense>
+      ) : null}
       {status === 'signedIn' ? <CallHost /> : null}
-      {status === "signedIn" && account ? <LinkPrompt key={account.id} user={account.id} /> : null}
+      {status === "signedIn" && account && !welcome ? <LinkPrompt key={account.id} user={account.id} /> : null}
       {/* Data moved from offline mode is offered to the account signed in next. */}
-      {status === 'signedIn' && account ? <OfflineTransferOffer key={account.id} /> : null}
+      {status === 'signedIn' && account && !welcome ? <OfflineTransferOffer key={account.id} /> : null}
     </View>
   );
 }
