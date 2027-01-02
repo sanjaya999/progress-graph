@@ -163,6 +163,21 @@ const DEFAULT_STATUS: WalkPermissionsStatus = {
 /** The recorder takes a moment to stop, and still names a discarded walk until then. */
 let discardedId: string | null = null;
 
+/** When to look whether a discarded walk came back. The first is after the recorder has stopped on most phones. */
+const GONE_CHECKS_MS = [1_500, 5_000, 15_000];
+
+/**
+ * A busy phone stops the recorder only after its files were cleared, and stopping writes them once
+ * more. After the next start that walk, long saved, would look like one the phone had cut off.
+ */
+function keepDiscarded(accountId: string, id: string): void {
+  for (const wait of GONE_CHECKS_MS) {
+    setTimeout(() => {
+      if (native?.getActiveWalk(accountId)?.id === id) native.discardActiveWalk(accountId);
+    }, wait);
+  }
+}
+
 /**
  * Installed apps without `startGpsPreview` look for GPS with the recorder itself, under this id.
  * No screen ever sees that recording, and Start replaces it with a new walk at 0.
@@ -298,6 +313,7 @@ export const WalkTracker = {
     discardedId = native?.getActiveWalk(accountId)?.id ?? discardedId;
     recorderStoppedAt = Date.now();
     native?.discardActiveWalk(accountId);
+    if (discardedId) keepDiscarded(accountId, discardedId);
   },
   syncSensorSteps: (accountId: string): Promise<Record<string, number>> =>
     native ? native.syncSensorSteps(accountId) : Promise.resolve({}),

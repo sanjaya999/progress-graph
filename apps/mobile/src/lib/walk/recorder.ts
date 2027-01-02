@@ -2,7 +2,7 @@
  * What the recording page decides by itself, free of React Native so it runs under `node --test`:
  * how points that arrive join the walk on the screen, and the word for what the recorder does now.
  */
-import type { RawTrackPoint } from './types.ts';
+import type { RawTrackPoint, WalkRecord } from './types.ts';
 
 export type RecorderStatus = 'recording' | 'paused' | 'auto_paused' | 'permission_lost';
 
@@ -28,5 +28,12 @@ export function catchUp(heldId: string | null, held: RawTrackPoint[], arrived: A
   if (!arrived || arrived.id !== heldId || arrived.pointsFromIndex !== held.length) return null;
   return arrived.newPoints.length > 0 ? [...held, ...arrived.newPoints] : held;
 }
+
+/**
+ * Whether a walk the recorder still names is one that was finished and saved already, with all of it.
+ * One that was walked on since is not: that part exists nowhere else.
+ */
+export const isSavedAlready = (kept: { id: string; movingMs: number }, walks: ReadonlyArray<Pick<WalkRecord, 'id' | 'movingMs'>>): boolean =>
+  walks.some((walk) => walk.id === kept.id && kept.movingMs <= walk.movingMs);
 
 export const isStopped = (status: RecorderStatus | undefined) => status === 'paused' || status === 'auto_paused';

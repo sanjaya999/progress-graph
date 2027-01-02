@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 
 import { computeWalkMetrics, createLiveElevationGain, createLiveTrack, formatCaloriesEstimate, formatPace, formatWalkClock, formatWalkSteps, rollingPaceSecPerKm } from '../walk/math.ts';
 import { hasWalked } from '../walk/ready.ts';
-import { catchUp, isStopped, joinPoints } from '../walk/recorder.ts';
+import { catchUp, isSavedAlready, isStopped, joinPoints } from '../walk/recorder.ts';
 import type { RawTrackPoint } from '../walk/types.ts';
 
 // Central Park, a public place.
@@ -51,6 +51,14 @@ describe('points that arrive from the recorder', () => {
     assert.equal(catchUp('a', held, { id: 'a', pointsFromIndex: 4, newPoints: more, totalPoints: 7 }), null);
     assert.equal(catchUp(null, [], { id: 'a', pointsFromIndex: 0, newPoints: more, totalPoints: 3 }), null);
   });
+});
+
+test('a walk that was saved does not come back as one the phone cut off', () => {
+  const saved = [{ id: 'a', movingMs: 600_000 }, { id: 'b', movingMs: 100 }];
+  assert.equal(isSavedAlready({ id: 'a', movingMs: 600_000 }, saved), true);
+  assert.equal(isSavedAlready({ id: 'a', movingMs: 601_000 }, saved), false, 'walked on since, so it stays');
+  assert.equal(isSavedAlready({ id: 'c', movingMs: 0 }, saved), false);
+  assert.equal(isSavedAlready({ id: 'c', movingMs: 0 }, []), false);
 });
 
 test('the clock stands still for both kinds of pause', () => {

@@ -14,6 +14,7 @@ import type { ActiveWalkSnapshot, NativeHealthConnectDay, NativeHealthConnectWal
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToday } from '../../lib/hooks';
+import { isSavedAlready } from '../../lib/walk/recorder';
 import { mergeDaySteps, mergeWalkFeed } from '../../lib/walk/steps';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
@@ -152,6 +153,14 @@ export function useWalkData() {
     }, [isLive, accountId]),
   );
 
+  // Left by a recorder that stopped late: the walk is saved, so only its files go.
+  const isLeftover = activeWalk !== null && !activeWalk.live && isSavedAlready(activeWalk, ownWalks);
+  useEffect(() => {
+    if (!isLeftover || !accountId) return;
+    WalkTracker.discardActiveWalk(accountId);
+    setActiveWalk(null);
+  }, [isLeftover, accountId]);
+
   const requestLocationPermission = useCallback(async (): Promise<'fine' | 'coarse' | 'none'> => {
     if (Platform.OS !== 'android') return 'none';
     const result = await PermissionsAndroid.requestMultiple([
@@ -253,7 +262,7 @@ export function useWalkData() {
     weightKg,
     weightLoaded,
     setWeightKg,
-    activeWalk,
+    activeWalk: isLeftover ? null : activeWalk,
     setActiveWalk,
     settings,
     feed,
