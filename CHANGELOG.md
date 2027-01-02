@@ -55,6 +55,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 ### Added
 - **Leaderboard**: the button beside Start walk opens everyone's weekly steps, with a switch between Global and Friends. Strangers see a first name, one letter, a number and a rank, never a photo or a profile. It starts by itself and says so once; "Show me in Global" turns it off and keeps Friends. Needs the web server with `0017_step_board_global.sql`; an older one shows friends only. No new APK (runtime 1.1.32).
 ### Changed
+- **License**: AGPL-3.0 instead of MIT. Changed versions must share their source under the same license. Earlier releases stay MIT.
 - **Steps from before joining count**, back to last week's Monday, as far as the phone counted.
 
 ## [1.7.21] - 2026-12-29
