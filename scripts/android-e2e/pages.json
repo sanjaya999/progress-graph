@@ -23,6 +23,10 @@
     "analytics": {
       "parts": ["map", "graphs", "page", "worlds", "you", "plain", "sizes", "text"],
       "paths": ["apps/mobile/app/(tabs)/analytics.tsx", "apps/mobile/src/features/analytics/", "apps/mobile/src/lib/analyticsView.ts", "apps/mobile/src/lib/momentum.ts", "scripts/android-e2e/analytics.mjs"]
+    },
+    "welcome": {
+      "parts": ["turn", "who", "goals", "looks", "sizes", "smooth"],
+      "paths": ["apps/mobile/app/_layout.tsx", "apps/mobile/src/features/welcome/", "apps/mobile/src/lib/welcome/", "apps/mobile/src/lib/firstLook.ts", "apps/mobile/src/lib/auth.tsx", "apps/mobile/src/lib/body.ts", "apps/mobile/src/lib/bodyTouch.ts", "scripts/android-e2e/welcome.mjs"]
     }
   },
   "shared": [

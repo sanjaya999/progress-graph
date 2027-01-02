@@ -1,6 +1,6 @@
 name: Pages on a phone
 
-# Every page with a script of its own in scripts/android-e2e (today, plans, bar, gym, nutrition, analytics)
+# Every page with a script of its own in scripts/android-e2e (today, plans, bar, gym, nutrition, analytics, welcome)
 # on emulators, against a local server on the runner with made-up data: no account, no live server.
 # One build, then the parts of the pages side by side. A push walks through the pages whose files
 # changed since the last run that was all green; shared code walks through all of them. Started by hand
@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       pages:
-        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition analytics'
+        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition analytics welcome'
         default: all
   push:
     branches: [ui-v2, 'ui-v2-*']
-    paths: ['.github/workflows/pages-phone.yml', 'scripts/android-e2e/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/src/**', 'packages/core/src/**', '!scripts/android-e2e/tasks.mjs', '!scripts/android-e2e/steps.mjs', '!**/__tests__/**']
+    paths: ['.github/workflows/pages-phone.yml', 'scripts/android-e2e/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/app/_layout.tsx', 'apps/mobile/src/**', 'packages/core/src/**', '!scripts/android-e2e/tasks.mjs', '!scripts/android-e2e/steps.mjs', '!**/__tests__/**']
 permissions:
   contents: read
   # To find the last green run.
