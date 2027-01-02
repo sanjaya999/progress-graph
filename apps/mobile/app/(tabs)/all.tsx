@@ -10,6 +10,8 @@ import { PageHeader } from '../../src/components/PageHeader';
 import { T } from '../../src/components/ui';
 import { corners } from '../../src/features/all/corners';
 import { More, useMore } from '../../src/features/all/More';
+import { Notice } from '../../src/features/all/Notice';
+import { say } from '../../src/features/all/say';
 import type { Editing, Place, TileId } from '../../src/features/all/Tile';
 import { TILES } from '../../src/features/all/tiles';
 import { reloadKept } from '../../src/features/all/useKept';
@@ -17,7 +19,7 @@ import { usePin } from '../../src/features/all/usePin';
 import { BarFade } from '../../src/features/today/BarFade';
 import { useAuth } from '../../src/lib/auth';
 import { FEATURES } from '../../src/lib/features';
-import { haptics, toast } from '../../src/lib/haptics';
+import { haptics } from '../../src/lib/haptics';
 import { glide } from '../../src/lib/motion';
 import { isChoice } from '../../src/lib/navTabs';
 import { stepBoard, useStepBoard } from '../../src/lib/stepBoard';
@@ -119,7 +121,7 @@ export default function AllPage() {
       if (on) return pin(id);
       if (modules[id] !== 'off') return open(id);
       turnOn(id);
-      if (id !== 'messages') toast(`${FEATURES[id].name} is on`);
+      if (id !== 'messages') say(`${FEATURES[id].name} is on`);
     },
     [on, pin, modules, open, turnOn],
   );
@@ -186,6 +188,7 @@ export default function AllPage() {
         ) : null}
       </ScrollView>
       <BarFade height={barSpace + ABOVE_BAR} />
+      <Notice />
     </View>
   );
 }

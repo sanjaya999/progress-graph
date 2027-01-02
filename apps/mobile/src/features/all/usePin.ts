@@ -2,10 +2,11 @@
 import { useCallback } from 'react';
 
 import { FEATURES } from '../../lib/features';
-import { haptics, toast } from '../../lib/haptics';
+import { haptics } from '../../lib/haptics';
 import type { Choice } from '../../lib/navTabs';
 import { useBar } from '../../lib/useBarTabs';
 import { useTurnOn } from '../../lib/useModules';
+import { say } from './say';
 
 export function usePin(): (tab: Choice) => void {
   const { tabs, modules, swap } = useBar();
@@ -20,7 +21,7 @@ export function usePin(): (tab: Choice) => void {
         if (tab === 'messages') return;
       }
       const out = swap(tab);
-      toast(tabs.includes(tab) ? `${name} left your bar` : `${name} is in your bar${out ? `, ${FEATURES[out].name} is out` : ''}`);
+      say(tabs.includes(tab) ? `${name} left your bar` : `${name} is in your bar${out ? `, ${FEATURES[out].name} is out` : ''}`);
     },
     [tabs, modules, swap, turnOn],
   );
