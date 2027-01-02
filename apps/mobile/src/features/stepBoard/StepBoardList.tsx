@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { WalkTracker } from '../../../modules/walk-tracker';
-import { Figure, RangeRow, useCardWidth } from '../../components/graph/GraphCard';
+import { Figure, RangeRow } from '../../components/graph/GraphCard';
 import { TextTabs } from '../../components/TextTabs';
 import { Button, EmptyState, Loading, T, Toggle } from '../../components/ui';
 import { haptics } from '../../lib/haptics';
@@ -97,13 +97,10 @@ export function StepBoardList({ myId, withEveryone = false }: { myId: string; wi
   );
 }
 
-const SIDE = SPACE.lg;
-
-/** The card: the reader's place, everyone's lane, and the week. */
+/** The card: the reader's place, everyone in a row, and the week. */
 function Board({ rows, of, week, onWeek, children }: { rows: readonly Placed[]; of: string; week: Week; onWeek: (week: Week) => void; children?: ReactNode }) {
   const { colors } = useTheme();
   const tint = useTint();
-  const width = useCardWidth();
   const me = rows.find((row) => row.isMe);
   const figure = me ? ordinal(me.rank) : '–';
   return (
@@ -120,7 +117,7 @@ function Board({ rows, of, week, onWeek, children }: { rows: readonly Placed[]; 
         </View>
       </View>
       <View style={styles.lanes}>
-        <Lanes rows={rows} width={width - 2 * SIDE} isOnStage />
+        <Lanes rows={rows} isOnStage />
         {children ? <View style={styles.more}>{children}</View> : null}
       </View>
       <View style={styles.weeks}>
@@ -175,11 +172,11 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: RADIUS.sm,
     borderBottomRightRadius: RADIUS.sm,
   },
-  headline: { flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingLeft: 20, paddingRight: SPACE.md, paddingBottom: SPACE.lg },
+  headline: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 20, paddingRight: SPACE.md, paddingBottom: SPACE.sm },
   unit: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
   beside: { fontSize: 16, lineHeight: 24, fontWeight: '500' },
-  lanes: { paddingHorizontal: SIDE },
-  more: { paddingTop: SPACE.lg, paddingLeft: SPACE.xs },
+  lanes: { paddingLeft: 20, paddingRight: 20 },
+  more: { paddingTop: SPACE.lg },
   weeks: { paddingLeft: SPACE.sm, paddingTop: SPACE.sm, paddingBottom: 6 },
   plea: { marginHorizontal: SPACE.lg, padding: SPACE.xl, gap: SPACE.xxl, borderRadius: RADIUS.ribbon },
   pleaText: { fontSize: 22, lineHeight: 30, fontWeight: '700', letterSpacing: -0.2 },
