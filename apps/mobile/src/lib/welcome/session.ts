@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
+import type { HexColor } from '../palette';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from '../storage';
 import { newRecord, readRecord } from './record';
 import type { WelcomeRecord } from './record';
@@ -13,8 +14,8 @@ export interface OpenWelcome {
   record: WelcomeRecord | null;
   /** On its way out: the app is built up under it. */
   isLeaving: boolean;
-  /** What its foot stands on, for the phone's own bar below it. */
-  ground: 'stage' | 'canvas';
+  /** The color at its foot, which the phone's own bar below takes on. */
+  ground?: HexColor;
 }
 
 let open: OpenWelcome | null = null;
@@ -44,7 +45,7 @@ export async function beginWelcome(accountId: string): Promise<void> {
   key = keyOf(accountId);
   const record = newRecord(Date.now());
   await writeJson(key, record);
-  show({ record, isLeaving: false, ground: 'stage' });
+  show({ record, isLeaving: false });
 }
 
 /** Goes on with one that was left half way. Call it before the session is shown. */
@@ -54,7 +55,7 @@ export async function resumeWelcome(accountId: string): Promise<void> {
   const record = readRecord(raw, Date.now());
   key = mine;
   if (raw && !record) void removeKeys(mine);
-  show(record && { record, isLeaving: false, ground: 'stage' });
+  show(record && { record, isLeaving: false });
 }
 
 /** Keeps where somebody is. */
@@ -63,16 +64,16 @@ export function keepWelcome(record: WelcomeRecord): void {
 }
 
 /** From Profile. */
-export const openWelcomeAgain = () => show({ record: null, isLeaving: false, ground: 'stage' });
+export const openWelcomeAgain = () => show({ record: null, isLeaving: false });
 
 /** It is over, and never comes back by itself. */
 export async function leaveWelcome(): Promise<void> {
   if (!open) return;
   if (open.record && key) await removeKeys(key);
-  show({ ...open, isLeaving: true, ground: 'canvas' });
+  show({ ...open, isLeaving: true });
 }
 
-export function standOn(ground: OpenWelcome['ground']): void {
+export function standOn(ground: HexColor): void {
   if (open && open.ground !== ground) show({ ...open, ground });
 }
 

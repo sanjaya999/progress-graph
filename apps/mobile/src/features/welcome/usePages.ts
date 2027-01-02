@@ -12,7 +12,7 @@ import { motionOff } from '../../lib/motion';
 
 /** Still for this long with no finger on it, the pages have stopped. Android leaves them between two if a touch stopped them there. */
 const STOPPED_MS = 160;
-/** The scroll view is there within a frame or two; after this it is taken to be. */
+/** The scroll view says when it is there, but a busy phone says it late. What it was asked for before this is done by then. */
 const LANDED_MS = 250;
 
 interface Options {
@@ -58,14 +58,21 @@ export function usePages({ width, count, first }: Options) {
 
   /**
    * JavaScript does not see what the native side does to `scroll`, and a view that is drawn again is given
-   * JavaScript's value. So whenever the pages stand still, it is told.
+   * JavaScript's value. So whenever the pages stand still, it is told. Only where the scroll view surely is:
+   * this also reaches the native side, and an old place there would leave the phone without its page.
    */
-  const sync = useCallback(() => values.scroll.setValue(at.current), [values]);
+  const told = useRef(first * width);
+  const sync = useCallback(() => {
+    if (told.current === at.current) return;
+    told.current = at.current;
+    values.scroll.setValue(at.current);
+  }, [values]);
 
   /** The scroll view leads again. */
-  const release = useCallback(() => {
+  const release = useCallback((place: number) => {
     clearTimeout(timers.current.landed);
     landing.current = null;
+    at.current = place;
     isSprung.current = false;
     sync();
     values.isSprung.setValue(0);
@@ -74,10 +81,10 @@ export function usePages({ width, count, first }: Options) {
   /** Puts the scroll view where the spring stopped, and hands over once it is there. */
   const land = useCallback(
     (place: number) => {
-      if (Math.abs(at.current - place) < 1) return release();
+      if (Math.abs(at.current - place) < 1) return release(at.current);
       landing.current = place;
       ref.current?.scrollTo({ x: place, animated: false });
-      timers.current.landed = setTimeout(release, LANDED_MS);
+      timers.current.landed = setTimeout(() => release(place), LANDED_MS);
     },
     [release],
   );
@@ -90,9 +97,8 @@ export function usePages({ width, count, first }: Options) {
       if (motionOff()) {
         run.current++;
         values.spring.stopAnimation();
-        at.current = to * width;
-        release();
         ref.current?.scrollTo({ x: to * width, animated: false });
+        release(to * width);
         setRest(to);
         return;
       }
@@ -135,7 +141,7 @@ export function usePages({ width, count, first }: Options) {
         listener: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
           at.current = nativeEvent.contentOffset.x;
           if (isSprung.current) {
-            if (landing.current !== null && Math.abs(at.current - landing.current) < 1) release();
+            if (landing.current !== null && Math.abs(at.current - landing.current) < 1) release(at.current);
             else return;
           }
           settleSoon();
@@ -205,12 +211,11 @@ export function usePages({ width, count, first }: Options) {
       run.current++;
       values.spring.stopAnimation();
       goal.current = page;
-      at.current = page * width;
-      release();
+      ref.current?.scrollTo({ x: page * width, animated: false });
+      release(page * width);
       setFront(page);
       setRest(page);
       setSight([page, page]);
-      ref.current?.scrollTo({ x: page * width, animated: false });
     },
     [values, release, width],
   );

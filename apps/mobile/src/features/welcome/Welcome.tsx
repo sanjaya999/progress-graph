@@ -283,8 +283,9 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
     setFailure(null);
     const { picks } = kept.current;
     const { saved, error } = await savePicks(kept.current, {
-      titles: async () => (await api.goals.list({ includeArchived: false })).goals.map((goal) => goal.title),
+      list: async () => (await api.goals.list()).goals,
       create: api.goals.create,
+      remove: api.goals.remove,
     });
     update({ saved });
     if (saved.length) scheduleWidgetRefresh();
@@ -333,8 +334,8 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
 
   // The phone's own bar below is part of the page, which ends in the app's canvas.
   useEffect(() => {
-    if (!isAgain) standOn(page === 'start' ? 'canvas' : 'stage');
-  }, [isAgain, page]);
+    standOn(page === 'start' ? look.canvas : page === 'truth' ? look.ground : look.stage);
+  }, [look, page]);
 
   const headline = headlineOf(page, { hasAccount, hasInternet });
   const spoken = useRef(false);
@@ -369,32 +370,35 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
           <View style={{ width: pages.length * frame.width, height: frame.height }}>
             {/* Stands still on the phone; `place` moves what is in it. */}
             <Animated.View style={[styles.screen, { width: frame.width, height: frame.height, transform: [{ translateX: scroll }] }]}>
-              <Animated.View style={[styles.stage, { height: frame.height + 40, backgroundColor: look.stage, transform: [{ translateY: stage }] }]} />
-              <Leaving>
-                <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { opacity: values.shown }]}>
-                  <BodyBehind />
-                  <Under />
-                  <BodyInFront lit={lit} picked={picked} onPick={act.onMuscle} />
-                  <LineLayer />
-                  <Over isDone={isDone} amount={amount} day={day} isLocked={isLocked} rest={{ isVaultOpen, isLogged }} hasInternet={hasInternet} onDrink={act.onDrink} onDay={act.onDay} onFlip={act.onFlip} onVault={act.onVault} onLog={act.onLog} />
-                </Animated.View>
-                <Headlines hasInternet={hasInternet} />
-                {story.pages.includes('start') ? (
-                  <Start picks={record.picks} own={record.own} saved={record.saved} isSaving={isSaving} failure={failure} onPick={onPick} onWrite={onWrite} onStart={onStart} />
-                ) : null}
-                <Foot isDone={isDone} muscle={muscle} sets={sets[muscle] ?? 0} meal={meal} day={day} isLocked={isLocked} isVaultOpen={isVaultOpen} hasInternet={hasInternet} isLast={isLast} onTick={act.onTick} onSet={onSet} onEat={act.onEat} onFlip={act.onFlip} onInternet={act.onInternet} onNext={onNext} />
-                <View pointerEvents="box-none" style={[styles.bar, { top: frame.bar }]}>
-                  <MiniLine onPage={goTo} />
-                  {hasSkip ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel={isAgain ? 'Close' : 'Skip'} onPress={onSkip} style={({ pressed }) => [styles.skip, { opacity: pressed ? 0.6 : 1 }]}>
-                      <Say numberOfLines={1} color={look.quiet} style={[styles.skipName, { fontSize: 16 * Math.min(frame.scale, 1.3), lineHeight: 22 * Math.min(frame.scale, 1.3) }]}>
-                        {isAgain ? 'Close' : 'Skip'}
-                      </Say>
-                    </Pressable>
+              {/* Android scrolls to a field that gets the focus and looks only at the layout for where it is: so this lies on the page in front, and is moved back. */}
+              <View pointerEvents="box-none" style={[styles.upon, { left: rest * frame.width, width: frame.width, height: frame.height, transform: [{ translateX: -rest * frame.width }] }]}>
+                <Animated.View style={[styles.stage, { height: frame.height + 40, backgroundColor: look.stage, transform: [{ translateY: stage }] }]} />
+                <Leaving>
+                  <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { opacity: values.shown }]}>
+                    <BodyBehind />
+                    <Under />
+                    <BodyInFront lit={lit} picked={picked} onPick={act.onMuscle} />
+                    <LineLayer />
+                    <Over isDone={isDone} amount={amount} day={day} isLocked={isLocked} rest={{ isVaultOpen, isLogged }} hasInternet={hasInternet} onDrink={act.onDrink} onDay={act.onDay} onFlip={act.onFlip} onVault={act.onVault} onLog={act.onLog} />
+                  </Animated.View>
+                  <Headlines hasInternet={hasInternet} />
+                  {story.pages.includes('start') ? (
+                    <Start picks={record.picks} own={record.own} saved={record.saved} isSaving={isSaving} failure={failure} onPick={onPick} onWrite={onWrite} onStart={onStart} />
                   ) : null}
-                </View>
-              </Leaving>
-              {isFresh && !isAgain ? <Sign /> : null}
+                  <Foot isDone={isDone} muscle={muscle} sets={sets[muscle] ?? 0} meal={meal} day={day} isLocked={isLocked} isVaultOpen={isVaultOpen} hasInternet={hasInternet} isLast={isLast} onTick={act.onTick} onSet={onSet} onEat={act.onEat} onFlip={act.onFlip} onInternet={act.onInternet} onNext={onNext} />
+                  <View pointerEvents="box-none" style={[styles.bar, { top: frame.bar }]}>
+                    <MiniLine onPage={goTo} />
+                    {hasSkip ? (
+                      <Pressable accessibilityRole="button" accessibilityLabel={isAgain ? 'Close' : 'Skip'} onPress={onSkip} style={({ pressed }) => [styles.skip, { opacity: pressed ? 0.6 : 1 }]}>
+                        <Say numberOfLines={1} color={look.quiet} style={[styles.skipName, { fontSize: 16 * Math.min(frame.scale, 1.3), lineHeight: 22 * Math.min(frame.scale, 1.3) }]}>
+                          {isAgain ? 'Close' : 'Skip'}
+                        </Say>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </Leaving>
+                {isFresh && !isAgain ? <Sign /> : null}
+              </View>
             </Animated.View>
           </View>
         </Animated.ScrollView>
@@ -523,6 +527,7 @@ function Sign() {
 
 const styles = StyleSheet.create({
   screen: { overflow: 'hidden' },
+  upon: { position: 'absolute', top: 0 },
   stage: { position: 'absolute', left: 0, right: 0, top: 0, borderBottomLeftRadius: RADIUS.ribbon, borderBottomRightRadius: RADIUS.ribbon },
   heads: { position: 'absolute', left: 0, right: 0 },
   headline: { position: 'absolute', left: 24, right: 20, top: 0 },

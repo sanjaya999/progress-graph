@@ -105,7 +105,7 @@ function Navigator() {
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: surfaces.canvas },
-              navigationBarColor: welcome?.ground === 'stage' ? colors.stage : colors.canvas,
+              navigationBarColor: welcome && !welcome.isLeaving ? (welcome.ground ?? colors.stage) : colors.canvas,
             }}
           >
             <Stack.Screen name="(tabs)" />
