@@ -41,6 +41,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).
 - **Saving a goal closes the form at once**. It waited for Android to set the reminders, up to a minute on a phone that had just started.
 ### Fixed
+- **A saved walk no longer comes back as an unfinished one** after a busy phone closed the recorder late. It was saved all along.
 - **Water added offline** shows on both Today and Nutrition before it syncs.
 - **An answer given offline** shows on Today, in Plans and in its collection before it syncs.
 - **Reflection and Gratitude never stop halfway** when you touch the card while it slides.
