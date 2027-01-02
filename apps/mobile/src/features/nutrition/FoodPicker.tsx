@@ -21,14 +21,14 @@ import { api, errorMessage } from '../../lib/api';
 import type { CalorieLogInput, ServerCalorieLog, ServerFood } from '../../lib/api';
 import { parseNonNegative, parsePositive } from '../../lib/format';
 import { haptics, toast } from '../../lib/haptics';
-import { useResource } from '../../lib/hooks';
+import type { Resource } from '../../lib/hooks';
 import { outbox, savedLabel } from '../../lib/sync';
 import { GUTTER } from '../../lib/tokens';
 import { generateUuid } from '../../lib/uuid';
 import { useTheme } from '../../lib/theme';
 import { MEAL_TYPES, kcal, logForServings, macroLine } from './shared';
 import { Stepper } from './Stepper';
-import { useStarterFavorites } from './useStarterFavorites';
+import type { useStarterFavorites } from './useStarterFavorites';
 
 type Step = 'list' | 'quick' | 'create';
 
@@ -37,21 +37,23 @@ const EMPTY_FORM = { name: '', serving: '1 serving', category: 'Custom', calorie
 export function FoodPicker({
   dateKey,
   initialMeal,
+  catalog,
+  starters,
   onClose,
   onLogged,
 }: {
   dateKey: string;
   initialMeal: MealType;
+  /** Shared with the page, which shows the favorites too. */
+  catalog: Resource<{ foods: ServerFood[] }>;
+  starters: ReturnType<typeof useStarterFavorites>;
   onClose: () => void;
   /** Receives the entry as it will appear once synced. */
   onLogged: (log: ServerCalorieLog) => void;
 }) {
   const { colors, surfaces } = useTheme();
-  const starters = useStarterFavorites();
   const [view, setView] = useState<Step>('list');
   const [meal, setMeal] = useState<MealType>(initialMeal);
-  // Cached, so logging from the catalog works offline.
-  const catalog = useResource('nutrition-foods', () => api.nutrition.foods());
   const foods = catalog.data?.foods ?? null;
   const setFoods = (change: (current: ServerFood[]) => ServerFood[]) =>
     catalog.mutate((current) => ({ foods: change(current.foods) }));

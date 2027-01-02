@@ -7,9 +7,9 @@ import type { OutboxOp } from './outbox';
 
 const CHECK_IN = ['goals:', 'plans', 'collections:', 'collection:', 'chart:', 'analytics:', 'streak:', 'profile:'];
 // Analytics and the widget summary (`streak:`, `profile:`) also report food, water and weight.
-const NUTRITION = ['nutrition:', 'overview-nutrition:', 'analytics:', 'streak:', 'profile:'];
+const NUTRITION = ['nutrition:', 'analytics:', 'streak:', 'profile:'];
 // A nutrition day carries that day's weigh-in.
-const WEIGHT = ['weight:', 'overview-weight:', ...NUTRITION];
+const WEIGHT = ['weight:', ...NUTRITION];
 
 const GYM = ['gym:', 'gym-workouts', 'gym-progress:', 'gym-compare:'];
 
@@ -24,6 +24,7 @@ export const AFFECTED_KEYS: Record<OutboxOp['kind'], readonly string[]> = {
   'nutrition.add': NUTRITION,
   'nutrition.remove': NUTRITION,
   'weight.save': WEIGHT,
+  'weight.remove': WEIGHT,
   'note.save': ['note:'],
   'workout.create': GYM,
   'workout.update': GYM,

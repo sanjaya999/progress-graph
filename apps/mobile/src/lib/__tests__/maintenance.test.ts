@@ -8,6 +8,7 @@ import {
   maintenanceProgressPercent,
   maintenanceProgressText,
   suggestCalorieTarget,
+  suggestionText,
 } from '../maintenance.ts';
 import type { DailyIntake } from '../maintenance.ts';
 import type { WeighIn } from '../weightGoal.ts';
@@ -244,4 +245,14 @@ describe('suggested calorie target and safety clamps', () => {
     assert.equal(aggressive.clamped, 'max_surplus');
     assert.equal(aggressive.suggestedTargetKcal, 2800); // 0.5% of 70 kg = 0.35 kg/wk = +385 kcal -> 2800
   });
+});
+
+test('what a suggested goal does is said in the unit of the person', () => {
+  const says = (suggestedTargetKcal: number, targetWeeklyPaceKg: number, unit: 'kg' | 'lb' = 'kg', clamped: 'floor' | 'max_deficit' | null = null) =>
+    suggestionText({ suggestedTargetKcal, targetWeeklyPaceKg, clamped }, unit);
+  assert.equal(says(1800, -0.5), '1,800 loses 0.5 kg a week');
+  assert.equal(says(1800, -0.5, 'lb'), '1,800 loses 1.1 lb a week');
+  assert.equal(says(2600, 0.25), '2,600 gains 0.25 kg a week');
+  assert.equal(says(2350, 0), '2,350 keeps your weight');
+  assert.equal(says(1200, -0.5, 'kg', 'floor'), '1,200 is the least to eat');
 });

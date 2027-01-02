@@ -1,84 +1,43 @@
 /**
- * "Pull A vs Pull B": each variation of a split side by side. Volume and its
- * change since the variation's first session are the fair comparison, since the
- * machines and so the weights differ between variations.
+ * "Pull A or Pull B": the ways one split is trained, side by side. Volume and its change since the first
+ * session are the fair comparison, since the machines and so the weights differ between them.
  */
-import { displayWeight } from '@progress-graph/core';
 import type { VariationStats, WeightUnit, WorkoutVariation } from '@progress-graph/core';
-import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { Divider, ErrorBanner, PillRow, Row, Section, T } from '../../components/ui';
+import { useCardWidth } from '../../components/graph/GraphCard';
+import { TextTabs } from '../../components/TextTabs';
+import { ErrorBanner, T } from '../../components/ui';
 import { api } from '../../lib/api';
-import { linePath } from '../../lib/chartGeometry';
+import { formatNumber } from '../../lib/format';
 import { useResource } from '../../lib/hooks';
 import { usePreferences } from '../../lib/preferences';
-import { useTheme } from '../../lib/theme';
-import { GUTTER, SPACE } from '../../lib/tokens';
+import { useTheme, useTint } from '../../lib/theme';
+import { GUTTER, JOINT, RADIUS, SPACE } from '../../lib/tokens';
 import { todaySplit } from '../../lib/workoutSchedule';
 import { volumeText } from './shared';
 import { splitKey, variationsOf } from './variations';
 
-const SPARK_WIDTH = 72;
-const SPARK_HEIGHT = 28;
-/** The latest sessions the line shows. */
-const SPARK_POINTS = 12;
+const gainText = (change: number | null) => (change === null ? '—' : `${change > 0 ? '+' : ''}${formatNumber(change)}%`);
 
-function Sparkline({ values }: { values: number[] }) {
-  const { colors } = useTheme();
-  const shown = values.slice(-SPARK_POINTS);
-  const min = Math.min(...shown);
-  const span = Math.max(...shown) - min || 1;
-  const x = (index: number) => (shown.length === 1 ? SPARK_WIDTH / 2 : 2 + (index * (SPARK_WIDTH - 4)) / (shown.length - 1));
-  const y = (value: number) => SPARK_HEIGHT - 3 - ((value - min) / span) * (SPARK_HEIGHT - 6);
-  const last = shown.length - 1;
-  return (
-    <Svg width={SPARK_WIDTH} height={SPARK_HEIGHT}>
-      {shown.length > 1 ? (
-        <Path d={linePath(shown, x, y)} stroke={colors.ink} strokeWidth={1.5} fill="none" strokeLinejoin="round" />
-      ) : null}
-      {last >= 0 ? <Circle cx={x(last)} cy={y(shown[last] ?? 0)} r={2.5} fill={colors.ink} /> : null}
-    </Svg>
-  );
-}
-
-function VariationLine({ stats, unit }: { stats: VariationStats; unit: WeightUnit }) {
-  const { colors } = useTheme();
-  const change = stats.changePercent;
-  return (
-    <Row style={{ gap: SPACE.md, paddingVertical: SPACE.sm }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T variant="strong" numberOfLines={1}>
-          {stats.name ?? 'No variation'}
-        </T>
-        <T variant="caption" numberOfLines={1}>
-          {`${stats.sessionCount} ${stats.sessionCount === 1 ? 'session' : 'sessions'} · avg ${volumeText(stats.averageVolumeKg, unit)} ${unit}`}
-        </T>
-      </View>
-      <View style={{ alignItems: 'flex-end', minWidth: 64 }}>
-        <T variant="strong" color={change === null ? colors.ink2 : change > 0 ? colors.done : change < 0 ? colors.miss : colors.ink}>
-          {change === null ? '—' : `${change > 0 ? '+' : ''}${change}%`}
-        </T>
-        <T variant="caption">since first</T>
-      </View>
-      <Sparkline values={stats.series.map((point) => displayWeight(point.volumeKg, unit))} />
-    </Row>
-  );
-}
-
-export function VariationCompare({
+export const VariationCompare = memo(function VariationCompare({
   today,
   unit,
   variations,
+  colorOf,
   version,
 }: {
   today: string;
   unit: WeightUnit;
   variations: readonly WorkoutVariation[];
+  /** The colors of the week's splits, by `splitKey`. */
+  colorOf: ReadonlyMap<string, string>;
   /** Changes after a workout or variation is edited, to reload. */
   version: number;
 }) {
+  const { colors } = useTheme();
+  const width = useCardWidth();
   const { preferences } = usePreferences();
   // Splits with two or more variations, today's first.
   const splits = useMemo(() => {
@@ -99,6 +58,7 @@ export function VariationCompare({
     async () => (split ? (await api.gym.compareVariations(split)).comparison : null),
     { keepPrevious: true },
   );
+  const tint = useTint(split ? colorOf.get(splitKey(split)) : null);
   const { reload } = resource;
   useEffect(() => {
     if (version > 0) reload();
@@ -107,21 +67,59 @@ export function VariationCompare({
   const trained = resource.data?.variations.filter((stats) => stats.variationId !== null && stats.sessionCount > 0) ?? [];
   if (!split || (trained.length < 2 && !resource.error)) return null;
 
+  // The one that gained most wears the strong color.
+  const best = trained.reduce((top, stats, index) => ((stats.changePercent ?? -Infinity) > (trained[top]?.changePercent ?? -Infinity) ? index : top), 0);
+  const across = Math.min(trained.length, 2);
   return (
     <>
-      <Divider />
-      <Section title={trained.length === 2 ? `${trained[0]?.name} vs ${trained[1]?.name}` : `${split} variations`}>
-        {splits.length > 1 ? (
-          <PillRow options={splits.map((label) => ({ value: label, label }))} value={split} onChange={setChosen} />
-        ) : null}
-        <ErrorBanner message={resource.error} onRetry={reload} />
-        <View style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xl }}>
-          {trained.map((stats) => (
-            <VariationLine key={stats.variationId} stats={stats} unit={unit} />
-          ))}
-          <T variant="caption">Session volume, since the machines differ between variations.</T>
-        </View>
-      </Section>
+      <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.3} style={styles.title}>
+        {trained.length === 2 ? `${trained[0].name} or ${trained[1].name}` : `Ways to train ${split}`}
+      </T>
+      {splits.length > 1 ? (
+        <TextTabs label="Split" options={splits.map((label) => ({ value: label, label }))} value={split} onChange={setChosen} color={tint.tone} />
+      ) : null}
+      <ErrorBanner message={resource.error} onRetry={reload} />
+      <View style={styles.cards}>
+        {trained.map((stats, index) => (
+          <Card
+            key={stats.variationId}
+            stats={stats}
+            unit={unit}
+            fill={index === best ? tint.tone : tint.stage}
+            ink={index === best ? tint.onTone : tint.tone}
+            name={index === best ? tint.onTone : colors.ink}
+            width={Math.floor((width - (across - 1) * JOINT) / across)}
+          />
+        ))}
+      </View>
     </>
   );
+});
+
+function Card({ stats, unit, fill, ink, name, width }: { stats: VariationStats; unit: WeightUnit; fill: string; ink: string; name: string; width: number }) {
+  return (
+    <View accessible style={[styles.card, { width, backgroundColor: fill }]}>
+      <T numberOfLines={1} color={name} style={styles.name}>
+        {stats.name ?? 'No variation'}
+      </T>
+      <T numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} color={ink} style={styles.gain}>
+        {gainText(stats.changePercent)}
+      </T>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={ink} style={styles.sub}>
+        {`${stats.sessionCount} ${stats.sessionCount === 1 ? 'time' : 'times'}, volume`}
+      </T>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} color={ink} style={styles.sub}>
+        {`${volumeText(stats.averageVolumeKg, unit)} ${unit} each`}
+      </T>
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  title: { paddingHorizontal: GUTTER, paddingTop: SPACE.xxl + SPACE.sm, paddingBottom: SPACE.md, fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.2 },
+  cards: { flexDirection: 'row', flexWrap: 'wrap', gap: JOINT, paddingHorizontal: SPACE.lg },
+  card: { padding: SPACE.lg, borderRadius: RADIUS.group },
+  name: { fontSize: 17, lineHeight: 23, fontWeight: '500' },
+  gain: { fontSize: 34, lineHeight: 42, fontWeight: '700', letterSpacing: -0.7 },
+  sub: { fontSize: 14, lineHeight: 19 },
+});

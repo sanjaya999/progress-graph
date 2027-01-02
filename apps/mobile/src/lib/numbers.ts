@@ -1,5 +1,5 @@
 /**
- * Number formatting with no runtime imports, so the widgets' pure view models
+ * Number and time formatting with no runtime imports, so the widgets' pure view models
  * and their tests can use it. format.ts re-exports it for the app.
  */
 import type { TrendStatus } from '@progress-graph/core';
@@ -15,6 +15,12 @@ export function formatNumber(value: number, decimals = 0): string {
 /** Up to one decimal, without a trailing ".0". */
 export function formatAmount(value: number): string {
   return formatNumber(value, Number.isInteger(Math.round(value * 10) / 10) ? 0 : 1);
+}
+
+/** "9:00 PM" for "21:00". */
+export function timeLabel(timeOfDay: string): string {
+  const [hour, minute] = timeOfDay.split(':').map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 export function trendOf(delta: number): TrendStatus {

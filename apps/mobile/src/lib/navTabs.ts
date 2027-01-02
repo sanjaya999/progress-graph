@@ -1,5 +1,5 @@
 /**
- * Which tabs the bottom bar shows. Overview, Plans and Analytics always do; the
+ * Which tabs the bottom bar shows. Today, Plans and Analytics always do; the
  * modules switched on fill the slots between them in a fixed order, up to five
  * tabs. A module that does not fit keeps its shortcut in the tab header.
  */

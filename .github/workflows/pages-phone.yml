@@ -1,0 +1,269 @@
+name: Pages on a phone
+
+# Every page with a script of its own in scripts/android-e2e (today, plans, bar, gym, nutrition, analytics)
+# on emulators, against a local server on the runner with made-up data: no account, no live server.
+# One build, then the parts of the pages side by side. A push walks through the pages whose files
+# changed since the last run that was all green; shared code walks through all of them. Started by hand
+# it takes the name of one page, or all. Pictures and recordings are kept as artifacts.
+#
+# A new page: write <page>.mjs next to plans.mjs, and name its parts in pages.json.
+on:
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: 'all, or pages apart from each other by a space: today plans bar gym nutrition analytics'
+        default: all
+  push:
+    branches: [ui-v2]
+    paths: ['.github/workflows/pages-phone.yml', 'scripts/android-e2e/**', 'apps/mobile/app/(tabs)/**', 'apps/mobile/src/**', 'packages/core/src/**', '!scripts/android-e2e/tasks.mjs', '!scripts/android-e2e/steps.mjs', '!**/__tests__/**']
+permissions:
+  contents: read
+  # To find the last green run.
+  actions: read
+env:
+  APP_VARIANT: staging
+  # Above every release, so the app does not offer itself an update.
+  APP_VERSION: 9.9.9
+  ANDROID_VERSION_CODE: 999999
+  EXPO_PUBLIC_API_URL: https://localhost:9443
+  APP_ID: com.sanjaya.progressgraph.staging
+
+jobs:
+  pick:
+    name: Choose the pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES: ${{ inputs.pages }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PAGES" ]; then
+            tr ' ' '\n' <<< "$PAGES" > changed
+          else
+            # Since the last green run, so that a push which stopped an older run also does its pages.
+            green=$(gh run list --workflow pages-phone.yml --branch "$BRANCH" --event push --status success --limit 1 --json headSha -q '.[0].headSha // empty' || true)
+            if [ -n "$green" ] && git merge-base --is-ancestor "$green" HEAD; then git diff --name-only "$green" HEAD > changed; else echo all > changed; fi
+            echo "Since ${green:-the beginning}:"; cat changed
+          fi
+          echo "parts=$(node scripts/android-e2e/pick.mjs changed)" | tee -a "$GITHUB_OUTPUT"
+
+  # Half an hour when the native code changed, so a newer push waits for it instead of stopping it.
+  native:
+    name: Native build, x86_64
+    needs: pick
+    if: needs.pick.outputs.parts != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: pages-phone-native-${{ github.ref }}-${{ inputs.pages }}
+      cancel-in-progress: false
+    outputs:
+      native: ${{ steps.hash.outputs.native }}
+      source: ${{ steps.hash.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # `native` covers what Gradle compiles, `source` everything in the app.
+      - name: Hash the sources
+        id: hash
+        run: |
+          of() { git ls-tree -r HEAD -- "$@" | sha256sum | cut -c1-24; }
+          {
+            echo "native=$(of apps/mobile/package.json apps/mobile/app.config.ts apps/mobile/plugins apps/mobile/modules apps/mobile/assets apps/mobile/src/widgets/catalog.json package.json pnpm-lock.yaml pnpm-workspace.yaml)"
+            echo "source=$(of apps/mobile packages package.json pnpm-lock.yaml pnpm-workspace.yaml)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The same key as the other phone workflows, which can use this build too.
+      - uses: actions/cache@v4
+        id: native
+        with:
+          path: native/app.apk
+          key: e2e-native-1-${{ steps.hash.outputs.native }}
+
+      - uses: pnpm/action-setup@v4
+        if: steps.native.outputs.cache-hit != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - uses: actions/setup-java@v4
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: false
+
+      - name: Install hoisted workspace dependencies
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          # An update published to staging must not replace the code under test.
+          sed -i '/updates: {/,/}/s/enabled: true/enabled: false/' apps/mobile/app.config.ts
+          grep -q 'enabled: false' apps/mobile/app.config.ts
+
+      - name: Build with Gradle
+        if: steps.native.outputs.cache-hit != 'true'
+        env:
+          CI: '1'
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          cd apps/mobile
+          npx expo prebuild --platform android --clean
+          cd android
+          chmod +x gradlew
+          # Signed with the debug key: this build is never installed on a phone.
+          ./gradlew assembleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --stacktrace --build-cache -PreactNativeArchitectures=x86_64 \
+            '-Pandroid.packagingOptions.excludes=lib/x86/**,lib/arm64-v8a/**,lib/armeabi-v7a/**'
+          mkdir -p ../../../native
+          cp app/build/outputs/apk/release/app-release.apk ../../../native/app.apk
+
+  apk:
+    name: Release APK, x86_64
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      # A run started by hand for some pages is not stopped by pushes, which two people may do here.
+      group: pages-phone-apk-${{ github.ref }}-${{ inputs.pages }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: app
+        with:
+          path: out/app.apk
+          key: pages-phone-1-${{ needs.native.outputs.source }}
+      - uses: actions/cache/restore@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: native/app.apk
+          key: e2e-native-1-${{ needs.native.outputs.native }}
+          fail-on-cache-miss: true
+
+      - uses: pnpm/action-setup@v4
+        if: steps.app.outputs.cache-hit != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: 'pnpm'
+      - uses: actions/setup-java@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install hoisted workspace dependencies
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          printf '\nnodeLinker: hoisted\n' >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          # An update published to staging must not replace the code under test.
+          sed -i '/updates: {/,/}/s/enabled: true/enabled: false/' apps/mobile/app.config.ts
+          grep -q 'enabled: false' apps/mobile/app.config.ts
+
+      - name: Put this commit's JavaScript in the APK
+        if: steps.app.outputs.cache-hit != 'true'
+        env:
+          NODE_ENV: production
+          CI: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          work="$RUNNER_TEMP/bundle"; mkdir -p "$work/assets" "$work/res"
+          (cd apps/mobile && npx expo export:embed --platform android --dev false --minify false --reset-cache \
+            --entry-file "$PWD/index.ts" --bundle-output "$work/index.js" --assets-dest "$work/res")
+          hermesc=$(find node_modules/react-native/sdks/hermesc/linux64-bin -name hermesc)
+          "$hermesc" -O -w -emit-binary -out "$work/assets/index.android.bundle" "$work/index.js"
+          cp native/app.apk "$work/app.zip"
+          (cd "$work" && zip -q -0 app.zip assets/index.android.bundle)
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          "$tools/zipalign" -f -p 4 "$work/app.zip" out/app.apk
+          test -f ~/.android/debug.keystore || { mkdir -p ~/.android; keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug' -keyalg RSA -validity 9999; }
+          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android out/app.apk
+
+      - run: ls -l out/app.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-apk
+          path: out/app.apk
+          retention-days: 3
+
+  phone:
+    name: ${{ matrix.page }} (${{ matrix.part }})
+    needs: [pick, apk]
+    concurrency:
+      group: pages-phone-${{ matrix.page }}-${{ matrix.part }}-${{ github.ref }}-${{ inputs.pages }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.parts) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-apk
+          path: out
+      - name: Install the drivers
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e" && cp -r scripts/android-e2e/. "$RUNNER_TEMP/e2e/"
+          cd "$RUNNER_TEMP/e2e"
+          npm init -y > /dev/null
+          npm install appium-uiautomator2-server@11.10.0 esbuild@0.28.2 zod@4.6.7 > /dev/null
+          ESBUILD="$PWD/node_modules/.bin/esbuild" NODE_PATH="$PWD/node_modules" bash "$GITHUB_WORKSPACE/scripts/android-e2e/mock/build.sh" "$PWD/backend.mjs"
+          command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          BASE_URL: ${{ env.EXPO_PUBLIC_API_URL }}
+          PAGE: ${{ matrix.page }}
+          PART: ${{ matrix.part }}
+          APK: ${{ github.workspace }}/out/app.apk
+          OUT: ${{ github.workspace }}/shots
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -writable-system
+          script: bash "$RUNNER_TEMP/e2e/page.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-${{ matrix.page }}-${{ matrix.part }}
+          path: shots
+          retention-days: 14

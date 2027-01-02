@@ -139,3 +139,15 @@ test('peek never returns another account\'s data or an evicted entry', async () 
   await cache.setScope(BOB);
   assert.equal(cache.peek('b'), null);
 });
+
+test('changes to one entry follow each other, and never make an entry', async () => {
+  const cache = createReadCache(memoryStore());
+  await cache.setScope(ALICE);
+  await cache.set('plans', { data: [1], syncedAt: 7 });
+  // Not awaited one by one, as two quick answers are not.
+  await Promise.all([2, 3, 4].map((next) => cache.update<number[]>('plans', (all) => [...all, next])));
+  assert.deepEqual(await cache.get('plans'), { data: [1, 2, 3, 4], syncedAt: 7 });
+  assert.deepEqual(cache.peek('plans'), { data: [1, 2, 3, 4], syncedAt: 7 });
+  await cache.update<number[]>('goals:2026-12-03', () => [1]);
+  assert.equal(await cache.get('goals:2026-12-03'), null);
+});

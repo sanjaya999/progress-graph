@@ -9,6 +9,8 @@ export type SyncAction = 'retry' | 'discard';
 
 export interface SyncNotice {
   label: string;
+  /** The same in a few words, for Today's top line. */
+  short: string;
   actions: readonly SyncAction[];
   /** Shown at once. Otherwise only after `QUIET_NOTICE_DELAY_MS` without settling. */
   urgent: boolean;
@@ -25,12 +27,17 @@ export function syncNotice({
   blocked,
 }: Pick<SyncStatus, 'offline' | 'syncing' | 'pending' | 'blocked'>): SyncNotice | null {
   if (blocked.length) {
-    return { label: `${changeCount(blocked.length)} couldn’t sync`, actions: ['retry', 'discard'], urgent: true };
+    return { label: `${changeCount(blocked.length)} couldn’t sync`, short: `${blocked.length} couldn’t sync`, actions: ['retry', 'discard'], urgent: true };
   }
   if (offline) {
-    return { label: pending ? `Offline · ${pending} pending sync` : 'Offline · Showing saved data', actions: [], urgent: true };
+    return {
+      label: pending ? `Offline · ${pending} pending sync` : 'Offline · Showing saved data',
+      short: pending ? `Offline, ${pending} waiting` : 'Offline',
+      actions: [],
+      urgent: true,
+    };
   }
-  if (syncing) return { label: `Syncing ${changeCount(pending)}…`, actions: [], urgent: false };
-  if (pending) return { label: `${changeCount(pending)} waiting to sync`, actions: ['retry'], urgent: false };
+  if (syncing) return { label: `Syncing ${changeCount(pending)}…`, short: 'Syncing…', actions: [], urgent: false };
+  if (pending) return { label: `${changeCount(pending)} waiting to sync`, short: `${pending} waiting to sync`, actions: ['retry'], urgent: false };
   return null;
 }

@@ -1,4 +1,4 @@
-/** In-app update UI. Overview and Profile share one state, so a download survives navigation. */
+/** In-app update UI. Today and Profile share one state, so a download survives navigation. */
 import { formatDateKey } from '@progress-graph/core';
 import { FileText, RotateCw, Smartphone, X } from 'lucide-react-native';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -255,7 +255,7 @@ function NotesBody({ notes }: { notes: ReleaseNotes }) {
   ));
 }
 
-/** Footer of the sheet: the same install flow as the Overview strip, driven by the same store. */
+/** Footer of the sheet: the same install flow as the strip on Today, driven by the same store. */
 function SheetInstall({ update }: { update: AvailableUpdate }) {
   const { phase, progress, error, needsPermission } = useUpdateState();
   return (

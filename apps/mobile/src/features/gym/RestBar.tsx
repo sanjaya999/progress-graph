@@ -9,7 +9,7 @@ import { REST_STEP_MS, formatClock } from './workoutClock';
 import type { RestPeriod } from './workoutClock';
 
 /** The current time, redrawn four times a second while `running`. */
-function useNow(running: boolean): number {
+export function useNow(running: boolean): number {
   const [, setTicks] = useState(0);
   useEffect(() => {
     if (!running) return;

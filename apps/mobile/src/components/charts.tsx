@@ -72,19 +72,36 @@ function sameChartProps<P extends object>(previous: P, next: P): boolean {
   });
 }
 
-/**
- * Scrub and tap selection. Horizontal drags are claimed only once they clearly
- * beat vertical travel, so the page keeps scrolling; once claimed the scrub is
- * never handed back. `onSelect` fires only when the picked index changes.
- */
-function useChartTouch(
+/** Scrub and tap selection on `count` equal slots. See `usePlotTouch`. */
+export function useChartTouch(
   count: number,
   plotWidth: number,
   selected: number | null,
   onSelect?: (index: number | null) => void,
 ) {
-  const latest = useRef({ count, plotWidth, onSelect });
-  latest.current = { count, plotWidth, onSelect };
+  return usePlotTouch(
+    (x) => {
+      const index = pickIndex(x, 0, plotWidth, count);
+      return index < 0 ? null : index;
+    },
+    selected,
+    onSelect,
+  );
+}
+
+/**
+ * Scrub and tap selection. Horizontal drags are claimed only once they clearly
+ * beat vertical travel, so the page keeps scrolling; once claimed the scrub is
+ * never handed back. `onSelect` fires only when the picked index changes.
+ * `indexAt` names the entry at a place from the plot's left edge, or null.
+ */
+export function usePlotTouch(
+  indexAt: (x: number) => number | null,
+  selected: number | null,
+  onSelect?: (index: number | null) => void,
+) {
+  const latest = useRef({ indexAt, onSelect });
+  latest.current = { indexAt, onSelect };
   // Follows the parent, which may clear the selection itself (say, on a new range).
   const picked = useRef<number | null>(selected);
   picked.current = selected;
@@ -95,8 +112,8 @@ function useChartTouch(
       latest.current.onSelect?.(index);
     };
     const pick = (x: number) => {
-      const index = pickIndex(x, 0, latest.current.plotWidth, latest.current.count);
-      if (index >= 0) select(index);
+      const index = latest.current.indexAt(x);
+      if (index !== null) select(index);
     };
     let originX = 0;
     let scrubbing = false;
@@ -136,8 +153,8 @@ function useChartTouch(
       if (!start || scrubbing || !latest.current.onSelect) return;
       const { pageX, pageY, locationX } = event.nativeEvent;
       if (Math.abs(pageX - start.pageX) > SCRUB_SLOP || Math.abs(pageY - start.pageY) > SCRUB_SLOP) return;
-      const index = pickIndex(locationX, 0, latest.current.plotWidth, latest.current.count);
-      if (index >= 0) select(index === picked.current ? null : index);
+      const index = latest.current.indexAt(locationX);
+      if (index !== null) select(index === picked.current ? null : index);
     };
     return { ...pan.panHandlers, onTouchStart, onTouchEnd };
   }, []);

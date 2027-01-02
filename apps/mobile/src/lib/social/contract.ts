@@ -133,7 +133,7 @@ export interface SocialHooks {
   useChat: (conversationId: string) => Chat | null;
   useThread: (conversationId: string) => ThreadState;
   usePeople: () => FriendsList & { loading: boolean; refresh: () => Promise<void> };
-  /** Unread chats that are not muted plus friend requests, for the badge on the faces. */
+  /** Unread chats that are not muted plus friend requests, for the badge on the chats button. */
   useSocialBadge: () => number;
   useDuel: (range: DuelRange, conversationId?: string) => { duel: Duel | null; loading: boolean; refresh: () => Promise<void> };
   /** A decrypted file's local URI; null while it loads. */

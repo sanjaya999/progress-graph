@@ -19,8 +19,18 @@ export const RADIUS = {
   md: 12,
   /** Grouped panels. */
   lg: 16,
-  /** Bottom sheets and dialogs. */
+  /** Bottom sheets, dialogs and the cards on Today. */
   sheet: 28,
+  /** The bottom of Today's ribbon, covers and the outer corners of a graph's card. */
+  ribbon: 32,
+  /** The outer corners of a group of rows, and the corners where two rows meet. */
+  group: 24,
+  joint: 6,
+  /** The floating bottom bar. */
+  bar: 30,
+  /** The floating add button, and the answers of an open goal. */
+  add: 22,
+  answer: 18,
   /** Fully round: pills, segmented tracks, circular buttons and dots. */
   pill: 999,
 } as const;
@@ -38,6 +48,9 @@ export const CONTROL = {
   /** Gap between a segmented track and its selected fill. */
   trackInset: 3,
 } as const;
+
+/** Between the rows of a group, and between a graph's card and the tiles under it. */
+export const JOINT = 3;
 
 /** Width of dividers and outlines. */
 export const HAIRLINE = 1;

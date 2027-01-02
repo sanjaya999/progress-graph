@@ -3,8 +3,9 @@ import type { Collection, GoalPriority, Repeat } from '@progress-graph/core';
 import { useEffect, useState } from 'react';
 import { Alert, View } from 'react-native';
 
+import { SlideChoice } from '../components/SlideChoice';
 import { TimeWheelPicker } from '../components/TimeWheelPicker';
-import { Button, Field, PillRow, Row, Segmented, Sheet, T, Toggle } from '../components/ui';
+import { Button, Field, PillRow, Row, Sheet, T, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import type { ServerGoal, ServerReminder } from '../lib/api';
 import { parseRule, sourceDraft } from '../lib/autoGoals';
@@ -286,7 +287,7 @@ export function GoalEditor({
       />
       <View style={{ gap: 8 }}>
         <T variant="label">Priority</T>
-        <Segmented options={PRIORITIES} value={priority} onChange={setPriority} />
+        <SlideChoice label="Priority" options={PRIORITIES} value={priority} onChange={setPriority} />
         <T variant="caption">High goals count more toward your score.</T>
       </View>
       {collections.length > 0 ? (
