@@ -1,10 +1,11 @@
 /** Today's answers, and what they add to the index before the chart's own numbers hold them. */
 import type { Goal } from '@progress-graph/core';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Analytics, ServerCheckIn } from '../../lib/api';
 import type { Resource } from '../../lib/hooks';
-import { missingPoints, movesSince, settleMoves } from '../../lib/indexMoves';
+import { missingPoints, missingWhile, movesSince, settleMoves } from '../../lib/indexMoves';
 import type { IndexMove } from '../../lib/indexMoves';
 import { outbox, readCache, subscribeReloadAll } from '../../lib/sync';
 import { worth } from '../goals/answers';
@@ -17,6 +18,7 @@ interface GoalsDay {
 
 /** Kept with the account's cached reads, so an answer made offline still counts after a restart. */
 const CACHE_KEY = 'index-moves';
+const dayStart = () => new Date().setHours(0, 0, 0, 0);
 
 function useMoves() {
   const [moves, setMoves] = useState<readonly IndexMove[]>([]);
@@ -40,7 +42,7 @@ function useMoves() {
     void readCache.get<IndexMove[]>(CACHE_KEY).then((cached) => {
       if (!active) return;
       restored.current = true;
-      const kept = movesSince(cached?.data ?? [], new Date().setHours(0, 0, 0, 0));
+      const kept = movesSince(cached?.data ?? [], dayStart());
       if (kept.length) setMoves((all) => [...kept, ...all]);
       look();
     });
@@ -84,4 +86,25 @@ export function useIndexMoves<T extends GoalsDay>(goals: Resource<T>, chart: Res
   });
 
   return { answer, unsent: missingPoints(moves, confirmed.current) };
+}
+
+/** The same points for a page that only shows the index, so that it says what Today says. `syncedAt` is when its own numbers were confirmed. */
+export function useUnsentPoints(syncedAt: number | null): number {
+  const [now, setNow] = useState<{ moves: readonly IndexMove[]; waiting: boolean }>({ moves: [], waiting: false });
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const look = () =>
+        void readCache.get<IndexMove[]>(CACHE_KEY).then((cached) => {
+          if (active) setNow({ moves: movesSince(cached?.data ?? [], dayStart()), waiting: outbox.hasUnsentWrites() });
+        });
+      look();
+      const stop = outbox.subscribe(look);
+      return () => {
+        active = false;
+        stop();
+      };
+    }, []),
+  );
+  return missingWhile(now.waiting, now.moves, syncedAt);
 }
