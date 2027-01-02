@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { missingPoints, movesSince, settleMoves } from '../indexMoves.ts';
+import { missingPoints, missingWhile, movesSince, settleMoves } from '../indexMoves.ts';
 
 const waiting = (points: number) => ({ points, settledAt: null });
 
@@ -32,4 +32,12 @@ test('settling keeps the time of answers that already had one', () => {
 test('a new day keeps what still waits and drops what the server had before it', () => {
   const moves = [{ points: 8, settledAt: 1_000 }, { points: 5, settledAt: 5_000 }, waiting(2)];
   assert.deepEqual(movesSince(moves, 4_000).map(({ points }) => points), [5, 2]);
+});
+
+test('another page counts waiting answers only while something waits', () => {
+  const moves = [...settleMoves([waiting(8)], 2_000), waiting(5)];
+  assert.equal(missingWhile(true, moves, 1_000), 13);
+  assert.equal(missingWhile(true, moves, 3_000), 5);
+  assert.equal(missingWhile(false, moves, 3_000), 0, 'all sent, though the list does not say so yet');
+  assert.equal(missingWhile(false, moves, 1_000), 8, 'a cached chart from before');
 });

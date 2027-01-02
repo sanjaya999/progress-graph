@@ -308,6 +308,12 @@ export interface BarGraphInput {
   steps: readonly number[];
   /** Bars with a date, latest first; else four, evenly apart. */
   stops?: readonly number[];
+  /** The value at the top edge, where it is always the same, such as 100%. */
+  high?: number;
+  /** Without these lines down to the dates, for bars that all have one. */
+  posts?: boolean;
+  /** The free room beside a bar, and how round its top is. */
+  bar?: { gap: number; round: number };
 }
 
 export interface BarGraph {
@@ -323,23 +329,22 @@ export interface BarGraph {
   paths: { paper: string; target: string; forecast: string };
 }
 
-const BAR_GAP = 3;
-const BAR_ROUND = 6;
+const BAR = { gap: 3, round: 6 };
 /** Free room above the tallest bar. */
 const HEADROOM = 1.02;
 
 /** A bar with a round top, open at its foot. Nothing for no height. */
-function barPath(left: number, right: number, top: number, bottom: number): string {
-  const r = Math.min(BAR_ROUND, (right - left) / 2, bottom - top);
+function barPath(left: number, right: number, top: number, bottom: number, most: number): string {
+  const r = Math.min(most, (right - left) / 2, bottom - top);
   if (r <= 0) return '';
   return `M${round(left)} ${bottom}V${round(top + r)}q0 ${round(-r)} ${round(r)} ${round(-r)}H${round(right - r)}q${round(r)} 0 ${round(r)} ${round(r)}V${bottom}`;
 }
 
-export function buildBarGraph({ box, values, target = null, forecast = null, steps, stops: given }: BarGraphInput): BarGraph {
+export function buildBarGraph({ box, values, target = null, forecast = null, steps, stops: given, high: edge, posts = true, bar: shape = BAR }: BarGraphInput): BarGraph {
   const { left, right, top, bottom } = box;
   const count = values.length;
   const last = count - 1;
-  const highest = Math.max(0, target ?? 0, forecast ?? 0, ...values) * HEADROOM;
+  const highest = edge ?? Math.max(0, target ?? 0, forecast ?? 0, ...values) * HEADROOM;
   const step = levelStep(highest, steps, 4);
   const high = highest || step;
   const slot = (right - left) / count;
@@ -349,14 +354,14 @@ export function buildBarGraph({ box, values, target = null, forecast = null, ste
   const places = given ?? [...new Set([last, ...[2, 1, 0].map((third) => Math.round((third * last) / 3))])];
   const stops = places.map((index) => ({ index, x: middle(index) }));
   const bar = (index: number, value: number) =>
-    barPath(left + slot * index + BAR_GAP, left + slot * (index + 1) - BAR_GAP, y(value), bottom);
+    barPath(left + slot * index + shape.gap, left + slot * (index + 1) - shape.gap, y(value), bottom, shape.round);
   return {
     box, count, target, slot, y, levels, stops,
     bars: values.map((value, index) => bar(index, value)),
     paths: {
       paper:
         levels.map((level) => `M0 ${round(level.y)}H${right + OVER}`).join('') +
-        stops.map((stop) => `M${round(stop.x)} ${top - OVER}V${bottom}`).join(''),
+        (posts ? stops.map((stop) => `M${round(stop.x)} ${top - OVER}V${bottom}`).join('') : ''),
       target: target === null ? '' : `M0 ${round(y(target))}H${right + OVER}`,
       forecast: forecast !== null && forecast > values[last] ? bar(last, forecast) : '',
     },

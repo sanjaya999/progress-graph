@@ -28,3 +28,7 @@ export function missingPoints(moves: readonly IndexMove[], syncedAt: number | nu
 export function movesSince(moves: readonly IndexMove[], dayStart: number): IndexMove[] {
   return moves.filter((move) => move.settledAt === null || move.settledAt >= dayStart);
 }
+
+/** The same for a page that only reads the answers: one still marked as waiting counts only while something does wait. */
+export const missingWhile = (waiting: boolean, moves: readonly IndexMove[], syncedAt: number | null): number =>
+  missingPoints(waiting ? moves : moves.filter((move) => move.settledAt !== null), syncedAt);

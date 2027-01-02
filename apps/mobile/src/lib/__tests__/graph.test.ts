@@ -170,3 +170,13 @@ test('bars without anything in them, and a forecast that is already reached', ()
   assert.equal(one.paths.forecast, '');
   assert.equal(one.stops.length, 1);
 });
+
+test('bars of a percent: the whole way up, only across lines, and wider gaps', () => {
+  const plain = buildBarGraph({ box, values: [86, 91], steps: [25] });
+  const graph = buildBarGraph({ box, values: [86, 91], steps: [25], high: 100, posts: false, bar: { gap: 5, round: 10 } });
+  assert.equal(graph.y(100), box.top);
+  assert.deepEqual(graph.levels.map((level) => level.value), [0, 25, 50, 75, 100]);
+  assert.match(plain.paths.paper, /V/);
+  assert.doesNotMatch(graph.paths.paper, /V/);
+  assert.match(graph.bars[0], new RegExp(`^M${box.left + 5} `));
+});
