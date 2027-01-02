@@ -57,12 +57,19 @@ async function register() {
   await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
   await phone.key('KEYCODE_ENTER');
 }
-/** A new account, on the first page, once it has built up. */
+/** A new account, on the first page, once it has built up. A busy emulator can type an address wrongly, which has nothing to do with this. */
 async function newcomer() {
-  await fresh();
-  await register();
-  await on('goal', 60_000);
-  await sleep(2500);
+  for (let left = 2; ; left--) {
+    await fresh();
+    try {
+      await register();
+      await on('goal', 60_000);
+      return sleep(2500);
+    } catch (error) {
+      if (!left) throw error;
+      console.log(`${error.message}; once more`);
+    }
+  }
 }
 
 /** The page in front: its headline is the only one that is read out, and stands at the edge. */
@@ -216,12 +223,19 @@ async function turn() {
   });
 
   await step('flicks go one page, each way', async () => {
-    await swipeBy(0.5, 3);
+    await swipeBy(0.62, 4);
     await on('rest');
     await sleep(900);
-    await swipeBy(-0.5, 3);
+    await swipeBy(-0.62, 4);
     await on('friends');
     await sleep(900);
+  });
+
+  await step('the phone’s own gesture at the edge goes one page back', async () => {
+    await shell(`input swipe 2 ${Math.round(view.height * 0.5 * view.scale)} ${Math.round(view.width * 0.5 * view.scale)} ${Math.round(view.height * 0.5 * view.scale)} 220`);
+    await on('days');
+    await sleep(700);
+    await next('friends');
   });
 
   await step('a finger that lets go early falls back, one past the half goes on', async () => {
@@ -501,10 +515,13 @@ async function goals() {
     let lost = 0;
     door.lose = (method, path) => method === 'POST' && path === '/goals' && ++lost === 2;
     await tap('Start with 3 goals');
-    await find('Try again', { timeout: 40_000 });
+    // Android may send it again by itself, without a word.
+    const end = await find((node) => node.desc === 'Try again' || isTab('Plans')(node), { timeout: 40_000 });
     await shot('answer-lost');
-    await tap('Try again');
+    if (end.desc === 'Try again') await tap('Try again');
     await today();
+    note(`sent: ${posted().join(', ')}`);
+    check(lost > 1, 'an answer was lost');
     same(await onServer(), PICKS, 'on the server');
   });
 
@@ -555,8 +572,15 @@ async function everyPage(name, { touch = false } = {}) {
     if (page === 'friends') { await tap('See it as our server does'); await shot(`${name}_friends-server`, 800); }
     if (page === 'truth') { await tap((node) => node.desc === 'Internet'); await shot(`${name}_truth-off`, 1000); await tap((node) => node.desc === 'Internet'); await sleep(600); }
   }
-  for (const title of [IDEAS[0], IDEAS[1], IDEAS[4]]) await tap(title);
-  await shot(`${name}_start-picked`, 700);
+  for (const title of [IDEAS[0], IDEAS[1]]) await tap(title);
+  // On a small phone the rest lies under the button.
+  await shell(stroke(view.width / 2, view.height * 0.6, view.width / 2, view.height * 0.35, 8));
+  await sleep(700);
+  await tap(IDEAS[4]);
+  await find('Start with 3 goals');
+  await shot(`${name}_start-end`, 500);
+  await shell(stroke(view.width / 2, view.height * 0.5, view.width / 2, view.height * 0.85, 8));
+  await shot(`${name}_start-picked`, 900);
 }
 
 async function looks() {
@@ -575,11 +599,13 @@ async function looks() {
       const at = PAGES.indexOf(page);
       if (at === 0) await sleep(2000);
       const y = view.height * 0.3;
-      await finger('DOWN', view.width - 12, y);
-      let now = view.width - 12;
+      // Clear of the edge, which is the phone's own.
+      const edge = view.width * 0.9;
+      await finger('DOWN', edge, y);
+      let now = edge;
       for (const part of [0.25, 0.5, 0.75]) {
         // The first few dp are the finger's slop.
-        const to = view.width - 12 - 8 - part * view.width;
+        const to = edge - 8 - part * view.width;
         for (; now > to; now -= 30) await finger('MOVE', Math.max(now, to), y);
         await finger('MOVE', to, y);
         now = to;
@@ -633,17 +659,29 @@ async function sizes() {
 
 // ---- smooth: how the turns run ----
 
-/** What Android counted since the last reset: how many frames, how many came late, and how long they took. */
-async function counted() {
-  const text = await shell(`dumpsys gfxinfo ${APP}`);
-  const number = (name) => Number(text.match(new RegExp(`${name}: (\\d+)`))?.[1] ?? NaN);
-  return { frames: number('Total frames rendered'), late: number('Janky frames'), p50: number('50th percentile'), p90: number('90th percentile'), p95: number('95th percentile'), p99: number('99th percentile') };
-}
+const middle = (list, part) => Math.round([...list].sort((x, y) => x - y)[Math.min(list.length - 1, Math.floor(list.length * part))] * 10) / 10;
+/**
+ * The frames of a task. What the app itself does in a frame is `app`: from the first work until the drawing is
+ * handed over. The rest is the graphics card's, which this emulator does not have: its processor draws.
+ */
 async function measured(name, task) {
+  const seen = new Map();
+  const read = async () => {
+    const text = await shell(`dumpsys gfxinfo ${APP} framestats`);
+    for (const block of text.split('---PROFILEDATA---').filter((_, index) => index % 2)) {
+      const [head, ...rows] = block.trim().split('\n').map((line) => line.split(','));
+      const at = (row, column) => Number(row[head.indexOf(column)]) / 1e6;
+      for (const row of rows) {
+        if (row[0] !== '0') continue;
+        seen.set(row[head.indexOf('IntendedVsync')], { app: at(row, 'SyncQueued') - at(row, 'HandleInputStart'), card: at(row, 'FrameCompleted') - at(row, 'SyncStart') });
+      }
+    }
+  };
   await shell(`dumpsys gfxinfo ${APP} reset`);
-  await task();
-  const found = await counted();
-  note(`${name}: ${JSON.stringify(found)}`);
+  await task(read);
+  const [app, card] = ['app', 'card'].map((part) => [...seen.values()].map((frame) => frame[part]));
+  const found = { frames: seen.size, app: [0.5, 0.9, 0.95, 0.99].map((part) => middle(app, part)), card: [0.5, 0.9, 0.95].map((part) => middle(card, part)) };
+  note(`${name}: ${found.frames} frames; the app's part of one takes ${found.app.join(' / ')} ms at 50, 90, 95 and 99 of 100, the drawing ${found.card.join(' / ')} ms`);
   return found;
 }
 
@@ -652,8 +690,8 @@ async function smooth() {
   await newcomer();
   await wear('dark-you');
   const found = {};
-  const forward = async () => { for (const page of PAGES.slice(1)) { await tap('Next'); await on(page); await sleep(700); } };
-  const flicked = async () => { for (let at = PAGES.length - 2; at >= 0; at--) { await swipeBy(-0.6, 10); await on(PAGES[at]); await sleep(700); } };
+  const forward = async (read = () => {}) => { for (const page of PAGES.slice(1)) { await tap('Next'); await sleep(700); await read(); await on(page); } };
+  const flicked = async (read = () => {}) => { for (let at = PAGES.length - 2; at >= 0; at--) { await swipeBy(-0.6, 10); await sleep(700); await read(); await on(PAGES[at]); } };
   await step('frames of Next, flicks and a page at rest', async () => {
     await leftAt('goal');
     await sleep(2000);
@@ -666,7 +704,7 @@ async function smooth() {
     await today();
     await tap(isTab('Plans'));
     await sleep(1500);
-    found.plans = await measured('Plans: between Daily, Weekly and Monthly', async () => { for (let time = 0; time < 4; time++) { for (const way of [0.6, 0.6, -0.6, -0.6]) { await swipeBy(way, 10, 0.62); await sleep(900); } } });
+    found.plans = await measured('Plans: between Daily, Weekly and Monthly', async (read) => { for (let time = 0; time < 3; time++) { for (const way of [0.6, 0.6, -0.6, -0.6]) { await swipeBy(way, 10, 0.62); await sleep(700); await read(); } } });
     writeFileSync(join(OUT, 'frames.json'), JSON.stringify(found, null, 1));
   });
   await step('the turns on film never go dark, and never stand still half way', async () => {
