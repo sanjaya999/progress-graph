@@ -75,7 +75,7 @@ export function frameOf(room: Room): Frame {
   const words = 2 * titleLine + 5 + noteLine;
   const foot = Math.max(bottom + 8, isSmall ? 12 : 16);
   const card = Math.round((isSmall ? 70 : 76) + (scale - 1) * 62);
-  const from = head + words + (isSmall ? 4 : 10);
+  const from = head + words + (isSmall ? 6 : 16);
   const free = height - foot - card - 10 - from;
   const k = Math.min(width / BOARD.width, Math.max(free, 200) / BOARD.height);
   const page = width / k;
@@ -214,8 +214,8 @@ export function storyOf(pages: readonly PageId[], frame: Frame): Story {
   return {
     pages, line, spots,
     tiles: pages.map((page, at) => tileOf(page, at, pieces[at], line, frame)),
-    water: food < 0 ? null : under(line, originOf(food - 1, frame), originOf(food, frame) + frame.page + 60, food * frame.page + 360),
-    ground: truth < 0 ? null : under(line, originOf(truth, frame) - frame.page, originOf(truth, frame) + 390 + frame.pad, Infinity),
+    water: food < 0 ? null : under(line, originOf(food - 1, frame), originOf(food, frame) + frame.page + 60, spots[food], SURFACE),
+    ground: truth < 0 ? null : under(line, originOf(truth, frame) - frame.page, originOf(truth, frame) + BOARD.width + frame.pad, spots[truth], GROUND),
   };
 }
 
@@ -257,9 +257,9 @@ function tileOf(page: PageId, at: number, piece: readonly Point[], line: readonl
   };
 }
 
-/** The strip under the line from `from` to `to`, no deeper than its lowest point. Right of `level` the line is taken to stay where it is. */
-function under(line: readonly Point[], from: number, to: number, level: number): { box: Box; path: string } {
-  const points = within(line, from, to).map(([x, y]): Point => [clamp(x, from, to), x > level ? SURFACE : y]);
+/** The strip under the line from `from` to `to`, no deeper than its lowest point. Right of `end` it stays at `level`, as the line leaves for the next page. */
+function under(line: readonly Point[], from: number, to: number, end: number, level: number): { box: Box; path: string } {
+  const points = within(line, from, to).map(([x, y]): Point => [clamp(x, from, to), x > end ? level : y]);
   const box = boxAround(points, from, to - from);
   return { box, path: `${draw(points)}V${box.y + box.height}H${round(from)}Z` };
 }
