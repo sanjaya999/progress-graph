@@ -106,7 +106,8 @@ async function placeOf(key) {
   return { x: box.left + 18 + Math.floor(slot / 7) * (size + 3) + size / 2, y: box.top + (slot % 7) * (size + 3) + size / 2 };
 }
 async function tapDay(key) {
-  await reveal(MAP);
+  // Of a map that is partly off the screen the phone reports only the rest.
+  await toTop();
   const { x, y } = await placeOf(key);
   await phone.tapAt(x * view.scale, y * view.scale);
 }
@@ -400,7 +401,7 @@ async function graphs() {
       });
       const most = costs.reduce((top, day) => (day.points > top.points ? day : top));
       await reveal(`${most.word} costs you the most`);
-      await find(`About ${count(most.points)} points every ${most.word}`);
+      await reveal(`About ${count(most.points)} points every ${most.word}`);
       const box = inDp(await reveal(graph('Weekdays, '), { top: 200 }));
       await shot(`weekdays-${range}`);
       if (range !== '30d') continue;
