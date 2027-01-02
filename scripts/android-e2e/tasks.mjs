@@ -231,6 +231,7 @@ async function offline() {
   await tap('Continue offline', { timeout: 60_000 });
   await find('Use offline');
   await tap('Continue offline', { last: true });
+  await phone.pastWelcome();
   await find('Today', { timeout: 45_000 });
 
   await plans();

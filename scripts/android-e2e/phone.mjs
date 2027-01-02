@@ -116,6 +116,13 @@ export async function find(query, { timeout = 20_000, last = false, optional = f
 }
 export const has = (query, timeout = 0) => find(query, { timeout, optional: true });
 
+/** Past the walkthrough that somebody new is shown, which welcome.mjs is about. */
+export async function pastWelcome() {
+  await tap('Skip', { timeout: 60_000 });
+  await tap('Go to Today');
+  await gone('Go to Today');
+}
+
 export async function gone(query, timeout = 20_000) {
   const until = Date.now() + timeout;
   while ((await nodes()).some(matches(query))) {
