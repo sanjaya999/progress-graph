@@ -86,7 +86,8 @@ export function frameOf(room: Room): Frame {
     next: isSmall || width < 340 ? 60 : 72,
     k, art: from + (free - BOARD.height * k) / 2,
     page, pad: (page - BOARD.width) / 2,
-    boardText: Math.min(scale, 1.14) * (k < 0.9 ? 1 : k), cardText: Math.min(scale, 1.2),
+    // Words shrink less than the board does, as long as their boxes hold them.
+    boardText: Math.min(scale, 1.14) * (k < 0.9 ? Math.min(1, 1.25 * k) : k), cardText: Math.min(scale, 1.2),
     ribbon, paper, paperHeight: ribbon - paper, paperBase: ribbon - paper - 34,
   };
 }
