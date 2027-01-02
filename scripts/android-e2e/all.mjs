@@ -189,6 +189,8 @@ async function tiles() {
   });
 
   await step('the rest has a line each', async () => {
+    // The last one is the scanner, which asks for the camera as it opens.
+    await shell(`pm grant ${APP} android.permission.CAMERA`);
     // Some are sheets with All still behind them, so their own title is what tells that they came.
     for (const [name, title] of [['Compare with friends', /^Compare/], ['People', /^People$/], ['Home screen widgets', /^Home screen widgets$/], ['Sign in on a computer', /computer/]]) {
       const there = (node) => title.test(node.text) && inDp(node).bottom < 150;
