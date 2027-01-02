@@ -1,6 +1,6 @@
 /** All: every feature as a tile with one true fact, and the place where the bottom bar is put together. */
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,7 +20,7 @@ import { BarFade } from '../../src/features/today/BarFade';
 import { useAuth } from '../../src/lib/auth';
 import { FEATURES } from '../../src/lib/features';
 import { haptics } from '../../src/lib/haptics';
-import { glide } from '../../src/lib/motion';
+import { glide, motionOff } from '../../src/lib/motion';
 import { isChoice } from '../../src/lib/navTabs';
 import { stepBoard, useStepBoard } from '../../src/lib/stepBoard';
 import { useTheme } from '../../src/lib/theme';
@@ -130,6 +130,14 @@ export default function AllPage() {
   const has = useCallback((id: TileId) => (id === 'board' ? board : id === 'reminders' || modules[id] !== 'missing'), [board, modules]);
   const sections = usePlaces(has);
 
+  const page = useRef<ScrollView>(null);
+  const toggleEdit = () => {
+    haptics.select();
+    setEditing(!on);
+    // What to do stands at the top, which may have scrolled away.
+    if (!on) page.current?.scrollTo({ y: 0, animated: !motionOff() });
+  };
+
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
@@ -140,6 +148,7 @@ export default function AllPage() {
   return (
     <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
       <ScrollView
+        ref={page}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />}
@@ -157,10 +166,7 @@ export default function AllPage() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={on ? 'Done' : 'Edit bar'}
-                  onPress={() => {
-                    haptics.select();
-                    setEditing(!on);
-                  }}
+                  onPress={toggleEdit}
                   style={({ pressed }) => [styles.edit, { opacity: pressed ? 0.6 : 1 }]}
                 >
                   <T maxFontSizeMultiplier={1.3} color={colors.primary} style={styles.editName}>
