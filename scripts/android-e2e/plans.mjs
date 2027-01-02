@@ -8,7 +8,7 @@ import { ask, today, writes, wrote } from './world.mjs';
 
 const { find, gone, has, shell, shot, sleep, tap } = phone;
 
-const cover = (name) => (node) => node.desc.startsWith(`${name}, `) && / done/.test(node.desc);
+const cover = (name) => (node) => node.desc.startsWith(`${name}, `) && /, \d+ goals?(,|$)/.test(node.desc);
 const says = async (name, words) => until(`${name}: ${words}`, async () => (await has(cover(name)))?.desc.includes(words));
 const edit = (title) => `Edit ${title}`;
 const answerOf = (title) => (node) => node.desc === `Answer ${title}` || node.desc.startsWith(`Answer ${title}, `);
