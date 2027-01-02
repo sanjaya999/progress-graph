@@ -75,7 +75,7 @@ export const AlongCard = memo(function AlongCard({ way, ride, pace, climbM, usua
                 spoken={`${{ pace: 'Pace', speed: 'Speed', height: 'Height' }[kind]} along the walk. ${figure} ${unit}, ${beside}. From ${alongValue(Math.min(...series), kind)} to ${alongValue(Math.max(...series), kind)}.`}
                 tone={tint.tone}
                 stage={tint.stage}
-                level={(value) => (kind === 'height' ? `${alongValue(value, kind)} m` : kind === 'speed' ? String(Math.round(value)) : alongValue(value, kind))}
+                level={(value) => (kind === 'height' ? `${alongValue(value, kind)} m` : kind === 'speed' ? String(Math.round(value)) : value ? alongValue(value, kind) : '')}
                 date={(index) => kmAt(index, series.length, way.distanceM)}
                 target={kind === 'pace' && usual !== null ? { label: 'Your usual', number: paceClock(usual) } : undefined}
                 note={14}
