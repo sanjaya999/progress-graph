@@ -13,6 +13,8 @@ export interface OpenWelcome {
   record: WelcomeRecord | null;
   /** On its way out: the app is built up under it. */
   isLeaving: boolean;
+  /** What its foot stands on, for the phone's own bar below it. */
+  ground: 'stage' | 'canvas';
 }
 
 let open: OpenWelcome | null = null;
@@ -42,7 +44,7 @@ export async function beginWelcome(accountId: string): Promise<void> {
   key = keyOf(accountId);
   const record = newRecord(Date.now());
   await writeJson(key, record);
-  show({ record, isLeaving: false });
+  show({ record, isLeaving: false, ground: 'stage' });
 }
 
 /** Goes on with one that was left half way. Call it before the session is shown. */
@@ -52,7 +54,7 @@ export async function resumeWelcome(accountId: string): Promise<void> {
   const record = readRecord(raw, Date.now());
   key = mine;
   if (raw && !record) void removeKeys(mine);
-  show(record && { record, isLeaving: false });
+  show(record && { record, isLeaving: false, ground: 'stage' });
 }
 
 /** Keeps where somebody is. */
@@ -61,13 +63,17 @@ export function keepWelcome(record: WelcomeRecord): void {
 }
 
 /** From Profile. */
-export const openWelcomeAgain = () => show({ record: null, isLeaving: false });
+export const openWelcomeAgain = () => show({ record: null, isLeaving: false, ground: 'stage' });
 
 /** It is over, and never comes back by itself. */
 export async function leaveWelcome(): Promise<void> {
   if (!open) return;
   if (open.record && key) await removeKeys(key);
-  show({ ...open, isLeaving: true });
+  show({ ...open, isLeaving: true, ground: 'canvas' });
+}
+
+export function standOn(ground: OpenWelcome['ground']): void {
+  if (open && open.ground !== ground) show({ ...open, ground });
 }
 
 /** Off the screen: after it is over, and when its account leaves the phone, which keeps its place. */
