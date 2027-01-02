@@ -1,162 +1,63 @@
 /**
- * Walk detail screen:
- * - OpenFreeMap route with start & end markers and visible attribution.
- * - Distance, moving time, elapsed time, average pace, elevation gain, steps,
- *   and estimated calories.
- * - 1 km splits with horizontal bars.
- * - Pace & elevation SVG charts (sampled for smooth rendering on 2h+ walks).
- * - Rename, Delete with confirmation, and Share as image (hides first & last
- *   200 m by default for privacy).
+ * One finished walk: its route on the map with the parts that were new, distance and time, pace,
+ * height and every kilometre along the way, and rename, share and delete.
  */
-import * as Sharing from 'expo-sharing';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Pencil, Share2, Trash2 } from 'lucide-react-native';
+import { Share2, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Text as SvgText } from 'react-native-svg';
 
-import { WalkTracker } from '../../modules/walk-tracker';
-import {
-  Button,
-  Divider,
-  EmptyState,
-  Field,
-  IconButton,
-  Row,
-  Section,
-  Sheet,
-  T,
-  Toggle,
-} from '../../src/components/ui';
-import { MAP_ATTRIBUTION, WalkMap } from '../../src/features/walk/WalkMap';
-import type { WalkMapHandle } from '../../src/features/walk/WalkMap';
+import { BackHeader, HeaderIcon } from '../../src/components/BackHeader';
+import { useCardWidth } from '../../src/components/graph/GraphCard';
+import { MaterialSymbol } from '../../src/components/MaterialSymbol';
+import { Button, EmptyState, Field, Sheet, T } from '../../src/components/ui';
 import { exportSavedWalk } from '../../src/features/walk/healthExport';
+import { AlongCard } from '../../src/features/walk/one/AlongCard';
+import { ShareSheet } from '../../src/features/walk/one/ShareSheet';
+import { Tiles } from '../../src/features/walk/Tiles';
 import { useWalkData } from '../../src/features/walk/useWalkData';
-import { longDate } from '../../src/lib/format';
+import { WalkMap } from '../../src/features/walk/WalkMap';
+import type { WalkMapHandle } from '../../src/features/walk/WalkMap';
+import { formatNumber } from '../../src/lib/format';
 import { haptics, toast } from '../../src/lib/haptics';
-import { useTheme } from '../../src/lib/theme';
-import { GUTTER, HAIRLINE, RADIUS, SPACE } from '../../src/lib/tokens';
+import { fitOf } from '../../src/lib/nutritionView';
+import { useTheme, useTint } from '../../src/lib/theme';
+import { mapLook } from '../../src/lib/walk/mapLook';
+import { quietLook } from '../../src/lib/tint';
+import { GUTTER, JOINT, RADIUS, SPACE } from '../../src/lib/tokens';
+import { kilometresOf, placeAt, usualPace, wayOf } from '../../src/lib/walk/along';
 import { decodeRoute } from '../../src/lib/walk/codec';
-import {
-  evaluateShareRoute,
-  formatCaloriesEstimate,
-  formatDistanceKm,
-  formatPace,
-  formatSpeed,
-  formatTime12h,
-  formatWalkClock,
-  formatWalkSteps,
-  haversineM,
-  movingMsBetween,
-  simplifyForDrawing,
-  smoothElevation,
-  summarizeTrack,
-} from '../../src/lib/walk/math';
+import { newGround } from '../../src/lib/walk/ground';
+import { formatTime12h, formatWalkClock, formatWalkSteps, summarizeTrack } from '../../src/lib/walk/math';
 import { isRide } from '../../src/lib/walk/ride';
-import { confirmWalk, deleteWalk, readWalkRoute, renameWalk, updateWalkSettings, useWalkStore } from '../../src/lib/walk/store';
+import { confirmWalk, deleteWalk, readWalkRoute, renameWalk } from '../../src/lib/walk/store';
 import type { CleanPoint } from '../../src/lib/walk/types';
+import { dayWord, goalWord, paceClock } from '../../src/lib/walk/view';
 
-function MiniLineChart({
-  label,
-  values,
-  unit,
-  invertY = false,
-  formatValue,
-}: {
-  label: string;
-  values: readonly number[];
-  unit: string;
-  invertY?: boolean;
-  formatValue: (v: number) => string;
-}) {
-  const { colors } = useTheme();
-  const [width, setWidth] = useState(0);
-  const height = 112;
-  const padTop = 10;
-  const padBottom = 22;
-  const plotH = height - padTop - padBottom;
-
-  const { d, min, max } = useMemo(() => {
-    if (values.length < 2 || width <= 0) return { d: '', min: 0, max: 0 };
-    // Downsample to at most 80 points for crisp, jank-free SVG drawing.
-    const step = Math.max(1, Math.floor(values.length / 80));
-    const sampled: number[] = [];
-    for (let i = 0; i < values.length; i += step) sampled.push(values[i]);
-    if (sampled[sampled.length - 1] !== values[values.length - 1]) {
-      sampled.push(values[values.length - 1]);
-    }
-    let lo = sampled[0];
-    let hi = sampled[0];
-    for (const v of sampled) {
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-    const span = Math.max(0.01, hi - lo);
-    const plotW = width - GUTTER * 2;
-    const toX = (i: number) => (i / Math.max(1, sampled.length - 1)) * plotW;
-    const toY = (v: number) => {
-      const norm = (v - lo) / span;
-      return padTop + (invertY ? norm : 1 - norm) * plotH;
-    };
-    let path = '';
-    for (let i = 0; i < sampled.length; i++) {
-      path += `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)} ${toY(sampled[i]).toFixed(1)}`;
-    }
-    return { d: path, min: lo, max: hi };
-  }, [values, width, invertY, plotH]);
-
-  if (values.length < 2) return null;
-
-  const lowLabel = `${invertY ? 'Fastest' : 'Low'} ${formatValue(min)} ${unit}`.trim();
-  const highLabel = `${invertY ? 'Slowest' : 'High'} ${formatValue(max)} ${unit}`.trim();
-
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`${label}, ${lowLabel}, ${highLabel}`}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ paddingHorizontal: GUTTER, height, marginBottom: SPACE.sm }}
-    >
-      {width > 0 ? (
-        <Svg width={width - GUTTER * 2} height={height}>
-          <Path d={d} fill="none" stroke={colors.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          <SvgText x={0} y={height - 4} fontSize={11} fill={colors.ink2}>
-            {lowLabel}
-          </SvgText>
-          <SvgText x={width - GUTTER * 2} y={height - 4} fontSize={11} fill={colors.ink2} textAnchor="end">
-            {highLabel}
-          </SvgText>
-        </Svg>
-      ) : null}
-    </View>
-  );
-}
+const MAP = 280;
+/** New ground shorter than this is not worth a word. */
+const LEAST_NEW_M = 100;
+/** The page is drawn first; what is new waits for that long. */
+const AFTER_MS = 150;
+const NOTHING_NEW = { freshM: 0, lines: [] as ReturnType<typeof newGround>['lines'] };
 
 export default function WalkDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, saved } = useLocalSearchParams<{ id: string; saved?: string }>();
   const { colors, surfaces, mode } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
-  const isLargeText = fontScale >= 1.5 || (fontScale >= 1.25 && screenWidth <= 380);
   const data = useWalkData();
-  const { settings } = useWalkStore();
   const mapRef = useRef<WalkMapHandle>(null);
+  const { feed, today } = data;
 
-  const walk = useMemo(() => data.feed.find((w) => w.id === id) ?? null, [data.feed, id]);
+  const walk = useMemo(() => feed.find((w) => w.id === id) ?? null, [feed, id]);
   const ride = walk !== null && isRide(walk);
 
-  const [renameOpen, setRenameOpen] = useState(false);
+  const [sheet, setSheet] = useState<'rename' | 'share' | null>(null);
   const [titleInput, setTitleInput] = useState('');
-  const [shareOpen, setShareOpen] = useState(false);
-  const hideEnds = settings.shareHideEnds;
-  const setHideEnds = (next: boolean) => {
-    void updateWalkSettings({ shareHideEnds: next }).catch(() => {});
-  };
-  const [shareUri, setShareUri] = useState<string | null>(null);
-  const [renderingShare, setRenderingShare] = useState(false);
-  const [loadedRoute, setLoadedRoute] = useState<string | null>(null);
+  /** Undefined while the file is read, null when there is none. */
+  const [loadedRoute, setLoadedRoute] = useState<string | null | undefined>(undefined);
+  const [picked, setPicked] = useState<number | null>(null);
 
   const walkId = walk?.id ?? null;
   const walkRouteEncoded = walk?.routeEncoded ?? null;
@@ -169,6 +70,7 @@ export default function WalkDetailScreen() {
       return;
     }
     let active = true;
+    setLoadedRoute(undefined);
     void readWalkRoute(walkId)
       .then((encoded) => {
         if (active) setLoadedRoute(encoded);
@@ -182,6 +84,7 @@ export default function WalkDetailScreen() {
   }, [walkId, walkRouteEncoded, walkHasRoute]);
 
   const effectiveRouteEncoded = walk?.routeEncoded ?? loadedRoute;
+  const isReading = walkHasRoute && !walkRouteEncoded && loadedRoute === undefined;
 
   const routePoints = useMemo<CleanPoint[]>(() => {
     if (!effectiveRouteEncoded) return [];
@@ -191,111 +94,38 @@ export default function WalkDetailScreen() {
       return [];
     }
   }, [effectiveRouteEncoded]);
+  const hasMap = routePoints.length >= 2;
 
-  const summary = useMemo(() => {
-    if (!walk) return null;
-    if (routePoints.length < 2) {
-      return {
-        distanceM: walk.distanceM,
-        movingMs: walk.movingMs,
-        elapsedMs: walk.elapsedMs,
-        avgPaceSecPerKm: walk.avgPaceSecPerKm,
-        elevationGainM: walk.elevationGainM,
-        elevationLossM: walk.elevationLossM,
-        steps: walk.steps,
-        caloriesKcal: walk.caloriesKcal,
-        splits: [],
-      };
-    }
-    return summarizeTrack(routePoints, {
-      steps: walk.steps,
-      weightKg: walk.weightKg,
-      startedAt: walk.startedAt,
-      endedAt: walk.endedAt,
-    });
-  }, [walk, routePoints]);
+  const summary = useMemo(
+    () => (walk && hasMap ? summarizeTrack(routePoints, { steps: walk.steps, weightKg: walk.weightKg, startedAt: walk.startedAt, endedAt: walk.endedAt }) : null),
+    [walk, hasMap, routePoints],
+  );
+  const way = useMemo(() => wayOf(routePoints), [routePoints]);
+  const kilometres = useMemo(() => kilometresOf(way), [way]);
+  const usual = useMemo(() => (walkId ? usualPace(feed, walkId) : null), [feed, walkId]);
+  const spot = useMemo(() => (picked === null ? null : placeAt(way, (picked / 80) * way.distanceM)), [picked, way]);
 
-  const { paceSeries, elevationSeries } = useMemo(() => {
-    if (routePoints.length < 4) return { paceSeries: [] as number[], elevationSeries: [] as number[] };
-    const elev = smoothElevation(routePoints).filter((v): v is number => v !== null);
-    // Compute windowed samples (every ~30 m) for the chart: pace, or km/h of a ride.
-    const paces: number[] = [];
-    let accDist = 0;
-    let accMs = 0;
-    for (let i = 1; i < routePoints.length; i++) {
-      const prev = routePoints[i - 1];
-      const curr = routePoints[i];
-      if (curr.segment !== prev.segment) {
-        accDist = 0;
-        accMs = 0;
-        continue;
-      }
-      const step = haversineM(prev.lat, prev.lng, curr.lat, curr.lng);
-      accDist += step;
-      accMs += movingMsBetween(step, curr.timeMs - prev.timeMs);
-      if (accDist >= 30 && accMs > 0) {
-        const pace = (accMs / 1000) / (accDist / 1000);
-        if (ride) paces.push(3600 / pace);
-        else if (pace >= 180 && pace <= 1800) paces.push(pace);
-        accDist = 0;
-        accMs = 0;
-      }
-    }
-    return { paceSeries: paces, elevationSeries: elev };
-  }, [routePoints, ride]);
-
-  const shareEval = useMemo(() => evaluateShareRoute(routePoints, hideEnds, 200), [routePoints, hideEnds]);
-
-  // Render preview image whenever the share modal opens or privacy toggle flips.
+  const [fresh, setFresh] = useState(NOTHING_NEW);
   useEffect(() => {
-    if (!shareOpen || !walk || !WalkTracker.available) return;
-    let active = true;
-    setRenderingShare(true);
-    (async () => {
-      try {
-        const drawn = simplifyForDrawing(shareEval.points, 0.00004, 300);
-        // Only attach a live map snapshot when user opted to include full route (so 200m trim is never bypassed by map tiles).
-        const snap = !hideEnds ? await mapRef.current?.takeSnapshot() : null;
-        const uri = await WalkTracker.renderShareCard({
-          title: walk.title,
-          dateLabel: `${longDate(walk.dateKey)} · ${formatTime12h(walk.startedAt)}`,
-          distanceLabel: formatDistanceKm(walk.distanceM),
-          timeLabel: formatWalkClock(walk.movingMs),
-          paceLabel: ride ? formatSpeed(walk.avgPaceSecPerKm) : formatPace(walk.avgPaceSecPerKm),
-          stepsLabel: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted),
-          caloriesLabel: formatCaloriesEstimate(ride ? null : walk.caloriesKcal),
-          dark: mode === 'dark',
-          accentColor: colors.primary,
-          points: drawn.map((pt) => ({ lat: pt.lat, lng: pt.lng, segment: pt.segment })),
-          mapSnapshotPath: snap,
-          attribution: snap ? MAP_ATTRIBUTION : '',
-          showEndpoints: !hideEnds,
-        });
-        if (active) setShareUri(uri);
-      } catch {
-        if (active) setShareUri(null);
-      } finally {
-        if (active) setRenderingShare(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [shareOpen, hideEnds, shareEval.points, walk, ride, mode, colors.primary]);
+    if (!walk || ride || !hasMap) {
+      setFresh(NOTHING_NEW);
+      return;
+    }
+    const timer = setTimeout(() => setFresh(newGround(walk, routePoints, feed)), AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [walk, ride, hasMap, routePoints, feed]);
+  const isNew = fresh.freshM >= LEAST_NEW_M;
 
-  if (!walk || !summary) {
+  if (!walk) {
     return (
       <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
-        <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.md }}>
-          <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
-        </Row>
+        <BackHeader title="Walk" />
         <EmptyState text="Walk not found" />
       </View>
     );
   }
 
   const isOwn = walk.source === 'app';
-  const formatRate = ride ? formatSpeed : formatPace;
 
   const handleConfirmWalk = async () => {
     try {
@@ -314,7 +144,7 @@ export default function WalkDetailScreen() {
     try {
       await renameWalk(walk.id, trimmed);
       haptics.success();
-      setRenameOpen(false);
+      setSheet(null);
     } catch {
       toast('Could not rename walk', { alert: true });
     }
@@ -339,410 +169,179 @@ export default function WalkDetailScreen() {
     ]);
   };
 
-  const handleShareNow = async () => {
-    if (!shareUri) return;
-    try {
-      await Sharing.shareAsync(shareUri, { mimeType: 'image/png', dialogTitle: walk.title });
-    } catch {
-      toast('Could not share image', { alert: true });
-    }
-  };
-
-  const fullSplits = summary.splits.filter((s) => s.distanceM >= 990);
-  const fastestPool = fullSplits.length > 0 ? fullSplits : summary.splits;
-  const fastestSplit = fastestPool.reduce(
-    (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
-    Infinity,
-  );
-  const fastestAnySplit = summary.splits.reduce(
-    (best, s) => (s.paceSecPerKm > 0 && s.paceSecPerKm < best ? s.paceSecPerKm : best),
-    Infinity,
-  );
-
-  const primaryMetrics = [
-    { label: 'Moving time', value: formatWalkClock(walk.movingMs) },
-    { label: 'Elapsed time', value: formatWalkClock(walk.elapsedMs) },
-    { label: ride ? 'Avg speed' : 'Avg pace', value: formatRate(walk.avgPaceSecPerKm) },
-  ];
-  const secondaryMetrics = [
-    { label: 'Elevation gain', value: `${Math.round(summary.elevationGainM)} m` },
-    { label: 'Steps', value: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted) },
-    { label: 'Est. calories', value: formatCaloriesEstimate(ride ? null : walk.caloriesKcal) },
-  ];
+  const withStops = { name: 'With stops', value: formatWalkClock(walk.elapsedMs) };
+  const steps = { name: 'Steps', value: formatWalkSteps(walk.steps, walk.distanceM, walk.stepsCounted) };
+  // Calories stay out until its owner says it was a walk.
+  const calories = ride || walk.caloriesKcal === null ? { name: 'Calories', value: '–', spoken: 'not known' } : { name: 'Calories', value: `~${Math.round(walk.caloriesKcal)}` };
+  const detail = `${dayWord(walk.dateKey, today)}, ${formatTime12h(walk.startedAt)}${!isOwn && walk.sourceApp ? `, ${walk.sourceApp}` : ''}`;
+  const look = mapLook(mode, colors);
 
   return (
-    <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top }}>
-      {/* Header — splits actions and title into two rows at large font scale so title never clips */}
-      {isLargeText ? (
-        <View style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.xs }}>
-          <Row style={{ justifyContent: 'space-between', gap: SPACE.sm }}>
-            <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
-            <Row style={{ gap: SPACE.sm }}>
-              {isOwn ? (
-                <IconButton
-                  icon={Pencil}
-                  label="Rename walk"
-                  size={36}
-                  onPress={() => {
-                    setTitleInput(walk.title);
-                    setRenameOpen(true);
-                  }}
-                />
-              ) : null}
-              <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
-              {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
-            </Row>
-          </Row>
-          <View
-            accessible
-            accessibilityRole="header"
-            accessibilityLabel={`${walk.title}, ${longDate(walk.dateKey)} at ${formatTime12h(walk.startedAt)}`}
+    <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      <BackHeader title={walk.title} detail={detail}>
+        {isOwn ? (
+          <HeaderIcon
+            label="Rename walk"
+            onPress={() => {
+              setTitleInput(walk.title);
+              setSheet('rename');
+            }}
           >
-            <T variant="heading">{walk.title}</T>
-            <T variant="caption">
-              {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
-              {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
-            </T>
-          </View>
-        </View>
-      ) : (
-        <Row style={{ paddingHorizontal: GUTTER, paddingVertical: SPACE.sm, gap: SPACE.sm }}>
-          <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
-          <View
-            accessible
-            accessibilityRole="header"
-            accessibilityLabel={`${walk.title}, ${longDate(walk.dateKey)} at ${formatTime12h(walk.startedAt)}`}
-            style={{ flex: 1, minWidth: 0 }}
-          >
-            <T variant="heading" numberOfLines={1}>
-              {walk.title}
-            </T>
-            <T variant="caption" numberOfLines={2}>
-              {longDate(walk.dateKey)} · {formatTime12h(walk.startedAt)}
-              {walk.source === 'health_connect' && walk.sourceApp ? ` · ${walk.sourceApp}` : ''}
-            </T>
-          </View>
-          {isOwn ? (
-            <IconButton
-              icon={Pencil}
-              label="Rename walk"
-              size={36}
-              onPress={() => {
-                setTitleInput(walk.title);
-                setRenameOpen(true);
-              }}
-            />
-          ) : null}
-          <IconButton icon={Share2} label="Share walk" size={36} onPress={() => setShareOpen(true)} />
-          {isOwn ? <IconButton icon={Trash2} label="Delete walk" size={36} color={colors.miss} onPress={handleDelete} /> : null}
-        </Row>
-      )}
-
-      <ScrollView contentContainerStyle={{ paddingBottom: Math.max(SPACE.xxl, insets.bottom + SPACE.xl) }}>
-        {/* Route map */}
-        {routePoints.length >= 2 ? (
-          <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.sm }}>
-            <WalkMap
-              ref={mapRef}
-              points={routePoints}
-              showEndpoints
-              style={{ height: 260, borderRadius: RADIUS.lg, borderWidth: HAIRLINE, borderColor: colors.hairline }}
-            />
-          </View>
+            <MaterialSymbol name="edit" color={colors.ink} size={23} />
+          </HeaderIcon>
         ) : null}
+        <HeaderIcon label="Share walk" onPress={() => setSheet('share')}>
+          <Share2 size={22} color={colors.ink} strokeWidth={2} />
+        </HeaderIcon>
+      </BackHeader>
 
-        {/* Hero distance + primary metrics */}
-        <View style={{ paddingHorizontal: GUTTER, paddingTop: SPACE.lg, paddingBottom: SPACE.lg, gap: SPACE.md }}>
-          <View accessible accessibilityLabel={`Distance: ${formatDistanceKm(walk.distanceM)}`}>
-            <T variant="caption">Distance</T>
-            <T variant={isLargeText ? 'title' : 'hero'} numberOfLines={isLargeText ? undefined : 1} adjustsFontSizeToFit>
-              {formatDistanceKm(walk.distanceM)}
-            </T>
-          </View>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + SPACE.xxl }}>
+        {saved ? <Saved steps={walk.steps} word={walk.dateKey === today ? goalWord(data.days.steps[today] ?? 0, data.settings.dailyStepTarget) : ''} /> : null}
 
-          {/* Calories stay out until its owner says it was a walk. */}
-          {ride ? (
-            <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.sm }}>
-              <T variant="label">Looks like a ride</T>
-              <Button small variant="secondary" label="It was a walk" onPress={() => void handleConfirmWalk()} />
-            </Row>
-          ) : null}
-
-          {isLargeText ? (
-            <View style={{ gap: SPACE.sm }}>
-              {primaryMetrics.map((stat) => (
-                <View
-                  key={stat.label}
-                  accessible
-                  accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
-                >
-                  <T variant="caption">{stat.label}</T>
-                  <T variant="strong">{stat.value}</T>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Row>
-              {primaryMetrics.map((stat, idx) => (
-                <View
-                  key={stat.label}
-                  accessible
-                  accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={[
-                    { flex: 1, gap: 2 },
-                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                  ]}
-                >
-                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.label}
-                  </T>
-                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.value}
-                  </T>
-                </View>
-              ))}
-            </Row>
-          )}
-
-          <Divider />
-
-          {isLargeText ? (
-            <View style={{ gap: SPACE.sm }}>
-              {secondaryMetrics.map((stat) => (
-                <View
-                  key={stat.label}
-                  accessible
-                  accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}
-                >
-                  <T variant="caption">{stat.label}</T>
-                  <T variant="strong">{stat.value}</T>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Row>
-              {secondaryMetrics.map((stat, idx) => (
-                <View
-                  key={stat.label}
-                  accessible
-                  accessibilityLabel={`${stat.label}: ${stat.value}`}
-                  style={[
-                    { flex: 1, gap: 2 },
-                    idx > 0 && { borderLeftWidth: HAIRLINE, borderLeftColor: colors.hairline, paddingLeft: SPACE.md },
-                  ]}
-                >
-                  <T variant="caption" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.label}
-                  </T>
-                  <T variant="strong" numberOfLines={1} adjustsFontSizeToFit>
-                    {stat.value}
-                  </T>
-                </View>
-              ))}
-            </Row>
-          )}
-        </View>
-
-        {/* Splits per km */}
-        {summary.splits.length > 0 ? (
-          <>
-            <Divider />
-            <Section title="Splits">
-              <View style={{ paddingHorizontal: GUTTER, gap: SPACE.sm, paddingBottom: SPACE.md }}>
-                {summary.splits.map((split) => {
-                  // Bar length is proportional to speed (fastest / pace), with a small floor so slow splits remain visible.
-                  const ratio =
-                    split.paceSecPerKm > 0 && Number.isFinite(fastestAnySplit)
-                      ? Math.max(0.15, Math.min(1, fastestAnySplit / split.paceSecPerKm))
-                      : 0.15;
-                  const isFastest =
-                    fastestPool.length > 1 &&
-                    (fullSplits.length === 0 || split.distanceM >= 990) &&
-                    split.paceSecPerKm === fastestSplit;
-                  const kmText = split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)} km`;
-                  const paceText = formatRate(split.paceSecPerKm).replace(' /km', '');
-                  const elevText =
-                    split.elevationDeltaM >= 0
-                      ? `+${Math.round(split.elevationDeltaM)}m`
-                      : `${Math.round(split.elevationDeltaM)}m`;
-                  const splitA11y = `${kmText}, ${ride ? 'speed' : 'pace'} ${formatRate(split.paceSecPerKm)}, elevation ${elevText}`;
-                  return isLargeText ? (
-                    <View key={split.index} accessible accessibilityLabel={splitA11y} style={{ gap: SPACE.xs }}>
-                      <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACE.xs }}>
-                        <T variant="label">{kmText}</T>
-                        <T variant="strong">{paceText}</T>
-                        <T variant="caption">{elevText}</T>
-                      </Row>
-                      <View
-                        style={{
-                          height: 10,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: surfaces.sunken,
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: `${Math.round(ratio * 100)}%`,
-                            height: '100%',
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: isFastest ? colors.done : colors.primary,
-                          }}
-                        />
-                      </View>
-                    </View>
-                  ) : (
-                    <View
-                      key={split.index}
-                      accessible
-                      accessibilityLabel={splitA11y}
-                      style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}
-                    >
-                      <T variant="label" numberOfLines={1} style={{ minWidth: 48 }}>
-                        {split.distanceM >= 990 ? `Km ${split.index}` : `${(split.distanceM / 1000).toFixed(2)}`}
-                      </T>
-                      <View
-                        style={{
-                          flex: 1,
-                          height: 10,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: surfaces.sunken,
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: `${Math.round(ratio * 100)}%`,
-                            height: '100%',
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: isFastest ? colors.done : colors.primary,
-                          }}
-                        />
-                      </View>
-                      <T variant="strong" numberOfLines={1} style={{ minWidth: 56, textAlign: 'right' }}>
-                        {paceText}
-                      </T>
-                      <T variant="caption" numberOfLines={1} style={{ minWidth: 44, textAlign: 'right' }}>
-                        {elevText}
-                      </T>
-                    </View>
-                  );
-                })}
+        {hasMap || isReading ? (
+          <View style={[styles.map, { backgroundColor: look.land }]}>
+            {hasMap ? (
+              <WalkMap ref={mapRef} points={routePoints} showEndpoints spot={spot} fresh={isNew ? fresh.lines : undefined} kilometres={kilometres} style={StyleSheet.absoluteFill} />
+            ) : null}
+            {isNew ? (
+              <View pointerEvents="none" style={[styles.new, { backgroundColor: look.under }]}>
+                <View style={[styles.newMark, { backgroundColor: look.fresh }]} />
+                <T maxFontSizeMultiplier={1.2} style={styles.newText}>
+                  {`${(fresh.freshM / 1000).toFixed(1)} km new to you`}
+                </T>
               </View>
-            </Section>
-          </>
+            ) : null}
+          </View>
         ) : null}
 
-        {/* Pace chart */}
-        {paceSeries.length >= 2 ? (
-          <>
-            <Divider />
-            <Section title={ride ? 'Speed' : 'Pace'}>
-              <MiniLineChart
-                label={ride ? 'Speed chart' : 'Pace chart'}
-                values={paceSeries}
-                unit={ride ? 'km/h' : ''}
-                invertY={!ride}
-                formatValue={(v) => (ride ? String(Math.round(v)) : formatPace(v))}
-              />
-            </Section>
-          </>
-        ) : null}
+        {ride ? <RideRow onWalk={() => void handleConfirmWalk()} /> : null}
+        <Total distanceM={walk.distanceM} movingMs={walk.movingMs} hasMap={hasMap || isReading} />
 
-        {/* Elevation chart */}
-        {elevationSeries.length >= 2 ? (
+        {hasMap && summary ? (
           <>
-            <Divider />
-            <Section title="Elevation">
-              <MiniLineChart
-                label="Elevation chart"
-                values={elevationSeries}
-                unit="m"
-                formatValue={(v) => String(Math.round(v))}
+            <View style={styles.along}>
+              <AlongCard
+                way={way}
+                ride={ride}
+                pace={walk.avgPaceSecPerKm}
+                climbM={summary.elevationGainM}
+                usual={ride ? null : usual}
+                splits={summary.splits}
+                picked={picked}
+                onPick={setPicked}
               />
-            </Section>
+            </View>
+            <Tiles facts={[withStops, steps, calories]} />
           </>
+        ) : isReading ? null : (
+          <>
+            <Tiles facts={[ride ? { name: 'Speed', value: walk.avgPaceSecPerKm ? (3600 / walk.avgPaceSecPerKm).toFixed(1) : '–', unit: 'km/h' } : { name: 'Pace, a km', value: paceClock(walk.avgPaceSecPerKm) }, withStops]} ends="none" />
+            <Tiles facts={[steps, calories]} />
+            <T maxFontSizeMultiplier={1.3} color={colors.ink2} style={styles.why}>
+              {isOwn ? 'No GPS on this walk, so no route.' : `Recorded by ${walk.sourceApp ?? 'another app'}, without a route.`}
+            </T>
+          </>
+        )}
+
+        {isOwn ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Delete walk" onPress={handleDelete} style={({ pressed }) => [styles.delete, { opacity: pressed ? 0.6 : 1 }]}>
+            <Trash2 size={21} color={colors.miss} strokeWidth={2} />
+            <T maxFontSizeMultiplier={1.3} color={colors.miss} style={styles.deleteName}>
+              Delete walk
+            </T>
+          </Pressable>
         ) : null}
       </ScrollView>
 
-      {/* Rename sheet */}
-      <Sheet visible={renameOpen} onClose={() => setRenameOpen(false)} title="Rename walk">
+      <Sheet visible={sheet === 'rename'} onClose={() => setSheet(null)} title="Rename walk">
         <View style={{ gap: SPACE.lg }}>
           <Field label="Title" value={titleInput} onChangeText={setTitleInput} placeholder="Morning walk" />
-          <Button label="Save title" onPress={handleRename} />
+          <Button label="Save title" onPress={() => void handleRename()} />
         </View>
       </Sheet>
-
-      {/* Share as image sheet */}
-      <Sheet visible={shareOpen} onClose={() => setShareOpen(false)} title="Share walk">
-        <View style={{ gap: SPACE.md }}>
-          <Row style={{ justifyContent: 'space-between', gap: SPACE.md }}>
-            <View style={{ flex: 1 }}>
-              <T variant="strong">Hide start and end</T>
-              <T variant="caption">Cuts 200 m off both ends</T>
-            </View>
-            <Toggle label="Hide start and end" value={hideEnds} onChange={setHideEnds} />
-          </Row>
-
-          {(() => {
-            const maxH = isLargeText
-              ? Math.min(240, Math.max(170, Math.round(screenHeight * 0.3)))
-              : Math.min(340, Math.max(220, Math.round(screenHeight * 0.42)));
-            const maxW = Math.max(160, screenWidth - GUTTER * 2);
-            const previewW = Math.min(maxW, Math.round(maxH * (1080 / 1350)));
-            const previewH = Math.round(previewW * (1350 / 1080));
-            return (
-              <View style={{ alignItems: 'center', gap: SPACE.xs }}>
-                <View
-                  accessible
-                  accessibilityRole="image"
-                  accessibilityLabel={
-                    shareUri
-                      ? `Walk share card preview for ${walk.title}, ${formatDistanceKm(walk.distanceM)}, ${formatWalkClock(walk.movingMs)}`
-                      : renderingShare
-                        ? 'Preparing share image'
-                        : 'Share preview unavailable'
-                  }
-                  style={{
-                    width: previewW,
-                    height: previewH,
-                    borderRadius: RADIUS.lg,
-                    backgroundColor: surfaces.sunken,
-                    borderWidth: HAIRLINE,
-                    borderColor: colors.hairline,
-                    overflow: 'hidden',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {shareUri ? (
-                    <Image source={{ uri: shareUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                  ) : (
-                    <T variant="caption">{renderingShare ? 'Preparing image…' : 'Preview unavailable'}</T>
-                  )}
-                </View>
-                {hideEnds ? (
-                  <T variant="caption" style={{ textAlign: 'center' }}>
-                    {shareEval.hiddenBecauseShort
-                      ? 'Route hidden — too short to cut both ends'
-                      : '200 m hidden at each end'}
-                  </T>
-                ) : null}
-              </View>
-            );
-          })()}
-
-          <Button
-            icon={Share2}
-            label="Share image"
-            loading={renderingShare}
-            disabled={!shareUri}
-            onPress={handleShareNow}
-          />
-        </View>
-      </Sheet>
+      <ShareSheet visible={sheet === 'share'} walk={walk} route={routePoints} map={mapRef} onClose={() => setSheet(null)} />
     </View>
   );
 }
+
+/** Right after Finish: it is kept, and what it did for the day. */
+function Saved({ steps, word }: { steps: number; word: string }) {
+  const tint = useTint();
+  return (
+    <View accessible accessibilityLiveRegion="polite" style={[styles.saved, { backgroundColor: tint.tone }]}>
+      <T maxFontSizeMultiplier={1.3} color={tint.onTone} style={styles.savedWord}>
+        Saved
+      </T>
+      <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.3} color={tint.onTone} style={styles.savedSteps}>
+        {[steps > 0 ? `+${formatNumber(steps)} steps` : '', word].filter(Boolean).join(', ')}
+      </T>
+    </View>
+  );
+}
+
+function Total({ distanceM, movingMs, hasMap }: { distanceM: number; movingMs: number; hasMap: boolean }) {
+  const { colors } = useTheme();
+  const tint = useTint();
+  const room = useCardWidth() - 2 * GUTTER;
+  const [far, time] = [(distanceM / 1000).toFixed(2), formatWalkClock(movingMs)];
+  const fits = Math.min(1, fitOf([[{ text: far, size: 54 }, { text: ' km   ', size: 20 }, { text: time, size: 44 }]], room));
+  const face = (size: number) => ({ color: colors.ink, fontSize: size * fits, lineHeight: 58 * fits, letterSpacing: -0.042 * size * fits });
+  return (
+    <View style={[styles.total, hasMap ? styles.under : styles.alone, { backgroundColor: tint.stage }]}>
+      <Text accessible accessibilityLabel={`Distance: ${far} km`} allowFontScaling={false} numberOfLines={1} style={[styles.number, face(54)]}>
+        {far}
+        <Text style={{ fontSize: 20 * fits, fontWeight: '500', letterSpacing: 0 }}>{' km'}</Text>
+      </Text>
+      <Text accessible accessibilityLabel={`Moving time: ${time}`} allowFontScaling={false} numberOfLines={1} style={[styles.number, face(44)]}>
+        {time}
+      </Text>
+    </View>
+  );
+}
+
+function RideRow({ onWalk }: { onWalk: () => void }) {
+  const { colors, surfaces } = useTheme();
+  const quiet = quietLook(colors);
+  return (
+    <View style={[styles.ride, { backgroundColor: surfaces.card }]}>
+      <View style={styles.fill}>
+        <T maxFontSizeMultiplier={1.3} style={styles.rideName}>
+          Looks like a ride
+        </T>
+        <T maxFontSizeMultiplier={1.3} color={colors.ink2} style={styles.rideText}>
+          Not counted as walking
+        </T>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onWalk} style={({ pressed }) => [styles.rideButton, { backgroundColor: quiet.fill, opacity: pressed ? 0.7 : 1 }]}>
+        <T maxFontSizeMultiplier={1.2} color={quiet.ink} style={styles.rideAct}>
+          It was a walk
+        </T>
+      </Pressable>
+    </View>
+  );
+}
+
+const top = { borderTopLeftRadius: RADIUS.ribbon, borderTopRightRadius: RADIUS.ribbon };
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  saved: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.md, marginHorizontal: SPACE.lg, marginBottom: SPACE.sm, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.sm, borderRadius: RADIUS.group },
+  savedWord: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
+  savedSteps: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '500' },
+  map: { height: MAP, marginHorizontal: SPACE.lg, overflow: 'hidden', ...top, borderBottomLeftRadius: RADIUS.sm, borderBottomRightRadius: RADIUS.sm },
+  new: { position: 'absolute', left: SPACE.md, bottom: 10, minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, borderRadius: RADIUS.md },
+  newMark: { width: 18, height: 5, borderRadius: RADIUS.pill },
+  newText: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
+  ride: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, marginHorizontal: SPACE.lg, marginTop: JOINT, paddingVertical: SPACE.sm, paddingLeft: SPACE.xl, paddingRight: 10, borderRadius: RADIUS.sm },
+  rideName: { fontSize: 17, lineHeight: 23, fontWeight: '500' },
+  rideText: { fontSize: 14, lineHeight: 19 },
+  rideButton: { minHeight: 52, paddingHorizontal: 18, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  rideAct: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  total: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginHorizontal: SPACE.lg, paddingHorizontal: GUTTER, paddingTop: SPACE.md, paddingBottom: 10 },
+  under: { marginTop: JOINT, borderTopLeftRadius: RADIUS.sm, borderTopRightRadius: RADIUS.sm, borderBottomLeftRadius: RADIUS.ribbon, borderBottomRightRadius: RADIUS.ribbon },
+  alone: { ...top, borderBottomLeftRadius: RADIUS.sm, borderBottomRightRadius: RADIUS.sm },
+  number: { fontWeight: '700', fontVariant: ['tabular-nums'], includeFontPadding: false },
+  along: { paddingTop: SPACE.sm },
+  why: { paddingHorizontal: GUTTER, paddingTop: SPACE.lg, fontSize: 15, lineHeight: 21 },
+  delete: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm, marginHorizontal: SPACE.lg, marginTop: 14 },
+  deleteName: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
+});
