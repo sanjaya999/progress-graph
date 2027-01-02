@@ -107,7 +107,7 @@ function Navigator() {
           <Stack.Screen name="signin" options={DRAWER_ROUTE} />
           <Stack.Screen name="widgets" options={DRAWER_ROUTE} />
           <Stack.Screen name="screen-time" options={DRAWER_ROUTE} />
-          <Stack.Screen name="walk/index" options={DRAWER_ROUTE} />
+          <Stack.Screen name="walk/index" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="walk/record" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="walk/offline-maps" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen name="walk/[id]" options={{ animation: 'slide_from_right' }} />

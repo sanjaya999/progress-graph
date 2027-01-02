@@ -25,7 +25,7 @@ const TABS: readonly BarTab[] = [
 ];
 
 /** Tabs drawn to the bottom of the screen, under the bar. The others end above it. */
-const UNDER_BAR: ReadonlySet<TabName> = new Set<TabName>(['index', 'plans', 'gym', 'nutrition', 'analytics']);
+const UNDER_BAR: ReadonlySet<TabName> = new Set<TabName>(['index', 'plans', 'gym', 'nutrition', 'walk', 'analytics']);
 
 export default function TabsLayout() {
   const { status } = useAuth();

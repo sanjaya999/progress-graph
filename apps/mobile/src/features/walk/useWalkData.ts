@@ -1,7 +1,7 @@
 /**
  * Coordinates Walk tab state: permissions, Health Connect 30-day history &
  * external walks, hardware step counter fallback, latest Nutrition body weight,
- * recovered active walk, deduplicated feed, weekly bars, streak and best efforts.
+ * recovered active walk, deduplicated feed, and the steps of the last thirty days.
  */
 import { addDays } from '@progress-graph/core';
 import * as Application from 'expo-application';
@@ -13,26 +13,14 @@ import { WalkTracker } from '../../../modules/walk-tracker';
 import type { ActiveWalkSnapshot, NativeHealthConnectDay, NativeHealthConnectWalk, WalkPermissionsStatus } from '../../../modules/walk-tracker';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { todayKey } from '../../lib/format';
-import { estimateStepCalories } from '../../lib/walk/calories';
-import { bestEfforts, walkStreak } from '../../lib/walk/math';
-import { realWalks } from '../../lib/walk/ride';
-import { mergeDaySteps, mergeWalkFeed, nonWalkSteps } from '../../lib/walk/steps';
+import { useToday } from '../../lib/hooks';
+import { mergeDaySteps, mergeWalkFeed } from '../../lib/walk/steps';
 import { resolveWalkWeight, updateWalkSettings, useWalkStore } from '../../lib/walk/store';
 import type { ExternalWalk, WalkRecord } from '../../lib/walk/types';
-
-export interface WeekBar {
-  dateKey: string;
-  label: string;
-  steps: number;
-  isToday: boolean;
-}
 
 const LIVE_REFRESH_MS = 3_000;
 /** Past any walk's last point, so only its figures are answered. */
 const NO_POINTS = 1_000_000_000;
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const EMPTY_PERMS: WalkPermissionsStatus = {
   location: 'none',
@@ -51,7 +39,7 @@ let lastPermissions = EMPTY_PERMS;
 export function useWalkData() {
   const { account } = useAuth();
   const { walks: ownWalks, settings } = useWalkStore();
-  const today = todayKey();
+  const today = useToday();
   const accountId = account?.id ?? null;
 
   const [loading, setLoading] = useState(lastPermissions === EMPTY_PERMS);
@@ -67,6 +55,9 @@ export function useWalkData() {
   const [activeWalk, setActiveWalk] = useState<ActiveWalkSnapshot | null>(() =>
     WalkTracker.available && accountId ? WalkTracker.getActiveWalk(accountId) : null,
   );
+
+  /** What of the walk being recorded the day's own count held when it was last read. */
+  const [readOfWalk, setReadOfWalk] = useState({ steps: 0, distanceM: 0 });
 
   const load = useCallback(async (isRefresh = false) => {
     if (!WalkTracker.available || !accountId) {
@@ -116,6 +107,10 @@ export function useWalkData() {
         );
       }
       await Promise.all(bgTasks);
+      // A walk saved on this phone is in the day only once it is finished; the phone's counter has it at once.
+      const counts = status.activityRecognition && status.hasStepSensor;
+      const live = counts ? WalkTracker.getActiveWalkDelta(accountId, NO_POINTS) : null;
+      setReadOfWalk({ steps: live?.steps ?? 0, distanceM: live?.distanceM ?? 0 });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -249,44 +244,6 @@ export function useWalkData() {
     return { steps: byDate, distanceM: distByDate };
   }, [hcDays, ownWalks, permissions.healthConnectReadGranted, permissions.activityRecognition, sensorSteps, today]);
 
-  const todaySummary = useMemo(() => {
-    const todayWalks = realWalks(feed).filter((w) => w.dateKey === today);
-    const steps = dailyStepMap.steps[today] ?? 0;
-    const distanceM = dailyStepMap.distanceM[today] ?? todayWalks.reduce((s, w) => s + w.distanceM, 0);
-    const movingMs = todayWalks.reduce((s, w) => s + w.movingMs, 0);
-    const walkCalories = todayWalks.reduce((s, w) => s + (w.caloriesKcal ?? 0), 0);
-    const extraSteps = nonWalkSteps(steps, todayWalks);
-    const extraCalories = estimateStepCalories(extraSteps, weightKg);
-    const caloriesKcal = weightKg !== null ? walkCalories + (extraCalories ?? 0) : null;
-    return { steps, distanceM, movingMs, caloriesKcal };
-  }, [dailyStepMap, feed, today, weightKg]);
-
-  const weekBars = useMemo<WeekBar[]>(() => {
-    const bars: WeekBar[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const key = addDays(today, -i);
-      const [y, m, d] = key.split('-').map(Number);
-      const dayIndex = new Date(y, m - 1, d).getDay();
-      bars.push({
-        dateKey: key,
-        label: WEEKDAYS[dayIndex],
-        steps: dailyStepMap.steps[key] ?? 0,
-        isToday: i === 0,
-      });
-    }
-    return bars;
-  }, [dailyStepMap.steps, today]);
-
-  const streak = useMemo(
-    () => walkStreak(dailyStepMap.steps, settings.dailyStepTarget, today),
-    [dailyStepMap.steps, settings.dailyStepTarget, today],
-  );
-
-  const efforts = useMemo(
-    () => bestEfforts(feed, dailyStepMap.steps),
-    [feed, dailyStepMap.steps],
-  );
-
   return {
     available: WalkTracker.available,
     loading,
@@ -300,10 +257,9 @@ export function useWalkData() {
     setActiveWalk,
     settings,
     feed,
-    todaySummary,
-    weekBars,
-    streak,
-    efforts,
+    today,
+    days: dailyStepMap,
+    readOfWalk,
     requestLocationPermission,
     requestActivityPermission,
     requestHealthConnect,

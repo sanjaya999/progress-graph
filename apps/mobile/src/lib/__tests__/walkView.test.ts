@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { addDays } from '../../../../../packages/core/src/periods.ts';
-import { againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, stepWeek, weekRace, withLive } from '../walk/view.ts';
+import { againstGoal, dated, dayFigures, dayWord, goalWord, inThousands, isCalm, keptWords, minutesWord, monthHeadline, paceClock, raceDay, raceGraph, raceHeadline, raceSentence, stepFacts, stepMonth, stepWeek, walkTime, weekRace, withLive } from '../walk/view.ts';
 import type { StepDays } from '../walk/view.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { WalkRecord } from '../walk/types.ts';
@@ -160,4 +160,13 @@ describe('thirty days', () => {
 test('words while walking', () => {
   assert.deepEqual([711, 659.6, null, 0, 4000, Infinity].map(paceClock), ['11:51', '11:00', '–', '–', '–', '–']);
   assert.deepEqual([goalWord(7677, 8000), goalWord(8000, 8000), goalWord(0, 0)], ['323 to goal', 'goal reached', '']);
+});
+
+test('time, and a walk that was kept', () => {
+  assert.deepEqual([0, 1_260_000, 3_900_000].map(minutesWord), ['0 min', '21 min', '1h 5m']);
+  assert.deepEqual([1_260_000, 3_900_000].map(walkTime), [{ value: '21', unit: 'min' }, { value: '1:05', unit: 'hours' }]);
+  const kept = { distanceM: 1_180, movingMs: 842_000 };
+  assert.equal(keptWords({ ...kept, closedBy: 'phone' }), 'The phone closed the app. 1.18 km and 14 min are safe.');
+  assert.equal(keptWords({ ...kept, closedBy: 'crash', interruptedByReboot: true }), 'The phone restarted. 1.18 km and 14 min are safe.');
+  assert.equal(keptWords({ ...kept, closedBy: null }), '1.18 km and 14 min are safe.');
 });

@@ -7,6 +7,7 @@ import { addDays, getIsoWeekKey, getPeriodStartDateKey } from '../../../../../pa
 import { decodeRoute } from './codec.ts';
 import { realWalks } from './ride.ts';
 import type { CleanPoint, WalkRecord } from './types.ts';
+import { dated, paceClock } from './view.ts';
 
 export type Spot = readonly [x: number, y: number];
 /** A walk in one piece for each time it was paused by hand, as [longitude, latitude]. */
@@ -212,6 +213,21 @@ export function groundWords({ walks }: GroundPlace, range: GroundRange, today: s
   if (range !== 'all') return { figure, unit: 'km of new streets', beside: range === 'week' ? 'this week' : 'in 30 days' };
   const week = freshIn(walks, rangeStart('week', today));
   return { figure, unit: 'km of streets walked', beside: week >= 50 ? `${km1(week)} km new this week` : 'nothing new this week' };
+}
+
+/** Three facts about the walks of a range, with or without a route: how many, the longest and the fastest kilometre. */
+export function groundFacts(walks: readonly WalkRecord[], range: GroundRange, today: string): Array<{ name: string; value: string; unit?: string; sub: string }> {
+  const from = rangeStart(range, today);
+  const inside = realWalks(walks).filter((walk) => walk.dateKey >= from);
+  const first = inside.reduce<WalkRecord | null>((old, walk) => (!old || walk.startedAt < old.startedAt ? walk : old), null);
+  const longest = inside.reduce<WalkRecord | null>((top, walk) => (walk.distanceM > (top?.distanceM ?? 0) ? walk : top), null);
+  const paceOf = ({ distanceM, fastestKmSec, avgPaceSecPerKm }: WalkRecord) => (distanceM < 1000 ? Infinity : (fastestKmSec || avgPaceSecPerKm) ?? Infinity);
+  const fastest = inside.reduce<WalkRecord | null>((top, walk) => (paceOf(walk) < (top ? paceOf(top) : Infinity) ? walk : top), null);
+  return [
+    { name: 'Walks', value: String(inside.length), sub: range === 'week' ? 'this week' : range === 'month' ? 'in 30 days' : first ? `since ${dated(first.dateKey)}` : 'so far' },
+    { name: 'Longest', value: longest ? km1(longest.distanceM) : '–', ...(longest ? { unit: 'km' } : {}), sub: longest ? dated(longest.dateKey) : 'none yet' },
+    { name: 'Fastest km', value: fastest ? paceClock(paceOf(fastest)) : '–', sub: fastest ? dated(fastest.dateKey) : 'none yet' },
+  ];
 }
 
 // ---- The drawing ----

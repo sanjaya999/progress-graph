@@ -245,3 +245,23 @@ export function paceClock(secPerKm: number | null): string {
 
 /** What the day still needs, beside the steps of the walk that is being recorded. */
 export const goalWord = (daySteps: number, goal: number) => (goal <= 0 ? '' : daySteps >= goal ? 'goal reached' : `${formatNumber(goal - daySteps)} to goal`);
+
+/** "21 min", "1h 5m". */
+export function minutesWord(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/** Walking time of a day, as a number and what it counts. */
+export function walkTime(ms: number): { value: string; unit: string } {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  return minutes < 60 ? { value: String(minutes), unit: 'min' } : { value: `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`, unit: 'hours' };
+}
+
+const CLOSED = { phone: 'The phone closed the app.', person: 'The app was closed.', update: 'The app was updated.', crash: 'The app crashed.' } as const;
+
+/** What happened to a walk that was still being recorded when the app went away, and what is left of it. */
+export function keptWords(walk: { distanceM: number; movingMs: number; interruptedByReboot?: boolean; closedBy?: keyof typeof CLOSED | null }): string {
+  const why = walk.interruptedByReboot ? 'The phone restarted.' : walk.closedBy ? CLOSED[walk.closedBy] : '';
+  return `${why ? `${why} ` : ''}${(walk.distanceM / 1000).toFixed(2)} km and ${minutesWord(walk.movingMs)} are safe.`;
+}

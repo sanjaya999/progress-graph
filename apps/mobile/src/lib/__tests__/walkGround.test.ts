@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 
 import { addDays } from '../../../../../packages/core/src/periods.ts';
 import { encodeRoute } from '../walk/codec.ts';
-import { buildGround, fitGround, groundLayers, groundPath, groundWords, newGround, pickWalk, rangeStart, tripOf } from '../walk/ground.ts';
+import { buildGround, fitGround, groundFacts, groundLayers, groundPath, groundWords, newGround, pickWalk, rangeStart, tripOf } from '../walk/ground.ts';
 import { buildPreviewRoute } from '../walk/math.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
 import type { CleanPoint, WalkRecord } from '../walk/types.ts';
@@ -122,6 +122,13 @@ describe('the card', () => {
     assert.equal(groundWords(place, 'week', TODAY, null).beside, 'this week');
     assert.equal(groundWords(place, 'all', '2027-02-01', null).beside, 'nothing new this week');
     assert.equal(groundWords(place, 'all', TODAY, place.walks[1]).beside, 'on this walk');
+  });
+
+  test('counts every real walk, also without a route', () => {
+    const feed = [...walks, walk('blind', 2, [], { distanceM: 5_300, fastestKmSec: 692 }), walk('short', 1, [], { distanceM: 900, fastestKmSec: null, avgPaceSecPerKm: 300 }), walk('ride', 0, [], { stepsCounted: true, steps: 10, distanceM: 9_000, movingMs: 900_000 })];
+    assert.deepEqual(groundFacts(feed, 'all', TODAY).map(({ value, unit, sub }) => [value, unit, sub]), [['5', undefined, 'since Nov 2'], ['5.3', 'km', 'Dec 30'], ['11:32', undefined, 'Dec 30']]);
+    assert.equal(groundFacts(feed, 'week', TODAY)[0].value, '3');
+    assert.deepEqual(groundFacts([], 'month', TODAY).map(({ value, sub }) => `${value} ${sub}`), ['0 in 30 days', '– none yet', '– none yet']);
   });
 
   test('everything fits the card, and a short walk is not blown up', () => {
