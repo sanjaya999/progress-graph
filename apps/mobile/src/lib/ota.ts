@@ -67,7 +67,7 @@ export function useCheckForOtaUpdates() {
   }, [isChecking, isDownloading, isUpdatePending, lastCheckForUpdateTimeSinceRestart]);
 }
 
-/** Shared by every mounted bar, so Overview and Profile show the same percent mid-download. */
+/** Shared by every mounted bar, so Today and Profile show the same percent mid-download. */
 let downloadStartedAt: number | null = null;
 const PROGRESS_TICK_MS = 250;
 

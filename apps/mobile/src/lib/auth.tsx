@@ -28,6 +28,8 @@ import { endSocial, releasePush } from './social/background';
 import { STORAGE_KEYS, readJson, removeKeys, writeJson } from './storage';
 import { attachSession, detachSession, outbox } from './sync';
 import { generateUuid } from './uuid';
+import { wasJustMade } from './welcome/record';
+import { beginWelcome, closeWelcome, isWelcomeOpen, resumeWelcome } from './welcome/session';
 
 export const OAUTH_REDIRECT_URI = `${APP_SCHEME}://auth/callback`;
 const OAUTH_WINDOW_MS = 10 * 60 * 1000;
@@ -114,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       STORAGE_KEYS.emojiRecents,
     );
     setState({ status: 'signedOut' });
+    closeWelcome();
     await cancelAllReminders().catch(() => {});
     // The workout draft and any live walk belong to the account that just left.
     WorkoutLive.stop();
@@ -122,16 +125,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const afterSignIn = useCallback(() => {
-    syncReminders({ prompt: true }).catch(() => {});
+    // The walkthrough asks for nothing; it does this again once it is over.
+    syncReminders({ prompt: !isWelcomeOpen() }).catch(() => {});
     refreshWidgets();
   }, []);
 
   const adopt = useCallback(
-    async (session: Session) => {
+    async (session: Session, isNew = false) => {
       await removeKeys(STORAGE_KEYS.widgetCache);
       await setToken(session.token);
       await writeJson(STORAGE_KEYS.user, session.user);
       await attachSession(session.user.id);
+      // Somebody who brings their offline data along knows the app.
+      const knowsApp = (await readJson(STORAGE_KEYS.offlineTransfer)) !== null;
+      await (isNew && !knowsApp ? beginWelcome : resumeWelcome)(session.user.id);
       setState({ status: 'signedIn', user: session.user });
       afterSignIn();
     },
@@ -157,7 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await setToken(token);
           const { user: profile } = await api.auth.me();
           await removeKeys(STORAGE_KEYS.oauthPending);
-          await adopt({ token, user: profile });
+          await adopt({ token, user: profile }, wasJustMade(profile.createdAt, startedAt, Date.now()));
           return true;
         } catch (error) {
           exchange.current = null;
@@ -185,7 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if ((await loadAppMode()) === 'offline') {
         const profile = await readOfflineProfile().catch(() => null);
         if (profile) {
-          await attachSession(profile.id);
+          await Promise.all([attachSession(profile.id), resumeWelcome(profile.id)]);
           if (!active) return;
           setState({ status: 'offline', profile });
           afterSignIn();
@@ -203,7 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       const cached = await readJson<User>(STORAGE_KEYS.user);
-      if (cached) await attachSession(cached.id);
+      if (cached) await Promise.all([attachSession(cached.id), resumeWelcome(cached.id)]);
       if (!active) return;
       // Trust the stored session straight away so the app opens without a connection.
       setState({ status: 'signedIn', user: cached });
@@ -242,7 +249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (email: string, password: string, name?: string) => {
-      await adopt(await api.auth.register({ email: email.trim(), password, name: name?.trim() || undefined }));
+      await adopt(await api.auth.register({ email: email.trim(), password, name: name?.trim() || undefined }), true);
     },
     [adopt],
   );
@@ -302,6 +309,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await writeOfflineProfile(profile);
       await setAppMode('offline');
       await attachSession(profile.id);
+      await (existing ? resumeWelcome : beginWelcome)(profile.id);
       setState({ status: 'offline', profile });
       afterSignIn();
     },

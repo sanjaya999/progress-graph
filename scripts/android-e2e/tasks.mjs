@@ -63,23 +63,39 @@ const field = (index) => phone.focus(async () => (await phone.nodes()).filter((n
 const track = (title) => `Status for ${title}`;
 const edit = (title) => `Edit ${title}`;
 const remindMe = (node) => node.desc === 'Remind me about this goal' && node.type.endsWith('Switch');
-/** One of Done, Semi and Miss on the row of a goal; `on` asks for it selected. */
+/** A goal's row on Today, which ends with its answer. Its answers open under it. */
+const row = (title) => (node) => node.desc === title || node.desc.startsWith(`${title}, `);
+/** The button that opens a one-day goal's answers in Plans. */
+const answerOf = (title) => (node) => node.desc === `Answer ${title}` || node.desc.startsWith(`Answer ${title}, `);
+async function openGoal(title) {
+  await phone.settled(row(title));
+  if (!(await has(track(title)))) await tap(row(title));
+  await phone.settled(track(title));
+}
+/** One of Done, Semi and Miss of the open goal; `on` asks for it selected. */
 async function choice(title, word, on, timeout = 15_000) {
   const label = on ? `${word}, tap to clear` : word;
   for (const until = Date.now() + timeout; ;) {
     const screen = await phone.nodes();
-    const row = screen.find((node) => node.desc === track(title));
-    const found = row && screen.find((node) => node.desc === label && node.y > row.box[1] && node.y < row.box[3]);
+    const open = screen.find((node) => node.desc === track(title));
+    const found = open && screen.find((node) => node.desc === label && node.y >= open.box[1] && node.y <= open.box[3]);
     if (found) return found;
     if (Date.now() > until) throw new Error(`${title} does not show “${label}”`);
     await sleep(300);
   }
 }
 async function mark(title, word) {
-  await phone.settled(track(title));
+  await openGoal(title);
   const { x, y } = await choice(title, word, false);
   await phone.tapAt(x, y);
-  await choice(title, word, true);
+  // An answered goal closes and the next one opens.
+  await find(`${title}, ${word}`);
+}
+/** The index on the ribbon. */
+async function index() {
+  const numbers = (await phone.nodes()).filter((node) => /^[\d,]+$/.test(node.text) && node.y < 350);
+  const big = numbers.sort((a, b) => b.box[3] - b.box[1] - (a.box[3] - a.box[1]))[0];
+  return Number(big?.text.replaceAll(',', ''));
 }
 /** Scrolls the open form until it stands clear of the title and the save button. */
 async function inForm(query) {
@@ -109,10 +125,10 @@ async function setClock(offset, clock) {
 }
 /** Scrolls until it is clear of the header and the tab bar: down to the end, then back up, as lists load late. */
 async function reveal(query) {
-  await find('Overview');
+  await find('Today');
   for (let look = 0; look < 24; look++) {
     const node = await has(query, look ? 0 : 3000);
-    if (node && node.y > 160 && node.y < 1300) return node;
+    if (node && node.y > 260 && node.y < 1300) return node;
     const up = look > 7 && look < 18;
     await swipe(360, up ? 600 : 1150, 360, up ? 1150 : 600, 800);
     await sleep(700);
@@ -129,12 +145,13 @@ async function page(path, landmark) {
   await find(landmark);
   await sleep(700);
 }
-const today = () => page('', 'Collections');
-const plans = () => page('plans', /^Daily · /);
+const today = () => page('', /^All time$|^Open the graph/);
+const plans = () => page('plans', /^Daily, \d+$/);
 async function once() {
   await plans();
-  await tap(/^Once · /);
-  await find('One day only');
+  await tap(/^Once, \d+$/);
+  // The pages slide.
+  await sleep(1200);
 }
 async function save(label) {
   await tap(label);
@@ -169,7 +186,7 @@ async function account() {
   await field(1);
   await phone.type(randomBytes(12).toString('hex')).catch(() => { throw new Error('Could not fill password'); });
   await phone.key('KEYCODE_ENTER');
-  await find('Collections', { timeout: 45_000 });
+  await find('Today', { timeout: 45_000 });
 
   await once();
   await tap('New goal');
@@ -179,22 +196,21 @@ async function account() {
   await inForm('Priority');
   await tap('High');
   await save('Add goal');
-  await find(track('Water the plants'));
+  await find(answerOf('Water the plants'));
   const today_ = await dayOf(0);
   const sent = writes.find(([kind]) => kind === 'goal')?.[1];
   check(sent?.cadence === 'daily' && sent.onDate === today_ && sent.weight > 5, 'the goal is sent as a daily one with its day and priority');
 
   // A Done made offline survives a restart and reaches the server once.
   await today();
-  await reveal(track('Water the plants'));
+  await reveal(row('Water the plants'));
   await disconnect();
   await mark('Water the plants', 'Done');
   await shot('offline-done');
   check(!writes.some(([kind]) => kind === 'check-in'), 'nothing reached the server while offline');
   await kill();
   await launch();
-  await reveal(track('Water the plants'));
-  await choice('Water the plants', 'Done', true);
+  await reveal('Water the plants, Done');
   check(true, 'the offline Done is still there after a restart');
   await connect();
   await shell('input keyevent KEYCODE_HOME');
@@ -215,42 +231,43 @@ async function offline() {
   await tap('Continue offline', { timeout: 60_000 });
   await find('Use offline');
   await tap('Continue offline', { last: true });
-  await find('Collections', { timeout: 45_000 });
+  await phone.pastWelcome();
+  await find('Today', { timeout: 45_000 });
 
   await plans();
-  await find('Every day');
-  await tap(/^Weekly · /);
-  await find('Once a week, Mon to Sun');
-  await tap(/^Monthly · /);
-  await find('Once a month');
-  await tap(/^Once · /);
-  await find('One day only');
-  await find('No one-day goals.');
+  await find('No daily goals yet');
+  await tap(/^Weekly, 0$/);
+  await find('No weekly goals yet');
+  await tap(/^Monthly, 0$/);
+  await find('No monthly goals yet');
+  await tap(/^Once, 0$/);
+  await find('No one-day goals yet');
   await shot('once-empty');
 
   // For tomorrow, High, with a reminder.
   await tap('New goal');
   await name('Call the bank');
+  await find('One day only');
   await shot('goal-form-once');
   for (const label of ['Day', 'Category', 'Description (optional)', 'Priority']) await inForm(label);
   check(!(await has(/task/i)), 'the form speaks of goals only');
   await tap('High');
   await inForm(remindMe);
-  const { y: row } = await tap(remindMe);
+  const { y: remindY } = await tap(remindMe);
   await sleep(700);
   // From the row itself: on the time wheel a swipe turns the wheel.
-  await swipe(150, row, 150, 420, 700);
+  await swipe(150, remindY, 150, 420, 700);
   await inForm('9:00 AM');
   await tap('9:00 AM');
   await sleep(700);
   await shot('goal-form-reminder');
   await save('Add goal');
   await find('Tomorrow');
-  await find('Once · General · 9:00 AM');
+  await find('9:00 AM');
   await shot('once-tomorrow');
 
   // The form keeps what was typed when the repeat changes to Once.
-  await tap(/^Daily · /);
+  await tap(/^Daily, \d+$/);
   await tap('New goal');
   await name('Renew passport');
   await shot('goal-form-daily');
@@ -265,7 +282,8 @@ async function offline() {
   await sleep(700);
   await save('Add goal');
 
-  await tap(/^Once · /);
+  await tap(/^Once, \d+$/);
+  await sleep(1200);
   await tap('New goal');
   await name(gift);
   await inForm('Today');
@@ -273,14 +291,22 @@ async function offline() {
   await save('Add goal');
 
   await today();
-  await reveal(track(gift));
+  await reveal(row(gift));
   check(!(await has('Tasks')), 'Today has no Tasks group');
-  check(!(await has(track('Call the bank'))), 'a goal for tomorrow is not on Today');
-  await mark(gift, 'Semi');
-  await find(/^0\/1 done · 50%$/);
-  check(true, 'it counts toward the day');
+  check(!(await has(row('Call the bank'))), 'a goal for tomorrow is not on Today');
+  const before = await index();
+  await mark(gift, 'Miss');
+  await sleep(1000);
+  check((await index()) < before, 'it counts toward the day');
+  await openGoal(gift);
+  const again = await choice(gift, 'Semi', false);
+  await phone.tapAt(again.x, again.y);
+  await find(`${gift}, Semi`);
+  await sleep(1000);
+  check((await index()) === before, 'Semi leaves the index where it was');
   await shot('today-semi');
   // Tapped again it is open; it will be missed.
+  await openGoal(gift);
   const { x, y } = await choice(gift, 'Semi', true);
   await phone.tapAt(x, y);
   await choice(gift, 'Semi', false);
@@ -303,11 +329,13 @@ async function offline() {
 
   // The next day: tomorrow's two are on Today, the one of yesterday is not.
   await today();
-  await reveal(track('Call the bank'));
-  check(await has(track('Renew passport')), 'tomorrow’s goals are on Today the next day');
-  check(!(await has(track(gift))), 'yesterday’s goal is not');
+  await reveal(row('Call the bank'));
+  check(await has(row('Renew passport')), 'tomorrow’s goals are on Today the next day');
+  check(!(await has(row(gift))), 'yesterday’s goal is not');
+  const morning = await index();
   await mark('Call the bank', 'Done');
-  await find(/^1\/2 done · 100%$/);
+  await sleep(1000);
+  check((await index()) > morning + 5, 'a High goal adds more than a normal one');
   await shot('today-next-day');
 
   // Moved to another day it leaves Today and keeps nothing behind.
@@ -320,13 +348,13 @@ async function offline() {
   await tap('Tomorrow');
   await save('Save changes');
   await find('Tomorrow');
-  await tap(/^Show past \(1\)$/);
-  await reveal(track(gift));
+  await tap(/^Past 1$/);
+  await reveal(answerOf(gift));
   await find('Yesterday');
   await shot('once-list');
   await today();
-  await reveal(track('Call the bank'));
-  check(!(await has(track('Renew passport'))), 'a goal moved to tomorrow leaves Today');
+  await reveal(row('Call the bank'));
+  check(!(await has(row('Renew passport'))), 'a goal moved to tomorrow leaves Today');
 
   // Dark, then large text.
   await go('profile');
@@ -346,7 +374,7 @@ async function offline() {
   await shell('settings put system font_scale 1.45');
   await sleep(3000);
   await today();
-  await reveal(track('Call the bank'));
+  await reveal(row('Call the bank'));
   await shot('today-large');
   await once();
   await shot('once-large');
@@ -363,7 +391,7 @@ async function offline() {
   await find('Edit goal');
   await tap('Daily');
   await save('Save changes');
-  await tap(/^Daily · 1$/);
+  await tap(/^Daily, 1$/);
   await find(edit('Renew passport'));
   check(true, 'a one-day goal can be made to repeat');
 
@@ -378,10 +406,10 @@ async function offline() {
   await shot('delete-question');
   await tap(/^delete$/i, { last: true });
   await gone('Edit goal');
-  check(!(await has(track('Call the bank'))), 'a deleted goal is gone');
+  check(!(await has(answerOf('Call the bank'))), 'a deleted goal is gone');
   await kill();
   await launch();
   await once();
-  await find(/^Show past \(1\)$/);
-  check(!(await has(track('Call the bank'))), 'it stays gone after a restart');
+  await find(/^Past 1$/);
+  check(!(await has(answerOf('Call the bank'))), 'it stays gone after a restart');
 }

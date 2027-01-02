@@ -56,6 +56,8 @@ export type OutboxOp =
   /** Deletes a food log, including one whose `nutrition.add` is still queued. */
   | { kind: 'nutrition.remove'; id: string; dateKey: string; name: string }
   | { kind: 'weight.save'; dateKey: string; weightKg: number }
+  /** Takes the day's weigh-in away, also one whose save is still queued. Without `id`, for one the server has not named yet, it is looked up by its day. */
+  | { kind: 'weight.remove'; dateKey: string; id?: string }
   /** `content` is the text; `field` says where it goes (the reflection when absent, as queued by older builds). */
   | { kind: 'note.save'; dateKey: string; content: string; field?: NoteField }
   | ({ kind: 'workout.create' } & OutboxWorkout)
@@ -100,8 +102,8 @@ export interface OutboxStatus {
 
 export type OutboxClient = {
   checkIns: Pick<ApiClient['checkIns'], 'upsert' | 'remove'>;
-  nutrition: Pick<ApiClient['nutrition'], 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
-  weight: Pick<ApiClient['weight'], 'save'>;
+  nutrition: Pick<ApiClient['nutrition'], 'day' | 'log' | 'removeLog' | 'logWater' | 'removeWater'>;
+  weight: Pick<ApiClient['weight'], 'save' | 'remove'>;
   notes: Pick<ApiClient['notes'], 'save'>;
   gym: Pick<ApiClient['gym'], 'createWorkout' | 'updateWorkout' | 'removeWorkout'>;
   tasks: Pick<ApiClient['tasks'], 'create' | 'update' | 'remove'>;
@@ -132,6 +134,8 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
       });
     case 'weight.save':
       return client.weight.save(op.dateKey, op.weightKg);
+    case 'weight.remove':
+      return removeWeighIn(op, client);
     case 'note.save':
       return client.notes.save(op.dateKey, op.content, op.field);
     case 'workout.create': {
@@ -164,6 +168,15 @@ export function deliver(op: OutboxOp, client: OutboxClient): Promise<unknown> {
   }
 }
 
+async function removeWeighIn({ dateKey, id }: { dateKey: string; id?: string }, client: OutboxClient): Promise<void> {
+  const logId = id ?? (await client.nutrition.day(dateKey)).weightLog?.id;
+  if (!logId) return;
+  // A replay after a lost response finds the weigh-in already deleted.
+  await client.weight.remove(logId).catch((error: unknown) => {
+    if (statusOf(error) !== 404) throw error;
+  });
+}
+
 /** Ops with the same key replace each other: only the latest state is sent. */
 export function coalesceKey(op: OutboxOp): string | null {
   switch (op.kind) {
@@ -171,6 +184,7 @@ export function coalesceKey(op: OutboxOp): string | null {
     case 'checkin.delete':
       return `checkin:${op.goalId}:${op.periodKey}`;
     case 'weight.save':
+    case 'weight.remove':
       return `weight:${op.dateKey}`;
     case 'note.save':
       return `note:${op.dateKey}:${op.field ?? 'content'}`;

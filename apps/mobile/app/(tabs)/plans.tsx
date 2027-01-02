@@ -1,249 +1,216 @@
-import { isOpenGoal, oneDayGroups, repeatHint, repeatOf } from '@progress-graph/core';
-import type { OneDayGroup, Repeat } from '@progress-graph/core';
+/** Plans: collections as covers, and the goals of the one in front by how often they come. */
+import { repeatOf } from '@progress-graph/core';
 import { router } from 'expo-router';
-import { Bell, ChevronRight, Pencil, Plus } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Screen } from '../../src/components/Screen';
-import {
-  Button,
-  Divider,
-  EmptyState,
-  ErrorBanner,
-  IconButton,
-  Loading,
-  PillRow,
-  Row,
-  T,
-} from '../../src/components/ui';
+import { useBarSpace } from '../../src/components/BottomBar';
+import { MaterialSymbol } from '../../src/components/MaterialSymbol';
+import { PageHeader } from '../../src/components/PageHeader';
+import { TextTabs } from '../../src/components/TextTabs';
+import { ErrorBanner, Loading } from '../../src/components/ui';
+import { usePager } from '../../src/components/usePager';
 import { CollectionEditor } from '../../src/features/collections/CollectionEditor';
-import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
-import { CollectionDot, SprintProgress } from '../../src/features/collections/shared';
+import { sprintLabel, sprintOf } from '../../src/features/collections/shared';
 import { useCollections } from '../../src/features/collections/useCollections';
 import { GoalEditor } from '../../src/features/GoalEditor';
-import { GoalCheckInRow, PriorityBadge } from '../../src/features/GoalCheckInRow';
+import { Covers } from '../../src/features/plans/Covers';
+import type { Cover, CoversHandle } from '../../src/features/plans/Covers';
+import { PlanPane } from '../../src/features/plans/PlanPane';
+import { BarFade } from '../../src/features/today/BarFade';
 import { currentStatuses, useCheckInWriter, withCheckIn } from '../../src/features/useCheckInWriter';
 import { api } from '../../src/lib/api';
 import type { ServerGoal } from '../../src/lib/api';
-import { timeLabel } from '../../src/lib/format';
-import { useGoalLinks } from '../../src/lib/goalLinks';
 import { patchGoals } from '../../src/lib/goalList';
 import { useResource, useToday } from '../../src/lib/hooks';
-import { useTheme } from '../../src/lib/theme';
-import { GUTTER, SPACE } from '../../src/lib/tokens';
+import { REPEATS, REPEAT_NAME, goingGoals } from '../../src/lib/plansView';
+import { useTheme, useTint } from '../../src/lib/theme';
+import { RADIUS, SPACE } from '../../src/lib/tokens';
+
+/** Above the bar: where the fade begins. */
+const ABOVE_BAR = SPACE.xxl + SPACE.sm;
+const ADD = 64;
+/** The list keeps this much room, so the page does not jump between a long and an empty one. */
+const LEAST_LIST = 360;
+
+const NO_GOALS: ServerGoal[] = [];
 
 export default function Plans() {
-  const { colors } = useTheme();
-  const [repeat, setRepeat] = useState<Repeat>('daily');
-  const [showPast, setShowPast] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<{ goal?: ServerGoal } | null>(null);
-  const [selected, setSelected] = useState<string | undefined>();
-  const [collectionEditor, setCollectionEditor] = useState<{ id?: string } | null>(null);
+  const { colors, surfaces } = useTheme();
+  const insets = useSafeAreaInsets();
+  const barSpace = useBarSpace();
+  const width = useWindowDimensions().width - insets.left - insets.right;
   const today = useToday();
+  const [front, setFront] = useState(0);
+  const [editing, setEditing] = useState<{ goal?: ServerGoal } | null>(null);
+  const [creating, setCreating] = useState(false);
   const collections = useCollections(today);
   const groups = collections.data?.collections;
-  const collection = groups?.find((c) => c.id === selected);
 
   const goals = useResource('plans', async () => {
     const [{ goals: list, checkIns = [] }, { reminders }] = await Promise.all([
-      // The date brings the check-ins of one-day goals along.
+      // The date brings the check-ins along, also those of one-day goals.
       api.goals.list({ dateKey: today, includeArchived: true }),
       api.reminders.list().catch(() => ({ reminders: [] })),
     ]);
     return { list, checkIns, reminders };
   });
+  const all = goals.data?.list ?? NO_GOALS;
+  const checkIns = goals.data?.checkIns;
+  const reminders = useMemo(() => goals.data?.reminders ?? [], [goals.data?.reminders]);
+  const statuses = useMemo(() => currentStatuses(all, checkIns ?? [], today), [all, checkIns, today]);
 
   const setStatus = useCheckInWriter({
     today,
-    rows: goals.data?.checkIns ?? [],
+    rows: checkIns ?? [],
     apply: (goalId, periodKey, next) =>
       goals.mutate((current) => ({ ...current, checkIns: withCheckIn(current.checkIns ?? [], goalId, periodKey, next) })),
   });
   const edit = useCallback((goal: ServerGoal) => setEditing({ goal }), []);
 
-  const links = useGoalLinks();
-  const auto = new Set(links.map((link) => link.goalId));
-  const all = goals.data?.list ?? [];
-  const reminders = goals.data?.reminders ?? [];
-  const scoped = selected ? all.filter((goal) => goal.collectionId === selected) : all;
-  const active = scoped.filter((goal) => isOpenGoal(goal, today));
-  const visible = active.filter((goal) => repeatOf(goal) === repeat);
-  // A one-day goal ends by itself. It is not archived.
-  const archived = scoped.filter((goal) => goal.archivedAt && repeatOf(goal) === repeat && !goal.onDate);
-  const oneDay = oneDayGroups(repeat === 'once' ? scoped : [], today);
-  const pastCount = oneDay.past.reduce((sum, group) => sum + group.goals.length, 0);
-  const statuses = currentStatuses(scoped, goals.data?.checkIns ?? [], today);
-  // An automatic goal may ask for several days a period; then "Once a week" would not hold for the list.
-  const severalDays = links.some((link) => link.days > 1 && visible.some((goal) => goal.id === link.goalId));
-  const count = (value: Repeat) => active.filter((goal) => repeatOf(goal) === value).length;
-
-  const row = (goal: ServerGoal) => {
-    const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
-    // Under a collection filter the name would repeat on every row.
-    const groupName = selected ? undefined : groups?.find((c) => c.id === goal.collectionId)?.name;
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Edit ${goal.title}`}
-        onPress={() => setEditing({ goal })}
-        android_ripple={{ color: colors.hairline }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: GUTTER, paddingVertical: 16 }}
-      >
-        <PriorityBadge weight={goal.weight} />
-        <View style={{ flex: 1 }}>
-          <T variant="strong" muted={Boolean(goal.archivedAt)}>
-            {goal.title}
-          </T>
-          <T variant="caption" numberOfLines={1}>
-            {[auto.has(goal.id) ? 'Auto' : null, groupName, goal.category, goal.description].filter(Boolean).join(' · ')}
-          </T>
-        </View>
-        {reminder ? (
-          <Row style={{ gap: 4 }}>
-            <Bell size={13} color={colors.ink2} />
-            <T variant="caption">{timeLabel(reminder.timeOfDay)}</T>
-          </Row>
-        ) : null}
-      </Pressable>
-    );
-  };
-
-  /** One-day goals under their day, with the same ticks as on Today. */
-  const dayGroup = (group: OneDayGroup<ServerGoal>) => (
-    <View key={group.dateKey} style={{ paddingTop: SPACE.lg }}>
-      <T variant="label" accessibilityRole="header" style={{ paddingHorizontal: GUTTER, paddingBottom: SPACE.xs }}>
-        {group.label}
-      </T>
-      {group.goals.map((goal, index) => {
-        const reminder = reminders.find((r) => r.goalId === goal.id && r.enabled);
-        return (
-          <View key={goal.id}>
-            {index > 0 ? <Divider inset={GUTTER} /> : null}
-            <GoalCheckInRow
-              goal={goal}
-              status={statuses.get(goal.id)}
-              onSelect={setStatus}
-              onEdit={edit}
-              detail={reminder && goal.onDate! >= today ? timeLabel(reminder.timeOfDay) : undefined}
-            />
-          </View>
-        );
-      })}
-    </View>
+  const covers = useMemo<Cover[]>(
+    () => [
+      { id: undefined, name: 'All goals', color: null, time: null },
+      ...(groups ?? []).map((collection) => ({
+        id: collection.id,
+        name: collection.name,
+        color: collection.color,
+        time: sprintLabel(sprintOf(collection, today), collection.startDate, collection.targetDate),
+      })),
+    ],
+    [groups, today],
   );
+  const cover = covers[Math.min(front, covers.length - 1)];
+  const selected = cover.id;
+  const tint = useTint(cover.color);
+  const going = useMemo(() => goingGoals(all, today, selected), [all, today, selected]);
+
+  const tabsWidth = width - 2 * SPACE.lg;
+  const pager = usePager(width, REPEATS.length, tabsWidth / REPEATS.length);
+  const repeat = REPEATS[pager.index];
+  // The list is as tall as the page in sight, and while one is turned as the taller of the two.
+  const [heights, setHeights] = useState<readonly number[]>([]);
+  const height = Math.max(LEAST_LIST, ...pager.sight.map((index) => heights[index] ?? 0));
+
+  // A new collection comes to the front once its cover is there.
+  const shelf = useRef<CoversHandle>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh || !covers.some((candidate) => candidate.id === fresh)) return;
+    const timer = setTimeout(() => {
+      shelf.current?.show(fresh);
+      setFresh(null);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [fresh, covers]);
+
+  const openCollection = useCallback((id: string) => router.push(`/collection/${encodeURIComponent(id)}`), []);
+  const startCollection = useCallback(() => setCreating(true), []);
 
   return (
-    <>
-      <Screen
-        title="Plans"
-        refreshing={goals.refreshing}
-        onRefresh={() => {
-          goals.refresh();
-          collections.reload();
-        }}
+    <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      <ScrollView
+        stickyHeaderIndices={[2]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: barSpace + ADD + SPACE.xl }}
+        refreshControl={
+          <RefreshControl
+            refreshing={goals.refreshing}
+            onRefresh={() => {
+              void goals.refresh();
+              void collections.reload();
+            }}
+            colors={[colors.ink]}
+            progressBackgroundColor={colors.sheet}
+          />
+        }
       >
-        <CollectionFilter
-          collections={groups}
-          value={selected}
-          onChange={setSelected}
-          onNew={() => setCollectionEditor({})}
-        />
-        <ErrorBanner message={collections.error} onRetry={collections.reload} />
-        {collection ? (
-          <View style={{ paddingHorizontal: GUTTER, paddingVertical: 12, gap: 12 }}>
-            <Row style={{ gap: 10 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${collection.name}`}
-                onPress={() => router.push(`/collection/${encodeURIComponent(collection.id)}`)}
-                style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.6 : 1 })}
-              >
-                <CollectionDot color={collection.color} />
-                <T variant="heading" numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {collection.name}
-                </T>
-                <ChevronRight size={18} color={colors.ink2} />
-              </Pressable>
-              <IconButton
-                icon={Pencil}
-                size={36}
-                label="Edit collection"
-                onPress={() => setCollectionEditor({ id: collection.id })}
-              />
-            </Row>
-            {collection.description ? <T variant="label">{collection.description}</T> : null}
-            <SprintProgress collection={collection} today={today} />
-          </View>
-        ) : null}
-        <PillRow
-          options={[
-            { value: 'daily', label: `Daily · ${count('daily')}` },
-            { value: 'weekly', label: `Weekly · ${count('weekly')}` },
-            { value: 'monthly', label: `Monthly · ${count('monthly')}` },
-            { value: 'once', label: `Once · ${count('once')}` },
-          ]}
-          value={repeat}
-          onChange={setRepeat}
-        />
-        <T variant="caption" style={{ paddingHorizontal: GUTTER }}>
-          {repeatHint(repeat, severalDays ? null : 1)}
-        </T>
-        <Row style={{ justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingVertical: 12 }}>
-          <T variant="label">{`${visible.length} active`}</T>
-          <Button small icon={Plus} label="New goal" onPress={() => setEditing({})} disabled={!goals.data} />
-        </Row>
-        <ErrorBanner message={goals.error} onRetry={goals.reload} />
-        <Divider />
-        {!goals.data ? (
-          goals.error ? null : (
-            <Loading />
-          )
-        ) : visible.length === 0 ? (
-          <EmptyState text={repeat === 'once' ? 'No one-day goals.' : `No ${repeat} goals yet.`} />
-        ) : repeat === 'once' ? (
-          oneDay.upcoming.map(dayGroup)
-        ) : (
-          visible.map((goal) => (
-            <View key={goal.id}>
-              {row(goal)}
-              <Divider inset={GUTTER} />
-            </View>
-          ))
-        )}
-        {pastCount > 0 ? (
-          <View style={{ paddingTop: SPACE.md }}>
-            <Button
-              variant="ghost"
-              label={showPast ? 'Hide past' : `Show past (${pastCount})`}
-              onPress={() => setShowPast((value) => !value)}
-            />
-            {showPast ? oneDay.past.map(dayGroup) : null}
-          </View>
-        ) : null}
-        {archived.length > 0 ? (
-          <View style={{ paddingTop: 12 }}>
-            <Button
-              variant="ghost"
-              label={showArchived ? 'Hide archived' : `Show archived (${archived.length})`}
-              onPress={() => setShowArchived((value) => !value)}
-            />
-            {showArchived
-              ? archived.map((goal) => (
-                  <View key={goal.id}>
-                    {row(goal)}
-                    <Divider inset={GUTTER} />
-                  </View>
-                ))
-              : null}
-          </View>
-        ) : null}
-      </Screen>
+        <PageHeader title="Plans" />
+        <View>
+          <ErrorBanner message={collections.error} onRetry={collections.reload} />
+          <Covers
+            ref={shelf}
+            covers={covers}
+            goals={all}
+            statuses={statuses}
+            today={today}
+            repeat={repeat}
+            front={front}
+            onFront={setFront}
+            onOpen={openCollection}
+            onNew={startCollection}
+          />
+        </View>
+        <View style={[styles.tabs, { backgroundColor: surfaces.canvas }]} {...pager.tabs}>
+          <TextTabs
+            fill
+            label="How often"
+            width={tabsWidth}
+            options={REPEATS.map((value) => ({ value, label: REPEAT_NAME[value], count: going.filter((goal) => repeatOf(goal) === value).length }))}
+            value={repeat}
+            onChange={(value) => pager.goTo(REPEATS.indexOf(value))}
+            color={tint.tone}
+            scroll={pager.scroll}
+          />
+        </View>
+        <View>
+          <ErrorBanner message={goals.error} onRetry={goals.reload} />
+          {!goals.data ? (
+            goals.error ? null : (
+              <Loading />
+            )
+          ) : (
+            <Animated.ScrollView {...pager.pages} style={{ height }} contentContainerStyle={styles.panes}>
+              {REPEATS.map((value, index) => (
+                <View
+                  key={value}
+                  style={{ width }}
+                  // Only the page in front is read out.
+                  accessibilityElementsHidden={value !== repeat}
+                  importantForAccessibility={value === repeat ? 'auto' : 'no-hide-descendants'}
+                  onLayout={({ nativeEvent }) => {
+                    const next = Math.ceil(nativeEvent.layout.height);
+                    setHeights((now) => (now[index] === next ? now : Object.assign([...now], { [index]: next })));
+                  }}
+                >
+                  <PlanPane
+                    repeat={value}
+                    goals={all}
+                    collections={groups}
+                    selected={selected}
+                    reminders={reminders}
+                    statuses={statuses}
+                    today={today}
+                    onEdit={edit}
+                    onAnswer={setStatus}
+                  />
+                </View>
+              ))}
+            </Animated.ScrollView>
+          )}
+        </View>
+      </ScrollView>
+      <BarFade height={barSpace + ABOVE_BAR} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="New goal"
+        accessibilityState={{ disabled: !goals.data }}
+        disabled={!goals.data}
+        onPress={() => setEditing({})}
+        style={({ pressed }) => [
+          styles.add,
+          { bottom: barSpace, right: SPACE.lg + insets.right, backgroundColor: tint.tone, opacity: goals.data ? 1 : 0.4, transform: [{ scale: pressed ? 0.95 : 1 }] },
+        ]}
+      >
+        <MaterialSymbol name="add" color={tint.onTone} size={32} />
+      </Pressable>
+
       {editing ? (
         <GoalEditor
           goal={editing.goal}
-          reminders={editing.goal ? reminders.filter((r) => r.goalId === editing.goal!.id) : []}
+          reminders={editing.goal ? reminders.filter((reminder) => reminder.goalId === editing.goal!.id) : []}
           defaultRepeat={repeat}
           defaultCollectionId={selected}
           onClose={() => setEditing(null)}
@@ -261,21 +228,22 @@ export default function Plans() {
           }}
         />
       ) : null}
-      {collectionEditor ? (
+      {creating ? (
         <CollectionEditor
-          collection={groups?.find((c) => c.id === collectionEditor.id)}
           today={today}
-          onClose={() => setCollectionEditor(null)}
+          onClose={() => setCreating(false)}
           onSaved={(saved) => {
-            collections.reload().then(() => setSelected(saved.id));
-          }}
-          onDeleted={() => {
-            setSelected(undefined);
-            collections.reload();
-            goals.reload();
+            setFresh(saved.id);
+            void collections.reload();
           }}
         />
       ) : null}
-    </>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  tabs: { paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm },
+  panes: { alignItems: 'flex-start' },
+  add: { position: 'absolute', width: ADD, height: ADD, borderRadius: RADIUS.add, alignItems: 'center', justifyContent: 'center' },
+});

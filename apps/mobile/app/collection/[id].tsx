@@ -129,7 +129,7 @@ export default function CollectionScreen() {
           detail.error ? (
             <EmptyState
               text="This collection couldn’t be opened."
-              action={<Button small label="Back to Overview" onPress={() => router.replace('/')} />}
+              action={<Button small label="Back to Today" onPress={() => router.replace('/')} />}
             />
           ) : (
             <Loading />

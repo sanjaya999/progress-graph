@@ -1,335 +1,252 @@
-import type { AnalyticsRange, CadenceBreakdown, WeekdayPatternPoint } from '@progress-graph/core';
+/** Analytics: the 90-day map with any day or week of it, Momentum and the weekdays, how it went, collections, and what was written. */
+import { computeHeatmap } from '@progress-graph/core';
+import type { AnalyticsRange } from '@progress-graph/core';
 import { Calendar } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBarSpace } from '../../src/components/BottomBar';
 import { CalendarModal } from '../../src/components/CalendarModal';
-import { BarChart, LineChart } from '../../src/components/charts';
-import { Screen } from '../../src/components/Screen';
-import { Divider, EmptyState, ErrorBanner, Loading, Pill, PillRow, Row, Section, T } from '../../src/components/ui';
-import { CollectionBars } from '../../src/features/analytics/CollectionBars';
+import { PageHeader } from '../../src/components/PageHeader';
+import { TextTabs } from '../../src/components/TextTabs';
+import { ErrorBanner, Loading, T } from '../../src/components/ui';
+import { Collections } from '../../src/features/analytics/Collections';
+import { Facts } from '../../src/features/analytics/Facts';
+import { Graphs } from '../../src/features/analytics/Graphs';
 import { Heatmap } from '../../src/features/analytics/Heatmap';
-import { OutcomeBar } from '../../src/features/analytics/OutcomeBar';
-import { PeriodSummary, periodBounds, periodLabel } from '../../src/features/analytics/PeriodSummary';
-import type { Period } from '../../src/features/analytics/PeriodSummary';
-import { Stat } from '../../src/features/analytics/Stat';
-import { CollectionFilter } from '../../src/features/collections/CollectionFilter';
+import { PeriodCard } from '../../src/features/analytics/PeriodCard';
+import { useMap, usePeriod, useSpan } from '../../src/features/analytics/useAnalytics';
+import { Went } from '../../src/features/analytics/Went';
+import { Words } from '../../src/features/analytics/Words';
 import { useCollections } from '../../src/features/collections/useCollections';
-import { RANGES, TrendBadge } from '../../src/features/ProgressChart';
+import { BarFade } from '../../src/features/today/BarFade';
+import { useUnsentPoints } from '../../src/features/today/useIndexMoves';
 import { useStreak } from '../../src/features/useStreaks';
-import { api } from '../../src/lib/api';
-import { formatAmount, formatNumber, longDate, shortDate } from '../../src/lib/format';
-import { useResource, useToday } from '../../src/lib/hooks';
-import { scoreColor } from '../../src/lib/palette';
+import { MAP_DAYS, bodyText, factsOf, figuresOf, periodBounds, writtenOf } from '../../src/lib/analyticsView';
+import type { Period } from '../../src/lib/analyticsView';
+import { useToday } from '../../src/lib/hooks';
+import { motionOff } from '../../src/lib/motion';
 import { usePreferences } from '../../src/lib/preferences';
-import { useTheme } from '../../src/lib/theme';
-import { GUTTER, RADIUS } from '../../src/lib/tokens';
+import { useTheme, useTint } from '../../src/lib/theme';
+import { GUTTER, RADIUS, SPACE } from '../../src/lib/tokens';
 
-function CadenceRow({ label, data }: { label: string; data: CadenceBreakdown }) {
-  const { colors, surfaces } = useTheme();
-  const segments = [
-    { count: data.doneCount, color: colors.done },
-    { count: data.semiDoneCount, color: colors.semi },
-    { count: data.notDoneCount, color: colors.miss },
-    { count: data.pendingCount, color: surfaces.sunken },
-  ].filter((segment) => segment.count > 0);
-  const delta = data.delta > 0 ? `+${data.delta}` : data.delta < 0 ? `−${Math.abs(data.delta)}` : '0';
+/** Above the bar: where the fade begins. */
+const ABOVE_BAR = SPACE.xxl + SPACE.sm;
+/** As much of a chosen day as should be in sight under the map. */
+const DAY_ROOM = 190;
+const ALL = 'all';
 
-  return (
-    <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 8 }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <T variant="strong">{label}</T>
-        <T variant="heading">{data.completionRate === null ? '—' : `${Math.round(data.completionRate)}%`}</T>
-      </Row>
-      <Row style={{ gap: 2, height: 10, borderRadius: RADIUS.pill, overflow: 'hidden', backgroundColor: surfaces.sunken }}>
-        {segments.map((segment, i) => (
-          <View key={i} style={{ flex: segment.count, height: 10, backgroundColor: segment.color }} />
-        ))}
-      </Row>
-      <T variant="caption">
-        {`✓ ${data.doneCount} done · ◐ ${data.semiDoneCount} semi · ✕ ${data.notDoneCount} missed · ${data.pendingCount} open · ${delta} points`}
-      </T>
-    </View>
-  );
-}
-
-/** Hoisted, so the calorie chart's memoized bars keep the same formatter. */
-const calorieTick = (value: number) => (value >= 1000 ? `${value / 1000}k` : String(value));
-
-function weekdayHeadline(days: WeekdayPatternPoint[], selected: number | null): string {
-  const picked = selected === null ? undefined : days[selected];
-  if (picked) {
-    return picked.avgCompletionRate === null
-      ? `${picked.label} · nothing scored`
-      : `${picked.label} · ${Math.round(picked.avgCompletionRate)}% average over ${picked.sampleDays} ${picked.sampleDays === 1 ? 'day' : 'days'}`;
-  }
-  const best = days.reduce<WeekdayPatternPoint | undefined>(
-    (top, day) => ((day.avgCompletionRate ?? -1) > (top?.avgCompletionRate ?? -1) ? day : top),
-    undefined,
-  );
-  return best ? `Strongest on ${best.label} at ${Math.round(best.avgCompletionRate!)}%` : ' ';
-}
-
-export default function Analytics() {
+export default function AnalyticsPage() {
   const today = useToday();
-  const { colors } = useTheme();
+  const { colors, surfaces } = useTheme();
   const { preferences } = usePreferences();
-  const showNutrition = preferences.nutritionEnabled;
+  const insets = useSafeAreaInsets();
+  const barSpace = useBarSpace();
   const [selected, setSelected] = useState<string | undefined>();
   const [range, setRange] = useState<AnalyticsRange>('30d');
-  const [calorieIndex, setCalorieIndex] = useState<number | null>(null);
-  const [weightIndex, setWeightIndex] = useState<number | null>(null);
-  const [weekdayIndex, setWeekdayIndex] = useState<number | null>(null);
-  // A date or week picked from the calendar replaces the range view.
   const [period, setPeriod] = useState<Period | null>(null);
   const [picking, setPicking] = useState(false);
-  const bounds = period ? periodBounds(period, today) : null;
-  const analytics = useResource(
-    `analytics:${today}:${period ? `${period.mode}:${bounds?.start}` : range}:${selected ?? 'all'}`,
-    () =>
-      // 30 days ending just after the period always covers a whole week.
-      api.analytics({ range: bounds ? '30d' : range, collectionId: selected, dateKey: bounds?.asOf ?? today }),
-    // Changing range, collection or period keeps the page up until the new figures load.
-    { keepPrevious: true },
-  );
-  const data = analytics.data;
+
   const collections = useCollections(today);
-  const { streak, reload: reloadStreak } = useStreak(today, selected, collections.data?.collections);
-  const scored = data?.points.some((point) => point.completionRate !== null) ?? false;
-  const weekdays = data?.weekdayPattern ?? [];
-  const outcomes = data?.outcomeDistribution;
-  const comparison = data?.collectionSummaries ?? [];
+  const groups = collections.data?.collections;
+  const group = groups?.find((one) => one.id === selected);
+  const tint = useTint(group?.color);
+  // Deleted or archived, here or on another device.
+  const gone = Boolean(selected && groups && !group);
+  useEffect(() => {
+    if (gone) setSelected(undefined);
+  }, [gone]);
 
-  const nutrition = data?.nutritionTrend ?? [];
-  const logged = nutrition.filter((point) => point.calories > 0);
-  const averageCalories = logged.length ? logged.reduce((sum, p) => sum + p.calories, 0) / logged.length : null;
-  const target = nutrition.at(-1)?.calorieTarget;
-  const caloriePoint = calorieIndex === null ? undefined : nutrition[calorieIndex];
-  // Stable callbacks, so scrubbing one chart never redraws the bars of another.
-  const scoreBar = useCallback((value: number) => scoreColor(colors, value), [colors]);
-  const calorieBar = useCallback(
-    (value: number) => (target !== undefined && value > target ? colors.miss : colors.ink),
-    [colors, target],
+  const map = useMap(today, selected);
+  const { span, waiting, syncedAt, error, reload } = useSpan(today, range, selected, map);
+  const { streak, reload: reloadStreak } = useStreak(today, selected, groups);
+  const answers = useUnsentPoints(syncedAt);
+
+  const days = map.data?.points;
+  const cells = useMemo(() => (map.data ? (map.data.heatmap ?? computeHeatmap(map.data.points, MAP_DAYS, today)) : null), [map.data, today]);
+  const facts = useMemo(() => (days ? factsOf(days, streak) : null), [days, streak]);
+
+  const bounds = useMemo(() => (period ? periodBounds(period, today) : null), [period, today]);
+  const chosen = usePeriod(today, period, selected, map.data);
+  const figures = useMemo(() => (bounds && chosen.days ? figuresOf(chosen.days.points, bounds) : undefined), [bounds, chosen.days]);
+  const periodNotes = useMemo(() => (bounds && chosen.notes ? writtenOf(chosen.notes.dailyNotes, [], bounds) : undefined), [bounds, chosen.notes]);
+  const body = period && bounds && chosen.days && preferences.nutritionEnabled ? bodyText(chosen.days, period.mode, bounds, preferences.weightUnit) : '';
+
+  // All time can reach further back than the map.
+  const longest = span?.range === 'all' ? span.data : map.data;
+  const written = useMemo(() => (longest ? writtenOf(longest.dailyNotes, longest.points) : []), [longest]);
+  const summaries = span?.data.collectionSummaries;
+  const streaks = useMemo(() => new Map((groups ?? []).map((one) => [one.id, one.streakDays])), [groups]);
+  const tabs = useMemo(() => [{ value: ALL, label: 'All goals' }, ...(groups ?? []).map((one) => ({ value: one.id, label: one.name }))], [groups]);
+
+  const page = useRef<ScrollView>(null);
+  /** Where the map's heading and what stands under the map are, and how tall the page in sight is. */
+  const places = useRef({ map: 0, under: 0, sight: 0 });
+  const toTop = useCallback((y = 0) => page.current?.scrollTo({ y, animated: !motionOff() }), []);
+  /** To the top, or on a short phone as far down as it takes to see the chosen day under the map. */
+  const toDay = useCallback(() => {
+    const { map: heading, under, sight } = places.current;
+    toTop(Math.max(0, Math.min(heading, under + DAY_ROOM - (sight - barSpace))));
+  }, [toTop, barSpace]);
+
+  const chooseDay = useCallback((dateKey: string | null) => setPeriod(dateKey ? { mode: 'day', dateKey } : null), []);
+  const openDay = useCallback(
+    (dateKey: string) => {
+      chooseDay(dateKey);
+      toDay();
+    },
+    [chooseDay, toDay],
+  );
+  const clear = useCallback(() => setPeriod(null), []);
+  const swap = useCallback(() => setPeriod((now) => now && { ...now, mode: now.mode === 'week' ? 'day' : 'week' }), []);
+  const openCollection = useCallback(
+    (id: string) => {
+      setSelected(id);
+      toTop();
+    },
+    [toTop],
   );
 
-  const weights = data?.weightSeries ?? [];
-  const weightPoint = weightIndex === null ? weights.at(-1) : weights[weightIndex];
+  const refresh = async () => {
+    void collections.reload();
+    void reloadStreak();
+    if (range !== '90d') void reload();
+    await map.refresh();
+  };
 
+  const dimmed = (when: boolean) => ({ opacity: when ? 0.5 : 1 });
   return (
     <>
-      <Screen
-        title="Analytics"
-        refreshing={analytics.refreshing}
-        onRefresh={() => {
-          analytics.refresh();
-          collections.reload();
-          reloadStreak();
-        }}
-      >
-        <CollectionFilter collections={collections.data?.collections} value={selected} onChange={setSelected} />
-        <PillRow
-          options={RANGES}
-          value={period ? null : range}
-          onChange={(next) => {
-            setPeriod(null);
-            setRange(next);
-            setCalorieIndex(null);
-            setWeightIndex(null);
+      <View style={{ flex: 1, backgroundColor: surfaces.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <ScrollView
+          ref={page}
+          showsVerticalScrollIndicator={false}
+          onLayout={({ nativeEvent }) => {
+            places.current.sight = nativeEvent.layout.height;
           }}
-          trailing={
-            <Pill
-              label={period ? periodLabel(period, today) : 'Calendar'}
-              selected={period !== null}
-              leading={(ink) => <Calendar size={14} color={ink} strokeWidth={2} />}
-              onPress={() => setPicking(true)}
-            />
+          contentContainerStyle={{ paddingBottom: barSpace + ABOVE_BAR }}
+          refreshControl={
+            <RefreshControl refreshing={map.refreshing} onRefresh={() => void refresh()} colors={[colors.ink]} progressBackgroundColor={colors.sheet} />
           }
-        />
-        <ErrorBanner message={analytics.error} onRetry={analytics.reload} />
-        {!data || (period && analytics.placeholder) ? (
-          analytics.error ? null : (
-            <Loading />
-          )
-        ) : period ? (
-          <PeriodSummary
-            key={`${period.mode}:${bounds?.start}`}
-            data={data}
-            period={period}
-            today={today}
-            showNutrition={showNutrition}
-            onClear={() => setPeriod(null)}
-          />
-        ) : (
-          <>
-            <View style={{ paddingHorizontal: GUTTER, paddingTop: 8, paddingBottom: 16, gap: 8 }}>
-              <Row style={{ justifyContent: 'space-between' }}>
-                <TrendBadge delta={data.summary.netDelta} />
-                <T variant="caption">Net change in this range</T>
-              </Row>
-              <Row style={{ flexWrap: 'wrap' }}>
-                <Stat label="Momentum Index" value={data.summary.currentIndex.toFixed(1)} />
-                <Stat label="Average score" value={scored ? `${Math.round(data.summary.avgCompletionRate)}%` : '—'} />
-                <Stat label="Current streak" value={streak ? `🔥 ${streak.current}d` : '—'} />
-                <Stat label="Best streak" value={streak ? `${streak.best}d` : '—'} />
-              </Row>
+        >
+          <PageHeader title="Analytics" />
+          {groups?.length ? (
+            <TextTabs label="Collection" size={17} options={tabs} value={selected ?? ALL} onChange={(value) => setSelected(value === ALL ? undefined : value)} color={tint.tone} />
+          ) : null}
+
+          <View
+            style={styles.mapHead}
+            onLayout={({ nativeEvent }) => {
+              places.current.map = nativeEvent.layout.y;
+            }}
+          >
+            <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.3} style={[styles.heading, styles.fill]}>
+              90-day consistency
+            </T>
+            <Pressable accessibilityRole="button" accessibilityLabel="Pick a day or week" onPress={() => setPicking(true)} style={({ pressed }) => [styles.calendar, { opacity: pressed ? 0.6 : 1 }]}>
+              <Calendar size={23} color={colors.ink2} strokeWidth={1.9} />
+            </Pressable>
+          </View>
+          <ErrorBanner message={map.error} onRetry={map.reload} />
+          {!map.data ? (
+            map.error ? null : (
+              <Loading />
+            )
+          ) : (
+            <View style={dimmed(map.placeholder)}>
+              {cells?.length ? (
+                <View style={[styles.map, { backgroundColor: surfaces.card }]}>
+                  <Heatmap cells={cells} chosen={bounds} onChoose={chooseDay} />
+                </View>
+              ) : null}
             </View>
-
-            {data.heatmap?.length ? (
-              <>
-                <Divider />
-                <Section title="90-day consistency">
-                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                    <Heatmap cells={data.heatmap} />
-                  </View>
-                </Section>
-              </>
+          )}
+          <View
+            style={dimmed(map.placeholder)}
+            onLayout={({ nativeEvent }) => {
+              places.current.under = nativeEvent.layout.y;
+            }}
+          >
+            {period ? (
+              <PeriodCard
+                period={period}
+                today={today}
+                figures={figures}
+                notes={periodNotes}
+                body={body}
+                tint={tint}
+                error={chosen.error}
+                onRetry={chosen.reload}
+                onClear={clear}
+                onSwap={swap}
+                onDay={chooseDay}
+              />
+            ) : facts ? (
+              <Facts facts={facts} tone={tint.tone} />
             ) : null}
+          </View>
 
-            {comparison.length > 0 ? (
-              <>
-                <Divider />
-                <Section title="Collections compared">
-                  <CollectionBars collections={comparison} selected={selected} />
-                </Section>
-              </>
-            ) : null}
-
-            {weekdays.length > 0 ? (
-              <>
-                <Divider />
-                <Section title="Day of week">
-                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                    {weekdays.every((day) => day.avgCompletionRate === null) ? (
-                      <EmptyState text="Nothing scored in this range yet." />
-                    ) : (
-                      <>
-                        <T variant="label">{weekdayHeadline(weekdays, weekdayIndex)}</T>
-                        <BarChart
-                          height={170}
-                          values={weekdays.map((day) => day.avgCompletionRate)}
-                          labels={weekdays.map((day) => day.label)}
-                          max={100}
-                          barColor={scoreBar}
-                          selected={weekdayIndex}
-                          onSelect={setWeekdayIndex}
-                          accessibilityLabel="Average score for each day of the week, Monday to Sunday"
-                        />
-                      </>
-                    )}
-                  </View>
-                </Section>
-              </>
-            ) : null}
-
-            {outcomes ? (
-              <>
-                <Divider />
-                <Section title="Weighted outcomes">
-                  <View style={{ paddingHorizontal: GUTTER, paddingBottom: 20 }}>
-                    {outcomes.doneCount + outcomes.semiDoneCount + outcomes.notDoneCount === 0 ? (
-                      <EmptyState text="Nothing scored in this range yet." />
-                    ) : (
-                      <OutcomeBar outcomes={outcomes} />
-                    )}
-                  </View>
-                </Section>
-              </>
-            ) : null}
-
-            <Divider />
-            <Section title="By cadence">
-              <CadenceRow label="Daily" data={data.summary.cadenceBreakdown.daily} />
-              <Divider inset={GUTTER} />
-              <CadenceRow label="Weekly" data={data.summary.cadenceBreakdown.weekly} />
-              <Divider inset={GUTTER} />
-              <CadenceRow label="Monthly" data={data.summary.cadenceBreakdown.monthly} />
-            </Section>
-
-            {showNutrition ? (
-              <>
-                <Divider />
-                <Section title="Calories vs target">
-                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                    {logged.length === 0 ? (
-                      <EmptyState text="No food logged in this range." />
-                    ) : (
-                      <>
-                        <T variant="label">
-                          {caloriePoint
-                            ? `${shortDate(caloriePoint.dateKey)} · ${formatNumber(caloriePoint.calories)} kcal`
-                            : `Average ${formatNumber(averageCalories ?? 0)} kcal on logged days · target ${formatNumber(target ?? 0)}`}
-                        </T>
-                        <BarChart
-                          values={nutrition.map((p) => (p.calories > 0 ? p.calories : null))}
-                          labels={nutrition.map((p) => shortDate(p.dateKey))}
-                          target={target}
-                          barColor={calorieBar}
-                          formatTick={calorieTick}
-                          selected={calorieIndex}
-                          onSelect={setCalorieIndex}
-                          accessibilityLabel={`Daily calories against a target of ${target} kilocalories`}
-                        />
-                        <T variant="caption">Dashed line: current target. Red bars are over it.</T>
-                      </>
-                    )}
-                  </View>
-                </Section>
-
-                <Divider />
-                <Section title="Body weight">
-                  <View style={{ paddingHorizontal: GUTTER, gap: 10, paddingBottom: 20 }}>
-                    {!weightPoint ? (
-                      <EmptyState text="No weigh-ins in this range." />
-                    ) : (
-                      <>
-                        <T variant="label">{`${shortDate(weightPoint.dateKey)} · ${formatAmount(weightPoint.weightKg)} kg · 7-day avg ${weightPoint.movingAvg7d.toFixed(1)} kg`}</T>
-                        <LineChart
-                          values={weights.map((p) => p.movingAvg7d)}
-                          dots={weights.map((p) => p.weightKg)}
-                          labels={weights.map((p) => shortDate(p.dateKey))}
-                          selected={weightIndex}
-                          onSelect={setWeightIndex}
-                          accessibilityLabel="Body weight with seven day moving average"
-                        />
-                        <T variant="caption">Line: 7-day moving average. Dots: weigh-ins.</T>
-                      </>
-                    )}
-                  </View>
-                </Section>
-              </>
-            ) : null}
-
-            <Divider />
-            <Section title="Recent reflections">
-              {data.dailyNotes.filter((note) => note.content.trim()).length === 0 ? (
-                <EmptyState text="Your daily reflections will collect here." />
-              ) : (
-                data.dailyNotes
-                  .filter((note) => note.content.trim())
-                  .map((note) => (
-                    <View key={note.dateKey}>
-                      <View style={{ paddingHorizontal: GUTTER, paddingVertical: 14, gap: 4 }}>
-                        <T variant="label">{longDate(note.dateKey)}</T>
-                        <T>{note.content}</T>
-                      </View>
-                      <Divider inset={GUTTER} />
-                    </View>
-                  ))
-              )}
-            </Section>
-          </>
-        )}
-      </Screen>
+          {map.data || span || error ? (
+            <>
+              {range === '90d' ? null : <ErrorBanner message={error} onRetry={reload} />}
+              <View style={dimmed(waiting && span !== undefined)}>
+                <Graphs today={today} span={span} range={range} onRange={setRange} recent={map.placeholder ? undefined : days} unsent={selected ? 0 : answers} tint={tint} />
+                <Went data={span?.data} range={range} onRange={setRange} tint={tint} />
+                {!selected && summaries?.length ? (
+                  <>
+                    <Heading>Collections</Heading>
+                    <Collections collections={summaries} streaks={streaks} onOpen={openCollection} />
+                  </>
+                ) : null}
+              </View>
+              <Heading>In your words</Heading>
+              <Words notes={written} today={today} tint={tint} onDay={openDay} />
+            </>
+          ) : null}
+        </ScrollView>
+        <BarFade height={barSpace + ABOVE_BAR} />
+      </View>
       {picking ? (
         <CalendarModal
           allowWeek
           selected={period?.dateKey ?? today}
           initialMode={period?.mode ?? 'day'}
           today={today}
-          onSelect={(dateKey, mode) => setPeriod({ dateKey, mode })}
+          onSelect={(dateKey, mode) => {
+            setPeriod({ dateKey, mode });
+            toDay();
+          }}
           onClose={() => setPicking(false)}
         />
       ) : null}
     </>
   );
 }
+
+function Heading({ children }: { children: ReactNode }) {
+  return (
+    <T accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.heading, styles.part]}>
+      {children}
+    </T>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  heading: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.2 },
+  part: { paddingHorizontal: GUTTER, paddingTop: 32, paddingBottom: SPACE.md },
+  mapHead: { flexDirection: 'row', alignItems: 'center', paddingTop: 10, paddingBottom: SPACE.xs, paddingLeft: GUTTER, paddingRight: SPACE.sm },
+  calendar: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  map: {
+    marginHorizontal: SPACE.lg,
+    paddingHorizontal: GUTTER,
+    paddingTop: SPACE.lg,
+    paddingBottom: 14,
+    borderTopLeftRadius: RADIUS.ribbon,
+    borderTopRightRadius: RADIUS.ribbon,
+    borderBottomLeftRadius: RADIUS.sm,
+    borderBottomRightRadius: RADIUS.sm,
+  },
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import type { ServerReminder } from '../api';
-import { HORIZON_DAYS, planReminders } from '../reminderPlan.ts';
+import { HORIZON_DAYS, goalTimes, planReminders } from '../reminderPlan.ts';
 import type { GoalState } from '../reminderPlan.ts';
 
 // Saturday 5 Dec 2026, 09:00 local.
@@ -130,5 +130,32 @@ describe('planReminders', () => {
     const reminders = [reminder(), reminder({ id: 'early', timeOfDay: '10:00' })];
     const planned = planReminders({ reminders, goals: [goal()], now, days: 1 });
     assert.deepEqual(planned.map((p) => p.identifier), ['pg-early-2026-12-05', 'pg-r1-2026-12-05']);
+  });
+});
+
+describe('goalTimes', () => {
+  const times = (...reminders: ServerReminder[]) => Object.fromEntries(goalTimes(reminders, now));
+
+  it('shows the earliest reminder of each goal in 12-hour time', () => {
+    assert.deepEqual(
+      times(reminder(), reminder({ id: 'r2', timeOfDay: '08:30' }), reminder({ id: 'r3', goalId: 'run', timeOfDay: '12:05' })),
+      { speaking: '8:30 AM', run: '12:05 PM' },
+    );
+  });
+
+  it('keeps a time that already passed today', () => {
+    assert.deepEqual(times(reminder({ timeOfDay: '06:30' })), { speaking: '6:30 AM' });
+  });
+
+  it('follows the weekdays and the one-off date', () => {
+    // Saturday is 6.
+    assert.deepEqual(times(reminder({ daysOfWeek: [1, 2] })), {});
+    assert.deepEqual(times(reminder({ daysOfWeek: [6] })), { speaking: '9:00 PM' });
+    assert.deepEqual(times(reminder({ dateKey: '2026-12-06' })), {});
+    assert.deepEqual(times(reminder({ dateKey: '2026-12-05', daysOfWeek: [1] })), { speaking: '9:00 PM' });
+  });
+
+  it('leaves out reminders that are off or belong to no goal', () => {
+    assert.deepEqual(times(reminder({ enabled: false }), reminder({ goalId: null, channel: 'water' })), {});
   });
 });

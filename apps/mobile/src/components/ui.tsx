@@ -424,7 +424,8 @@ export function ProgressBar({
   );
 }
 
-export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string | null; size?: number }) {
+/** `strong` fills the initial's disc with ink, for a page that is not plain canvas. */
+export function Avatar({ name, uri, size = 44, strong }: { name?: string; uri?: string | null; size?: number; strong?: boolean }) {
   const { colors, surfaces } = useTheme();
   const shape = { width: size, height: size, borderRadius: RADIUS.pill };
   // No Android fade, and a filled disc while the photo decodes.
@@ -439,8 +440,8 @@ export function Avatar({ name, uri, size = 44 }: { name?: string; uri?: string |
     );
   }
   return (
-    <View style={[styles.center, shape, { backgroundColor: surfaces.sunken }]}>
-      <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colors.ink }}>
+    <View style={[styles.center, shape, { backgroundColor: strong ? colors.ink : surfaces.sunken }]}>
+      <Text style={{ fontSize: size * (strong ? 0.47 : 0.4), fontWeight: '700', color: strong ? colors.canvas : colors.ink }}>
         {(name?.trim()[0] ?? '·').toUpperCase()}
       </Text>
     </View>

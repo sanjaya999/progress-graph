@@ -1,4 +1,4 @@
-/** Done / Semi / Miss taps, shared by Overview and collection screens. Work offline. */
+/** Done / Semi / Miss taps, shared by Today and collection screens. Work offline. */
 import { goalPeriodKey } from '@progress-graph/core';
 import type { Goal, RecordedCheckInStatus } from '@progress-graph/core';
 import { useCallback, useRef } from 'react';
@@ -7,7 +7,7 @@ import { errorMessage } from '../lib/api';
 import type { ServerCheckIn } from '../lib/api';
 import { keepManualClear } from '../lib/goalLinks';
 import { haptics, toast } from '../lib/haptics';
-import { outbox } from '../lib/sync';
+import { outbox, readCache } from '../lib/sync';
 
 /** `rows` with the check-in for one goal and period replaced, or removed. */
 export function withCheckIn(
@@ -33,6 +33,16 @@ export function currentStatuses(
 }
 
 /**
+ * Puts an answer in what the other pages last saw, so that Today, Plans and a collection agree while
+ * it waits to be sent. They read it when they come to the front.
+ */
+function shareCheckIn(goal: Goal, today: string, periodKey: string, next: ServerCheckIn | undefined): void {
+  for (const key of [`goals:${today}`, 'plans', ...(goal.collectionId ? [`collection:${goal.collectionId}:${today}`] : [])]) {
+    void readCache.update<{ checkIns?: ServerCheckIn[] }>(key, (data) => ({ ...data, checkIns: withCheckIn(data.checkIns ?? [], goal.id, periodKey, next) }));
+  }
+}
+
+/**
  * Applies a tap at once and queues it for the server. Delivery refreshes every
  * mounted screen and the widgets, so callers only render.
  */
@@ -49,10 +59,12 @@ export function useCheckInWriter(options: {
     const periodKey = goalPeriodKey(goal, today);
     const current = rows.find((row) => row.goalId === goal.id && row.periodKey === periodKey);
     const next = current?.status === tapped ? undefined : tapped;
+    const show = (row: ServerCheckIn | undefined) => {
+      shareCheckIn(goal, today, periodKey, row);
+      apply(goal.id, periodKey, row);
+    };
     haptics.tap();
-    apply(
-      goal.id,
-      periodKey,
+    show(
       next
         ? { ...current, id: current?.id ?? `pending-${goal.id}`, goalId: goal.id, periodKey, status: next }
         : undefined,
@@ -68,7 +80,7 @@ export function useCheckInWriter(options: {
       })
       .catch((error) => {
         // Not stored, so the screen must not show it as saved.
-        apply(goal.id, periodKey, current);
+        show(current);
         haptics.error();
         toast(errorMessage(error), { alert: true });
       });

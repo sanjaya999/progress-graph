@@ -29,6 +29,9 @@ const labels = {
   sleep: 'Sleep',
   bedtime: 'Phone down by',
 };
+const heads: Partial<Record<AutoRule['source']['kind'], string>> = { workout: 'workouts', weight: 'weigh-ins', bedtime: 'bedtime', walkKm: 'walks', walkMin: 'walks' };
+/** "From steps", for a goal that checks itself. */
+export const sourceWords = ({ source: { kind } }: Pick<AutoRule, 'source'>) => `From ${heads[kind] ?? labels[kind].toLowerCase()}`;
 const units = { protein: 'g', calories: 'kcal', waterMl: 'ml', sleep: 'h', steps: 'steps', walkKm: 'km', walkMin: 'min' };
 const phoneKinds = ['screen', 'sleep', 'bedtime'];
 const walkKinds = ['steps', 'walkKm', 'walkMin'];

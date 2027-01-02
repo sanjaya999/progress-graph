@@ -3,9 +3,13 @@
  * smoothed body-weight trend, plus a safe daily calorie target for the user's
  * weight goal. Pure TypeScript with no device or React dependencies.
  */
+import type { WeightUnit } from '@progress-graph/core';
+
+import { formatNumber } from './numbers.ts';
 import { MAINTAIN_TOLERANCE_KG } from './weightGoal.ts';
 import type { GoalDirection, WeighIn, WeightGoal } from './weightGoal.ts';
 
+const LB_PER_KG = 2.2046226218;
 /** Approximate energy density of body-weight change, in kcal per kg. */
 export const KCAL_PER_KG = 7700;
 /** Rolling lookback window in days. */
@@ -353,6 +357,17 @@ export function suggestCalorieTarget(
   }
 
   return { suggestedTargetKcal, direction, targetWeeklyPaceKg, clamped };
+}
+
+/** What the suggested goal does, such as "1,800 loses 0.5 kg a week". */
+export function suggestionText({ suggestedTargetKcal, targetWeeklyPaceKg, clamped }: Pick<ReadyMaintenance, 'suggestedTargetKcal' | 'targetWeeklyPaceKg' | 'clamped'>, unit: WeightUnit): string {
+  const goal = formatNumber(suggestedTargetKcal);
+  // Less than the chosen pace asks for, so that pace is not promised.
+  if (clamped === 'floor') return `${goal} is the least to eat`;
+  if (!targetWeeklyPaceKg) return `${goal} keeps your weight`;
+  const perWeek = Math.abs(targetWeeklyPaceKg) * (unit === 'lb' ? LB_PER_KG : 1);
+  // Two digits, as 0.25 kg a week is a pace of its own.
+  return `${goal} ${targetWeeklyPaceKg < 0 ? 'loses' : 'gains'} ${Number(perWeek.toFixed(2))} ${unit} a week`;
 }
 
 /** Short progress label while collecting enough data, e.g. `6 of 10 days logged`. */

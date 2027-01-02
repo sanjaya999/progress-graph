@@ -36,6 +36,8 @@ function describe(op: OutboxOp): string {
       return `Delete ${op.name} on ${shortDate(op.dateKey)}`;
     case 'weight.save':
       return `Weigh-in ${formatAmount(op.weightKg)} kg on ${shortDate(op.dateKey)}`;
+    case 'weight.remove':
+      return `Delete weigh-in on ${shortDate(op.dateKey)}`;
     case 'note.save':
       return `${op.field === 'gratitude' ? 'Gratitude' : 'Reflection'} for ${shortDate(op.dateKey)}`;
     case 'workout.create':
@@ -55,6 +57,19 @@ function describe(op: OutboxOp): string {
 
 const report = (error: unknown) => toast(errorMessage(error), { alert: true });
 const retry = () => outbox.retry().catch(report);
+
+/** Lists what the server refused and why, and offers to drop it, or also to send it again. */
+function askAboutBlocked(blocked: ReturnType<typeof useSyncStatus>['blocked'], withRetry: boolean) {
+  Alert.alert(
+    withRetry ? `${changeCount(blocked.length)} couldn’t sync` : `Discard ${changeCount(blocked.length)}?`,
+    blocked.map((entry) => `${describe(entry.op)}: ${entry.blocked?.message}`).join('\n'),
+    [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => void outbox.discardBlocked().catch(report) },
+      ...(withRetry ? [{ text: 'Retry', onPress: () => void retry() }] : []),
+    ],
+  );
+}
 
 /**
  * Holds back a quiet notice until it has lasted `QUIET_NOTICE_DELAY_MS`. Once the
@@ -83,6 +98,16 @@ function useEnterMotion(): Animated.Value {
   return enter;
 }
 
+/** The same news as one short line of text, for a page where nothing may float over the content. */
+export function useSyncLine(): { text: string; failed: boolean; onPress?: () => void } | null {
+  const notice = useSteadyNotice(syncNotice(useSyncStatus()));
+  const { blocked } = useSyncStatus();
+  if (!notice) return null;
+  const failed = blocked.length > 0;
+  const onPress = failed ? () => askAboutBlocked(blocked, true) : notice.actions.includes('retry') ? () => void retry() : undefined;
+  return { text: notice.short, failed, onPress };
+}
+
 export function SyncStatusStrip() {
   const notice = useSteadyNotice(syncNotice(useSyncStatus()));
   return notice ? <FloatingNotice notice={notice} /> : null;
@@ -93,19 +118,9 @@ function FloatingNotice({ notice }: { notice: SyncNotice }) {
   const enter = useEnterMotion();
   const { blocked } = useSyncStatus();
 
-  const discard = () =>
-    Alert.alert(
-      `Discard ${changeCount(blocked.length)}?`,
-      blocked.map((entry) => `${describe(entry.op)}: ${entry.blocked?.message}`).join('\n'),
-      [
-        { text: 'Keep', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => void outbox.discardBlocked().catch(report) },
-      ],
-    );
-
   const actions: Record<SyncAction, { label: string; onPress: () => void }> = {
     retry: { label: 'Retry', onPress: retry },
-    discard: { label: 'Discard', onPress: discard },
+    discard: { label: 'Discard', onPress: () => askAboutBlocked(blocked, false) },
   };
 
   return (

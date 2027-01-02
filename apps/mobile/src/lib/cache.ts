@@ -80,6 +80,30 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
     await store.setItem(INDEX_KEY, JSON.stringify(index));
   }
 
+  async function put<T>(key: string, value: CachedValue<T>): Promise<void> {
+    const scope = index.scope;
+    if (scope === null) return;
+    const raw = JSON.stringify({ ...value, scope } satisfies StoredEntry<T>);
+    const records = index.records.filter((record) => record.key !== key);
+    const removed: string[] = [];
+    if (raw.length <= limits.maxBytes) {
+      await store.setItem(entryKey(key), raw);
+      records.push({ key, bytes: raw.length });
+      memory.set(key, value);
+    } else {
+      removed.push(key);
+    }
+    let total = records.reduce((sum, record) => sum + record.bytes, 0);
+    while (records.length > limits.maxEntries || total > limits.maxBytes) {
+      const evicted = records.shift()!;
+      total -= evicted.bytes;
+      removed.push(evicted.key);
+    }
+    index = { scope, records };
+    removed.forEach((gone) => memory.delete(gone));
+    await persist(removed);
+  }
+
   return {
     /** Switches account or server. Data of any other scope is deleted. */
     setScope(scope: string | null): Promise<void> {
@@ -117,28 +141,14 @@ export function createReadCache(store: KeyValueStore, limits: ReadCacheLimits = 
     },
 
     set<T>(key: string, value: CachedValue<T>): Promise<void> {
+      return serialize(() => put(key, value)).then(() => undefined);
+    },
+
+    /** Changes what `key` holds, after every change before it. Nothing when this session has not seen it. */
+    update<T>(key: string, change: (data: T) => T): Promise<void> {
       return serialize(async () => {
-        const scope = index.scope;
-        if (scope === null) return;
-        const raw = JSON.stringify({ ...value, scope } satisfies StoredEntry<T>);
-        const records = index.records.filter((record) => record.key !== key);
-        const removed: string[] = [];
-        if (raw.length <= limits.maxBytes) {
-          await store.setItem(entryKey(key), raw);
-          records.push({ key, bytes: raw.length });
-          memory.set(key, value);
-        } else {
-          removed.push(key);
-        }
-        let total = records.reduce((sum, record) => sum + record.bytes, 0);
-        while (records.length > limits.maxEntries || total > limits.maxBytes) {
-          const evicted = records.shift()!;
-          total -= evicted.bytes;
-          removed.push(evicted.key);
-        }
-        index = { scope, records };
-        removed.forEach((gone) => memory.delete(gone));
-        await persist(removed);
+        const held = index.scope === null ? undefined : (memory.get(key) as CachedValue<T> | undefined);
+        if (held) await put(key, { ...held, data: change(held.data) });
       }).then(() => undefined);
     },
   };

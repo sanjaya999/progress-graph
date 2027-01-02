@@ -28,7 +28,7 @@ progress-graph/
 ├── apps/
 │   ├── desktop/                 # Rust and GPUI for Linux, Windows and macOS
 │   └── mobile/                  # @progress-graph/mobile — Expo React Native Android App
-│       ├── app/                 # Expo Router tabs (Overview, Plans, Nutrition, Analytics) & modals
+│       ├── app/                 # Expo Router tabs (Today, Plans, two chosen ones, All) & modals
 │       ├── src/lib/             # API client, SecureStore auth, theme, notifications, in-app APK updater
 │       ├── src/features/        # Feature components (charts, goals, collections, nutrition, updates)
 │       ├── src/widgets/         # Native Android Home Screen Widgets (react-native-android-widget)
@@ -72,7 +72,7 @@ A server URL the user saved in **Profile → Server URL** overrides the built-in
    - **Dark Mode**: True `#000000` obsidian canvas, `#FFFFFF` primary ink, `#A1A1AA` secondary ink, `#262626` hairlines.
    - **Color Discipline**: Monochrome structure; reserve semantic colors strictly for real progress/decline data (`done` climbing, `semi` steady, `miss` declining). They come only from `statusColors()` in `apps/mobile/src/lib/palette.ts`: calm, low-chroma tones of fixed hues (tone 40 in light mode, 80 in dark), harmonized toward the wallpaper's hue (at most 15°) under Material You, and at least 4.5:1 on every surface. Never hard-code a status hex or add a per-component status color. No tinted status badges: show a change as a colored arrow and number with the word in secondary ink, on a hairline pill if it needs a container.
    - **Switches**: Use `Toggle` from `src/components/ui.tsx`, never React Native's `Switch`.
-   - **Precision & Feel**: Strict `tabular-nums` on every metric, consistent radii (`12px` / `16px` / `9999px`), crisp tactile press states (`active:scale-[0.98]` / native haptics), edge-to-edge 4-tab bottom nav on mobile/Android.
+   - **Precision & Feel**: Strict `tabular-nums` on every metric, consistent radii (`12px` / `16px` / `9999px`), crisp tactile press states (`active:scale-[0.98]` / native haptics), floating bottom bar with Today, Plans, two tabs the person chooses, and All.
    - **120Hz Mobile Animation Rule**: Always use critically damped `Animated.spring` (`useNativeDriver: true`) — never `Animated.timing` — for mobile UI animations, because React Native 0.76's `FrameBasedAnimationDriver` quantizes `Animated.timing` to 60fps whereas `SpringAnimation` steps on every native 120Hz/144Hz vsync.
 
 ---

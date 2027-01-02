@@ -228,6 +228,26 @@ describe('outbox coalescing', () => {
     ]);
   });
 
+  test('a weigh-in taken back before it was sent never reaches the server, and a new one after it does', async () => {
+    const { outbox, server, scheduler } = setup();
+    server.respond = () => 0;
+    await outbox.attach(ME);
+    await outbox.enqueue({ kind: 'weight.save', dateKey: 'd1', weightKg: 80 });
+    await outbox.enqueue({ kind: 'weight.remove', dateKey: 'd1' });
+    await outbox.enqueue({ kind: 'weight.save', dateKey: 'd2', weightKg: 79 });
+    await outbox.enqueue({ kind: 'weight.remove', dateKey: 'd2' });
+    await outbox.enqueue({ kind: 'weight.save', dateKey: 'd2', weightKg: 78.9 });
+    await outbox.drain();
+    server.respond = () => 200;
+    scheduler.fire();
+    await outbox.drain();
+    assert.deepEqual(server.received, [
+      // The server may still hold an older one for this day.
+      { kind: 'weight.remove', dateKey: 'd1' },
+      { kind: 'weight.save', dateKey: 'd2', weightKg: 78.9 },
+    ]);
+  });
+
   test('creates are never merged, even with identical contents', async () => {
     const { outbox, server, scheduler } = setup();
     server.respond = () => 0;
@@ -814,12 +834,13 @@ describe('deliver', () => {
     const client = {
       checkIns: { upsert: record('checkIns.upsert'), remove: record('checkIns.remove') },
       nutrition: {
+        day: async () => ({ weightLog: { id: 'weighed', dateKey: '2026-12-01', weightKg: 80 } }),
         log: record('nutrition.log'),
         removeLog: record('nutrition.removeLog'),
         logWater: record('nutrition.logWater'),
         removeWater: record('nutrition.removeWater'),
       },
-      weight: { save: record('weight.save') },
+      weight: { save: record('weight.save'), remove: record('weight.remove') },
       notes: { save: record('notes.save') },
       gym: {
         createWorkout: record('gym.createWorkout'),
@@ -915,6 +936,19 @@ describe('deliver', () => {
       ['tasks.update', ['t1', { doneAt: TICKED }]],
       ['tasks.remove', ['t1']],
     ]);
+  });
+
+  test('a weigh-in is removed by its id, looked up by its day when the phone never learned it', async () => {
+    const { client, calls } = recordingClient();
+    await deliver({ kind: 'weight.remove', dateKey: '2026-12-01', id: 'known' }, client);
+    await deliver({ kind: 'weight.remove', dateKey: '2026-12-01' }, client);
+    assert.deepEqual(calls, [['weight.remove', ['known']], ['weight.remove', ['weighed']]]);
+
+    const answering = (weightLog: object | null, status: number) =>
+      ({ nutrition: { day: async () => ({ weightLog }) }, weight: { remove: async () => { throw new Failure(status); } } }) as unknown as OutboxClient;
+    await deliver({ kind: 'weight.remove', dateKey: 'd' }, answering(null, 500));
+    await deliver({ kind: 'weight.remove', dateKey: 'd' }, answering({ id: 'w' }, 404));
+    await assert.rejects(deliver({ kind: 'weight.remove', dateKey: 'd' }, answering({ id: 'w' }, 500)), (error: Failure) => error.status === 500);
   });
 
   test('check-in, weight and note ops call their upsert endpoints with the tapped keys', async () => {
