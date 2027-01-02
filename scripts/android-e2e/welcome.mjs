@@ -231,6 +231,14 @@ async function turn() {
     await sleep(900);
   });
 
+  await step('a flick straight after Next counts too', async () => {
+    const at = await find('Next');
+    const back = stroke(view.width * 0.2, view.height * 0.3, view.width * 0.8, view.height * 0.3, 4);
+    await shell(`input tap ${at.x} ${at.y}; ${back}`);
+    await on('friends');
+    await sleep(900);
+  });
+
   await step('the phone’s own gesture at the edge goes one page back', async () => {
     await shell(`input swipe 2 ${Math.round(view.height * 0.5 * view.scale)} ${Math.round(view.width * 0.5 * view.scale)} ${Math.round(view.height * 0.5 * view.scale)} 220`);
     await on('days');
