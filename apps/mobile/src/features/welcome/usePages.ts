@@ -14,6 +14,8 @@ import { motionOff } from '../../lib/motion';
 const STOPPED_MS = 160;
 /** The scroll view says when it is there, but a busy phone says it late. What it was asked for before this is done by then. */
 const LANDED_MS = 250;
+/** A finger that went this far, in dp, turned the page. */
+const FLICK = 40;
 
 interface Options {
   width: number;
@@ -45,6 +47,7 @@ export function usePages({ width, count, first }: Options) {
   const run = useRef(0);
   const landing = useRef<number | null>(null);
   const held = useRef({ touch: false, drag: false });
+  const dragFrom = useRef(0);
   const timers = useRef<{ stopped?: ReturnType<typeof setTimeout>; landed?: ReturnType<typeof setTimeout> }>({});
   useEffect(() => {
     const { current } = timers;
@@ -163,9 +166,12 @@ export function usePages({ width, count, first }: Options) {
     if (!isSprung.current || landing.current !== null) return;
     const mine = ++run.current;
     values.spring.stopAnimation((place) => {
-      if (mine === run.current) land(place);
+      if (mine !== run.current) return;
+      // How far the finger went meanwhile counts.
+      const moved = held.current.drag ? at.current - dragFrom.current : 0;
+      land(Math.max(0, Math.min((count - 1) * width, place + moved)));
     });
-  }, [values, land]);
+  }, [values, land, count, width]);
 
   const pages = {
     ref,
@@ -192,13 +198,17 @@ export function usePages({ width, count, first }: Options) {
       held.current.touch = false;
       settleSoon();
     },
-    onScrollBeginDrag: () => {
+    onScrollBeginDrag: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       held.current.drag = true;
+      dragFrom.current = nativeEvent.contentOffset.x;
       catchSpring();
     },
-    onScrollEndDrag: () => {
+    onScrollEndDrag: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
       held.current.drag = false;
-      settleSoon();
+      const way = nativeEvent.contentOffset.x - dragFrom.current;
+      // Gone again before the spring was caught: the flick counts all the same.
+      if (isSprung.current && Math.abs(way) > FLICK) goTo(goal.current + Math.sign(way));
+      else settleSoon();
     },
   } as const;
 
