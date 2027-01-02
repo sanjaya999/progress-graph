@@ -4,7 +4,7 @@
  * so it runs under `node --test`.
  */
 import type { DocumentListing, HeatmapCell, MomentumPoint, StepBoard, WorkoutVariation } from '@progress-graph/core';
-import { addDays, parseDateKey } from '@progress-graph/core';
+import { parseDateKey } from '@progress-graph/core';
 
 import { setsOf, todayBlocks, todayMachines } from '../features/gym/today.ts';
 import type { TodayLocal } from '../features/gym/today.ts';
@@ -22,6 +22,7 @@ import type { GoalState } from './reminderPlan.ts';
 import { clip } from './screenTime.ts';
 import type { DayStats, Usage } from './screenTime.ts';
 import { mergeDaySteps } from './walk/steps.ts';
+import { stepWeek } from './walk/view.ts';
 import type { WalkRecord } from './walk/types.ts';
 import { todaySplit } from './workoutSchedule.ts';
 import type { WeeklySchedule } from './workoutSchedule.ts';
@@ -85,7 +86,7 @@ export function foodFact(eaten: number, goal: number): Fact & Pick<Against, 'ove
 
 // ---- Walk ----
 
-/** Steps of the last seven days, oldest first; null for a day nothing counted. The same sum as on the Walk page. */
+/** Steps from Monday to Sunday around `today`; null for a day nothing counted or still to come. The same week and the same sum as on the Walk page. */
 export function weekSteps({ today, walks, health, sensor }: {
   today: string;
   walks: readonly WalkRecord[];
@@ -93,8 +94,8 @@ export function weekSteps({ today, walks, health, sensor }: {
   health: ReadonlyMap<string, { steps: number; distanceM: number }> | null;
   sensor: Readonly<Record<string, number>> | null;
 }): Array<number | null> {
-  return Array.from({ length: 7 }, (_, index) => {
-    const dateKey = addDays(today, index - 6);
+  return stepWeek({}, today).map(({ dateKey, isAhead }) => {
+    if (isAhead) return null;
     const day = health?.get(dateKey);
     return (
       mergeDaySteps({
@@ -108,9 +109,9 @@ export function weekSteps({ today, walks, health, sensor }: {
   });
 }
 
-/** `counts`: the phone may count steps, so that no steps yet means none were walked. */
-export function stepsFact(week: ReadonlyArray<number | null>, target: number, counts: boolean): Fact {
-  const steps = week.at(-1) ?? (counts ? 0 : null);
+/** `today`: its steps, null when they are not known. `counts`: the phone may count steps, so that no steps yet means none were walked. */
+export function stepsFact(today: number | null, target: number, counts: boolean): Fact {
+  const steps = today ?? (counts ? 0 : null);
   if (steps === null) return { big: 'No steps yet', sub: 'open it to count them' };
   const left = target - steps;
   return { big: `${formatNumber(steps)} ${plural(steps, 'step')}`, sub: left > 0 ? `${formatNumber(left)} to go` : 'goal reached' };
@@ -231,8 +232,8 @@ export function reminderFact(
 
 // ---- Columns ----
 
-/** Columns with round tops for the days of a week: today's, and the others'. Nothing stands where nothing is known. */
-export function columns(values: ReadonlyArray<number | null>, high: number, { width, height }: { width: number; height: number }): { before: string; today: string } {
+/** Columns with round tops for the days of a week: today's, which is the last unless `now` says another, and the others'. Nothing stands where nothing is known. */
+export function columns(values: ReadonlyArray<number | null>, high: number, { width, height }: { width: number; height: number }, now = values.length - 1): { before: string; today: string } {
   const gap = width * 0.042;
   const side = (width - gap * (values.length - 1)) / values.length;
   const round = Math.min(5, side / 3);
@@ -242,5 +243,5 @@ export function columns(values: ReadonlyArray<number | null>, high: number, { wi
     const top = height - Math.max(round, (Math.min(value, high) / high) * height);
     return `M${x.toFixed(1)} ${height}V${(top + round).toFixed(1)}q0 ${-round} ${round} ${-round}h${(side - 2 * round).toFixed(1)}q${round} 0 ${round} ${round}V${height}Z`;
   });
-  return { before: paths.slice(0, -1).join(''), today: paths.at(-1) ?? '' };
+  return { before: paths.filter((_, index) => index !== now).join(''), today: paths[now] ?? '' };
 }

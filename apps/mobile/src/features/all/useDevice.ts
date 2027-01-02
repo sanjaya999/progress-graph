@@ -7,6 +7,7 @@ import { ScreenTime } from '../../../modules/screen-time';
 import { WalkTracker } from '../../../modules/walk-tracker';
 import { screenFact, stepsFact, weekSteps } from '../../lib/allFacts';
 import { useAuth } from '../../lib/auth';
+import { stepWeek } from '../../lib/walk/view';
 import { useWalkStore } from '../../lib/walk/store';
 import { phoneHistory } from '../screenTime/phoneHistory';
 import { useVault, vaultFolder } from '../vault/store';
@@ -48,7 +49,8 @@ export function useWeekSteps(today: string) {
   return useMemo(() => {
     if (!counted) return undefined;
     const week = weekSteps({ today, walks, health: counted.health, sensor: counted.sensor });
-    return { week, target, fact: stepsFact(week, target, counted.counts) };
+    const now = stepWeek({}, today).findIndex((day) => day.isToday);
+    return { week, now, target, fact: stepsFact(week[now], target, counted.counts) };
   }, [counted, today, walks, target]);
 }
 

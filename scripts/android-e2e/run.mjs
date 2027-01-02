@@ -63,7 +63,7 @@ const endWalk = async () => {
     return;
   }
   await go(`walk/record?finish=end-${Date.now()}`);
-  await find('Moving time', { timeout: 25_000 });
+  await find(/^Moving time: /, { timeout: 25_000 });
   await go('walk');
 };
 const part = async (number, name, task) => {
@@ -1001,12 +1001,12 @@ try {
     const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
       await tap('Start walk');
       await allow(3_000).catch(() => {});
-      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
       await geoFix(lng, lat, alt);
-      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+      for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
         await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
       }
-      await find('GPS ready', { timeout: 15_000 });
+      await find(/^Ready$/, { timeout: 15_000 });
       await tap(/^Start$/);
       await find(/Hold to finish/, { timeout: 20_000 });
     };
@@ -1037,7 +1037,7 @@ try {
       await sleep(600);
       await go('walk');
       await find('Start walk', { timeout: 15_000 });
-      await find(/Allow location for GPS routes/, { timeout: 10_000 });
+      await find('Count your steps', { timeout: 10_000 });
       await shot('walk_permissions_light', 800);
     });
 
@@ -1070,7 +1070,7 @@ try {
       await find('Start walk', { timeout: 15_000 });
       await startWalkNow(nextLat, -73.9665, nextAlt);
       // Dismiss first-use map notice if visible so map is clean.
-      const notice = await has(/Map from OpenFreeMap/, 1_000);
+      const notice = await has(/^Close, Map from OpenFreeMap/, 1_000);
       if (notice) await phone.tapAt(notice.x, notice.y);
 
       // Feed ~520 m foreground track (72 points * ~7.2 m).
@@ -1082,9 +1082,9 @@ try {
       // The Walk tab must not call a walk that still records unfinished.
       await go('walk');
       await find('Walking now', { timeout: 15_000 });
-      if (await has('Unfinished walk recovered', 500)) throw new Error('A running walk was shown as unfinished');
+      if (await has('Your walk was kept', 500)) throw new Error('A running walk was shown as unfinished');
       await shot('walk_running_light', 800);
-      await tap('Open');
+      await tap(/^Walking now, /);
       await find(/Hold to finish/, { timeout: 20_000 });
 
       // Put app in background and turn screen off while walking another ~520 m.
@@ -1123,7 +1123,7 @@ try {
       await phone.launch();
       await find(/^All chats|^Today$/, { timeout: 45_000 });
       await go('walk');
-      await find('Unfinished walk recovered', { timeout: 20_000 });
+      await find('Your walk was kept', { timeout: 20_000 });
       await shot('walk_unfinished_light', 800);
       note('process death recovery banner shown');
 
@@ -1132,13 +1132,13 @@ try {
       await phone.root(`rm -rf ${walksDir} && touch ${walksDir} && chmod 000 ${walksDir}`);
       await tap('Finish');
       await sleep(1_500);
-      await find('Unfinished walk recovered', { timeout: 10_000 });
+      await find('Your walk was kept', { timeout: 10_000 });
       note('walk survived failed save and remained recoverable');
 
       // Restore writable directory and retry Finish: must succeed cleanly.
       await phone.root(`rm -f ${walksDir}`);
       await tap('Finish');
-      await find('Moving time', { timeout: 20_000 });
+      await find(/^Moving time: /, { timeout: 20_000 });
       await shot('walk_detail_light', 1_500);
 
       // Open share sheet (200 m privacy trim ON by default, route visible since > 500 m).
@@ -1198,7 +1198,7 @@ try {
       const finishBtn = await has(/^Finish$/i, 8_000);
       if (!finishBtn) {
         // Expand the notification row if action buttons are collapsed.
-        const notifRow = await has(/Walking|Auto-paused|Paused/, 5_000);
+        const notifRow = await has(/Walking|Paused/, 5_000);
         if (notifRow) {
           await swipe(notifRow.x, notifRow.y, notifRow.x, notifRow.y + 220);
           await sleep(600);
@@ -1208,7 +1208,7 @@ try {
       // Short-walk guard may appear if moving time < 60 s; tap Save anyway if shown.
       const saveAnyway = await has(/^save anyway$/i, 10_000);
       if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-      await find('Moving time', { timeout: 25_000 });
+      await find(/^Moving time: /, { timeout: 25_000 });
 
       const gapDistNode = await has(/^\d+\.\d{2} km$/, 8_000);
       note(`saved distance across 130s + 500m gap: ${gapDistNode?.text ?? 'not found'}`);
@@ -1259,7 +1259,7 @@ try {
       const card = await has(/Morning walk|Afternoon walk|Evening walk|Night walk/, 8_000);
       if (card) {
         await phone.tapAt(card.x, card.y);
-        await find('Moving time', { timeout: 15_000 });
+        await find(/^Moving time: /, { timeout: 15_000 });
         await shot('walk_detail_dark', 1_500);
         await tap('Share walk');
         await find('Hide start and end', { timeout: 15_000 });
@@ -1318,7 +1318,7 @@ try {
         await sleep(400);
       }
       await tap(card);
-      await find('Moving time', { timeout: 15_000 });
+      await find(/^Moving time: /, { timeout: 15_000 });
       await shot('walk_back_from_account', 2_500);
       note(`${await files()} of ${before} routes came back`);
       await phone.back();
@@ -1332,12 +1332,12 @@ try {
     const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
       await tap('Start walk');
       await allow(3_000).catch(() => {});
-      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
       await geoFix(lng, lat, alt);
-      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+      for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
         await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
       }
-      await find('GPS ready', { timeout: 15_000 });
+      await find(/^Ready$/, { timeout: 15_000 });
       await tap(/^Start$/);
       await find(/Hold to finish/, { timeout: 20_000 });
     };
@@ -1406,7 +1406,7 @@ try {
         if (holdBtn.box[3] > 1280 || pauseBtn.box[3] > 1280) {
           throw new Error(`Buttons off-screen in small portrait: Pause=${pauseBtn.box}, Hold=${holdBtn.box}`);
         }
-        const notice = await has(/Map from OpenFreeMap/, 1_000);
+        const notice = await has(/^Close, Map from OpenFreeMap/, 1_000);
         if (notice) await phone.tapAt(notice.x, notice.y);
 
         // ~28 s foreground recording in portrait.
@@ -1472,13 +1472,13 @@ try {
         await phone.launch();
         await find(/^All chats|^Today$/, { timeout: 45_000 });
         await go('walk');
-        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await find('Your walk was kept', { timeout: 20_000 });
         await shot('walk_small_recovery_light', 800);
 
         await tap('Finish');
         const saveAnyway = await has(/^save anyway$/i, 3_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
         await shot('walk_small_detail_light', 1_500);
 
         await tap('Share walk');
@@ -1533,7 +1533,7 @@ try {
         await scrollSmallTo(cardQuery, 6);
         const card = await find(cardQuery, { timeout: 10_000 });
         await phone.tapAt(card.x, card.y);
-        await find('Moving time', { timeout: 15_000 });
+        await find(/^Moving time: /, { timeout: 15_000 });
         await shot('walk_small_detail_dark', 1_500);
 
         await tap('Share walk');
@@ -1570,13 +1570,13 @@ try {
         await phone.launch();
         await find(/^All chats|^Today$/, { timeout: 45_000 });
         await go('walk');
-        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await find('Your walk was kept', { timeout: 20_000 });
         await shot('walk_small_recovery_dark', 800);
         if (await has(/^Discard$/, 500)) throw new Error('A stopped walk could be discarded');
         await tap('Finish');
         const save = await has(/^save anyway$/i, 3_000);
         if (save) await phone.tapAt(save.x, save.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
 
@@ -1608,12 +1608,12 @@ try {
     const startWalkNow = async (lat, lng = -73.9665, alt = 25) => {
       await tap('Start walk');
       await allow(3_000).catch(() => {});
-      await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+      await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
       await geoFix(lng, lat, alt);
-      for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+      for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
         await geoFix(lng + tries * 0.00001, lat + tries * 0.00001, alt);
       }
-      await find('GPS ready', { timeout: 15_000 });
+      await find(/^Ready$/, { timeout: 15_000 });
       await tap(/^Start$/);
       await find(/Hold to finish/, { timeout: 20_000 });
     };
@@ -1712,11 +1712,11 @@ try {
         await phone.launch();
         await find(/^All chats|^Today$/, { timeout: 45_000 });
         await go('walk');
-        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await find('Your walk was kept', { timeout: 20_000 });
 
         // Measure opening the recording screen with 11,000 points.
         const tOpenRec0 = Date.now();
-        await tap('Resume');
+        await tap('Keep walking');
         await find(/Hold to finish/, { timeout: 30_000 });
         const openRecordMs = Date.now() - tOpenRec0;
 
@@ -1729,7 +1729,7 @@ try {
         const holdBtn = await find(/Hold to finish/, { timeout: 10_000 });
         const tFinish0 = Date.now();
         await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
-        await find('Moving time', { timeout: 30_000 });
+        await find(/^Moving time: /, { timeout: 30_000 });
         const finishSaveMs = Date.now() - tFinish0;
 
         const routeBytes = Number((await phone.root(`stat -c %s /data/data/${APP}/files/walks/*/33333333-3333-4333-8333-333333333333.route 2>/dev/null || echo 0`)).trim());
@@ -1746,7 +1746,7 @@ try {
         const card = await find(cardQuery, { timeout: 10_000 });
         const tOpenDetail0 = Date.now();
         await phone.tapAt(card.x, card.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
         const openDetailMs = Date.now() - tOpenDetail0;
         await phone.back();
         await sleep(500);
@@ -1797,11 +1797,11 @@ try {
         await phone.launch();
         await find(/^All chats|^Today$/, { timeout: 45_000 });
         await go('walk');
-        await find('Unfinished walk recovered', { timeout: 20_000 });
+        await find('Your walk was kept', { timeout: 20_000 });
         await tap('Finish');
         const saveAnyway = await has(/^save anyway$/i, 6_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
         note('recovered and saved after pm revoke');
         await phone.back();
 
@@ -1826,7 +1826,7 @@ try {
         await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
         const saveAnyway = await has(/^save anyway$/i, 8_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
 
         const queuedOffline = await pendingWalkQueueCount();
         if (queuedOffline < 1) throw new Error(`Expected >= 1 queued walk while offline, got ${queuedOffline}`);
@@ -1904,12 +1904,12 @@ try {
         await phone.launch();
         await find(/^All chats|^Today$/, { timeout: 60_000 });
         await go('walk');
-        await find('Unfinished walk recovered', { timeout: 25_000 });
+        await find('Your walk was kept', { timeout: 25_000 });
         await find(/Phone restarted during your walk/, { timeout: 10_000 });
         await tap('Finish');
         const saveAnyway = await has(/^save anyway$/i, 8_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-        await find('Moving time', { timeout: 25_000 });
+        await find(/^Moving time: /, { timeout: 25_000 });
 
         const rawData = (await phone.root(`sqlite3 /data/data/${APP}/databases/RKStorage "select value from catalystLocalStorage where key like 'pg.walkData:%' limit 1"`)).trim();
         const parsed = JSON.parse(rawData);
@@ -1927,7 +1927,7 @@ try {
         await sleep(1_000);
         await go('walk');
         await find('Start walk', { timeout: 15_000 });
-        await find(/Target 8,000/, { timeout: 10_000 });
+        await find(/^Daily step target 8,000/, { timeout: 10_000 });
         note('Walk tab rendered cleanly after timezone change to Pacific/Auckland');
       });
 
@@ -1995,7 +1995,7 @@ try {
         await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
         const saveAnyway = await has(/^save anyway$/i, 8_000);
         if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-        await find('Moving time', { timeout: 20_000 });
+        await find(/^Moving time: /, { timeout: 20_000 });
         note('background restricted banner shown; full-disk warning shown and walk saved after space freed');
         await phone.back();
         await find('Start walk', { timeout: 15_000 });
@@ -2062,7 +2062,7 @@ try {
           await shell(`input swipe ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} ${Math.round(holdBtn.x)} ${Math.round(holdBtn.y)} 1500`);
           const saveAnyway = await has(/^save anyway$/i, 8_000);
           if (saveAnyway) await phone.tapAt(saveAnyway.x, saveAnyway.y);
-          await find('Moving time', { timeout: 20_000 });
+          await find(/^Moving time: /, { timeout: 20_000 });
         } finally {
           await phone.root(`service call alarm 2 i64 ${beforeMs + (Date.now() - tJump)}`).catch(() => {});
           await sleep(500);
@@ -2322,9 +2322,9 @@ try {
             await setDark(dark);
             await go(`walk/${hillyId}`);
             await find('Hill loop 5K', { timeout: 20_000 });
-            await find('Moving time', { timeout: 15_000 });
+            await find(/^Moving time: /, { timeout: 15_000 });
             await shot(`polish_5km_detail_top_${tag}`, 1_000);
-            for (let s = 0; s < 3 && !(await has('Elevation', 300)); s++) {
+            for (let s = 0; s < 3 && !(await has('Height', 300)); s++) {
               await swipe(360, 1050, 360, 260);
               await sleep(300);
             }
@@ -2361,13 +2361,13 @@ try {
           await go('walk');
           await find('Start walk', { timeout: 20_000 });
           await tap('Start walk');
-          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
           await shot('polish_record_wait_13', 500);
           await geoFix(-73.9665, 40.7970, 25);
-          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+          for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
             await geoFix(-73.9665 + tries * 0.00001, 40.7970 + tries * 0.00001, 25);
           }
-          await find('GPS ready', { timeout: 15_000 });
+          await find(/^Ready$/, { timeout: 15_000 });
           await tap(/^Start$/);
           await find(/Hold to finish/, { timeout: 20_000 });
           await feedTrack(40.7970, 5, 0.000065, 25, 0.2);
@@ -2436,7 +2436,7 @@ try {
           await go('walk');
           await find('Start walk', { timeout: 15_000 });
           await tap('Start walk');
-          await find('Finding GPS…', { timeout: 15_000 });
+          await find('Looking for GPS', { timeout: 15_000 });
           await sleep(3_000);
           await find('00:00', { timeout: 5_000 });
           await find('0.00 km', { timeout: 5_000 });
@@ -2446,7 +2446,7 @@ try {
           await shot('offline_ready_waiting_light', 400);
           await phone.back();
           await find('Start walk', { timeout: 15_000 });
-          if (await has('Unfinished walk recovered', 1_000)) {
+          if (await has('Your walk was kept', 1_000)) {
             throw new Error('Leaving ready screen created an unfinished walk');
           }
           const notifsAfterLeave = (await shell('dumpsys notification --noredact'))
@@ -2459,12 +2459,12 @@ try {
 
           // 2) Ready state -> GPS fix -> GPS ready (still 0) -> press Start -> move counts from there.
           await tap('Start walk');
-          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
           await geoFix(-73.9665, 40.7812, 25);
-          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+          for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
             await geoFix(-73.9665 + tries * 0.00001, 40.7812 + tries * 0.00001, 25);
           }
-          await find('GPS ready', { timeout: 15_000 });
+          await find(/^Ready$/, { timeout: 15_000 });
           // The step before ended 1.7 km away. Until the phone has the new place, Start would record the
           // old one first, and the recorder then drops the jump as bad GPS.
           for (let i = 0; i < 4; i++) {
@@ -2489,8 +2489,8 @@ try {
           await tap('Start walk');
           await find(/Location is off/, { timeout: 15_000 });
           await shot('offline_ready_loc_off_light', 400);
-          await find('Start without GPS', { timeout: 22_000 });
-          await tap('Start without GPS');
+          await find('Start without GPS, no route', { timeout: 22_000 });
+          await tap('Start without GPS, no route');
           await find(/Hold to finish/, { timeout: 15_000 });
           await find('No route yet', { timeout: 10_000 });
           await shell('settings put secure location_mode 3');
@@ -2505,12 +2505,12 @@ try {
 
           // 4) Map toggle (Hide map / Show map) before and during walk, remembered per account.
           await tap('Start walk');
-          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
           await geoFix(-73.9665, 40.7830, 25);
-          for (let tries = 0; tries < 6 && !(await has('GPS ready', 1_200)); tries++) {
+          for (let tries = 0; tries < 6 && !(await has(/^Ready$/, 1_200)); tries++) {
             await geoFix(-73.9665 + tries * 0.00001, 40.7830 + tries * 0.00001, 25);
           }
-          await find('GPS ready', { timeout: 15_000 });
+          await find(/^Ready$/, { timeout: 15_000 });
           await tap('Hide map');
           await find('Show map', { timeout: 8_000 });
           await tap(/^Start$/);
@@ -2581,7 +2581,7 @@ try {
           await tap(/^Delete /);
           await find(/Delete .+\?/, { timeout: 10_000 });
           await tap(/^delete$/i, { last: true });
-          await find('No saved areas yet.', { timeout: 15_000 });
+          await find('None yet', { timeout: 15_000 });
 
           // 6) Offline with NO saved area or cached map styles: route still renders cleanly on plain background (dark & light) + share snapshot.
           await phone.kill();
@@ -2773,7 +2773,7 @@ try {
           await go('walk');
           await find('Start walk', { timeout: 15_000 });
           await tap('Start walk');
-          await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+          await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
           await shot('offline_ready_13', 600);
           await phone.back();
 
@@ -2803,7 +2803,7 @@ try {
         await tap('Start walk', { timeout: 15_000 });
         // Start walk asks by itself; after a refusal the start page still offers it.
         if (counter) await tap(/^don.t allow$/i, { timeout: 10_000 });
-        await find(/Finding GPS|GPS ready/, { timeout: 15_000 });
+        await find(/^(Looking for GPS|Ready)$/, { timeout: 15_000 });
         if (counter) {
           await find('Step counter is off. Tap to allow.', { timeout: 10_000 });
           await shot('walk_steps_off_light', 400);

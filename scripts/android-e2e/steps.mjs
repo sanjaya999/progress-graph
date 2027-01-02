@@ -184,7 +184,7 @@ async function ride() {
       north = start + at * MPS;
       await adb('emu', 'geo', 'fix', LNG.toFixed(6), (40.7712 + north / 111_195).toFixed(6), '25', '12', String(MPS * 1.944));
       // It starts from a light, so the first seconds may still say so.
-      if (look && at > 12 && at % 6 < 1.5 && (await has(/Auto-paused/))) paused++;
+      if (look && at > 12 && at % 6 < 1.5 && (await has(/Paused by itself/))) paused++;
       await sleep(Math.max(0, 1000 - ((Date.now() - from) % 1000)));
     }
   };
@@ -199,7 +199,7 @@ async function ride() {
   await signIn();
   await walkPage();
   await tap('Start walk');
-  for (let look = 0; look < 30 && !(await has('GPS ready', 1000)); look++) await stand(3);
+  for (let look = 0; look < 30 && !(await has(/^Ready$/, 1000)); look++) await stand(3);
   await tap(/^Start$/);
   await find(/Hold to finish/, { timeout: 20_000 });
 
@@ -210,7 +210,7 @@ async function ride() {
   check(Math.abs(metres - north) < north * 0.12, `it counts ${metres} of ${Math.round(north)} m`);
 
   await stand(36);
-  await find(/Auto-paused/, { timeout: 20_000 });
+  await find(/Paused by itself/, { timeout: 20_000 });
   check(true, 'a red light pauses the clock');
   await shot('ride-light');
   await drive(30);
@@ -234,8 +234,8 @@ async function ride() {
   await launch();
   await find('Today', { timeout: 45_000 });
   await go('walk');
-  await reveal('Unfinished walk recovered');
-  await tap('Resume');
+  await reveal('Your walk was kept');
+  await tap('Keep walking');
   await find(/Hold to finish/, { timeout: 30_000 });
   await drive(30, { look: false });
   metres = await recorded();
@@ -244,7 +244,7 @@ async function ride() {
 
   const button = await find(/Hold to finish/);
   await swipe(button.x, button.y, button.x, button.y, 1800);
-  await find('Moving time', { timeout: 30_000 });
+  await find(/^Moving time: /, { timeout: 30_000 });
   await sleep(4000);
   await shot('ride-saved');
   const saved = () => calls.find(([method, path, walk]) => method === 'PUT' && path.startsWith('/walks/') && walk.route)?.[2];
@@ -258,11 +258,15 @@ async function withFriends() {
   const GROUP = 'Leaderboard';
   const JOIN = 'Everyone sees your first name, last initial and weekly steps.';
   const place = (rank, name, steps) => `${rank}, ${name}, ${steps} steps`;
-  /** One of the two dropdowns, from what it says to something else. */
-  const choose = async (menu, from, to) => {
-    await tap(`${menu}, ${from}`);
-    await tap(to);
-    await find(`${menu}, ${to}`);
+  /** Friends or Global, this or last week: words to tap. */
+  const choose = async (name) => {
+    await tap((node) => node.desc === name && node.clickable);
+    await sleep(700);
+  };
+  /** From the Walk page to the whole list. */
+  const openBoard = async () => {
+    await reveal(GROUP);
+    await tap(GROUP);
   };
 
   // ---- A server from before the list ----
@@ -271,21 +275,19 @@ async function withFriends() {
   check(!(await has(GROUP, 4000)), 'no group without the route');
   await shot('walk-old-server');
 
-  // ---- The map button ----
+  // ---- Offline maps ----
+  await reveal('Offline maps');
   await tap('Offline maps');
   await find('Download', { timeout: 20_000 });
-  check(true, 'the map button opens Offline maps');
+  check(true, 'the row opens Offline maps');
   await phone.back();
-  await find('Start walk');
-  for (let look = 0; look < 6; look++) await swipe(360, 1250, 360, 450, 300);
-  await sleep(800);
-  await find('Walks stay private to your account.');
-  check(!(await has('Offline maps')), 'no Offline maps row at the bottom any more');
+  await reveal('Walks stay private to your account.');
 
   // ---- Nobody to compare with yet ----
   hasBoard = true;
   await walkPage();
-  await shot('walk-with-button');
+  await reveal(GROUP);
+  await shot('walk-no-profile');
   await tap(GROUP);
   await find('Choose your name first');
   await shot('board-no-profile');
@@ -303,38 +305,39 @@ async function withFriends() {
 
   // ---- Join ----
   await walkPage();
-  check(!(await has(JOIN)) && !(await has(/Mira/)), 'the page itself shows no list');
+  await reveal(GROUP);
+  check(!(await has(/Mira/)), 'the page itself shows nobody before joining');
+  await shot('walk-join');
   await tap(GROUP);
   await find(JOIN);
   check(!(await has(/Mira/)), 'nobody is shown before joining');
   await shot('board-join');
   await tap('Join');
-  await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
+  await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
   check(boardCalls('POST') === 1, 'joined with one tap');
+  for (const row of [place('2nd', 'Tomas Lind', '48,204'), place('2nd', 'Ada Cole', '48,204'), place('4th', 'You', '31,906')]) await find(row);
+  check(true, 'a tie shares its place, and the reader has their own');
+  await find(place('5th', jon.name, '12,045'));
+  await shot('list-this-week');
+  await choose('Last week');
+  await find(place('1st', 'You', '74,950'));
+  await shot('list-last-week');
+  await choose('This week');
+
+  // ---- Everyone ----
+  await choose('Global');
+  await find(place('1st', 'Noor A.', '88,120'));
   await find(place('124th', 'You', '31,906'));
   check(await has(place('3rd', 'Mira Sen', '52,310')), 'everyone, with the reader’s own place');
   await shot('global-this-week');
-  await tap('Who, Global');
-  await find('Friends');
-  await shot('dropdown');
+  await choose('Last week');
+  check(!(await has(place('124th', 'You', '31,906'))), 'and last week');
   await phone.back();
-  await gone('Friends');
-  check(await has('Who, Global'), 'back closes the menu and changes nothing');
-  await choose('Who', 'Global', 'Friends');
-  await find(place('1st', 'Mira Sen', '52,310'));
-  for (const row of [place('2nd', 'Tomas Lind', '48,204'), place('2nd', 'Ada Cole', '48,204'), place('4th', 'You', '31,906')]) await find(row);
-  check(true, 'a tie shares its place, and the reader has their own');
-
-  // ---- Everyone ----
-  await find(place('5th', jon.name, '12,045'));
-  await shot('list-this-week');
-  await choose('When', 'This week', 'Last week');
-  await find(place('1st', 'You', '74,950'));
-  await shot('list-last-week');
-  await phone.back();
-  await gone('When, Last week');
-  await find('Start walk');
-  check(true, 'closing it leaves the Walk page as it was');
+  await gone('Last week');
+  await reveal(GROUP);
+  for (const row of [place('1st', 'Mira Sen', '52,310'), place('4th', 'You', '31,906')]) await find(row);
+  check(!(await has(/Jonathan/)), 'the Walk page shows the first ones and the reader');
+  await shot('walk-friends');
   await go('compare?view=steps');
   await tap('Progress');
   await find(/^Compare with Mira Sen/);
@@ -358,7 +361,8 @@ async function withFriends() {
   await shell('input keyevent KEYCODE_HOME');
   await sleep(1500);
   await launch();
-  await find(GROUP, { timeout: 60_000 });
+  await sleep(4000);
+  await reveal(GROUP);
   check(true, 'it comes back with the connection');
 
   // ---- A ride ----
@@ -404,7 +408,8 @@ async function withFriends() {
 
   // ---- Off the list of everyone, and back ----
   await walkPage();
-  await tap(GROUP);
+  await openBoard();
+  await choose('Global');
   await tap(toggle('Show me in Global'));
   await find('Show me');
   check(joined && !shown && !(await has(/Noor/)), 'the switch hides the reader and the list, and keeps friends');
@@ -413,7 +418,7 @@ async function withFriends() {
   await find(place('1st', 'Noor A.', '88,120'));
 
   // ---- Leave, then dark and large text ----
-  await choose('Who', 'Global', 'Friends');
+  await choose('Friends');
   await tap(toggle('Share my steps'));
   await find(JOIN);
   check(boardCalls('DELETE') === 1 && !(await has(/Mira/)), 'the switch leaves at once and hides everyone');
@@ -426,21 +431,17 @@ async function withFriends() {
     await setDark(dark);
     await setText(scale);
     await walkPage();
-    await shot(`walk-with-button-${name}`);
-    await tap(GROUP);
+    await shot(`walk-${name}`);
+    await openBoard();
     await find(JOIN);
     await shot(`board-join-${name}`);
     await tap('Join');
-    await find(place('1st', 'Noor A.', '88,120'), { timeout: 30_000 });
-    await shot(`global-${name}`);
-    await tap('When, This week');
-    await find('Last week');
-    await shot(`dropdown-${name}`);
-    await phone.back();
-    await gone('Last week');
-    await choose('Who', 'Global', 'Friends');
-    await find(place('1st', 'Mira Sen', '52,310'));
+    await find(place('1st', 'Mira Sen', '52,310'), { timeout: 30_000 });
     await shot(`list-${name}`);
+    await choose('Global');
+    await find(place('1st', 'Noor A.', '88,120'));
+    await shot(`global-${name}`);
+    await choose('Friends');
     for (let look = 0; look < 4 && !(await has(toggle('Share my steps'), 500)); look++) await swipe(360, 1200, 360, 800, 400);
     await tap(toggle('Share my steps'));
     await find(JOIN);
@@ -452,7 +453,7 @@ async function withFriends() {
 
 /** The Walk page in offline mode, and the line for a map without its tiles. */
 async function map() {
-  const LINE = /^Map (offline|unavailable)/;
+  const LINE = /^No internet, so no streets/;
   // Two public parks an ocean apart, so nothing kept for one can draw the other.
   const NEAR = [-73.9665, 40.7812];
   const FAR = [-0.1657, 51.5073];
@@ -465,7 +466,7 @@ async function map() {
     await tap('Start walk');
     for (let look = 0; look < 30; look++) {
       await adb('emu', 'geo', 'fix', String(lng + look * 0.00001), String(lat), '25');
-      if (look > 3 && (await has('GPS ready', 1000))) return;
+      if (look > 3 && (await has(/^Ready$/, 1000))) return;
       await sleep(500);
     }
     throw new Error('No GPS');
@@ -520,7 +521,7 @@ async function map() {
   await find(/Hold to finish/, { timeout: 20_000 });
   check(await line(FAR, 40), 'also while recording');
   await shot('map-offline-line-recording');
-  await tap(LINE);
+  await tap('Offline maps');
   await find('Download', { timeout: 20_000 });
   check(true, 'it opens Offline maps');
   await phone.back();

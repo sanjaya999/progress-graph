@@ -31,6 +31,8 @@ export function BarGraph({
   number,
   rest = graph.count - 1,
   quiet,
+  bright,
+  under,
 }: {
   graph: Graph;
   /** The bar under the finger; null for the one at rest. */
@@ -51,6 +53,10 @@ export function BarGraph({
   rest?: number;
   /** The numbers and dates, where the theme's gray is too pale: `quietOn(stage, colors)`. */
   quiet?: string;
+  /** Bars at full strength while no finger is on the graph, such as the days that reached a goal; only the one at rest unless given. */
+  bright?: readonly boolean[];
+  /** A word under `number`, such as "goal". */
+  under?: string;
 }) {
   const { colors } = useTheme();
   const { box, count, slot, y } = graph;
@@ -67,11 +73,12 @@ export function BarGraph({
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={spoken} style={[styles.plot, { top: offset, height }]} {...touch}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <Bars graph={graph} at={at} tone={tone} offset={offset} height={height} />
+        <Bars graph={graph} at={at} bright={selected === null ? bright : undefined} tone={tone} offset={offset} height={height} />
         {graph.levels.map((line) => {
           const text = level(line.value);
           // The dashed line's own number takes the place.
-          const taken = number !== undefined && graph.target !== null && Math.abs(line.y - y(graph.target)) < NUMBER_ROOM;
+          const below = graph.target === null ? 0 : line.y - y(graph.target);
+          const taken = number !== undefined && graph.target !== null && below > -NUMBER_ROOM && below < (under ? 30 : NUMBER_ROOM);
           return text === null || taken ? null : (
             <PlotText key={line.value} color={quiet} style={{ left: box.numbers, top: line.y - offset - 8 }}>
               {text}
@@ -86,6 +93,11 @@ export function BarGraph({
             {number}
           </PlotText>
         ) : null}
+        {under && number !== undefined && graph.target !== null ? (
+          <PlotText color={tone} style={[styles.under, { left: box.numbers, top: y(graph.target) - offset + 5 }]}>
+            {under}
+          </PlotText>
+        ) : null}
         {sentence && graph.target !== null ? (
           <PlotText color={tone} style={[styles.sentence, { left: GUTTER, top: y(graph.target) - offset - 24 }]}>
             {sentence}
@@ -96,15 +108,17 @@ export function BarGraph({
   );
 }
 
-const Bars = memo(function Bars({ graph: { box, bars, paths }, at, tone, offset, height }: { graph: Graph; at: number; tone: string; offset: number; height: number }) {
+const Bars = memo(function Bars({ graph: { box, bars, paths }, at, bright, tone, offset, height }: { graph: Graph; at: number; bright?: readonly boolean[]; tone: string; offset: number; height: number }) {
   const { colors } = useTheme();
-  const others = bars.filter((_, index) => index !== at).join('');
+  const isLit = (index: number) => (bright ? bright[index] : index === at);
+  const others = bars.filter((_, index) => !isLit(index)).join('');
+  const lit = bars.filter((_, index) => isLit(index)).join('');
   return (
     <Svg width={box.width} height={height} viewBox={`0 ${offset} ${box.width} ${height}`}>
       <Path d={paths.paper} stroke={colors.ink} strokeOpacity={0.11} />
       {paths.forecast ? <Path d={paths.forecast} fill={tone} fillOpacity={0.12} stroke={tone} strokeWidth={1.75} strokeDasharray="4 4" /> : null}
       {others ? <Path d={others} fill={tone} fillOpacity={RESTING} /> : null}
-      {bars[at] ? <Path d={bars[at]} fill={tone} /> : null}
+      {lit ? <Path d={lit} fill={tone} /> : null}
       {paths.target ? <Path d={paths.target} stroke={tone} strokeOpacity={0.75} strokeWidth={1.25} strokeDasharray="5 5" /> : null}
     </Svg>
   );
@@ -114,4 +128,5 @@ const styles = StyleSheet.create({
   plot: { position: 'absolute', left: 0, right: 0 },
   sentence: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
   number: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  under: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
 });

@@ -5,10 +5,10 @@ import { formatDateKey } from '../../../../../packages/core/src/periods.ts';
 import { dayResult } from '../autoGoals.ts';
 import { estimateStepCalories, estimateWalkCalories } from '../walk/calories.ts';
 import { decodeRoute, deserializeWalk, encodeRoute, serializeWalk } from '../walk/codec.ts';
+import { groundFacts } from '../walk/ground.ts';
 import { enhanceDarkMapStyle } from '../walk/mapStyle.ts';
 import {
   MAX_PREVIEW_POINTS,
-  bestEfforts,
   buildPreviewRoute,
   cleanTrack,
   computeElevation,
@@ -51,6 +51,7 @@ import { mergeDaySteps, mergeWalkFeed, nonWalkSteps, splitStepsByWakingHours } f
 import { computeWalkGoalFacts, createWalkStore, resolveWalkWeight } from '../walk/storeCore.ts';
 import type { WalkStoreBackend } from '../walk/storeCore.ts';
 import { WALK_FORMAT_VERSION } from '../walk/types.ts';
+import { paceClock } from '../walk/view.ts';
 import type { CleanPoint, RawTrackPoint, SerializedWalkV1, WalkRecord } from '../walk/types.ts';
 
 // Public park coordinates (Central Park, NYC — never a real person's location).
@@ -391,7 +392,7 @@ test('step merging never double-counts and external walks deduplicate by package
   assert.equal(feed[1].id, 'walk-1');
 });
 
-test('bestEfforts and walkStreak compute correctly', () => {
+test('walkStreak counts days that reached the target', () => {
   const daily = {
     '2026-06-12': 8500,
     '2026-06-13': 9200,
@@ -400,10 +401,6 @@ test('bestEfforts and walkStreak compute correctly', () => {
   };
   assert.equal(walkStreak(daily, 8000, '2026-06-15'), 3);
   assert.equal(walkStreak({ ...daily, '2026-06-15': 8100 }, 8000, '2026-06-15'), 4);
-
-  const efforts = bestEfforts([], daily);
-  assert.equal(efforts.mostStepsDay, 10100);
-  assert.equal(efforts.longestWalkM, null);
 });
 
 test('walk sync queue folds renames, drops unsent deletes, keeps tombstones, and ignores external walks', async () => {
@@ -648,9 +645,10 @@ test('A4: per-walk route files, ID-only queue, tombstone route deletion, and 300
   assert.ok(snap.walks[0].previewRoute !== null);
 
   // Best efforts come from the index without decoding full routes.
-  const efforts = bestEfforts(snap.walks, {});
-  assert.equal(efforts.longestWalkM, summary1h.distanceM + 299);
-  assert.equal(efforts.fastestKmSec, fastKm);
+  const [count, longest, fastest] = groundFacts(snap.walks, 'all', '2030-01-01');
+  assert.equal(count.value, '300');
+  assert.equal(longest.value, ((summary1h.distanceM + 299) / 1000).toFixed(1));
+  assert.equal(fastest.value, paceClock(fastKm));
 
   // Draining queue loads full route from disk on demand.
   const sentRoutes: Array<string | null> = [];

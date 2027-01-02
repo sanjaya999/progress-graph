@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { deserializeWalk, serializeWalk } from '../walk/codec.ts';
-import { bestEfforts, cleanTrack, computeWalkMetrics, defaultWalkTitle, formatSpeed, formatWalkSteps, haversineM, segmentBreaks, summarizeTrack } from '../walk/math.ts';
+import { groundFacts } from '../walk/ground.ts';
+import { cleanTrack, computeWalkMetrics, defaultWalkTitle, formatSpeed, formatWalkSteps, haversineM, segmentBreaks, summarizeTrack } from '../walk/math.ts';
 import { tileLayerIds } from '../walk/offlineMath.ts';
 import { countedDuringWalk, isRide, realWalks } from '../walk/ride.ts';
 import { mergeDaySteps, nonWalkSteps } from '../walk/steps.ts';
@@ -179,14 +180,14 @@ describe('a ride does not count', () => {
     const day = { dateKey: '2026-06-15', healthConnectSteps: null, healthConnectDistanceM: null, sensorSteps: 5_000 };
     assert.deepEqual(mergeDaySteps({ ...day, appWalks: [ride, walk] }), mergeDaySteps({ ...day, appWalks: [walk] }));
     assert.equal(mergeDaySteps({ ...day, sensorSteps: null, appWalks: [ride] }), null);
-    assert.deepEqual(bestEfforts([ride, walk], {}), bestEfforts([walk], {}));
+    assert.deepEqual(groundFacts([ride, walk], 'all', '2026-06-15'), groundFacts([walk], 'all', '2026-06-15'));
     assert.equal(nonWalkSteps(5_000, [ride, walk]), 1_000);
   });
 
   test('until its owner says it was a walk', () => {
     const confirmed = { ...ride, confirmedWalk: true };
     assert.equal(facts([confirmed]).walkKm, 9);
-    assert.equal(bestEfforts([confirmed], {}).longestWalkM, 9_000);
+    assert.equal(groundFacts([confirmed], 'all', '2026-06-15')[1].value, '9.0');
   });
 });
 

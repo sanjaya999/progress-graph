@@ -24,6 +24,13 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **Momentum and Weekdays** share one card over 7, 30, 90 days or all time: the next big round number with its date when you are heading there, your pace, your best weekday and the one that costs you the most.
 - **How it went**: done, semi and missed at a glance, then daily, weekly and monthly. Tap one of them for the numbers behind it.
 - **In your words**: reflections and now also gratitude, each with the score of its day. Tap one to see that day.
+- **New Walk page**: today's steps with a badge that fills toward your goal, the week from Monday to Sunday (tap a day for its steps, distance, time and calories), and one Start walk button. Once the week's goal is done the page turns gray and quiet. No new APK (runtime 1.1.33).
+- **Steps as a race**: this week climbs beside last week, with what is left to the goal and the day you will likely reach it, when there are enough days to say so. Or thirty days as bars, and your streak, best day and days that reached the goal.
+- **Your ground**: every walk drawn over the others, so a street you walk often gets bright. It counts the kilometres of streets that were new to you, and a tap on a line walks that walk again. Walks in far apart places have a drawing each. It is made on your phone and stays there.
+- **Recording** has the map in your theme's colors with your earlier walks on it, and distance, time, steps to the goal, pace and calories in one place. Warnings share one strip, the most important first.
+- **A finished walk** shows what was new to you on the map. Slide a finger along pace or height and the dot walks with it; every kilometre has its own bar, and your pace is held against your usual one.
+- **Friends on the Walk page**: the first places of this week. The leaderboard draws everyone as lanes and opens with Friends; Global, last week and both switches are still there.
+- **Offline maps** moved to the end of the Walk page, and show your walks under the frame.
 - **Calories and weight over time** left Analytics, as they are in Nutrition.
 - **Priority** in the goal form glides, and follows your finger.
 - **Water on Today**: add or take back a glass.
@@ -39,6 +46,7 @@ Versioning follows [Semantic Versioning](VERSIONING.md).
 - **"Once" is a goal like any other**, no longer a separate task: priority, category, description, collection, Done, Semi and Miss, and it counts toward the score and streak of its day. It just has one date. Left undone, it counts as missed. The Tasks group on Today is gone; one-day goals are in Today's goals and under Once in Plans. Tasks made before become goals with Medium priority. Needs the web server with `0018_one_day_goals.sql`. No new APK (runtime 1.1.33).
 - **Saving a goal closes the form at once**. It waited for Android to set the reminders, up to a minute on a phone that had just started.
 ### Fixed
+- **A saved walk no longer comes back as an unfinished one** after a busy phone closed the recorder late. It was saved all along.
 - **Water added offline** shows on both Today and Nutrition before it syncs.
 - **An answer given offline** shows on Today, in Plans and in its collection before it syncs.
 - **Reflection and Gratitude never stop halfway** when you touch the card while it slides.
