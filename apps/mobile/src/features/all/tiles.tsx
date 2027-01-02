@@ -1,6 +1,6 @@
 /** Every tile of All with what it knows. Each has its own data, so that an answer draws one tile and not the page. */
 import { computeHeatmap } from '@progress-graph/core';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
 
@@ -164,7 +164,10 @@ const Chats = memo(function ChatsTile(props: TileProps) {
   );
   const art = useMemo(() => (people.length ? { node: <Faces people={people} />, width: people.length > 1 ? FACES.two : FACES.one, right: 12, bottom: 17 } : undefined), [people]);
   const off = state === 'setup' ? 'Set up' : state === 'locked' ? 'Unlock' : undefined;
-  return <Tile {...props} id="messages" tint={tint} fact={fact} art={art} off={off} />;
+  // A friend request stands in People, not among the chats.
+  const asksFriend = ready && !props.editing.on && incoming.length > 0 && !chats.some((chat) => chat.unread && !chat.muted);
+  const editing = asksFriend ? { ...props.editing, press: () => router.push('/people') } : props.editing;
+  return <Tile {...props} editing={editing} id="messages" tint={tint} fact={fact} art={art} off={off} />;
 });
 
 /** The list is asked for once in this time; the page itself asks each time. */

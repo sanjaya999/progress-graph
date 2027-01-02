@@ -119,7 +119,8 @@ const PAGES = {
   Walk: ['5,420 steps 2,580 to go', 'Walk'],
   Analytics: [null, '90-day consistency'],
   'Screen time': [/^Screen time, (\d+h )?\d+m today$/, 'Screen time'],
-  Chats: ['1 new friend request', 'Chats'],
+  // A request stands in People.
+  Chats: ['1 new friend request', 'New group'],
   Leaderboard: ['3rd this week', 'Leaderboard'],
   Documents: ['12 files', 'Paper 1.pdf'],
   Assistant: ['Ask about your progress', 'Assistant'],
@@ -163,7 +164,7 @@ async function tiles() {
       await find(landmark);
       await sleep(1200);
       await shot(`page-${name.toLowerCase().replace(' ', '-')}`, 0);
-      if (!['Gym', 'Nutrition', 'Leaderboard', 'Reminders'].includes(name)) await pillOn('All');
+      if (!['Gym', 'Nutrition', 'Chats', 'Leaderboard', 'Reminders'].includes(name)) await pillOn('All');
       await phone.back();
       if (['Gym', 'Nutrition'].includes(name)) {
         // In the bar, so the phone's own way: to Today.
