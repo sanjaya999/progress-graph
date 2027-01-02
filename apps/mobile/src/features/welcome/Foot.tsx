@@ -19,7 +19,7 @@ const GAP = 8;
 const NARROW = 350;
 const SIDE = 16;
 
-/** On a narrow phone the words of a card get smaller before they are cut. */
+/** On a narrow phone the name on a card gets smaller before it is cut, and the words under it take a second line. */
 const LEAST = 0.72;
 
 function Two({ title, note, color, size = 17, lines = 1 }: { title: string; note: string; color?: string; size?: number; lines?: number }) {
@@ -28,7 +28,7 @@ function Two({ title, note, color, size = 17, lines = 1 }: { title: string; note
   return (
     <View style={styles.two}>
       <Say numberOfLines={lines} adjustsFontSizeToFit={lines === 1} minimumFontScale={LEAST} style={{ fontSize: size * cardText, lineHeight: Math.max(18, size * 1.3) * cardText, fontWeight: '700' }}>{title}</Say>
-      <Say numberOfLines={1} adjustsFontSizeToFit minimumFontScale={LEAST} color={color ?? look.quiet} style={{ fontSize: 14 * cardText, lineHeight: 19 * cardText, fontWeight: '500' }}>{note}</Say>
+      <Say numberOfLines={frame.width < NARROW && lines === 1 ? 2 : 1} color={color ?? look.quiet} style={{ fontSize: 14 * cardText, lineHeight: 18 * cardText, fontWeight: '500' }}>{note}</Say>
     </View>
   );
 }
