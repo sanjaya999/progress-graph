@@ -256,9 +256,12 @@ async function record() {
     await tap('Share image');
     await until('the system’s own share sheet', async () => (await phone.nodes()).some(({ pkg }) => pkg && pkg !== APP && /resolver|android|chooser|intent/i.test(pkg) && pkg !== 'com.android.systemui'), 30_000);
     await shot('share-system');
-    await phone.back();
-    await sleep(900);
-    if (await has('Share image')) await phone.back();
+    // The system's sheet takes no back while it still slides in. Two go: that one, then ours.
+    const onPage = async () => (await has('Share walk')) && !(await has('Share image'));
+    for (let press = 0; press < 5 && !(await onPage()); press++) {
+      await phone.back();
+      await sleep(1800);
+    }
     await gone('Share image');
   });
 
