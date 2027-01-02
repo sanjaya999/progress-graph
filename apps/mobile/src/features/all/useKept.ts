@@ -1,6 +1,6 @@
 /**
  * What a page last loaded, for a tile on All: from the phone at once, and from the server only when it
- * is not there, when something changed it since, or when it is half an hour old. It asks the page's own
+ * is not there, when something changed it since, or when it is from before the app was opened or half an hour old. It asks the page's own
  * question and keeps the answer under the page's own key, so the page opens with it too.
  */
 import { useFocusEffect } from 'expo-router';
@@ -10,6 +10,8 @@ import { invalidates } from '../../lib/invalidation';
 import { outbox, readCache, subscribeInvalidation, subscribeReloadAll } from '../../lib/sync';
 
 const KEEP_MS = 30 * 60_000;
+/** An answer from before the app was opened is shown, and asked for anew once: another phone may have changed it since. */
+const OPENED = Date.now();
 
 /** When something last changed what the server would answer, by key. Kept while All is not on screen. */
 const changedAt = new Map<string, number>();
@@ -79,7 +81,7 @@ export function useKept<T>(key: string | null, load: () => Promise<T>): T | null
       void kept<T>(key).then((copy) => {
         if (!active) return;
         if (copy) show(key, copy.data);
-        const old = (copy?.syncedAt ?? 0) < Math.max(changedAt.get(key) ?? 0, Date.now() - KEEP_MS);
+        const old = (copy?.syncedAt ?? 0) < Math.max(changedAt.get(key) ?? 0, OPENED, Date.now() - KEEP_MS);
         // The server does not know yet what waits to be sent, so its answer would hide it.
         if (!copy || (old && !outbox.hasUnsentWrites())) void ask();
       });
