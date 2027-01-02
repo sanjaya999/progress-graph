@@ -3,6 +3,7 @@
  * moved by the finger. Everything that moves is a transform or an opacity on the native driver, driven by
  * one place along the pages; what is drawn is drawn once.
  */
+import { usePathname } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, BackHandler, PanResponder, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { ReactNode } from 'react';
@@ -231,6 +232,8 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
   // ---- The way out ----
 
   const isOver = useRef(false);
+  const path = useRef('/');
+  path.current = usePathname();
   const out = useCallback(() => ease(values.whole, 0, 13, closeWelcome), [values]);
   /** Today takes over: the stage becomes its ribbon while the app is built up under it. */
   const finish = useCallback(async () => {
@@ -243,7 +246,8 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
     await new Promise((resolve) => setTimeout(resolve, 60));
     await leaveWelcome();
     const key = `goals:${todayKey()}`;
-    const isThere = () => readCache.peek(key) !== null;
+    // A link that waited may have opened another page, which brings its own way of loading.
+    const isThere = () => path.current !== '/' || readCache.peek(key) !== null;
     const wait = () => {
       const passed = Date.now() - began;
       if ((passed >= TODAY_MS && isThere()) || passed >= TODAY_MOST_MS) out();
