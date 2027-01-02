@@ -173,7 +173,9 @@ export function usePages({ width, count, first }: Options) {
       if (mine !== run.current) return;
       // How far the finger went meanwhile counts.
       const moved = held.current.drag ? at.current - dragFrom.current : 0;
-      land(Math.max(0, Math.min((count - 1) * width, place + moved)));
+      const to = Math.max(0, Math.min((count - 1) * width, place + moved));
+      dragFrom.current += to - at.current;
+      land(to);
     });
   }, [values, land, count, width]);
 
