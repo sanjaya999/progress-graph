@@ -71,6 +71,12 @@ export const quietLook = (theme: Palette): Look => ({ fill: alike(theme.sunken, 
 export const openLook = (tint: Tint, theme: Palette): Look =>
   alike(tint.stage, cardOf(theme)) ? { fill: tint.soft, ink: tint.onSoft } : { fill: tint.stage, ink: tint.tone };
 
+/** The empty part of a badge that lies on a card, and the badge of a day there: a hint of the family's color. */
+export function paleLook(tint: Tint, theme: Palette): Look {
+  const fill = mix(cardOf(theme), tint.tone, 0.24);
+  return { fill, ink: readable(tint.tone, theme.ink, fill) };
+}
+
 function luminance(hex: HexColor): number {
   const [r, g, b] = channels(hex).map((value) => (value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -80,11 +86,14 @@ const contrast = (a: HexColor, b: HexColor) => {
   return (high + 0.05) / (low + 0.05);
 };
 
-/** Secondary words on a large colored area: the theme's gray where it can be read, or the nearest to it that can. */
-export function quietOn(stage: HexColor, theme: Palette): HexColor {
+/** `color` where it can be read on `under`, or the nearest to it on the way to `ink` that can. */
+function readable(color: HexColor, ink: HexColor, under: HexColor): HexColor {
   for (let share = 0; share < 1; share += 0.2) {
-    const gray = mix(theme.ink2, theme.ink, share);
-    if (contrast(gray, stage) >= 4.5) return gray;
+    const mixed = mix(color, ink, share);
+    if (contrast(mixed, under) >= 4.5) return mixed;
   }
-  return theme.ink;
+  return ink;
 }
+
+/** Secondary words on a large colored area: the theme's gray where it can be read, or the nearest to it that can. */
+export const quietOn = (stage: HexColor, theme: Palette): HexColor => readable(theme.ink2, theme.ink, stage);

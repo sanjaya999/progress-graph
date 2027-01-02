@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { MATERIAL_PALETTES, PALETTES, themeTokens } from '../palette.ts';
 import type { HexColor, ThemeMode } from '../palette.ts';
-import { mix, openLook, quietLook, quietOn, tintOf } from '../tint.ts';
+import { mix, openLook, paleLook, quietLook, quietOn, tintOf } from '../tint.ts';
 import type { Look } from '../tint.ts';
 
 const MODES: ThemeMode[] = ['light', 'dark'];
@@ -90,6 +90,18 @@ test('gray words can be read on every cover and graph card, and stay the theme\'
         const { stage } = tintOf(mode, hex, theme);
         const gray = quietOn(stage, theme);
         assert.ok(contrast(gray, stage) >= 4.5, `${mode} ${hex}: ${contrast(gray, stage).toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('the pale badge on a card can be read and told from the card, in every theme', () => {
+  for (const mode of MODES) {
+    for (const theme of [PALETTES[mode], MATERIAL_PALETTES[mode]]) {
+      for (const hex of [...NAMES, null]) {
+        const { fill, ink } = paleLook(tintOf(mode, hex, theme), theme);
+        assert.ok(contrast(ink, fill) >= 4.5, `${mode} ${hex}: ${contrast(ink, fill).toFixed(2)}`);
+        assert.notEqual(fill, theme.raised);
       }
     }
   }

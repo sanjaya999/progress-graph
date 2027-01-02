@@ -190,8 +190,8 @@ export function PlotText({ color, style, children }: { color?: string; style?: o
 }
 
 /** A date, centered under its line. */
-export function Stop({ x, top, text, width = 60, color }: { x: number; top: number; text: string; width?: number; color?: string }) {
-  return <PlotText color={color} style={[styles.stop, { left: x - width / 2, top, width }]}>{text}</PlotText>;
+export function Stop({ x, top, text, width = 60, color, strong = false }: { x: number; top: number; text: string; width?: number; color?: string; strong?: boolean }) {
+  return <PlotText color={color} style={[styles.stop, { left: x - width / 2, top, width }, strong ? styles.strong : {}]}>{text}</PlotText>;
 }
 
 function Tag({ name, value, strong = false, style }: { name: string; value: string; strong?: boolean; style: object }) {
@@ -261,6 +261,7 @@ const styles = StyleSheet.create({
   cut: { position: 'absolute', left: 0, top: 0, bottom: 0, overflow: 'hidden' },
   plotText: { position: 'absolute', fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
   stop: { textAlign: 'center' },
+  strong: { fontWeight: '700' },
   sentence: { fontWeight: '500' },
   number: { lineHeight: 18, fontWeight: '700' },
   pair: { fontSize: 16, lineHeight: 20, fontWeight: '700' },

@@ -51,7 +51,7 @@ export function TextTabs<Value extends string>({
   label: string;
   /** The line; the theme's color unless given. */
   color?: string;
-  size?: 16 | 22;
+  size?: 16 | 17 | 22;
   fill?: boolean;
   /** With `fill`: the row's width, the screen less 16 on both sides unless given. */
   width?: number;

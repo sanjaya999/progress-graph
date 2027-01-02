@@ -16,6 +16,8 @@ const ABOVE = 26;
 const BELOW = 26;
 /** How strongly the bars that are not chosen show. */
 const RESTING = 0.4;
+/** A level this close to the dashed line leaves its number out. */
+const NUMBER_ROOM = 16;
 
 export function BarGraph({
   graph,
@@ -26,42 +28,64 @@ export function BarGraph({
   level,
   date,
   sentence,
+  number,
+  rest = graph.count - 1,
+  quiet,
 }: {
   graph: Graph;
-  /** The bar under the finger; null for the last. */
+  /** The bar under the finger; null for the one at rest. */
   selected: number | null;
   onSelect: (index: number | null) => void;
   /** The whole graph in one sentence, for a screen reader. */
   spoken: string;
   tone: string;
-  /** A level's number, such as "5k". */
-  level: (value: number) => string;
+  /** A level's number, such as "5k"; null for none. */
+  level: (value: number) => string | null;
   /** A bar's date, such as "Oct 12" or "This week". */
   date: (index: number) => string;
   /** The words on the dashed line. */
   sentence?: string;
+  /** Its value, beside the plot. */
+  number?: string;
+  /** The bar that shows while there is no finger; the last unless given. */
+  rest?: number;
+  /** The numbers and dates, where the theme's gray is too pale: `quietOn(stage, colors)`. */
+  quiet?: string;
 }) {
+  const { colors } = useTheme();
   const { box, count, slot, y } = graph;
-  const at = selected === null ? count - 1 : Math.min(selected, count - 1);
+  const at = selected === null ? rest : Math.min(selected, count - 1);
   const offset = box.top - ABOVE;
   const height = box.bottom - box.top + ABOVE + BELOW;
   const touch = usePlotTouch(
     (x) => Math.max(0, Math.min(count - 1, Math.floor((x - box.left) / slot))),
-    at < count - 1 ? at : null,
+    at === rest ? null : at,
     onSelect,
   );
+  // Where every bar has a name, that of the lit one stands out.
+  const lit = (index: number) => index === at && graph.stops.length === count;
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={spoken} style={[styles.plot, { top: offset, height }]} {...touch}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Bars graph={graph} at={at} tone={tone} offset={offset} height={height} />
-        {graph.levels.map((line) => (
-          <PlotText key={line.value} style={{ left: box.numbers, top: line.y - offset - 8 }}>
-            {level(line.value)}
-          </PlotText>
-        ))}
+        {graph.levels.map((line) => {
+          const text = level(line.value);
+          // The dashed line's own number takes the place.
+          const taken = number !== undefined && graph.target !== null && Math.abs(line.y - y(graph.target)) < NUMBER_ROOM;
+          return text === null || taken ? null : (
+            <PlotText key={line.value} color={quiet} style={{ left: box.numbers, top: line.y - offset - 8 }}>
+              {text}
+            </PlotText>
+          );
+        })}
         {graph.stops.map((stop) => (
-          <Stop key={stop.index} x={stop.x} top={box.bottom - offset + 8} text={date(stop.index)} width={70} />
+          <Stop key={stop.index} x={stop.x} top={box.bottom - offset + 8} text={date(stop.index)} width={70} color={lit(stop.index) ? colors.ink : quiet} strong={lit(stop.index)} />
         ))}
+        {number !== undefined && graph.target !== null ? (
+          <PlotText color={tone} style={[styles.number, { left: box.numbers, top: y(graph.target) - offset - 10 }]}>
+            {number}
+          </PlotText>
+        ) : null}
         {sentence && graph.target !== null ? (
           <PlotText color={tone} style={[styles.sentence, { left: GUTTER, top: y(graph.target) - offset - 24 }]}>
             {sentence}
@@ -89,4 +113,5 @@ const Bars = memo(function Bars({ graph: { box, bars, paths }, at, tone, offset,
 const styles = StyleSheet.create({
   plot: { position: 'absolute', left: 0, right: 0 },
   sentence: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
+  number: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
 });
