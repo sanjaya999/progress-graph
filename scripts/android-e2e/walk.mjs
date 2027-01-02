@@ -4,7 +4,7 @@
 // refuses at first, `many` has 300 walks and two far apart places. `you`, `plain`, `sizes` and `text`
 // take the pictures. The emulator has no step counter; what one kept before is put on it as a file.
 import { localRequest } from './backend.mjs';
-import { check, equal, inDp, isTab, note, open, restart, run, setLook, setScreen, signIn, step, until, view } from './driver.mjs';
+import { check, equal, inDp, isTab, note, open, restart, run, setLook, setScreen, signIn, step as part, until, view } from './driver.mjs';
 import * as phone from './phone.mjs';
 import * as life from './stroll.mjs';
 
@@ -12,6 +12,15 @@ const { APP, find, gone, has, launch, kill, shell, shot, sleep, tap } = phone;
 const { HOLD, arrived, back, clockNow, finish, kept, nearly, online, recorded, startWalk, walkTab, walker } = life;
 
 // ---- Moving around ----
+
+/** A step that starts on the Walk page, whatever the one before left behind. */
+const step = (name, task) => part(name, async () => {
+  if (await has(isTab('Today'))) {
+    await tap(isTab('Walk'));
+    await sleep(900);
+  }
+  await task();
+});
 
 const pull = async (by) => {
   const from = by < 0 ? view.height * 0.72 : view.height * 0.3;
@@ -79,14 +88,18 @@ async function record() {
   let name = '';
 
   await step('no GPS at first: Start waits, and a walk without a route is offered', async () => {
+    // The virtual phone always knows a place, so its location is off at first.
+    await shell('settings put secure location_mode 0');
     await tap('Start walk');
     await find('Looking for GPS');
-    check(!(await find(/^Start$/)).enabled || !(await has(/^Ready$/)), 'Start is not ready');
+    await find('Location is off. A walk needs it for its route.');
     await tap(/^Start$/);
     await sleep(800);
     check(!(await has(HOLD)), 'and starts nothing');
     await find('Start without GPS, no route', { timeout: 30_000 });
     await shot('looking');
+    await shell('settings put secure location_mode 3');
+    await gone(/^Location is off/, 30_000);
     await me.stand(6);
     for (let look = 0; look < 10 && !(await has(/^Ready$/, 1000)); look++) await me.stand(3);
     await find(/^Ready$/);
@@ -95,7 +108,7 @@ async function record() {
   });
 
   await step('it counts while walking', async () => {
-    if (!(await has(/^Ready$/, 2000))) await startWalk(me);
+    if (await has('Start walk', 1000)) await startWalk(me);
     else { await tap(/^Start$/); await find(HOLD, { timeout: 20_000 }); }
     check(await has('Discard walk', 3000), 'a start by mistake can be thrown away');
     await closeNotices();
@@ -383,6 +396,15 @@ async function throughPage() {
   await begin({ walks: life.lived(), counts: life.stepDays() });
   const word = (count) => count.toLocaleString('en-US');
 
+  await step('how fast it opens with eighteen walks', async () => {
+    await restart();
+    await sleep(4000);
+    const from = Date.now();
+    await tap(isTab('Walk'));
+    await find(/^(Start walk|Walk anyway)$/);
+    note(`open ${Date.now() - from} ms`);
+  });
+
   await step('today against the goal, and the week from Monday', async () => {
     await find('5,960');
     await find('steps, 2,040 to go');
@@ -410,7 +432,8 @@ async function throughPage() {
     await tap('6k');
     await tap('Save target');
     await gone('Save target');
-    await find('steps, 40 to go');
+    await until('the new goal', async () => (await has('Daily step target 6,000. Change')) && (await has('99% of your goal')));
+    await shot('goal-changed');
     await tap('Daily step target 6,000. Change');
     await tap('8k');
     await tap('Save target');
@@ -436,7 +459,7 @@ async function throughPage() {
       await move('UP', weekday - 1);
     }
     await find('steps this week');
-    await tap('30 days');
+    await press('30 days');
     await find('steps a day, 30 days');
     await shot('thirty-days');
     await reveal('Goal reached: 15 days, of the last 30');
@@ -471,6 +494,7 @@ async function throughPage() {
       await find(unit);
     }
     const box = inDp(await find(card));
+    await sleep(700);
     for (const [x, y] of [[0.5, 0.6], [0.45, 0.55], [0.55, 0.65], [0.4, 0.7], [0.6, 0.5], [0.35, 0.5], [0.5, 0.45], [0.65, 0.6]]) {
       await phone.tapAt((box.left + (box.right - box.left) * x) * view.scale, (box.top + (box.bottom - box.top) * y) * view.scale);
       await sleep(600);
@@ -595,7 +619,8 @@ async function first() {
     await tap('Calories: Add weight');
     await find('Save weight');
     await tap((node) => node.type.endsWith('EditText'));
-    await phone.type('70');
+    // Not the field's own example, which reads like an empty field.
+    await phone.type('71');
     await tap('Save weight');
     await gone('Save weight');
     await find('Calories: ~0');
@@ -693,7 +718,7 @@ async function pictures(name, me, { all = true } = {}) {
   await shot(`${name}_walk`);
   await reveal(/^Steps this week\. /, { top: 150 });
   await shot(`${name}_steps`);
-  await tap('30 days');
+  await press('30 days');
   await shot(`${name}_month`);
   await tap((node) => node.desc === 'This week' && node.clickable);
   await reveal(/^\d+ walks? drawn over each other\./, { top: 110 });

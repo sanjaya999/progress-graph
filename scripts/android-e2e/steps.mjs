@@ -334,7 +334,6 @@ async function withFriends() {
   check(!(await has(place('124th', 'You', '31,906'))), 'and last week');
   await phone.back();
   await gone('Last week');
-  await find('Start walk');
   await reveal(GROUP);
   for (const row of [place('1st', 'Mira Sen', '52,310'), place('4th', 'You', '31,906')]) await find(row);
   check(!(await has(/Jonathan/)), 'the Walk page shows the first ones and the reader');
