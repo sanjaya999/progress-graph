@@ -78,7 +78,7 @@ const INTRO_AFTER_MS = 520;
 const HURRY = 16;
 /** Today comes up under it meanwhile. It is waited for, but not forever. */
 const TODAY_MS = 450;
-const TODAY_MOST_MS = 3000;
+const TODAY_MOST_MS = 2000;
 
 function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kept: { current: WelcomeRecord } }) {
   const { mode, colors, surfaces } = useTheme();
@@ -247,7 +247,7 @@ function Story({ welcome, hasAccount, frame, kept }: Props & { frame: Frame; kep
     await leaveWelcome();
     const key = `goals:${todayKey()}`;
     // A link that waited may have opened another page, which brings its own way of loading.
-    const isThere = () => path.current !== '/' || readCache.peek(key) !== null;
+    const isThere = () => path.current !== '/' || (readCache.peek(key)?.syncedAt ?? 0) >= began;
     const wait = () => {
       const passed = Date.now() - began;
       if ((passed >= TODAY_MS && isThere()) || passed >= TODAY_MOST_MS) out();
